@@ -118,6 +118,7 @@ impl Remote {
 }
 
 /// SFTP・FTP の置き場所の中身。Range は、範囲が 1 つのものだけを、そのまま読む（メモリに載せる大きさの上限は `max`）
+#[allow(clippy::too_many_arguments)]
 async fn serve_remote(remote: Remote, conns: &Conns, method: &str, place: &str, base: &str, rel: &str, range: Option<&str>, max: u64) -> ProxyResponse {
     use crate::sftp::ops::{self, Range, Wanted};
     let total = match remote.size(conns, place, base, rel).await {

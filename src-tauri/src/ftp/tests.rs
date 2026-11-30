@@ -280,14 +280,19 @@ async fn session(sock: TcpStream, store: Shared, features: Features) {
             }
             "MKD" => {
                 let p = norm(arg);
-                let mut s = store.lock().unwrap();
-                if exists(&s, &p) || !exists(&s, &parent_of(&p)) {
-                    drop(s);
-                    reply(&mut w, "550 Create directory operation failed").await;
-                } else {
-                    s.dirs.insert(p.clone());
-                    drop(s);
+                let created = {
+                    let mut s = store.lock().unwrap();
+                    if exists(&s, &p) || !exists(&s, &parent_of(&p)) {
+                        false
+                    } else {
+                        s.dirs.insert(p.clone());
+                        true
+                    }
+                };
+                if created {
                     reply(&mut w, &format!("257 \"{p}\" created")).await;
+                } else {
+                    reply(&mut w, "550 Create directory operation failed").await;
                 }
             }
             "DELE" => {
@@ -296,13 +301,13 @@ async fn session(sock: TcpStream, store: Shared, features: Features) {
             }
             "RMD" => {
                 let p = norm(arg);
-                let mut s = store.lock().unwrap();
-                let empty = children(&s, &p).is_empty();
-                if empty && s.dirs.remove(&p) {
-                    drop(s);
+                let removed = {
+                    let mut s = store.lock().unwrap();
+                    children(&s, &p).is_empty() && s.dirs.remove(&p)
+                };
+                if removed {
                     reply(&mut w, "250 removed").await;
                 } else {
-                    drop(s);
                     reply(&mut w, "550 Remove directory operation failed").await;
                 }
             }
@@ -321,25 +326,30 @@ async fn session(sock: TcpStream, store: Shared, features: Features) {
                     reply(&mut w, "503 RNFR first").await;
                     continue;
                 };
-                let mut s = store.lock().unwrap();
-                if exists(&s, &to) {
-                    drop(s);
+                let renamed = {
+                    let mut s = store.lock().unwrap();
+                    if exists(&s, &to) {
+                        false
+                    } else {
+                        let moved_files: Vec<_> = s.files.keys().filter(|k| **k == from || k.starts_with(&format!("{from}/"))).cloned().collect();
+                        for k in moved_files {
+                            let v = s.files.remove(&k).unwrap();
+                            s.files.insert(format!("{to}{}", &k[from.len()..]), v);
+                        }
+                        let moved_dirs: Vec<_> = s.dirs.iter().filter(|k| **k == from || k.starts_with(&format!("{from}/"))).cloned().collect();
+                        for k in moved_dirs {
+                            s.dirs.remove(&k);
+                            s.dirs.insert(format!("{to}{}", &k[from.len()..]));
+                        }
+                        true
+                    }
+                };
+                if renamed {
+                    reply(&mut w, "250 renamed").await;
+                } else {
                     // 多くのサーバーのように、既にある名前へは付け替えない
                     reply(&mut w, "550 Rename failed: already exists").await;
-                    continue;
                 }
-                let moved_files: Vec<_> = s.files.keys().filter(|k| **k == from || k.starts_with(&format!("{from}/"))).cloned().collect();
-                for k in moved_files {
-                    let v = s.files.remove(&k).unwrap();
-                    s.files.insert(format!("{to}{}", &k[from.len()..]), v);
-                }
-                let moved_dirs: Vec<_> = s.dirs.iter().filter(|k| **k == from || k.starts_with(&format!("{from}/"))).cloned().collect();
-                for k in moved_dirs {
-                    s.dirs.remove(&k);
-                    s.dirs.insert(format!("{to}{}", &k[from.len()..]));
-                }
-                drop(s);
-                reply(&mut w, "250 renamed").await;
             }
             "QUIT" => {
                 reply(&mut w, "221 bye").await;
