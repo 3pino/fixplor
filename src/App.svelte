@@ -32,6 +32,8 @@
   import { createDavFs } from './lib/fs/webdav';
   import { createCreds, type CredInfo } from './lib/fs/creds';
   import { createPins } from './lib/fs/pins';
+  import { createSmb } from './lib/fs/smb';
+  import { fromOs } from './lib/fs/mapping';
   import Button from '@3pino/ui-kit-web/Button.svelte';
   import { FsError, type FsPlace } from './lib/fs/types';
   import type { Sources } from './lib/fs/sources';
@@ -44,7 +46,7 @@
   import PreviewPane from '@3pino/explorer-kit/PreviewPane.svelte';
   import { allFilesGranted, openAllFilesSettings } from './lib/allFiles';
   import { startBackNav, type BackNav } from '@3pino/app-kit-web/core/backNav';
-  import { places as saved, type DavPlace } from './lib/places.svelte';
+  import { places as saved, isSmb, type DavPlace } from './lib/places.svelte';
   import { read, settings, write } from './lib/settings.svelte';
   import { APP_COMMANDS, type CommandId } from './lib/hotkeys';
   import { MAX_TABS, SETTINGS_PLACE, cycleIndex, indexAfterClose, moveItem, parseSavedTabs, serializeTabs, tabLabel } from './lib/tabs';
@@ -144,6 +146,9 @@
 
   const creds = createCreds();
   const pins = createPins();
+  const smb = createSmb();
+  /** SMB の置き場所を開いて分かった、この端末の中のパス（左の欄で、いま見ている場所を示すため。覚えるだけで、保存はしない） */
+  let smbRoots = $state.raw<Record<string, string>>({});
 
   const explorer = $derived(current?.explorer ?? null);
   /** 一覧のカーソルのある項目（プレビューのビューが見せる） */
@@ -434,8 +439,27 @@
     };
   });
 
+  /**
+   * SMB の置き場所を開く。OS がつなぐ共有なので、Rust にこの端末のパスへ直してもらい（まだつながっていなければ、つなぐ）、
+   * そのパスを、この端末のフォルダとして開く。つなぐのに時間が掛かることがあるので、先に知らせる
+   */
+  async function openSmb(p: DavPlace, how: 'here' | 'tab' | 'window' = 'here'): Promise<void> {
+    // すぐに開けるときは知らせない（つなぎ直し・マウントに時間が掛かるときだけ）
+    const slow = setTimeout(() => host.toast(`「${p.name}」を開いています…`), 700);
+    try {
+      const path = fromOs(await smb.resolve(p.id, p.url));
+      smbRoots = { ...smbRoots, [p.id]: path };
+      openAt(LOCAL, path, how);
+    } catch (e) {
+      host.toast(`「${p.name}」を開けませんでした: ${failureText(e)}`, 'error');
+    } finally {
+      clearTimeout(slow);
+    }
+  }
+
   /** 追加したネットワークの場所を開く（このタブで。初めてなら、置き場所を作る） */
   function openDav(p: DavPlace): void {
+    if (isSmb(p.url)) return void openSmb(p);
     // 設定のタブを見ているときは、新しいタブで開く（設定は、そのまま残す）
     if (activeTab().settings) return addTab({ place: p.id, dir: '' });
     const b = bundleIn(activeTab(), p.id);
@@ -549,17 +573,31 @@
       openTab: () => openAt(SD + v.id, '', 'tab'),
       openWindow: () => openAt(SD + v.id, '', 'window'),
     })),
-    ...saved.list.map((p) => ({
-      key: `net:${p.id}`,
-      label: p.name,
-      title: p.url,
-      current: !activeSettings && current?.id === p.id,
-      broken: broken(p.id),
-      open: () => openAt(p.id),
-      openTab: () => openAt(p.id, '', 'tab'),
-      openWindow: () => openAt(p.id, '', 'window'),
-      edit: () => void openDialog(p),
-    })),
+    ...saved.list.map((p): NavEntry =>
+      isSmb(p.url)
+        ? {
+            key: `net:${p.id}`,
+            label: p.name,
+            title: p.url,
+            // SMB は、この端末のフォルダとして開く。開いた共有の中を見ているあいだ、この項目を示す
+            current: !activeSettings && current?.id === LOCAL && explorer !== null && smbRoots[p.id] !== undefined && (explorer.nav.dir === smbRoots[p.id] || explorer.nav.dir.startsWith(`${smbRoots[p.id]}/`)),
+            open: () => void openSmb(p),
+            openTab: () => void openSmb(p, 'tab'),
+            openWindow: () => void openSmb(p, 'window'),
+            edit: () => void openDialog(p),
+          }
+        : {
+            key: `net:${p.id}`,
+            label: p.name,
+            title: p.url,
+            current: !activeSettings && current?.id === p.id,
+            broken: broken(p.id),
+            open: () => openAt(p.id),
+            openTab: () => openAt(p.id, '', 'tab'),
+            openWindow: () => openAt(p.id, '', 'window'),
+            edit: () => void openDialog(p),
+          },
+    ),
   ]);
 
   /** 初めて開いたときだけ、この端末のよく使うフォルダ（ホーム・ダウンロードなど）をブックマークに入れる */
@@ -1033,11 +1071,13 @@
         {/if}
         {#if certIssue[current.id] && saved.get(current.id)}
           {@const place = saved.get(current.id)!}
+          <!-- SFTP は証明書ではなく、サーバーのホスト鍵を確かめる -->
+          {@const subject = place.url.startsWith('sftp:') ? 'ホスト鍵' : '証明書'}
           <p class="status-line status-line-error auth-banner cert-banner" role="alert">
-            <span>{certIssue[current.id] === 'cert_changed' ? '証明書が、前に信頼したものと変わりました。' : 'このサーバーの証明書を確認できません。'}</span>
+            <span>{certIssue[current.id] === 'cert_changed' ? `${subject}が、前に信頼したものと変わりました。` : `このサーバーの${subject}を確認できません。`}</span>
             <span class="banner-actions">
               {#if certIssue[current.id] === 'cert_changed'}<Button onclick={() => void unpin(place)}>信頼を解除</Button>{/if}
-              <Button onclick={() => void openCert(place)}>{certIssue[current.id] === 'cert_changed' ? '新しい証明書を確認する' : '証明書を確認する'}</Button>
+              <Button onclick={() => void openCert(place)}>{certIssue[current.id] === 'cert_changed' ? `新しい${subject}を確認する` : `${subject}を確認する`}</Button>
             </span>
           </p>
         {/if}

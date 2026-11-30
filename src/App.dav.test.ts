@@ -7,7 +7,7 @@ import { flushSync, mount, unmount } from 'svelte';
 const fake = vi.hoisted(() => {
   const dav = new Map<string, { kind: 'file' | 'dir'; etag: string }>();
   const calls: [string, unknown, Record<string, string> | undefined][] = [];
-  const state = { offline: false, auth: false, credFail: false, cert: null as { fingerprint: string; not_after: string | null } | null, probeFail: false };
+  const state = { offline: false, auth: false, credFail: false, cert: null as { fingerprint: string; not_after: string | null } | null, probeFail: false, smbFail: false };
   const pins = new Map<string, { base: string; fingerprint: string }>();
   const creds = new Map<string, { user: string; base: string }>();
   const rawOf = (path: string) => ({
@@ -46,6 +46,9 @@ const fake = vi.hoisted(() => {
         if (state.offline) throw { code: 'offline', message: '接続できません: connection refused' };
         return [...dav.keys()].filter((p) => parent(p) === args!.path && p !== '').map(rawOf);
       }
+      case 'smb_resolve':
+        if (state.smbFail) throw { code: 'auth', message: '共有にログインできませんでした' };
+        return '/mnt/nas/public';
       case 'dav_remove': dav.delete(args!.path); return null;
       case 'dav_cancel': return false;
       default: throw { code: 'unsupported', message: cmd };
@@ -86,6 +89,7 @@ beforeEach(() => {
   fake.pins.clear();
   fake.state.cert = null;
   fake.state.probeFail = false;
+  fake.state.smbFail = false;
   fake.dav.clear();
   for (const [p, k] of [['docs', 'dir'], ['docs/in.txt', 'file'], ['a.txt', 'file']] as const) fake.dav.set(p, { kind: k, etag: `e-${p}` });
   target = document.createElement('div');
@@ -143,7 +147,7 @@ describe('ネットワークの場所（WebDAV）', () => {
     await settle();
     button('ネットワークの場所を追加').click();
     await settle();
-    type('place-url', 'ftp://nas.example/');
+    type('place-url', 'gopher://nas.example/');
     submit();
     await settle();
     expect(document.querySelector('.place-error')!.textContent).toContain('http://');
@@ -262,6 +266,28 @@ describe('ネットワークの場所（WebDAV）', () => {
     button('キャンセル').click();
     await settle();
     expect(places.list).toHaveLength(1);
+  });
+});
+
+describe('ネットワークの場所（SMB：OS がつないだ共有を、この端末のフォルダとして開く）', () => {
+  it('追加すると、Rust にこの端末のパスへ直してもらい、そのフォルダを開く（WebDAV の一覧は呼ばない）', async () => {
+    app = mount(App, { target });
+    await settle();
+    await addPlace('共有', 'smb://nas/public');
+    expect(called('smb_resolve')).toEqual([{ place: places.list[0].id, base: 'smb://nas/public/' }]);
+    expect(called('dav_list')).toEqual([]);
+    expect(called('fs_list').some((c) => (c as { path: string }).path === '/mnt/nas/public')).toBe(true);
+    expect(names()).toEqual(['local.txt']);
+    expect(sideNames()).toEqual(['me', '共有']);
+  });
+
+  it('つなげなければ、理由を出して、この端末のフォルダのまま', async () => {
+    fake.state.smbFail = true;
+    app = mount(App, { target });
+    await settle();
+    await addPlace('共有', 'smb://nas/public');
+    expect(document.body.textContent).toContain('「共有」を開けませんでした');
+    expect(called('fs_list').some((c) => (c as { path: string }).path === '/mnt/nas/public')).toBe(false);
   });
 });
 

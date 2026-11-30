@@ -1,7 +1,9 @@
 pub mod clipboard;
 pub mod fs;
+pub mod ftp;
 pub mod platform;
 pub mod sftp;
+pub mod smb;
 pub mod webdav;
 
 use fs::{Entry, FsError, FsResult, Place, Size};
@@ -281,6 +283,16 @@ pub fn run() {
             clipboard_set_files,
             clipboard_token,
             exit_app,
+            ftp::commands::ftp_list,
+            ftp::commands::ftp_stat,
+            ftp::commands::ftp_mkdir,
+            ftp::commands::ftp_put_open,
+            ftp::commands::ftp_move,
+            ftp::commands::ftp_copy,
+            ftp::commands::ftp_remove,
+            ftp::commands::ftp_size,
+            ftp::commands::ftp_download,
+            smb::smb_resolve,
             sftp::commands::sftp_list,
             sftp::commands::sftp_stat,
             sftp::commands::sftp_mkdir,

@@ -12,9 +12,9 @@ pub fn parse_base(raw: &str) -> FsResult<Url> {
     parse_with(raw, &["http", "https"], "URL は http:// か https:// で始めてください")
 }
 
-/// 接続先の URL（WebDAV の http・https に加えて、SFTP の `sftp://host:22/home/me/`）。資格情報・証明書の固定で使う
+/// 接続先の URL（WebDAV の http・https に加えて、SFTP の `sftp://host:22/home/me/`、FTP の `ftp://`・`ftps://`、SMB の `smb://host/share/`）。資格情報・証明書の固定で使う
 pub fn parse_any(raw: &str) -> FsResult<Url> {
-    parse_with(raw, &["http", "https", "sftp"], "URL は http://・https://・sftp:// で始めてください")
+    parse_with(raw, &["http", "https", "sftp", "ftp", "ftps", "smb"], "URL は http://・https://・sftp://・ftp://・ftps://・smb:// で始めてください")
 }
 
 fn parse_with(raw: &str, schemes: &[&str], bad_scheme: &str) -> FsResult<Url> {
@@ -112,8 +112,17 @@ mod tests {
         assert_eq!(parse_any("sftp://h.example").unwrap().as_str(), "sftp://h.example/");
         assert_eq!(parse_any("https://h.example/dav").unwrap().as_str(), "https://h.example/dav/");
         assert_eq!(parse_base("sftp://h.example/").unwrap_err().code, "invalid");
-        assert_eq!(parse_any("ftp://h.example/").unwrap_err().code, "invalid");
+        assert_eq!(parse_any("gopher://h.example/").unwrap_err().code, "invalid");
         assert_eq!(parse_any("sftp://u:p@h/").unwrap_err().code, "invalid");
+    }
+
+    #[test]
+    fn ftp_and_smb_bases_are_accepted_only_by_parse_any() {
+        assert_eq!(parse_any("ftp://h.example").unwrap().as_str(), "ftp://h.example/");
+        assert_eq!(parse_any("ftps://h.example:2121/pub").unwrap().as_str(), "ftps://h.example:2121/pub/");
+        assert_eq!(parse_any("smb://nas/share/a b").unwrap().path(), "/share/a%20b/");
+        assert_eq!(parse_base("ftp://h.example/").unwrap_err().code, "invalid");
+        assert_eq!(parse_any("ftp://u@h.example/").unwrap_err().code, "invalid");
     }
 
     #[test]

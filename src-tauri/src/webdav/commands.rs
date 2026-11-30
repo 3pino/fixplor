@@ -65,6 +65,8 @@ pub struct Conns {
     pinned: Arc<Mutex<HashMap<(String, Fingerprint), reqwest::Client>>>,
     /// SFTP の接続（置き場所ごとにつないでおく）
     pub sftp: Arc<crate::sftp::Pool>,
+    /// FTP の接続（置き場所ごとに、使い終えたものを置いておく）
+    pub ftp: Arc<crate::ftp::Pool>,
 }
 
 impl Conns {
@@ -73,7 +75,7 @@ impl Conns {
     }
 
     pub fn with_pins(store: Arc<dyn SecretStore>, pins: Pins) -> Self {
-        Self { http: build_client(), creds: Arc::new(Creds::new(store)), pins: Arc::new(pins), pinned: Arc::default(), sftp: Arc::default() }
+        Self { http: build_client(), creds: Arc::new(Creds::new(store)), pins: Arc::new(pins), pinned: Arc::default(), sftp: Arc::default(), ftp: Arc::default() }
     }
 
     /// 置き場所の入れ物。固定があれば、その証明書だけを受け入れるもの。無ければ共通のもの
@@ -350,9 +352,12 @@ pub async fn dav_cred_clear(conns: State<'_, Conns>, place: String) -> FsResult<
 /// 証明書を確かめる。通常の確かめで通れば `trusted`。通らなければ、示された証明書の指紋（握手だけ。要求は送らない）
 #[tauri::command]
 pub async fn dav_cert_probe(base: String) -> FsResult<Probe> {
-    // sftp:// は、証明書ではなくホスト鍵の指紋を確かめる
+    // sftp:// は、証明書ではなくホスト鍵の指紋を確かめる。ftps:// は、FTP の制御接続の TLS の証明書
     if base.trim_start().starts_with("sftp:") {
         return crate::sftp::probe(&base).await;
+    }
+    if base.trim_start().starts_with("ftps:") {
+        return crate::ftp::probe(&base).await;
     }
     probe(&base).await
 }

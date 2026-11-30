@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it } from 'vitest';
-import { checkUrl, places } from './places.svelte';
+import { checkUrl, isSmb, places } from './places.svelte';
 
 describe('URL の確かめ', () => {
   it('http・https だけ。末尾の / を補い、検索語と # は除く', () => {
@@ -15,8 +15,23 @@ describe('URL の確かめ', () => {
     expect(checkUrl('sftp://me@nas.example/').ok).toBe(false);
   });
 
+  it('ftp://・ftps://も受ける（ポート・パスを保ち、末尾の / を補う）。ユーザー名つきは断る', () => {
+    expect(checkUrl('ftp://nas.example')).toEqual({ ok: true, url: 'ftp://nas.example/' });
+    expect(checkUrl('ftp://nas.example:2121/pub')).toEqual({ ok: true, url: 'ftp://nas.example:2121/pub/' });
+    expect(checkUrl('ftps://nas.example/pub')).toEqual({ ok: true, url: 'ftps://nas.example/pub/' });
+    expect(checkUrl('ftp://me@nas.example/').ok).toBe(false);
+  });
+
+  it('smb:// も受ける。共有名が無ければ断る', () => {
+    expect(checkUrl('smb://nas/public')).toEqual({ ok: true, url: 'smb://nas/public/' });
+    expect(checkUrl('smb://nas.local/public/docs')).toEqual({ ok: true, url: 'smb://nas.local/public/docs/' });
+    for (const bad of ['smb://nas', 'smb://nas/', 'smb://me@nas/public/']) expect(checkUrl(bad).ok, bad).toBe(false);
+    expect(isSmb('smb://nas/public/')).toBe(true);
+    expect(isSmb('sftp://nas/')).toBe(false);
+  });
+
   it('空・読めない・別の種類・ユーザー名つきは理由つきで断る', () => {
-    for (const bad of ['', '   ', 'not a url', 'ftp://h/', 'file:///etc', 'javascript:alert(1)', 'https://u:p@h/', 'https://u@h/']) {
+    for (const bad of ['', '   ', 'not a url', 'gopher://h/', 'file:///etc', 'javascript:alert(1)', 'https://u:p@h/', 'https://u@h/']) {
       const r = checkUrl(bad);
       expect(r.ok, bad).toBe(false);
       if (!r.ok) expect(r.reason.length).toBeGreaterThan(0);

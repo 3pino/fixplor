@@ -5,7 +5,7 @@
   import { formatFingerprint } from '../lib/fs/pins';
   import type { DavPlace } from '../lib/places.svelte';
 
-  // ネットワークの置き場所（WebDAV・SFTP）を足す・直す・外すダイアログ。名前・URL と、認証（WebDAV は任意。ユーザー名・パスワード）。
+  // ネットワークの置き場所（WebDAV・SFTP・FTP・SMB）を足す・直す・外すダイアログ。名前・URL と、認証（SFTP 以外は任意。ユーザー名・パスワード）。
   // SFTP（sftp://）は、パスワードのかわりに秘密鍵（文章を貼る。パスフレーズは任意）も使える。
   // パスワード・秘密鍵は OS のキーチェーンへ保管され、ここへは戻ってこない（保存済みかどうかだけを知る）。
   // onsave は、保存できなければ理由の文を返す（できたら null）。onremove があるのは、直すときだけ。
@@ -50,6 +50,9 @@
 
   // SFTP の接続先か。秘密鍵は、SFTP だけ
   const sftp = $derived(url.trim().startsWith('sftp:'));
+  // 暗号化されない FTP（パスワードが平文で流れる）と、OS がつなぐ SMB
+  const plainFtp = $derived(/^ftp:/i.test(url.trim()));
+  const smb = $derived(/^smb:/i.test(url.trim()));
   // 秘密鍵（文章）を新しく入れた・保管済みの鍵を外す
   let keyText = $state('');
   let keyClear = $state(false);
@@ -82,8 +85,14 @@
 
 <Modal title={place ? 'ネットワークの場所を直す' : 'ネットワークの場所を追加'} {onclose}>
   <form class="place-form" onsubmit={submit}>
-    <label class="field-label" for="place-url">URL（WebDAV・SFTP）</label>
-    <TextInput id="place-url" bind:value={url} placeholder="https://example.com/dav/ または sftp://example.com/home/me/" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false" required />
+    <label class="field-label" for="place-url">URL</label>
+    <TextInput id="place-url" bind:value={url} placeholder="https://example.com/dav/" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false" required />
+    <p class="place-note">WebDAV: <code>https://ホスト/パス/</code>　SFTP: <code>sftp://ホスト/パス/</code>　FTP: <code>ftp://ホスト/</code>・<code>ftps://ホスト/</code>　SMB: <code>smb://ホスト/共有名/</code></p>
+    {#if plainFtp}
+      <p class="place-warn" role="note">ftp:// は暗号化されません。パスワードも中身も、経路で読めてしまいます。サーバーが対応していれば、ftps:// にしてください。</p>
+    {:else if smb}
+      <p class="place-note">SMB は、OS がつなぐ共有を開きます（Windows はネットワークパス、Linux は <code>gio mount</code>）。ユーザー名を空にすると、Windows はいまのログインで、Linux は匿名でつなぎます。Android では使えません。</p>
+    {/if}
     <label class="field-label" for="place-name">名前（省くと、サーバーの名前）</label>
     <TextInput id="place-name" bind:value={name} placeholder="自宅のサーバー" autocomplete="off" />
     <label class="field-label" for="place-user">ユーザー名{sftp ? '' : '（認証が要るときだけ）'}</label>
@@ -115,7 +124,7 @@
     {/if}
     {#if pin && place}
       <div class="place-saved place-pin">
-        <span>信頼した証明書: <code class="place-pin-fp">{formatFingerprint(pin)}</code>{#if url.trim() !== place.url}（URL を変えると、固定は外れます）{/if}</span>
+        <span>信頼した{sftp ? 'ホスト鍵' : '証明書'}: <code class="place-pin-fp">{formatFingerprint(pin)}</code>{#if url.trim() !== place.url}（URL を変えると、固定は外れます）{/if}</span>
         {#if onunpin}<Button class="place-unpin" onclick={onunpin}>信頼を解除</Button>{/if}
       </div>
     {/if}
@@ -149,6 +158,11 @@
   .place-note {
     margin: 0;
     color: var(--text-muted);
+    font-size: var(--fs-base);
+  }
+  .place-warn {
+    margin: 0;
+    color: var(--danger, var(--text));
     font-size: var(--fs-base);
   }
   .place-error {

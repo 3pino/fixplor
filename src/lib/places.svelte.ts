@@ -1,11 +1,16 @@
 import { read, write } from './settings.svelte';
 
-// 追加したネットワークの置き場所（WebDAV・SFTP）。名前と URL だけを、各デバイスに保存する（資格情報は、まだ持たない）。
+// 追加したネットワークの置き場所（WebDAV・SFTP・FTP・SMB）。名前と URL だけを、各デバイスに保存する（資格情報は、まだ持たない）。
 // 置き場所を消しても、サーバーのファイルは消えない（覚えを外すだけ）。
 
 export type DavPlace = { id: string; name: string; url: string };
 
 const KEY = 'fixplor.places';
+
+const PROTOCOLS = ['http:', 'https:', 'sftp:', 'ftp:', 'ftps:', 'smb:'];
+
+/** OS がつないだ共有を開く置き場所（SMB）か。ほかは、Rust が直接つなぐ（このアプリの中で開く） */
+export const isSmb = (url: string): boolean => url.startsWith('smb:');
 
 export type UrlCheck = { ok: true; url: string } | { ok: false; reason: string };
 
@@ -17,9 +22,11 @@ export function checkUrl(raw: string): UrlCheck {
   try {
     u = new URL(text);
   } catch {
-    return { ok: false, reason: 'URL を読めません（https://… や sftp://… の形で入力してください）' };
+    return { ok: false, reason: 'URL を読めません（https://…、sftp://…、ftp://…、smb://… の形で入力してください）' };
   }
-  if (u.protocol !== 'http:' && u.protocol !== 'https:' && u.protocol !== 'sftp:') return { ok: false, reason: 'URL は http://・https://・sftp:// で始めてください' };
+  if (!PROTOCOLS.includes(u.protocol)) return { ok: false, reason: 'URL は http://・https://・sftp://・ftp://・ftps://・smb:// で始めてください' };
+  // SMB は、共有名（smb://ホスト/共有名/）が要る
+  if (u.protocol === 'smb:' && u.pathname.split('/').every((s) => s === '')) return { ok: false, reason: '共有名がありません（smb://ホスト/共有名/ の形で入力してください）' };
   if (u.username !== '' || u.password !== '') return { ok: false, reason: 'URL にユーザー名・パスワードは書けません' };
   u.search = '';
   u.hash = '';

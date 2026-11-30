@@ -37,10 +37,15 @@ bytes = "1"
 # SFTP（SSH）。純 Rust（暗号は ring。aws-lc・openssl は入れない。Android でもビルドできる）
 russh = { version = "0.65", default-features = false, features = ["ring", "flate2", "rsa"] }
 russh-sftp = "4"
+# FTP・FTPS（明示的な TLS）。純 Rust（TLS は rustls の ring。aws-lc・openssl は入れない。Android でもビルドできる）。TLS の部品は suppaftp に渡す
+suppaftp = { version = "13", default-features = false, features = ["tokio-rustls-ring"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
 
 # OS のゴミ箱（Linux: freedesktop の Trash、Windows: ごみ箱）。Android には無い
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 trash = "5"
+# FTPS の通常の証明書の確かめに使う、OS の証明書の保管庫（reqwest が使っているものと同じ）
+rustls-native-certs = "0.8"
 # アプリの更新の確認・入れ替え（署名つき。latest.json はリリースに載せる）と、更新後の再起動。デスクトップだけ（Android のビルドは無い）
 tauri-plugin-updater = "2"
 tauri-plugin-process = "2"
@@ -51,7 +56,8 @@ keyring = "4"
 [target.'cfg(target_os = "linux")'.dependencies]
 gtk = "0.18"
 [target.'cfg(windows)'.dependencies]
-windows = { version = "0.62", features = ["Win32_Foundation", "Win32_System_DataExchange", "Win32_System_Memory"] }
+# Win32_NetworkManagement_WNet は、SMB の共有へ資格情報つきでつなぐ（smb/）
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_NetworkManagement_WNet"] }
 
 [dev-dependencies]
 tempfile = "3"
@@ -67,3 +73,5 @@ tauri-plugin-fixplor-storage = { path = "plugins/storage" }
 tauri-plugin-fixplor-updater = { path = "plugins/updater" }
 # Android には、rustls が読める OS の証明書の置き場所が無い（native-roots は何も見つけない）ので、同梱の証明書（Mozilla）も使う。これが無いと、公開の CA の https が、すべて証明書で失敗する
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-webpki-roots", "stream"] }
+# FTPS の通常の証明書の確かめにも、同じ同梱の証明書を使う
+webpki-roots = "1"

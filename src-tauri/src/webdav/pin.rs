@@ -106,11 +106,11 @@ impl Pins {
         self.map.lock().unwrap().get(place).map(|r| PinInfo { base: r.base.clone(), fingerprint: r.fingerprint.clone() })
     }
 
-    /// 固定する（置き場所の前の固定は置き換える）。https の接続先（証明書の指紋）と、sftp の接続先（ホスト鍵の指紋）だけ
+    /// 固定する（置き場所の前の固定は置き換える）。https・ftps の接続先（証明書の指紋）と、sftp の接続先（ホスト鍵の指紋）だけ
     pub fn set(&self, place: &str, base: &str, fingerprint: &str) -> FsResult<()> {
         let url = parse_any(base)?;
-        if !matches!(url.scheme(), "https" | "sftp") {
-            return Err(FsError::new("invalid", "証明書・ホスト鍵の固定は https と sftp の接続先だけです"));
+        if !matches!(url.scheme(), "https" | "ftps" | "sftp") {
+            return Err(FsError::new("invalid", "証明書・ホスト鍵の固定は https・ftps・sftp の接続先だけです"));
         }
         let fp = parse_fingerprint(fingerprint)?;
         let mut map = self.map.lock().unwrap();

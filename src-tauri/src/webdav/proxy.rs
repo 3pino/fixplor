@@ -59,15 +59,68 @@ pub fn parse_path(uri_path: &str) -> Option<(String, String, String)> {
     Some((place, base, rel))
 }
 
-/// SFTP の置き場所の中身。Range は、範囲が 1 つのものだけを、そのまま読む（メモリに載せる大きさの上限は `max`）
-async fn serve_sftp(conns: &Conns, method: &str, place: &str, base: &str, rel: &str, range: Option<&str>, max: u64) -> ProxyResponse {
+/// WebDAV 以外の、Rust で読む置き場所の種類
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Remote {
+    Sftp,
+    Ftp,
+}
+
+impl Remote {
+    fn of(base: &str) -> Option<Self> {
+        let b = base.trim_start();
+        if b.starts_with("sftp:") {
+            Some(Self::Sftp)
+        } else if b.starts_with("ftp:") || b.starts_with("ftps:") {
+            Some(Self::Ftp)
+        } else {
+            None
+        }
+    }
+
+    async fn size(self, conns: &Conns, place: &str, base: &str, rel: &str) -> crate::fs::FsResult<u64> {
+        match self {
+            Self::Sftp => {
+                crate::sftp::pool::with(conns, place, base, |c| {
+                    let rel = rel.to_string();
+                    async move { crate::sftp::ops::file_size(&c.sftp, &c.root, &rel).await }
+                })
+                .await
+            }
+            Self::Ftp => {
+                crate::ftp::pool::with(conns, place, base, |c| {
+                    let rel = rel.to_string();
+                    async move { crate::ftp::ops::file_size(&c, &rel).await }
+                })
+                .await
+            }
+        }
+    }
+
+    async fn read(self, conns: &Conns, place: &str, base: &str, rel: &str, r: crate::sftp::ops::Range, total: u64) -> crate::fs::FsResult<Vec<u8>> {
+        match self {
+            Self::Sftp => {
+                crate::sftp::pool::with(conns, place, base, |c| {
+                    let rel = rel.to_string();
+                    async move { crate::sftp::ops::read_range(&c.sftp, &c.root, &rel, r).await }
+                })
+                .await
+            }
+            Self::Ftp => {
+                crate::ftp::pool::with(conns, place, base, |c| {
+                    let rel = rel.to_string();
+                    async move { crate::ftp::ops::read_range(&c, &rel, r, total).await }
+                })
+                .await
+            }
+        }
+    }
+}
+
+/// SFTP・FTP の置き場所の中身。Range は、範囲が 1 つのものだけを、そのまま読む（メモリに載せる大きさの上限は `max`）
+async fn serve_remote(remote: Remote, conns: &Conns, method: &str, place: &str, base: &str, rel: &str, range: Option<&str>, max: u64) -> ProxyResponse {
     use crate::sftp::ops::{self, Range, Wanted};
-    let total = match crate::sftp::pool::with(conns, place, base, |c| {
-        let rel = rel.to_string();
-        async move { ops::file_size(&c.sftp, &c.root, &rel).await }
-    })
-    .await
-    {
+    let total = match remote.size(conns, place, base, rel).await {
         Ok(n) => n,
         Err(e) => return plain(status_of(&e), &e.message),
     };
@@ -93,12 +146,7 @@ async fn serve_sftp(conns: &Conns, method: &str, place: &str, base: &str, rel: &
         return plain(413, "大きすぎて、表示できません");
     }
     let Some(r) = part else { return ProxyResponse { status, headers: cors(headers), body: vec![] } };
-    match crate::sftp::pool::with(conns, place, base, |c| {
-        let rel = rel.to_string();
-        async move { ops::read_range(&c.sftp, &c.root, &rel, r).await }
-    })
-    .await
-    {
+    match remote.read(conns, place, base, rel, r, total).await {
         Ok(body) => ProxyResponse { status, headers: cors(headers), body },
         Err(e) => plain(status_of(&e), &e.message),
     }
@@ -117,8 +165,8 @@ pub async fn serve_limited(conns: &Conns, method: &str, uri_path: &str, range: O
         _ => return plain(405, "GET だけ使えます"),
     }
     let Some((place, base, rel)) = parse_path(uri_path) else { return plain(400, "URL が正しくありません") };
-    if base.trim_start().starts_with("sftp:") {
-        return serve_sftp(conns, method, &place, &base, &rel, range, max).await;
+    if let Some(remote) = Remote::of(&base) {
+        return serve_remote(remote, conns, method, &place, &base, &rel, range, max).await;
     }
     let dav = match conns.dav(&place, &base).await {
         Ok(d) => d,

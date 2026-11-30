@@ -95,6 +95,20 @@ describe('SFTP（接続先が sftp:// なら、sftp_* のコマンド。書き�
     expect(calls.map((c) => c.cmd)).toEqual(['sftp_download', 'fs_open']);
   });
 
+  it('FTP（ftp://・ftps://）は ftp_*。書き込みの続き・中止は共通', async () => {
+    for (const base of ['ftp://nas.example/pub/', 'ftps://nas.example/']) {
+      const { fs, calls } = make((cmd) => (cmd === 'dav_put_finish' ? raw('n.txt', { path: 'n.txt' }) : [raw('a.txt')]), { base });
+      await fs.api.list('x');
+      await fs.api.mkdir('x/y').catch(() => {});
+      await fs.api.move('a', 'b').catch(() => {});
+      await fs.api.copy('a', 'b').catch(() => {});
+      await fs.api.remove?.('a');
+      await fs.api.write('n.txt', 'abc').catch(() => {});
+      expect(calls.map((c) => c.cmd).slice(0, 5), base).toEqual(['ftp_list', 'ftp_mkdir', 'ftp_move', 'ftp_copy', 'ftp_remove']);
+      expect(calls.map((c) => c.cmd).slice(5), base).toEqual(['ftp_put_open', 'dav_put_chunk', 'dav_put_finish']);
+    }
+  });
+
   it('WebDAV（https）は今までどおり dav_*', async () => {
     const { fs, calls } = make(() => [raw('a.txt')]);
     await fs.api.list('');

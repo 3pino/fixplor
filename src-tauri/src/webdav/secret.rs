@@ -67,8 +67,8 @@ pub struct SshAuth {
 pub fn may_send_credentials(url: &Url) -> bool {
     match url.scheme() {
         "https" => true,
-        // SSH は、経路が暗号化されている
-        "sftp" => true,
+        // SSH は、経路が暗号化されている。FTP（ftp://）は平文だが、FTP に認証を使うのは平文を承知のうえ（画面に警告を出す）。SMB は OS がつなぐ
+        "sftp" | "ftp" | "ftps" | "smb" => true,
         "http" => {
             let Some(h) = url.host_str() else { return false };
             h.eq_ignore_ascii_case("localhost")
