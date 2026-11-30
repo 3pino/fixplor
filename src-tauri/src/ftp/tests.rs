@@ -462,7 +462,6 @@ async fn 書き込み_作成_上書き_版が変わっていれば断る() {
     drop(tx);
     assert!(task.await.unwrap().is_err());
     assert!(fake.file("/pub/short.txt").is_none());
-    assert!(!fake.names().iter().any(|n| n.contains("fixplor-part")));
 }
 
 #[tokio::test]

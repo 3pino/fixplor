@@ -223,7 +223,9 @@ async fn open(conns: &Conns, place: &str, url: &reqwest::Url) -> FsResult<Conn> 
     ftp.transfer_type(FileType::Binary).await.map_err(super::ops::err)?;
     let _ = ftp.opts("UTF8", Some("ON")).await;
     ftp.set_passive_nat_workaround(true);
-    let mlst = ftp.feat().await.is_ok_and(|f| f.keys().any(|k| k.eq_ignore_ascii_case("MLST")));
+    // FEAT の返事が 1 行だけ（`211 No features`）のサーバーでは、suppaftp が続きの行を待ち続けるので、時間で見切る（どちらにしろ、MLST は無い）
+    let features = tokio::time::timeout(Duration::from_secs(3), ftp.feat()).await;
+    let mlst = matches!(features, Ok(Ok(f)) if f.keys().any(|k| k.eq_ignore_ascii_case("MLST")));
     Ok(Conn { ftp: tokio::sync::Mutex::new(ftp), root: root_of(url), mlst, broken: AtomicBool::new(false) })
 }
 
