@@ -27,6 +27,16 @@ describe('資格情報の口（Rust へ渡すだけ）', () => {
     ]);
   });
 
+  it('all・migrate は、置き場所の id の並びを渡す', async () => {
+    const { calls, creds } = rec();
+    await creds.all(['p1', 'p2']);
+    await creds.migrate(['p1']);
+    expect(calls).toEqual([
+      ['dav_cred_all', { places: ['p1', 'p2'] }],
+      ['dav_cred_migrate', { places: ['p1'] }],
+    ]);
+  });
+
   it('Rust の失敗は FsError（code つき）になる（キーチェーンが使えない など）', async () => {
     const creds = createCreds(async () => {
       throw { code: 'keychain', message: 'キーチェーンが使えません: x' };

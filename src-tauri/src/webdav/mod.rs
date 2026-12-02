@@ -3,6 +3,7 @@
 
 mod client;
 pub mod commands;
+pub mod filestore;
 pub mod pin;
 pub mod proxy;
 pub mod secret;

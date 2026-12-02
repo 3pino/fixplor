@@ -38,7 +38,7 @@ GitHub Actions: `CI`（型・試験・ビルド。Rust は Linux と Windows。A
 | `src-tauri/src/lib.rs` | 上を呼ぶコマンド（`fs_*`） |
 | `src-tauri/src/webdav/` | WebDAV の操作（PROPFIND の解析・一覧・作成・上書き・移動・コピー・削除・大きさ・ダウンロード・進み具合と中止）。Tauri に依らない。手順と決まりは `client.rs` の先頭 |
 | `src/lib/fs/webdav.ts` | ネットワークの場所を、共有の部品の置き場所として見せる |
-| `src-tauri/src/webdav/secret.rs`・`proxy.rs` | 資格情報（OS のキーチェーン。偽物に差し替えられる入れ物）と、画像・PDF の中継（`fixdav` スキーム） |
+| `src-tauri/src/webdav/secret.rs`・`filestore.rs`・`proxy.rs` | 資格情報（`dav-creds.json`。偽物に差し替えられる入れ物。以前の OS のキーチェーンからの引っ越しを含む）と、画像・PDF の中継（`fixdav` スキーム） |
 | `src/lib/fs/creds.ts`・`sources.ts` | 資格情報の口（パスワードは Rust へ渡すだけ）・表示の URL から項目のパスをたどる |
 | `src/components/Lightbox.svelte` | 拡大表示（土台の `@3pino/viewer-kit-web`）への、本体のつなぎ |
 | `src/lib/places.svelte.ts` | 追加したネットワークの場所（名前と URL）の覚え |

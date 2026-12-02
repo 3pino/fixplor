@@ -311,7 +311,7 @@ async fn probe_refuses_http_and_reports_an_unreachable_server_as_offline() {
 fn puts_state_is_unaffected_by_pins() {
     // 書き込みの登録（Puts）は、入れ物を持たない。固定を足しても、状態の作り方が変わらない
     let _ = Puts::default();
-    let (conns, jobs, _puts) = super::commands::state(Arc::new(MemoryStore::default()), Pins::memory());
+    let (conns, jobs, _puts) = super::commands::state(Creds::new(Arc::new(MemoryStore::default())), Pins::memory());
     assert!(jobs.is_empty());
     assert!(conns.pins.info("x").is_none());
 }

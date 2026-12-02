@@ -6,6 +6,7 @@
   import Palette from '@lucide/svelte/icons/palette';
   import SquareMenu from '@lucide/svelte/icons/square-menu';
   import Package from '@lucide/svelte/icons/package';
+  import Network from '@lucide/svelte/icons/network';
   import RefreshCw from '@lucide/svelte/icons/refresh-cw';
   import Button from '@3pino/ui-kit-web/Button.svelte';
   import IconButton from '@3pino/ui-kit-web/IconButton.svelte';
@@ -23,6 +24,8 @@
   import MenuSettings from './MenuSettings.svelte';
   import RuleSettings from './RuleSettings.svelte';
   import HotkeySettings from './HotkeySettings.svelte';
+  import NetworkSettings from './NetworkSettings.svelte';
+  import type { ComponentProps } from 'svelte';
 
   // 設定（タブの 1 つ）: 「操作」の「ホットキー」（押すと、操作ごとにキーを変えられる画面が開く）と、バージョン（いまの版と、アプリの更新の確認・入れ替え）。
   // 見た目は disnans の設定に合わせる（節 Section・行 SettingRow・スクロールの .scroll・サブページの戻る）。
@@ -32,7 +35,10 @@
     updater,
     addBack,
     active = true,
+    network,
   }: {
+    /** 「ネットワークの場所」の設定（追加・直す・外すはアプリ本体のダイアログ）。無ければ、この項目は出さない */
+    network?: ComponentProps<typeof NetworkSettings>;
     /** いま設定のタブを見ているか（他のタブを見ているあいだも、この画面は作ったまま。そのあいだは「戻る」を受けない） */
     active?: boolean;
     /** 「戻る」の操作（Alt+←・マウスの戻る・Android の戻る）を受ける層を足す（外す関数を返す）。ホットキーの画面のあいだ、設定のいちばん上へ戻る */
@@ -51,7 +57,7 @@
   const st = $derived(updater.state);
   const busy = $derived(st.kind === 'checking' || st.kind === 'downloading' || st.kind === 'installing');
   /** 開いているサブページ（無ければ、設定のいちばん上） */
-  let sub = $state<'hotkeys' | 'menus' | 'rules' | 'dependencies' | null>(null);
+  let sub = $state<'hotkeys' | 'menus' | 'rules' | 'network' | 'dependencies' | null>(null);
   /** 外部のコマンドの「依存」は、デスクトップだけ（Android・ブラウザーでは、出さない） */
   const depOs = isDesktopWindowsOrLinuxTauri() ? desktopOs(osName()) : null;
   const mb = (n: number): string => (n / 1024 / 1024).toFixed(1);
@@ -76,7 +82,7 @@
     {#if sub}
       <IconButton label="設定へ戻る" title="戻る" onclick={() => (sub = null)}><ArrowLeft size={18} /></IconButton>
     {/if}
-    <span class="settings-title">{sub === 'hotkeys' ? 'ホットキー' : sub === 'menus' ? '上端の行・右クリックのメニュー' : sub === 'rules' ? '見た目のルール' : sub === 'dependencies' ? '依存' : '設定'}</span>
+    <span class="settings-title">{sub === 'hotkeys' ? 'ホットキー' : sub === 'menus' ? '上端の行・右クリックのメニュー' : sub === 'rules' ? '見た目のルール' : sub === 'network' ? 'ネットワークの場所' : sub === 'dependencies' ? '依存' : '設定'}</span>
   </PanelBar>
   <div class="scroll settings-body">
     <div class="settings-content">
@@ -86,6 +92,8 @@
         <MenuSettings />
       {:else if sub === 'rules'}
         <RuleSettings />
+      {:else if sub === 'network' && network}
+        <NetworkSettings {...network} />
       {:else if sub === 'dependencies' && depOs}
         <DependencySettings os={depOs} />
       {:else}
@@ -105,6 +113,13 @@
               <span class="settings-operation-icon" aria-hidden="true"><Palette size={16} /><ChevronRight size={18} /></span>
             {/snippet}
           </SettingRow>
+          {#if network}
+            <SettingRow name="ネットワークの場所" description="並べ替え・追加・直すと、保管している認証情報" class="settings-operation-row settings-link-network" onclick={() => (sub = 'network')}>
+              {#snippet control()}
+                <span class="settings-operation-icon" aria-hidden="true"><Network size={16} /><ChevronRight size={18} /></span>
+              {/snippet}
+            </SettingRow>
+          {/if}
           {#if depOs}
             <SettingRow name="依存" description="入れておくと便利な外部のコマンド（fd など）" class="settings-operation-row settings-link-dependencies" onclick={() => (sub = 'dependencies')}>
               {#snippet control()}

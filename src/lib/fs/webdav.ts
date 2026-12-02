@@ -10,7 +10,7 @@ import { FsError, type DavEntry } from './types';
 
 // ネットワークの置き場所（WebDAV）を、共有の部品（@3pino/explorer-kit）の置き場所（ExplorerApi）として見せる。
 // 実体は Rust（src-tauri/src/webdav）。画面のパスは、接続先からの相対（区切り `/`）で、そのまま Rust へ渡す。
-// 資格情報（Basic 認証）は Rust が OS のキーチェーンから読んで付ける。ここは置き場所の id と接続先を渡すだけ（パスワードは持たない）。
+// 資格情報（Basic 認証）は Rust が保管先（dav-creds.json）から読んで付ける。ここは置き場所の id と接続先を渡すだけ（パスワードは持たない）。
 // 画像・PDF の中身は、Rust の中継（fixdav スキーム）の URL で読む（認証・証明書・CORS を Rust が受け持つ）。
 
 export type DavProgress = { job: string; done: number; total: number };

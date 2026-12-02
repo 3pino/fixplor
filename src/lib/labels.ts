@@ -35,7 +35,7 @@ const ERROR_TEXT: Record<FsErrorCode, string> = {
   no_space: '空き容量が不十分です',
   server: 'サーバーが正常に応答しませんでした',
   aborted: '中止しました',
-  keychain: 'キーチェーンが使えません',
+  keychain: '認証情報の保管先が使えません',
 };
 
 /** 失敗の、利用者向けの短い説明 */

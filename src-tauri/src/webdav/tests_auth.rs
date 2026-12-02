@@ -110,6 +110,83 @@ fn clearing_removes_the_credentials() {
     c.clear("p").unwrap();
 }
 
+// ---- 以前のキーチェーンからの引っ越しと、設定への全部の受け渡し ----
+
+const OLD: &str = r#"{"base":"https://a.example/","user":"taro","password":"pw"}"#;
+
+/// 新しい保管先（引っ越しの印を持つ）と、以前のキーチェーン（メモリ）
+fn with_legacy() -> (Arc<MemoryStore>, Creds) {
+    let old = Arc::new(MemoryStore::default());
+    old.map.lock().unwrap().insert("p1".into(), OLD.into());
+    old.map.lock().unwrap().insert("p2".into(), OLD.replace("taro", "jiro"));
+    let c = Creds::new(Arc::new(super::filestore::FileStore::memory())).with_legacy(old.clone());
+    (old, c)
+}
+
+#[test]
+fn migrating_moves_the_old_keychain_entries_and_removes_them_once() {
+    let (old, c) = with_legacy();
+    let ids = vec!["p1".to_string(), "p2".to_string(), "none".to_string()];
+    let r = c.migrate(&ids).unwrap();
+    assert_eq!((r.moved, r.failed), (2, None));
+    assert!(old.map.lock().unwrap().is_empty(), "以前のものは消す");
+    assert_eq!(c.info("p1").unwrap().unwrap().user, "taro");
+    assert_eq!(c.info("p2").unwrap().unwrap().user, "jiro");
+    // 済んだ印があるので、次からは以前のキーチェーンを探さない
+    old.map.lock().unwrap().insert("p3".into(), OLD.into());
+    assert_eq!(c.migrate(&ids).unwrap(), Default::default());
+    assert_eq!(c.info("p3").unwrap(), None);
+}
+
+#[test]
+fn using_a_place_before_the_migration_still_finds_its_old_credentials() {
+    // 起動直後、引っ越しより先に開いた置き場所でも、認証なしでつながない
+    let (old, c) = with_legacy();
+    let url = reqwest::Url::parse("https://a.example/").unwrap();
+    assert_eq!(c.for_base("p1", &url).unwrap(), Some(("taro".into(), "pw".into())));
+    assert!(old.map.lock().unwrap().get("p1").is_none(), "使ったときに、新しい保管先へ移して消す");
+    assert!(old.map.lock().unwrap().get("p2").is_some());
+    // これでも、あとの引っ越しで残りを移せる
+    let r = c.migrate(&["p1".to_string(), "p2".to_string()]).unwrap();
+    assert_eq!((r.moved, r.failed), (1, None));
+}
+
+#[test]
+fn a_broken_old_keychain_is_reported_and_retried_next_time() {
+    let broken = Arc::new(MemoryStore { fail: true, ..Default::default() });
+    let file = Arc::new(super::filestore::FileStore::memory());
+    let c = Creds::new(file.clone()).with_legacy(broken);
+    let r = c.migrate(&["p1".to_string()]).unwrap();
+    assert_eq!(r.moved, 0);
+    assert!(r.failed.is_some());
+    // 済んだ印は付けない（次の起動でもう一度試す）
+    assert!(!file.migrated().unwrap());
+    // 以前のキーチェーンが壊れていても、使うのは止めない（認証なしの置き場所として扱う）
+    assert_eq!(c.info("p1").unwrap(), None);
+}
+
+#[test]
+fn clearing_before_the_migration_also_removes_the_old_entry() {
+    let (old, c) = with_legacy();
+    c.clear("p1").unwrap();
+    assert!(old.map.lock().unwrap().get("p1").is_none());
+    assert_eq!(c.migrate(&["p1".to_string(), "p2".to_string()]).unwrap().moved, 1);
+    assert_eq!(c.info("p1").unwrap(), None);
+}
+
+#[test]
+fn all_returns_every_stored_secret_for_the_given_places_only() {
+    let (_m, s) = store();
+    let c = Creds::new(s);
+    c.set("p1", "https://a.example/", "taro", Some("pw")).unwrap();
+    c.set_with_key("p2", "sftp://h/", "jiro", Some("phrase"), Some("KEY\n")).unwrap();
+    c.set("p3", "https://c.example/", "x", Some("y")).unwrap();
+    let all = c.all(&["p2".to_string(), "p1".to_string(), "none".to_string()]).unwrap();
+    assert_eq!(all.len(), 2);
+    assert_eq!((all[0].place.as_str(), all[0].user.as_str(), all[0].password.as_str(), all[0].key.as_deref()), ("p2", "jiro", "phrase", Some("KEY\n")));
+    assert_eq!((all[1].place.as_str(), all[1].password.as_str(), all[1].key.as_deref()), ("p1", "pw", None));
+}
+
 #[test]
 fn without_a_keychain_it_fails_clearly_and_keeps_nothing_elsewhere() {
     let broken = Arc::new(MemoryStore { fail: true, ..Default::default() });
@@ -121,7 +198,7 @@ fn without_a_keychain_it_fails_clearly_and_keeps_nothing_elsewhere() {
         c.for_base("p", &reqwest::Url::parse("https://a.example/").unwrap()).unwrap_err(),
     ] {
         assert_eq!(e.code, "keychain");
-        assert!(e.message.starts_with("キーチェーンが使えません"), "{}", e.message);
+        assert!(e.message.starts_with("認証情報の保管先が使えません"), "{}", e.message);
     }
     // 書けなかったものを、覚えの中だけに持たない（あとで、保管したように見えない）
     assert!(c.info("p").is_err());
@@ -414,7 +491,7 @@ fn os_keychain_round_trip_or_a_clear_error() {
         Err(e) => {
             eprintln!("キーチェーンが使えない環境: {e}");
             assert_eq!(e.code, "keychain");
-            assert!(e.message.starts_with("キーチェーンが使えません"));
+            assert!(e.message.starts_with("認証情報の保管先が使えません"));
         }
     }
 }

@@ -7,7 +7,7 @@
 
   // ネットワークの置き場所（WebDAV・SFTP・FTP・SMB）を足す・直す・外すダイアログ。名前・URL と、認証（SFTP 以外は任意。ユーザー名・パスワード）。
   // SFTP（sftp://）は、パスワードのかわりに秘密鍵（文章を貼る。パスフレーズは任意）も使える。
-  // パスワード・秘密鍵は OS のキーチェーンへ保管され、ここへは戻ってこない（保存済みかどうかだけを知る）。
+  // パスワード・秘密鍵は、fixplor 独自の保管先（設定フォルダのファイル。暗号化しない）へ保管され、ここへは戻ってこない（保存済みかどうかだけを知る）。中身は、設定の「ネットワークの場所」で確かめられる。
   // onsave は、保存できなければ理由の文を返す（できたら null）。onremove があるのは、直すときだけ。
   let {
     place,
@@ -23,7 +23,7 @@
     place?: DavPlace;
     /** 保管している資格情報（ユーザー名）。無ければ null（認証なし） */
     saved?: { user: string; has_key?: boolean } | null;
-    /** 保管の様子を読めなかったときの理由（キーチェーンが使えない など） */
+    /** 保管の様子を読めなかったときの理由(保管先が使えない など) */
     savedError?: string;
     /** 開いたとき、パスワードの入れ直しから始める（認証が通らなかったとき） */
     focusPassword?: boolean;
@@ -100,11 +100,11 @@
     {#if user.trim() !== ''}
       {#if keeps}
         <div class="place-saved">
-          <span>パスワード: 保存済み（OS のキーチェーン）</span>
+          <span>パスワード: 保存済み</span>
           <Button class="place-change" onclick={() => (changing = true)}>パスワードを変更</Button>
         </div>
       {:else}
-        <label class="field-label" for="place-password">{useKey ? '秘密鍵のパスフレーズ（無ければ空。OS のキーチェーンに保管します）' : 'パスワード（OS のキーチェーンに保管します）'}</label>
+        <label class="field-label" for="place-password">{useKey ? '秘密鍵のパスフレーズ（無ければ空。このデバイスに保存します）' : 'パスワード（このデバイスに保存します）'}</label>
         <!-- svelte-ignore a11y_autofocus -->
         <TextInput id="place-password" type="password" bind:value={password} autocomplete="new-password" autofocus={focusPassword} />
       {/if}
@@ -114,7 +114,7 @@
     {#if sftp && user.trim() !== ''}
       {#if keepsKey}
         <div class="place-saved">
-          <span>秘密鍵: 保存済み（OS のキーチェーン）</span>
+          <span>秘密鍵: 保存済み</span>
           <Button class="place-key-clear" onclick={() => (keyClear = true)}>鍵を外す</Button>
         </div>
       {:else}

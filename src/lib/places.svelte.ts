@@ -90,6 +90,18 @@ class Places {
   remove(id: string): void {
     this.save(this.list.filter((p) => p.id !== id));
   }
+
+  /** 並べ替える：id の置き場所を、動かしたあとの toIndex 番目にする（左の欄もこの順） */
+  move(id: string, toIndex: number): void {
+    const from = this.list.findIndex((p) => p.id === id);
+    if (from < 0) return;
+    const to = Math.max(0, Math.min(this.list.length - 1, toIndex));
+    if (to === from) return;
+    const next = [...this.list];
+    const [item] = next.splice(from, 1);
+    next.splice(to, 0, item);
+    this.save(next);
+  }
 }
 
 export const places = new Places();

@@ -227,7 +227,10 @@ pub fn run() {
             use tauri::Manager;
             // 証明書の固定の保存先: アプリの設定フォルダ（デスクトップは OS の設定の場所、Android はアプリ専用の領域）
             let pins = app.path().app_config_dir().ok().map(|d| d.join("dav-pins.json"));
-            let (conns, jobs, puts) = webdav::commands::state(std::sync::Arc::new(webdav::secret::OsStore), webdav::pin::Pins::load(pins));
+            // 資格情報の保管先: 同じ設定フォルダの dav-creds.json（暗号化しない）。以前の OS のキーチェーンに残っているものは、読むときと起動時に移す
+            let cred_file = app.path().app_config_dir().ok().map(|d| d.join("dav-creds.json"));
+            let creds = webdav::secret::Creds::new(std::sync::Arc::new(webdav::filestore::FileStore::load(cred_file))).with_legacy(std::sync::Arc::new(webdav::secret::OsStore));
+            let (conns, jobs, puts) = webdav::commands::state(creds, webdav::pin::Pins::load(pins));
             app.manage(conns);
             app.manage(jobs);
             app.manage(puts);
@@ -316,6 +319,8 @@ pub fn run() {
             webdav::commands::dav_cancel,
             webdav::commands::dav_cred_info,
             webdav::commands::dav_cred_set,
+            webdav::commands::dav_cred_all,
+            webdav::commands::dav_cred_migrate,
             webdav::commands::dav_cred_clear,
             webdav::commands::dav_cert_probe,
             webdav::commands::dav_pin_info,

@@ -2,7 +2,7 @@
 //! 置き場所は、呼ぶたびに `base`（接続先の URL）で受ける（接続の状態は持たない）。
 
 use super::pin::{pinned_client, probe, Fingerprint, PinInfo, Pins, Probe};
-use super::secret::{CredInfo, Creds, SecretStore};
+use super::secret::{CredInfo, CredSecret, Creds, Migrated, SecretStore};
 use super::{build_client, Dav, DavEntry, Progress};
 use crate::fs::{FsError, FsResult};
 use bytes::Bytes;
@@ -75,7 +75,11 @@ impl Conns {
     }
 
     pub fn with_pins(store: Arc<dyn SecretStore>, pins: Pins) -> Self {
-        Self { http: build_client(), creds: Arc::new(Creds::new(store)), pins: Arc::new(pins), pinned: Arc::default(), sftp: Arc::default(), ftp: Arc::default() }
+        Self::with_creds(Creds::new(store), pins)
+    }
+
+    pub fn with_creds(creds: Creds, pins: Pins) -> Self {
+        Self { http: build_client(), creds: Arc::new(creds), pins: Arc::new(pins), pinned: Arc::default(), sftp: Arc::default(), ftp: Arc::default() }
     }
 
     /// 置き場所の入れ物。固定があれば、その証明書だけを受け入れるもの。無ければ共通のもの
@@ -104,8 +108,8 @@ impl Conns {
     }
 }
 
-pub fn state(store: Arc<dyn SecretStore>, pins: Pins) -> (Conns, Jobs, Puts) {
-    (Conns::with_pins(store, pins), Jobs::default(), Puts::default())
+pub fn state(creds: Creds, pins: Pins) -> (Conns, Jobs, Puts) {
+    (Conns::with_creds(creds, pins), Jobs::default(), Puts::default())
 }
 
 /// 書き込み中の送信（チャンクごとに受けて、サーバーへ流す）。キーは job の名前
@@ -335,11 +339,25 @@ pub async fn dav_cred_info(conns: State<'_, Conns>, place: String) -> FsResult<O
     tokio::task::spawn_blocking(move || creds.info(&place)).await.map_err(|e| FsError::new("io", e.to_string()))?
 }
 
-/// 資格情報を保管する（OS のキーチェーンだけ）。`password` が無ければ、保管済みのパスワードを使い続ける
+/// 資格情報を保管する（fixplor 独自の保管先。暗号化しない）。`password` が無ければ、保管済みのパスワードを使い続ける
 #[tauri::command]
 pub async fn dav_cred_set(conns: State<'_, Conns>, place: String, base: String, user: String, password: Option<String>, key: Option<String>) -> FsResult<()> {
     let creds = conns.creds.clone();
     tokio::task::spawn_blocking(move || creds.set_with_key(&place, &base, &user, password.as_deref(), key.as_deref())).await.map_err(|e| FsError::new("io", e.to_string()))?
+}
+
+/// これらの置き場所の保管している資格情報を、パスワード・秘密鍵も含めて全部返す（設定の「ネットワークの場所」が、一括の「表示」のために使う）
+#[tauri::command]
+pub async fn dav_cred_all(conns: State<'_, Conns>, places: Vec<String>) -> FsResult<Vec<CredSecret>> {
+    let creds = conns.creds.clone();
+    tokio::task::spawn_blocking(move || creds.all(&places)).await.map_err(|e| FsError::new("io", e.to_string()))?
+}
+
+/// 以前のキーチェーンに残っている資格情報を、新しい保管先へ移す（起動時に、置き場所の id を渡して呼ぶ。済んでいれば何もしない）
+#[tauri::command]
+pub async fn dav_cred_migrate(conns: State<'_, Conns>, places: Vec<String>) -> FsResult<Migrated> {
+    let creds = conns.creds.clone();
+    tokio::task::spawn_blocking(move || creds.migrate(&places)).await.map_err(|e| FsError::new("io", e.to_string()))?
 }
 
 /// 保管している資格情報を消す

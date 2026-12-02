@@ -7,7 +7,7 @@ import { flushSync, mount, unmount } from 'svelte';
 const fake = vi.hoisted(() => {
   const dav = new Map<string, { kind: 'file' | 'dir'; etag: string }>();
   const calls: [string, unknown, Record<string, string> | undefined][] = [];
-  const state = { offline: false, auth: false, credFail: false, cert: null as { fingerprint: string; not_after: string | null } | null, probeFail: false, smbFail: false };
+  const state = { offline: false, auth: false, credFail: false, cert: null as { fingerprint: string; not_after: string | null } | null, probeFail: false, smbFail: false, migrated: 0, migrateFail: null as string | null };
   const pins = new Map<string, { base: string; fingerprint: string }>();
   const creds = new Map<string, { user: string; base: string }>();
   const rawOf = (path: string) => ({
@@ -29,6 +29,8 @@ const fake = vi.hoisted(() => {
         creds.set(args!.place, { user: args!.user, base: args!.base });
         return null;
       case 'dav_cred_clear': creds.delete(args!.place); return null;
+      case 'dav_cred_migrate': return { moved: state.migrated, failed: state.migrateFail };
+      case 'dav_cred_all': return [];
       case 'dav_pin_info': return pins.get(args!.place) ?? null;
       case 'dav_pin_set': pins.set(args!.place, { base: args!.base, fingerprint: args!.fingerprint }); return null;
       case 'dav_pin_clear': pins.delete(args!.place); return null;
@@ -90,6 +92,8 @@ beforeEach(() => {
   fake.state.cert = null;
   fake.state.probeFail = false;
   fake.state.smbFail = false;
+  fake.state.migrated = 0;
+  fake.state.migrateFail = null;
   fake.dav.clear();
   for (const [p, k] of [['docs', 'dir'], ['docs/in.txt', 'file'], ['a.txt', 'file']] as const) fake.dav.set(p, { kind: k, etag: `e-${p}` });
   target = document.createElement('div');
@@ -291,7 +295,30 @@ describe('ネットワークの場所（SMB：OS がつないだ共有を、こ�
   });
 });
 
-describe('認証（Basic・OS のキーチェーン）', () => {
+describe('以前のキーチェーンからの引っ越し', () => {
+  it('起動したとき、覆えている置き場所の id を渡して、Rust に引っ越しを頑み、置き場所が無ければ呼ばない', async () => {
+    app = mount(App, { target });
+    await settle();
+    expect(called('dav_cred_migrate')).toEqual([]);
+    void unmount(app);
+    const a = places.add('自宅', 'https://nas.example/dav');
+    if (!a.ok) throw new Error('追加できません');
+    app = mount(App, { target });
+    await settle();
+    expect(called('dav_cred_migrate')).toEqual([{ places: [a.place.id] }]);
+    expect(document.body.textContent).not.toContain('移せませんでした');
+  });
+
+  it('移せなかったときは、理由をトーストで知らせる（次の起動でもう一度試す）', async () => {
+    fake.state.migrateFail = 'キーチェーンがロックされています';
+    places.add('自宅', 'https://nas.example/dav');
+    app = mount(App, { target });
+    await settle();
+    expect(document.body.textContent).toContain('キーチェーンがロックされています');
+  });
+});
+
+describe('認証（Basic・認証情報は fixplor 独自の保管先）', () => {
   const credSets = (): Record<string, unknown>[] => called('dav_cred_set') as Record<string, unknown>[];
 
   it('ユーザー名とパスワードを付けて追加すると、パスワードは Rust（キーチェーン）へだけ渡る。デバイスに保存するのは、名前と URL だけ', async () => {

@@ -145,6 +145,8 @@
   }
 
   const creds = createCreds();
+  /** 認証情報を変えた回数（設定の「ネットワークの場所」が、読み直す合図） */
+  let credsRev = $state(0);
   const pins = createPins();
   const smb = createSmb();
   /** SMB の置き場所を開いて分かった、この端末の中のパス（左の欄で、いま見ている場所を示すため。覚えるだけで、保存はしない） */
@@ -385,6 +387,16 @@
   onMount(() => {
     backNav = startBackNav({ depth: () => host.shell.backDepth(0), back: () => host.back() }, history, window, { depthKey: 'fixplorDepth' });
     void checkAllFiles();
+    // 以前の OS のキーチェーンに残っている認証情報を、fixplor 独自の保管先へ移す（済んでいれば何もしない。置き場所を開くときの読み込みでも、同じことをする）
+    if (saved.list.length > 0) {
+      creds.migrate(saved.list.map((p) => p.id)).then(
+        (r) => {
+          if (r.failed) host.toast(`以前のキーチェーンから、認証情報をすべては移せませんでした（次の起動でもう一度試します）: ${r.failed}`, 'error');
+          else if (r.moved > 0) credsRev += 1;
+        },
+        () => {},
+      );
+    }
     // 設定画面（許可のダイアログ）から戻ったとき、許可されたかを確かめ直す
     const onFocus = () => void checkAllFiles();
     window.addEventListener('focus', onFocus);
@@ -713,6 +725,7 @@
       return errorMessage(e);
     }
     dialog = null;
+    credsRev += 1;
     if (editing) {
       const wasCurrent = current?.id === editing.id;
       forget(editing.id);
@@ -726,7 +739,11 @@
   async function removeDialog(): Promise<void> {
     const p = dialog?.place;
     dialog = null;
-    if (!p) return;
+    if (p) await removePlace(p);
+  }
+
+  /** 置き場所を一覧から外す（確認する。保管した認証情報・証明書の固定も消す）。ダイアログと、設定の「ネットワークの場所」から使う */
+  async function removePlace(p: DavPlace): Promise<void> {
     const ok = await host.confirm({
       title: `「${p.name}」を一覧から外しますか`,
       body: 'このデバイスに保存した設定（と、保管した認証情報）を消すだけです。サーバーのファイルは消えません',
@@ -740,6 +757,7 @@
     // 保管した資格情報も消す（キーチェーンが使えなくても、外すこと自体は止めない）
     await creds.clear(p.id).catch(() => {});
     await pins.clear(p.id).catch(() => {});
+    credsRev += 1;
   }
 
   /** 左の一覧の項目に出す、つながらなかった印（開いた置き場所の、いちばん上の一覧が読めなかったとき） */
@@ -1059,7 +1077,7 @@
         <!-- 設定のタブがあるあいだは、他のタブを見ていても作ったままにする（戻ったとき、ホットキーの画面・開いた節・検索の文字が続きから見える） -->
         {#if hasSettingsTab}
           <div class="settings-host" style:display={activeSettings ? 'flex' : 'none'}>
-            <SettingsView {updater} active={activeSettings} addBack={(run) => host.addBack(run)} />
+            <SettingsView {updater} active={activeSettings} addBack={(run) => host.addBack(run)} network={{ creds, rev: credsRev, onadd: () => void openDialog(), onedit: (p) => void openDialog(p), onremove: (p) => void removePlace(p) }} />
           </div>
         {/if}
         {#if !activeSettings}
