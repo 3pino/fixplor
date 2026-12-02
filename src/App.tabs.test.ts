@@ -46,6 +46,7 @@ vi.mock('@tauri-apps/api/event', () => ({ listen: async () => () => {} }));
 import App from './App.svelte';
 import { places } from './lib/places.svelte';
 import { bookmarks } from './lib/bookmarks.svelte';
+import { visits } from './lib/visits.svelte';
 import { settings } from './lib/settings.svelte';
 
 const settle = async (): Promise<void> => {
@@ -67,6 +68,7 @@ beforeEach(() => {
   localStorage.clear();
   hotkeys.reload();
   bookmarks.reload();
+  visits.reload();
   fake.calls.length = 0;
   made.buffers.length = 0;
   fake.tree.clear();
@@ -836,6 +838,81 @@ describe('左の欄: ブックマークとドライブ・戻る／進む', () =>
     expect(document.querySelector('[role="dialog"]')).not.toBeNull();
     await key('Escape', {});
     expect(document.querySelector('[role="dialog"]')).toBeNull();
+  });
+
+  it('ブックマークから検索には、ドライブ（ネットワークの場所を含む）も出る。同じフォルダのブックマークがあるドライブは、重ならない', async () => {
+    places.add('自宅', 'https://nas.example/dav/');
+    hotkeys.set('bookmark.search', ['Ctrl+P']);
+    await start();
+    await key('p');
+    const options = (): string[] => [...document.querySelectorAll('[role="dialog"] [role="option"] .bookmark-search-name')].map((o) => o.textContent ?? '');
+    expect(options()).toEqual(['me', '自宅']);
+    const input = document.querySelector<HTMLInputElement>('[role="dialog"] input')!;
+    input.value = '自宅';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    await settle();
+    expect(options()).toEqual(['自宅']);
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    await settle();
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(target.querySelector('.file-explorer-crumb')!.textContent).toContain('自宅');
+  });
+
+  it('フォルダへジャンプ（Ctrl+J）: 1 秒見たフォルダを履歴に記録し、よく使う順に出す。いま見ているフォルダは出さない。ブックマークも候補。Enter で開く', async () => {
+    await start();
+    const dwell = (): Promise<void> => new Promise((r) => setTimeout(r, 1100));
+    await goTo('/home/me/docs');
+    await dwell();
+    await goTo('/home/me/pics');
+    await new Promise((r) => setTimeout(r, 100)); // 1 秒未満で出ていく。記録しない
+    await goTo('/home/me/docs');
+    await dwell();
+    await goTo('/home/me');
+    await dwell();
+    expect(visits.ranked().map((v) => v.dir.split('/').at(-1))).toEqual(['docs', 'me']);
+    expect(visits.list.find((v) => v.dir.endsWith('docs'))!.count).toBe(2);
+    // 開く
+    await key('j');
+    const dialog = document.querySelector('[role="dialog"]')!;
+    expect(dialog.getAttribute('aria-label')).toBe('フォルダへジャンプ');
+    const options = (): string[] => [...document.querySelectorAll('[role="dialog"] [role="option"] .bookmark-search-name')].map((o) => o.textContent ?? '');
+    // いま見ている me は出さない
+    expect(options()).toEqual(['docs']);
+    const input = document.querySelector<HTMLInputElement>('[role="dialog"] input')!;
+    input.value = 'doc';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    await settle();
+    expect(options()).toEqual(['docs']);
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    await settle();
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect([...target.querySelectorAll('.file-explorer-crumb')].map((c) => c.textContent?.trim()).join('/')).toBe('コンピューター/home/me/docs');
+    // 開いた直後は docs を見ている。候補は me（履歴）と、まだ訪れていないブックマークは、重ならずに 1 回だけ
+    await key('j');
+    expect(options()).toEqual(['me']);
+    await key('Escape', {});
+  }, 20000);
+
+  it('フォルダへジャンプ: 履歴が無いときはブックマークを候補にする。履歴の名前に当たるものを、パスだけに当たるものより先に出す', async () => {
+    visits.record('local', '/home/me/docs', Date.now() - 1000);
+    visits.record('local', '/home/me/docs', Date.now() - 1000);
+    visits.record('local', '/home/me/docs/in', Date.now() - 1000);
+    await start();
+    await goTo('/home/me/pics');
+    await key('j');
+    const options = (): string[] => [...document.querySelectorAll('[role="dialog"] [role="option"] .bookmark-search-name')].map((o) => o.textContent ?? '');
+    expect(options()).toEqual(['docs', 'in', 'me']);
+    const input = document.querySelector<HTMLInputElement>('[role="dialog"] input')!;
+    input.value = 'docs';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    await settle();
+    // docs は名前に、in はパス（/home/me/docs/in）だけに当たる
+    expect(options()).toEqual(['docs', 'in']);
+    input.value = 'in';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    await settle();
+    expect(options()[0]).toBe('in');
+    await key('Escape', {});
   });
 
   it('ブックマークは並べ替えられる: ドラッグ・設定のホットキー（既定なし）・メニューの「上へ」「下へ」。並びは保存される（ほかのブックマークのパターンは変えない）', async () => {

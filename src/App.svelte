@@ -18,6 +18,7 @@
   import PlaceDialog from './components/PlaceDialog.svelte';
   import PlacesNav, { type NavEntry } from './components/PlacesNav.svelte';
   import { bookmarks } from './lib/bookmarks.svelte';
+  import { visits } from './lib/visits.svelte';
   import BookmarkSearch from './components/BookmarkSearch.svelte';
   import CertDialog from './components/CertDialog.svelte';
   import SettingsView from './components/SettingsView.svelte';
@@ -156,6 +157,8 @@
   const hasSettingsTab = $derived(tabs.some((t) => t.settings === true));
   /** 「ブックマークから検索」を開いているか */
   let bookmarkSearchOpen = $state(false);
+  /** 「フォルダへジャンプ」を開いているか */
+  let jumpOpen = $state(false);
   const viewStore = { read: () => settings.dirs, write: (map: unknown) => (settings.dirs = map) };
 
   function makeBundle(id: string, parts: { api: ExplorerApi; urls: EntryUrls; rules: Rules; open: (path: string) => Promise<void>; sources: Sources; isMissing: (e: unknown) => boolean }, extra: Pick<Parameters<typeof createExplorer>[0], 'caps' | 'labels'>): Explorer {
@@ -360,6 +363,16 @@
     write(TABS_KEY, serializeTabs({ tabs: list, active: Math.max(0, tabs.findIndex((t) => t.id === activeId)) }));
   });
 
+  // 見ているフォルダを、「フォルダへジャンプ」の履歴に記録する。通り過ぎるだけ（↑↓ で入ってすぐ戻る・パスを打つ途中）は数えず、VISIT_DWELL_MS 見続けたときだけ
+  const VISIT_DWELL_MS = 1000;
+  $effect(() => {
+    if (!tabsReady || activeSettings || !current || !explorer) return;
+    const place = current.id;
+    const dir = explorer.nav.dir;
+    const timer = setTimeout(() => visits.record(place, dir), VISIT_DWELL_MS);
+    return () => clearTimeout(timer);
+  });
+
   /** Android: 全ファイルへのアクセスの許可が無い（許可されるまで、一覧の上に案内を出し続ける） */
   let needAllFiles = $state(false);
 
@@ -537,6 +550,37 @@
       })),
   );
 
+  /**
+   * 「フォルダへジャンプ」の候補（開くたびに作る）: 訪れたフォルダをよく使う順に、続けて、まだ訪れていないブックマーク・ドライブ。
+   * いま見ているフォルダは出さない。外した置き場所・抜いた SD カードのフォルダも出さない
+   */
+  function jumpEntries(): NavEntry[] {
+    const here = hereOf();
+    const seen = new Set<string>(here ? [`${here.place}\n${here.dir}`] : []);
+    const out: NavEntry[] = [];
+    for (const v of visits.ranked()) {
+      const id = `${v.place}\n${v.dir}`;
+      if (seen.has(id) || !placeExists(v.place)) continue;
+      seen.add(id);
+      out.push({
+        key: `visit:${id}`,
+        label: bookmarkName(v.place, v.dir),
+        title: v.place === LOCAL ? (localFs?.osPath(v.dir) || '/') : `${placeName(v.place)}: ${v.dir || '/'}`,
+        current: false,
+        open: () => openAt(v.place, v.dir),
+        openTab: () => openAt(v.place, v.dir, 'tab'),
+        openTabStay: () => openAt(v.place, v.dir, 'tabStay'),
+        openWindow: () => openAt(v.place, v.dir, 'window'),
+      });
+    }
+    const bookmarked = new Map(bookmarks.list.map((b) => [b.id, `${b.place}\n${b.dir}`]));
+    for (const e of bookmarkEntries) if (!seen.has(bookmarked.get(e.key) ?? e.key)) out.push(e);
+    // ドライブの項目が指す場所（置き場所 + 改行 + フォルダ）。訪れた履歴と同じ形
+    const driveId = (key: string): string => (key.startsWith('drive:') ? `${LOCAL}\n${key.slice('drive:'.length)}` : key.startsWith('sd:') ? `${SD}${key.slice('sd:'.length)}\n` : key.startsWith('net:') ? `${key.slice('net:'.length)}\n` : key);
+    for (const e of searchDrives) if (!seen.has(driveId(e.key))) out.push(e);
+    return out;
+  }
+
   /** ブックマークを並べ替える（key は、ブックマークの id。toIndex は、左の欄に出ているブックマークの中での、動かしたあとの番号） */
   function moveBookmark(key: string, toIndex: number): void {
     const target = bookmarkEntries[toIndex];
@@ -600,6 +644,15 @@
           },
     ),
   ]);
+
+  /** ドライブ（この端末のドライブ・SD カード・ネットワークの場所）の、検索の候補としての写し。同じフォルダのブックマークがあれば、そちらだけ出す。この端末のドライブには、パスを添える */
+  const searchDrives = $derived<NavEntry[]>(
+    driveEntries
+      .filter((e) => !(e.key.startsWith('drive:') && bookmarks.find(LOCAL, e.key.slice('drive:'.length))))
+      .map((e) => (e.key.startsWith('drive:') && e.title === undefined ? { ...e, title: localFs?.osPath(e.key.slice('drive:'.length)) || undefined } : e)),
+  );
+  /** 「ブックマークから検索」の候補: ブックマークと、ドライブ */
+  const bookmarkSearchEntries = $derived<NavEntry[]>([...bookmarkEntries, ...searchDrives]);
 
   /** 初めて開いたときだけ、この端末のよく使うフォルダ（ホーム・ダウンロードなど）をブックマークに入れる */
   function seedBookmarks(): void {
@@ -738,6 +791,7 @@
     if (!ok) return;
     saved.remove(p.id);
     bookmarks.removePlace(p.id);
+    visits.removePlace(p.id);
     forget(p.id);
     // 保管した資格情報も消す（キーチェーンが使えなくても、外すこと自体は止めない）
     await creds.clear(p.id).catch(() => {});
@@ -831,6 +885,9 @@
       }
       case 'bookmark.search':
         bookmarkSearchOpen = true;
+        return true;
+      case 'jump.search':
+        jumpOpen = true;
         return true;
       case 'bookmark.moveUp':
       case 'bookmark.moveDown': {
@@ -1289,7 +1346,10 @@
   }
 </style>
 {#if bookmarkSearchOpen}
-  <BookmarkSearch entries={bookmarkEntries} canWindow={windowControls} onclose={() => (bookmarkSearchOpen = false)} />
+  <BookmarkSearch entries={bookmarkSearchEntries} canWindow={windowControls} onclose={() => (bookmarkSearchOpen = false)} />
+{/if}
+{#if jumpOpen}
+  <BookmarkSearch entries={jumpEntries()} canWindow={windowControls} title="フォルダへジャンプ" none="まだ、ジャンプできるフォルダがありません（フォルダを開くと、ここに溜まります）" nameFirst onclose={() => (jumpOpen = false)} />
 {/if}
 {#if certDialog}
   <CertDialog place={certDialog.place} previous={certDialog.previous} probe={(base) => pins.probe(base)} ontrust={(fp) => trustCert(certDialog!.place, fp)} onclose={() => (certDialog = null)} />

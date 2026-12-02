@@ -37,6 +37,7 @@ export type AppCommandId =
   | 'tab.moveLeft'
   | 'tab.moveRight'
   | 'bookmark.search'
+  | 'jump.search'
   | 'bookmark.moveUp'
   | 'bookmark.moveDown'
   | 'bookmark.goto1'
@@ -89,6 +90,7 @@ export const COMMANDS: readonly Command[] = [
   { id: 'file.openNewTab', name: 'フォルダを新しいタブで開く', group: '移動', defaults: [] },
   { id: 'file.openNewWindow', name: 'フォルダを新しいウィンドウで開く', group: '移動', defaults: ['Ctrl+Shift+Enter'], desktopOnly: true },
   { id: 'search', name: '検索', group: '移動', defaults: EXPLORER_HOTKEYS.search },
+  { id: 'jump.search', name: 'フォルダへジャンプ（よく使うフォルダ・ブックマーク・ドライブから検索）', group: '移動', defaults: ['Ctrl+J'] },
 
   { id: 'bookmark.search', name: 'ブックマークから検索', group: 'ブックマーク', defaults: [] },
   ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map(gotoBookmark),

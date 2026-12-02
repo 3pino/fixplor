@@ -6,18 +6,31 @@
   import { formatHotkey, matchesHotkey } from '@3pino/app-kit-web/core/hotkeys';
   import { hotkeys } from '../lib/hotkeys.svelte';
 
-  // ブックマークから検索: 名前や場所を打って絞り込む。↑↓で選ぶ。Esc で閉じる。
+  // ブックマークから検索（ブックマークとドライブ）と、フォルダへジャンプ（よく使う順の履歴を含む）の共通の画面: 名前や場所を打って絞り込む。↑↓で選ぶ。Esc で閉じる。
+  // 候補の並びは、渡された順（ジャンプは、よく使う順）。
   // 開き方は、設定のホットキー（開く・新しいタブで開く・新しいタブで開いて移る・新しいウィンドウで開く）のとおり。下に、そのキーを小さく出す。
   let {
     entries,
     canWindow,
     onclose,
+    title = 'ブックマークから検索',
+    none = 'ブックマークがありません',
+    nameFirst = false,
   }: {
     entries: readonly NavEntry[];
     /** 新しいウィンドウで開けるか（デスクトップだけ） */
     canWindow: boolean;
     onclose: () => void;
+    /** 画面の名前（見出し・読み上げ） */
+    title?: string;
+    /** 候補が 1 つも無いときの案内 */
+    none?: string;
+    /** 名前（フォルダの名前）に全部の語が当たるものを、パスだけに当たるものより先にする（どちらも、渡された順のまま） */
+    nameFirst?: boolean;
   } = $props();
+
+  /** 一度に出す候補の数の上限（履歴が多いときの表示を軽くする。絞り込めば、この外のものも出る） */
+  const MAX_HITS = 100;
 
   type How = 'here' | 'tab' | 'stay' | 'window';
   /**
@@ -49,10 +62,15 @@
 
   const hits = $derived.by(() => {
     const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
-    return entries.filter((e) => {
+    const found = entries.filter((e) => {
       const text = `${e.label}\n${e.title ?? ''}`.toLowerCase();
       return words.every((w) => text.includes(w));
     });
+    if (nameFirst && words.length > 0) {
+      const named = (e: NavEntry): boolean => words.every((w) => e.label.toLowerCase().includes(w));
+      return [...found.filter(named), ...found.filter((e) => !named(e))].slice(0, MAX_HITS);
+    }
+    return found.slice(0, MAX_HITS);
   });
   // 絞り込みで選びが範囲の外に出ないように
   $effect(() => {
@@ -83,17 +101,17 @@
   }
 </script>
 
-<Modal title="ブックマークから検索" {onclose} width={480}>
-  <TextInput bind:value={query} aria-label="ブックマークを検索" autocomplete="off" spellcheck={false} onkeydown={onKey} />
+<Modal {title} {onclose} width={480}>
+  <TextInput bind:value={query} aria-label={title} autocomplete="off" spellcheck={false} onkeydown={onKey} />
   {#if hits.length > 0}
-    <SuggestList bind:this={list} items={hits} bind:index label="ブックマーク" key={(e) => e.key} class="bookmark-search-list" onpick={(e) => pick(e)} {onclose}>
+    <SuggestList bind:this={list} items={hits} bind:index label={title} key={(e) => e.key} class="bookmark-search-list" onpick={(e) => pick(e)} {onclose}>
       {#snippet item(e)}
         <span class="bookmark-search-name">{e.label}</span>
         {#if e.title}<span class="muted bookmark-search-path">{e.title}</span>{/if}
       {/snippet}
     </SuggestList>
   {:else}
-    <p class="muted bookmark-search-none">{entries.length === 0 ? 'ブックマークがありません' : '見つかりません'}</p>
+    <p class="muted bookmark-search-none">{entries.length === 0 ? none : '見つかりません'}</p>
   {/if}
   {#if hints.length > 0}
     <p class="muted bookmark-search-hints">
