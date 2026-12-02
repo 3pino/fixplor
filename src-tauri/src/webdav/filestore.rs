@@ -193,10 +193,10 @@ mod tests {
     #[test]
     fn 書けなければ_覚えも変えない() {
         let dir = tempfile::tempdir().unwrap();
-        // 保存先の親がファイル（フォルダを作れない）
-        let blocker = dir.path().join("file");
-        std::fs::write(&blocker, "x").unwrap();
-        let s = FileStore::load(Some(blocker.join("dav-creds.json")));
+        // 一時ファイルの名前がフォルダで塗さっていて、書けない
+        let path = dir.path().join("dav-creds.json");
+        std::fs::create_dir(path.with_extension("json.tmp")).unwrap();
+        let s = FileStore::load(Some(path));
         assert!(s.set("a", ENTRY).is_err());
         assert_eq!(s.get("a").unwrap(), None);
     }
