@@ -18,7 +18,6 @@ export const minimizeWindow = async (): Promise<void> => (await current()).minim
 export const toggleMaximizeWindow = async (): Promise<void> => (await current()).toggleMaximize();
 export const isWindowMaximized = async (): Promise<boolean> => (await current()).isMaximized();
 
-/** ウィンドウの大きさ（最大化）が変わるたびに呼ぶ。止める関数を返す */
 export async function onWindowResized(run: () => void): Promise<() => void> {
   return (await current()).onResized(run);
 }
@@ -35,14 +34,12 @@ export async function quitWindow(): Promise<void> {
   await (await current()).close();
 }
 
-/** すべてのウィンドウを閉じて、アプリを終える（完全終了） */
 export async function exitApp(): Promise<void> {
   await invoke('exit_app');
 }
 
 let windowSeq = 0;
 
-/** 別のウィンドウを開き、その置き場所・フォルダのタブ 1 つで始める（x・y は画面の位置） */
 export async function openTabInNewWindow(tab: { place: string; dir: string }, at?: { x: number; y: number }): Promise<void> {
   const { WebviewWindow } = await import('@tauri-apps/api/webviewWindow');
   const query = new URLSearchParams({ place: tab.place, dir: tab.dir });
@@ -59,7 +56,6 @@ export async function openTabInNewWindow(tab: { place: string; dir: string }, at
   });
 }
 
-/** このウィンドウを開いたときの指定（別のウィンドウで開いたタブ）。無ければ null */
 export function detachedStart(search: string): { place: string; dir: string } | null {
   const q = new URLSearchParams(search);
   const place = q.get('place');

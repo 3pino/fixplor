@@ -20,7 +20,6 @@
     /** 前に信頼した指紋（16 進 64 桁）。無ければ null */
     previous?: string | null;
     probe: (base: string) => Promise<Probe>;
-    /** 信頼する。できなければ理由の文を返す（できたら null） */
     ontrust: (fingerprint: string) => Promise<string | null>;
     onclose: () => void;
   } = $props();

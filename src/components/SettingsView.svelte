@@ -56,7 +56,6 @@
 
   const st = $derived(updater.state);
   const busy = $derived(st.kind === 'checking' || st.kind === 'downloading' || st.kind === 'installing');
-  /** 開いているサブページ（無ければ、設定のいちばん上） */
   let sub = $state<'hotkeys' | 'menus' | 'rules' | 'network' | 'dependencies' | null>(null);
   /** 外部のコマンドの「依存」は、デスクトップだけ（Android・ブラウザーでは、出さない） */
   const depOs = isDesktopWindowsOrLinuxTauri() ? desktopOs(osName()) : null;
@@ -69,7 +68,6 @@
   };
 
   onMount(() => void updater.loadVersion());
-  // ホットキーの画面では、「戻る」の操作は、設定のいちばん上へ戻る
   $effect(() => {
     if (sub === null || !active || !addBack) return;
     // 層を足す処理は、状態を読み書きするので、この効果の依存にしない
@@ -215,7 +213,6 @@
     margin: 0 auto;
     padding: var(--space-4) var(--space-7) 32px;
   }
-  /* 「操作」の行の右の飾りのアイコン */
   .settings-operation-icon {
     display: flex;
     align-items: center;

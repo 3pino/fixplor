@@ -3,12 +3,9 @@
 
 export type FsKind = 'file' | 'dir';
 
-/** 一覧の 1 行（Rust の Entry） */
 export type FsEntry = {
   name: string;
-  /** OS の絶対パス */
   path: string;
-  /** リンクは、辿った先の種類 */
   kind: FsKind;
   /** バイト数。フォルダは null */
   size: number | null;
@@ -38,7 +35,6 @@ export type DavEntry = {
 
 export type FsSize = { size: number; files: number; dirs: number; partial: boolean };
 
-/** 左の一覧に出す場所 */
 export type FsPlace = {
   kind: 'home' | 'desktop' | 'documents' | 'downloads' | 'pictures' | 'music' | 'videos' | 'root' | 'volume';
   path: string;
@@ -61,7 +57,6 @@ export type FsErrorCode =
   | 'unsupported'
   | 'partial'
   | 'io'
-  // ネットワークの置き場所（WebDAV）
   | 'offline'
   | 'tls'
   | 'cert_changed'

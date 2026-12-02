@@ -57,7 +57,6 @@ export function failureText(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
 
-/** 置き場所が、ファイルを開く・表示の URL から元のパスをたどる口 */
 export type OpenSource = {
   open: (path: string) => Promise<void>;
   sources: Sources;
@@ -65,7 +64,6 @@ export type OpenSource = {
   osPath?: (path: string) => string;
 };
 
-/** 項目を、既定のアプリで開く（OS の既定のアプリ・ネットワークの場所は受け取ってから）。開けなければ知らせる */
 export function externalOpener(state: HostState, fs: Pick<OpenSource, 'open'>): (req: { url: string; name: string }) => Promise<void> {
   return async (req) => {
     const path = pathOfOpenHref(req.url);
@@ -89,7 +87,6 @@ export function createHost(state: HostState, fs: OpenSource): ExplorerHost {
     toast: (text, kind, action) => state.toast(text, kind, action),
     confirm: (opts) => state.confirm(opts),
     addBack: (run) => state.addBack(run),
-    // 写真・PDF は、拡大表示（土台の viewer-kit-web）で見る。ほかのファイルは、既定のアプリで開く
     openViewer: (item, gallery) => state.shell.openLightbox(forViewer(item), () => gallery().map(forViewer)),
     viewerKind: basicViewerKind,
     isImage: isImageName,
@@ -100,7 +97,7 @@ export function createHost(state: HostState, fs: OpenSource): ExplorerHost {
       // このアプリは常に Tauri の中（試験では WebView の内部オブジェクトが無いので、判定に任せない）
       isTauri: () => true,
       osName,
-      // OS からのドロップ（Tauri のネイティブのイベント）は、まだ受けない
+      // OS からのドロップ（Tauri のネイティブのイベント）は、この環境では受けない
       isLinuxDesktop: () => false,
     },
     clipboard: {

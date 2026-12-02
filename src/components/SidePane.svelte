@@ -55,7 +55,6 @@
 
   function key(ev: KeyboardEvent): void {
     const step = ev.shiftKey ? 40 : 10;
-    // 左の枠は右へ、右の枠は左へ動かすと、広がる
     const grow = side === 'left' ? 'ArrowRight' : 'ArrowLeft';
     const shrink = side === 'left' ? 'ArrowLeft' : 'ArrowRight';
     if (ev.key === grow) width = clamp(width + step);
@@ -100,7 +99,6 @@
     display: flex;
     flex-direction: column;
   }
-  /* 幅を変えるつまみ（細い線。ドラッグの間は強調する） */
   .side-resizer {
     flex: none;
     width: 5px;

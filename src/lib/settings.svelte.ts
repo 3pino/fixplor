@@ -54,7 +54,6 @@ class Settings {
     write(KEYS.showHidden, on ? '1' : '0');
   }
 
-  /** 詳細の列の幅（px。見出しの境目をつまんで変えた分だけ） */
   get columns(): ColumnWidths {
     return this.#columns;
   }
@@ -63,7 +62,6 @@ class Settings {
     write(KEYS.columns, JSON.stringify(widths));
   }
 
-  /** 右クリックのメニューの並びと、出さない項目 */
   get menus(): MenuLayouts {
     return this.#menus;
   }
@@ -81,7 +79,6 @@ class Settings {
     write(KEYS.rules, JSON.stringify(list));
   }
 
-  /** ビュー（場所の欄など）の出す・出さない（デスクトップ）と、右スワイプで引き出す画面（Android） */
   get views(): ViewSettings {
     return this.#views;
   }

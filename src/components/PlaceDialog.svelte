@@ -50,10 +50,8 @@
 
   // SFTP の接続先か。秘密鍵は、SFTP だけ
   const sftp = $derived(url.trim().startsWith('sftp:'));
-  // 暗号化されない FTP（パスワードが平文で流れる）と、OS がつなぐ SMB
   const plainFtp = $derived(/^ftp:/i.test(url.trim()));
   const smb = $derived(/^smb:/i.test(url.trim()));
-  // 秘密鍵（文章）を新しく入れた・保管済みの鍵を外す
   let keyText = $state('');
   let keyClear = $state(false);
   const keyChanged = $derived(sftp && (keyText.trim() !== '' || keyClear));

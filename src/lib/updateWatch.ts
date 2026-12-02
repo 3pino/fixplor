@@ -25,7 +25,6 @@ function lastCheckedAt(): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
-/** 確認を始める。戻り値の関数で止める */
 export function startUpdateWatch(deps: UpdateWatchDeps): () => void {
   const { updater } = deps;
   if (!updater.supported) return () => {};

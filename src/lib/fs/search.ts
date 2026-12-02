@@ -8,11 +8,8 @@ import { FsError } from './types';
 export type BoundedLimits = {
   /** 読むフォルダの数（1 つ読むごとに、サーバーへ 1 回聞く） */
   maxDirs: number;
-  /** 下りる深さ（検索を始めたフォルダが 0） */
   maxDepth: number;
-  /** 見つける件数 */
   maxHits: number;
-  /** かける時間（ms） */
   maxMs: number;
 };
 
@@ -20,10 +17,6 @@ export const BOUNDED_LIMITS: BoundedLimits = { maxDirs: 80, maxDepth: 8, maxHits
 
 const aborted = (): FsError => new FsError('aborted', '中止しました');
 
-/**
- * `list` で 1 フォルダずつ読んで、名前に text を含む項目を集める（大文字小文字は区別しない）。
- * 検索を始めたフォルダが読めなければ失敗（理由を見せる）。下のフォルダが読めなければ、飛ばして続ける。
- */
 export async function boundedSearch(
   list: (dir: string) => Promise<Entry[]>,
   query: SearchQuery,

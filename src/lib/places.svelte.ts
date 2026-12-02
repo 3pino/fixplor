@@ -40,7 +40,6 @@ function load(): DavPlace[] {
   try {
     const list: unknown = JSON.parse(raw);
     if (!Array.isArray(list)) return [];
-    // 壊れた項目は捨てる
     return list.flatMap((x): DavPlace[] => {
       const p = x as Partial<DavPlace> | null;
       if (!p || typeof p.id !== 'string' || typeof p.name !== 'string' || typeof p.url !== 'string') return [];
@@ -91,7 +90,6 @@ class Places {
     this.save(this.list.filter((p) => p.id !== id));
   }
 
-  /** 並べ替える：id の置き場所を、動かしたあとの toIndex 番目にする（左の欄もこの順） */
   move(id: string, toIndex: number): void {
     const from = this.list.findIndex((p) => p.id === id);
     if (from < 0) return;

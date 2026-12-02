@@ -25,10 +25,8 @@
   // 写しを編集する（「保存」で反映。「キャンセル」・Esc・外を押すと、捨てる）。
 
   const rules = $derived(settings.rules);
-  /** 編集している写し（ダイアログが開いているとき）と、それが新しいルールか */
   let draft = $state<AppearanceRule | null>(null);
   let isNew = $state(false);
-  /** 「デフォルトに戻す」の確認（ポップアップ） */
   let confirmReset = $state(false);
 
   /** 色の決め方（色の設定を切っているときも、選びは一時記憶しておく） */
@@ -58,7 +56,6 @@
     save(defaultRules());
   }
 
-  // ---- 編集（写しを直し、「保存」で反映する） ----
   function startEdit(r: AppearanceRule, fresh = false): void {
     draft = $state.snapshot(r) as AppearanceRule;
     isNew = fresh;
@@ -68,7 +65,6 @@
   function saveDraft(): void {
     const d = draft;
     if (!d) return;
-    // 空の値は、持たない（既定のまま）
     const look: RuleLook = {};
     if (d.look.icon) look.icon = d.look.icon;
     if (d.look.color) look.color = d.look.color;
@@ -85,13 +81,11 @@
     draft = null;
   }
 
-  // ---- 条件 ----
   function setCondition(i: number, patch: Partial<RuleCondition>): void {
     if (!draft) return;
     draft.conditions = draft.conditions.map((c, k) => {
       if (k !== i) return c;
       const next = { ...c, ...patch };
-      // 種類は、「と等しい」だけ。値は、フォルダ・ファイルのどちらか
       if (next.field === 'kind') {
         next.op = 'is';
         if (next.value !== 'dir' && next.value !== 'file') next.value = 'dir';
@@ -107,14 +101,12 @@
   const removeCondition = (i: number): void => {
     if (draft) draft.conditions = draft.conditions.filter((_, k) => k !== i);
   };
-  /** 一覧に出す、ルールの説明（名前が無ければ、条件から） */
   function summary(r: AppearanceRule): string {
     if (r.name.trim() !== '') return r.name;
     if (r.conditions.length === 0) return '（条件なし）';
     return r.conditions.map((c) => `${FIELD_LABEL[c.field]}${c.not ? ' が' : ''}${c.field === 'kind' ? ` ${KIND_LABEL[c.value as 'dir' | 'file'] ?? c.value}` : ` ${c.value}`}`).join(' かつ ');
   }
 
-  // ---- 見た目 ----
   const colorOn = $derived(draft !== null && (draft.look.color !== undefined || draft.look.hue !== undefined));
   function setColorOn(on: boolean): void {
     if (!draft) return;
@@ -273,7 +265,6 @@
     font-size: var(--fs-base);
     font-weight: var(--fw-semibold);
   }
-  /* 条件は、調べるもの・比べ方・値を、横に 1 行で並べる */
   .rule-cond {
     display: flex;
     flex-wrap: nowrap;
@@ -301,7 +292,6 @@
     font-size: var(--fs-sm);
     white-space: nowrap;
   }
-  /* 色・不透明度: チェックボックスと、その設定（選び・バー・入力）を、横に 1 行で並べる */
   .rule-line {
     display: flex;
     align-items: center;

@@ -5,7 +5,6 @@ import { runner, tauriCall, type Call } from './call';
 
 export type CredInfo = { user: string; base: string; /** 秘密鍵を保管している（SFTP） */ has_key?: boolean };
 
-/** 保管している資格情報の全部 */
 export type CredSecret = { place: string; base: string; user: string; password: string; key: string | null };
 
 /** 以前のキーチェーンからの引っ越しの結果。failed があれば、移せなかった理由（次の起動でもう一度試す） */

@@ -31,10 +31,8 @@
     onremove: (place: DavPlace) => void;
   } = $props();
 
-  /** 置き場所の id → 保管している資格情報（無ければ、その id は無い） */
   let secrets = $state.raw<Record<string, CredSecret>>({});
   let error = $state('');
-  /** パスワード・秘密鍵を見える状態にする（一括） */
   let reveal = $state(false);
   let seq = 0;
 

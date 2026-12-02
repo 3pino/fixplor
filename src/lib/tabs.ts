@@ -3,7 +3,6 @@
 /** タブの数の上限（多すぎると、タブの欄に入らない・メモリを食う） */
 export const MAX_TABS = 20;
 
-/** 保存するタブ（いま見ている置き場所と、開いているフォルダ。選び・表示・戻る履歴は保存しない） */
 export type SavedTab = { place: string; dir: string };
 export type SavedTabs = { tabs: SavedTab[]; active: number };
 
@@ -12,7 +11,7 @@ export function serializeTabs(s: SavedTabs): string {
 }
 
 /**
- * 保存した文字から読む。壊れた値・形の違う値は null（呼ぶ側は、1 つのタブで始める）。
+ * 保存した文字から読む。壊れた値・形の違う値は null。
  * exists は、その置き場所がいま在るか（外した置き場所のタブは、捨てる）。上限を超えた分も捨てる。
  */
 export function parseSavedTabs(raw: string | null, exists: (place: string) => boolean): SavedTabs | null {
@@ -39,7 +38,6 @@ export function parseSavedTabs(raw: string | null, exists: (place: string) => bo
   return { tabs: kept, active: activeKept >= 0 ? activeKept : 0 };
 }
 
-/** from の項目を to の位置へ動かした新しい並び（範囲の外・同じ位置は、そのまま） */
 export function moveItem<T>(list: readonly T[], from: number, to: number): T[] {
   const out = [...list];
   if (from === to || from < 0 || from >= out.length || to < 0 || to >= out.length) return out;
@@ -52,23 +50,19 @@ export function moveItem<T>(list: readonly T[], from: number, to: number): T[] {
 export function indexAfterClose(index: number, length: number, activeIndex: number): number {
   if (index < activeIndex) return activeIndex - 1;
   if (index > activeIndex) return activeIndex;
-  // いま見ているタブを閉じた: 右隣（閉じたあとは同じ位置）、右が無ければ左
   return Math.min(index, length - 2);
 }
 
-/** 次・前のタブの位置（端はつながる） */
 export function cycleIndex(index: number, length: number, step: 1 | -1): number {
   return (index + step + length) % length;
 }
 
-/** タブの名前: 開いているフォルダの名前。いちばん上なら置き場所の名前 */
 export function tabLabel(placeName: string, dir: string): string {
   if (dir === '') return placeName;
   const base = dir.slice(dir.lastIndexOf('/') + 1);
   return base === '' ? placeName : base;
 }
 
-/** 設定のタブの「置き場所」の名前（保存・復元で、置き場所のタブと並べて扱う） */
 export const SETTINGS_PLACE = 'fixplor:settings';
 
 /**

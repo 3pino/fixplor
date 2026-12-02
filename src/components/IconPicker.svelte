@@ -14,7 +14,6 @@
   let query = $state('');
   const hits = $derived(open ? searchIcons(query) : []);
   const shown = $derived(hits.slice(0, MAX));
-  /** 保存した名前を、今の名前にしたもの（昔のロゴの名前・別名は直す） */
   const current = $derived(value === undefined ? undefined : iconName(value));
 
   function toggleOn(on: boolean): void {

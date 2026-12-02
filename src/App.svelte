@@ -53,7 +53,6 @@
 
   // 外枠（上のバー・左の場所の一覧）と、エクスプローラーの本体。
   // 本体は共有の部品（@3pino/explorer-kit）に、置き場所（この端末、または追加したネットワークの場所）を渡したもの。
-  // 外枠の見た目は仮（利用者の確認を取っていない）。
   const host = new HostState();
   /** Android の戻るボタン: 層（ライトボックス・パネルの戻る）の深さを WebView の履歴に合わせる（onMount で始める） */
   let backNav: BackNav | null = null;
@@ -99,11 +98,9 @@
   });
   $effect(() => (dialog ? untrack(() => host.addBack(() => (dialog = null))) : undefined));
   $effect(() => (certDialog ? untrack(() => host.addBack(() => (certDialog = null))) : undefined));
-  /** 証明書を確かめるダイアログ（previous は、前に信頼した指紋） */
   let certDialog = $state.raw<{ place: DavPlace; previous: string | null } | null>(null);
   /** 認証が通らなかった置き場所（401）。入れ直してもらうまで、案内を出す */
   let authFailed = $state.raw<Record<string, true>>({});
-  // 左の場所の欄の幅（つまみをドラッグして変える。各デバイスに保存する）
   const PLACES_MIN = 120;
   const PLACES_MAX = 480;
   const PLACES_DEFAULT = 200;
@@ -155,7 +152,6 @@
   const explorer = $derived(current?.explorer ?? null);
   /** 一覧のカーソルのある項目（プレビューのビューが見せる） */
   let cursorEntry = $state<Entry | null>(null);
-  /** 見ているのが、設定のタブか（そのあいだ、一覧は裏に回る） */
   const activeSettings = $derived(tabs.find((t) => t.id === activeId)?.settings === true);
   const hasSettingsTab = $derived(tabs.some((t) => t.settings === true));
   /** 「ブックマークから検索」を開いているか */
@@ -227,7 +223,6 @@
   const sdFsOf = new Map<string, LocalFs>();
   let sdList = $state.raw<{ id: string; name: string }[]>([]);
 
-  /** いま見るエクスプローラーを決める（見ているタブの、見ている置き場所として記録する） */
   function setCurrent(b: Bundle): void {
     const t = activeTab();
     t.currentId = b.id;
@@ -294,7 +289,6 @@
     if (t && b) addTab({ place: b.id, dir: b.explorer.nav.dir, afterId: id });
   }
 
-  /** 設定のタブを開く（すでにあれば、そこへ。無ければ、見ているタブの右隣に作る） */
   function openSettings(): void {
     const existing = tabs.find((t) => t.settings);
     if (existing) {
@@ -355,7 +349,6 @@
     }),
   );
 
-  /** タブの保存（置き場所と開いているフォルダ）。復元が済んでから */
   $effect(() => {
     if (!tabsReady) return;
     const list = tabs.flatMap((t) => {
@@ -370,7 +363,7 @@
   /** Android: 全ファイルへのアクセスの許可が無い（許可されるまで、一覧の上に案内を出し続ける） */
   let needAllFiles = $state(false);
 
-  /** Android: 全ファイルへのアクセスの許可を確かめる（起動時と、設定画面などから戻ったとき）。許可されたら、見ている一覧を読み直す */
+  /** Android: 全ファイルへのアクセスの許可を確かめる。許可されたら、見ている一覧を読み直す */
   async function checkAllFiles(): Promise<void> {
     const granted = await allFilesGranted();
     const was = needAllFiles;
@@ -387,7 +380,7 @@
   onMount(() => {
     backNav = startBackNav({ depth: () => host.shell.backDepth(0), back: () => host.back() }, history, window, { depthKey: 'fixplorDepth' });
     void checkAllFiles();
-    // 以前の OS のキーチェーンに残っている認証情報を、fixplor 独自の保管先へ移す（済んでいれば何もしない。置き場所を開くときの読み込みでも、同じことをする）
+    // OS のキーチェーンに保管していた認証情報を、fixplor 独自の保管先へ移す（済んでいれば何もしない。置き場所を開くときの読み込みでも、同じことをする）
     if (saved.list.length > 0) {
       creds.migrate(saved.list.map((p) => p.id)).then(
         (r) => {
@@ -408,7 +401,6 @@
         localFs = await createLocalFs({ showHidden: () => settings.showHidden });
         places = await localFs.places();
         seedBookmarks();
-        // 差した SD カード（あれば、それぞれを別の置き場所として）
         const vols = await localFs.volumes();
         sdList = [];
         for (const v of vols) {
@@ -469,7 +461,6 @@
     }
   }
 
-  /** 追加したネットワークの場所を開く（このタブで。初めてなら、置き場所を作る） */
   function openDav(p: DavPlace): void {
     if (isSmb(p.url)) return void openSmb(p);
     // 設定のタブを見ているときは、新しいタブで開く（設定は、そのまま残す）
@@ -494,7 +485,6 @@
     if (dir !== undefined) b.explorer.nav.open(dir);
   }
 
-  /** 置き場所の名前（左の欄・ブックマークの名前に使う） */
   function placeName(place: string): string {
     if (place === LOCAL) return localFs?.windows ? 'PC' : 'コンピューター';
     if (place.startsWith(SD)) return sdList.find((s) => SD + s.id === place)?.name ?? place;
@@ -523,7 +513,7 @@
     const h = hereOf();
     if (h) bookmarks.add(h.place, h.dir, bookmarkName(h.place, h.dir));
   }
-  /** いま見ている置き場所の、フォルダ（パス）を足す（ドラッグして落としたとき・右クリックのメニュー） */
+  /** いま見ている置き場所の、フォルダ（パス）をブックマークに足す */
   function addBookmarks(paths: string[]): void {
     const place = current?.id;
     if (!place) return;
@@ -543,7 +533,6 @@
         openTabStay: () => openAt(b.place, b.dir, 'tabStay'),
         openWindow: () => openAt(b.place, b.dir, 'window'),
         remove: () => bookmarks.remove(b.id),
-        // アイコン・色は、一覧のフォルダと同じ見た目のルールで決める
         look: entryStyleOf({ name: baseName(b.dir), path: b.dir, kind: 'dir', size: 0, modified: 0, mime: null } as Entry, settings.rules),
       })),
   );
@@ -554,7 +543,7 @@
     if (target) bookmarks.moveTo(key, target.key);
   }
 
-  /** 一覧の項目を、ブックマークの上へドラッグして落とした: そのブックマークのフォルダへ移す（Ctrl を押していればコピー）。見ている置き場所のブックマークだけ */
+  /** ブックマークの上へ落とした項目を、そのブックマークのフォルダへ移す（Ctrl を押していればコピー）。見ている置き場所のブックマークだけ */
   function moveIntoBookmark(key: string, op: 'move' | 'copy'): void {
     const b = bookmarks.list.find((x) => x.id === key);
     if (!b) return;
@@ -657,7 +646,6 @@
     }
   }
 
-  /** 置き場所の、いま効いている固定の指紋（接続先が同じものだけ。読めなければ null） */
   async function pinOf(place: DavPlace): Promise<string | null> {
     try {
       const info = await pins.info(place.id);
@@ -672,7 +660,6 @@
     certDialog = { place, previous: await pinOf(place) };
   }
 
-  /** 証明書を信頼する（指紋を固定して、読み直す）。できなければ理由の文を返す */
   async function trustCert(place: DavPlace, fingerprint: string): Promise<string | null> {
     try {
       await pins.set(place.id, place.url, fingerprint);
@@ -684,7 +671,6 @@
     return null;
   }
 
-  /** 固定を解除する（通常の確かめに戻る）。できなければ、トーストで知らせる */
   async function unpin(place: DavPlace): Promise<void> {
     dialog = null;
     try {
@@ -703,7 +689,6 @@
     for (const t of tabs) t.bundles.get(id)?.explorer.nav.reload();
   }
 
-  /** ダイアログに出す失敗の文（Rust が日本語で書いた説明があるものは、それを出す） */
   function errorMessage(e: unknown): string {
     return e instanceof FsError && (e.code === 'keychain' || e.code === 'invalid') ? e.message : failureText(e);
   }
@@ -742,7 +727,7 @@
     if (p) await removePlace(p);
   }
 
-  /** 置き場所を一覧から外す（確認する。保管した認証情報・証明書の固定も消す）。ダイアログと、設定の「ネットワークの場所」から使う */
+  /** 置き場所を一覧から外す（確認する。保管した認証情報・証明書の固定も消す） */
   async function removePlace(p: DavPlace): Promise<void> {
     const ok = await host.confirm({
       title: `「${p.name}」を一覧から外しますか`,
@@ -760,7 +745,6 @@
     credsRev += 1;
   }
 
-  /** 左の一覧の項目に出す、つながらなかった印（開いた置き場所の、いちばん上の一覧が読めなかったとき） */
   function broken(id: string): string | null {
     const st = known[id]?.explorer.index.state('');
     return st?.kind === 'error' ? st.message : null;
@@ -899,7 +883,6 @@
       case 'file.openNewTabFocus': {
         const dirs = selectedDirs();
         if (dirs.length === 0) return false;
-        // 開いたあと、いちばん最初のフォルダのタブへ移る
         openFoldersInTabs(dirs, at + 1, true);
         return true;
       }
@@ -953,7 +936,6 @@
   // ---- Android の狭い画面: 右へのスワイプで場所の欄を出し、左へのスワイプ（か、外側を押す・戻る）で閉じる ----
   /** スワイプとみなす横の距離（px）。縦より横が大きいときだけ */
   const NAV_SWIPE_PX = 56;
-  /** 向きを決めるまでの距離（px） */
   const NAV_SWIPE_START_PX = 12;
   /** CSS の「場所の欄を、左から出す画面」の幅と同じ */
   const NARROW_QUERY = '(max-width: 767px)';
@@ -961,7 +943,6 @@
   const android = isAndroid();
   /** 一覧の横のビュー（親フォルダ・プレビュー）を出せる画面か（デスクトップで、設定でない。Android は出さない） */
   const sideViews = $derived(!android && !activeSettings && explorer !== null);
-  /** デスクトップの自前のタイトルバー（タブの欄が兼ねる） */
   const windowControls = hasWindowControls();
   let swipe: { x: number; y: number; target: EventTarget | null; dir: 'h' | 'v' | null } | null = null;
 
@@ -978,7 +959,6 @@
     // デスクトップは、どんなに狭くても、場所の欄はいつも見える（引き出しにしない）
     // 設定の画面には、場所の欄が無い（開くと、暗い幕だけが残って、押すまで操作できなくなる）
     if (!android || activeSettings || ev.touches.length !== 1 || typeof window.matchMedia !== 'function' || !window.matchMedia(NARROW_QUERY).matches) return;
-    // 入力欄・ダイアログ・メニューの上の操作は、スワイプにしない
     if (ev.target instanceof Element && ev.target.closest('input, textarea, dialog, [role="dialog"], [role="menu"], .menu-backdrop')) return;
     swipe = { x: ev.touches[0].clientX, y: ev.touches[0].clientY, target: ev.target, dir: null };
   }
@@ -1183,7 +1163,6 @@
     padding: var(--space-3);
     overflow-y: auto;
   }
-  /* 場所の欄の幅を変えるつまみ（細い線。ドラッグの間は強調する） */
   .places-resizer {
     flex: none;
     width: 5px;

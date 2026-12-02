@@ -5,7 +5,6 @@
 const MAX = 5000;
 
 export type Sources = {
-  /** url を一時記憶して、そのまま返す */
   note(url: string, path: string): string;
   pathOf(url: string): string | null;
 };

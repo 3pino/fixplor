@@ -54,14 +54,12 @@ export type CommandId = AppCommandId | ExplorerHotkeyId;
 export type Command = {
   id: CommandId;
   name: string;
-  /** 設定の節（まとまり） */
   group: string;
   defaults: readonly string[];
   /** デスクトップだけ（Android の設定には出さない） */
   desktopOnly?: true;
 };
 
-/** 設定に出す順。節の名前 */
 export const GROUPS = ['アプリ', 'タブ', '移動', 'ブックマーク', '選択', '編集', '表示'] as const;
 
 const gotoTab = (n: number): Command => ({ id: `tab.goto${n}` as AppCommandId, name: `${n} 番目のタブへ`, group: 'タブ', defaults: [`Ctrl+${n}`] });
@@ -147,10 +145,8 @@ export const effectiveKeys = (id: CommandId, over: Overrides): readonly string[]
 /** 一覧が既定と同じなら、保存しない（null） */
 export const overrideOf = (id: CommandId, list: readonly string[]): string[] | null => bookOverrideOf(defaultsOf(id), list);
 
-/** 同じキーを持つ操作（キー → 操作の ID の並び。2 つ以上のものだけ） */
 export const findConflicts = (over: Overrides): Map<string, CommandId[]> => bookConflicts(COMMANDS, over);
 
-/** 共有の部品に渡す、一覧の操作のホットキー */
 export function explorerKeymap(over: Overrides): Keymap {
   const map: Keymap = {};
   for (const id of Object.keys(EXPLORER_HOTKEYS) as ExplorerHotkeyId[]) map[id] = effectiveKeys(id, over);

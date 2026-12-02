@@ -4,7 +4,7 @@ import { PDF_THUMB_MAX_BYTES } from '@3pino/viewer-kit-web/viewers/pdfThumb';
 import { basicNameError, isImageName, isPdfName, type Entry, type EntryUrls, type ExplorerApi, type Rules } from '@3pino/explorer-kit';
 import { fromOs, isWindowsPath, toOs } from './mapping';
 
-/** Android: 画面のいちばん上は内部ストレージ（ここの下だけを見せる。SD カードは、今はまだ見せない） */
+/** Android: 画面のいちばん上は内部ストレージ（ここの下だけを見せる。SD カードは別の置き場所として開く） */
 export const ANDROID_ROOT = '/storage/emulated/0';
 /** 一覧のフォルダのサイズで、調べる項目の上限（これを超えたら「以上」と出す） */
 const FOLDER_SIZE_LIMIT = 50_000;
@@ -36,31 +36,25 @@ export type LocalFs = {
   rules: Rules;
   /** 表示の URL → 項目のパス（拡大表示の「保存」で、既定のアプリで開くため） */
   sources: Sources;
-  /** この端末が Windows のパスを使うか（最初の場所から決める） */
   windows: boolean;
-  /** 最初に開く場所（画面のパス） */
   start: string;
-  /** 左に出す場所（path は画面のパス） */
   places(): Promise<FsPlace[]>;
   /** Android: 差した SD カード（/storage/<uuid>。path は OS のパス・name は表示名）。無ければ空 */
   volumes(): Promise<FsPlace[]>;
-  /** 既定のアプリで開く */
   open(path: string): Promise<void>;
   /** 画面のパス → OS の絶対パス（場所の欄に出す）。Windows のいちばん上は空文字 */
   osPath(path: string): string;
-  /** OS の絶対パス → 画面のパス（場所の欄に打ったもの） */
   fromOsPath(abs: string): string;
   isMissing(e: unknown): boolean;
-  /** 置き場所の決まり（ゴミ箱の有無・戻す）。Android は、ゴミ箱の画面が入るまで「完全に削除」だけ */
+  /** 置き場所の決まり（ゴミ箱の有無・戻す）。trash が偽の置き場所（Android の SD カードなど）は「完全に削除」だけ */
   caps: { restore: boolean; trash: boolean };
 };
 
-/** 既定のアプリで開くための、項目の URL（画面の <a href> に入る。押しは本体が受けて、Rust の fs_open を呼ぶ） */
+/** 既定のアプリで開くための、項目の URL（画面の <a href> に入る） */
 const OPEN_SCHEME = 'fixplor-open:';
 export function openHref(path: string): string {
   return OPEN_SCHEME + encodeURIComponent(path);
 }
-/** openHref の逆（違う形なら null） */
 export function pathOfOpenHref(url: string): string | null {
   if (!url.startsWith(OPEN_SCHEME)) return null;
   try {
@@ -84,11 +78,9 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
   const startOs = await run<string>('fs_start_dir');
   const android = isAndroid();
   const windows = !android && isWindowsPath(startOs);
-  /** Android の根（内部ストレージ。または指定の SD カード /storage/<uuid>） */
   const base = options.volume ?? ANDROID_ROOT;
   /** ゴミ箱があるのは内部ストレージだけ。SD カードは削除＝完全に消す（隠れたゴミ箱を作らない） */
   const internal = android && base === ANDROID_ROOT;
-  /** 画面のパス → OS のパス（Android はその根の中の相対。ほかは mapping.ts） */
   const toOsPath = (path: string): string | null => (android ? (path === '' ? base : `${base}/${path}`) : toOs(path, windows));
   /** OS のパス → 画面のパス。Android で根の外は null */
   const relOf = (abs: string): string | null => {
@@ -144,7 +136,6 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
     }
   };
 
-  /** Android: ゴミ箱の 1 件（Rust の TrashItem）。画面の形へ */
   type TrashRaw = { id: string; original_path: string; kind: 'file' | 'dir'; size: number; deleted_at: number };
   const trashEntry = (t: TrashRaw): Entry => {
     const original = relOf(t.original_path) ?? t.original_path;
@@ -158,7 +149,6 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
       trash: { kind: 'item', entry: { id: t.id, original_path: original, kind: t.kind, size: t.size, deleted_at: t.deleted_at } },
     };
   };
-  /** ゴミ箱の直下の一覧（印の付いた 1 件ずつ） */
   const trashItems = async (): Promise<Entry[]> => (await run<TrashRaw[]>('fs_trash_list', { volume: ANDROID_ROOT })).map(trashEntry);
   /** ゴミ箱の中（1 件の中のフォルダ・ファイル）。読む・コピーだけ（書き込みは部品が止める） */
   const trashInside = async (path: string): Promise<Entry[]> => {
@@ -183,11 +173,9 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
       return { partial };
     },
     async list(path) {
-      // Android のゴミ箱（内部ストレージの直下の仮想のフォルダ）。中身は Rust の一覧（印つき）
       if (internal && path === TRASH_DIR) return trashItems();
       if (internal && path.startsWith(TRASH_DIR + '/')) return trashInside(path);
       const abs = toOsPath(path);
-      // Windows のいちばん上は、ドライブの一覧
       if (abs === null) {
         return (await places()).filter((p) => p.kind === 'volume').map((p) => ({ name: p.path, path: p.path, kind: 'dir', size: 0, modified: 0, mime: null }));
       }
@@ -207,14 +195,14 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
       const id = await run<string | null | undefined>('fs_trash', { path: os(path) });
       return { id: id ?? '', original_path: path, kind: 'file', size: 0, deleted_at: Date.now() };
     },
-    // Android: ゴミ箱の画面が無いあいだは、確認のうえ完全に削除する（caps.trash が偽のとき、部品はこれを呼ぶ）
+    // ゴミ箱を持たない置き場所（Android の SD カードなど）と WSL では、確認のうえ完全に削除する
     async remove(path) {
       await run<void>('fs_remove', { path: os(path) });
     },
     // Windows の WSL の中（\\wsl$\…・\\wsl.localhost\…）は、OS のゴミ箱に入らず、そのまま消えてしまう。確認のうえ完全に削除する
     home: () => (android ? '' : fromOs(startOs)),
     trashable: (path) => !(windows && /^\\\\wsl(\$|\.localhost)\\/i.test(toOsPath(path) ?? '')),
-    // 元の場所へ戻す（同名・親の無さは Rust が断る）。Android のアプリの中のゴミ箱と、デスクトップの OS のゴミ箱（Windows・Linux。Ctrl+Z、「取り消す」）
+    // 元の場所へ戻す（同名・親の無さは Rust が断る）。Android のアプリの中のゴミ箱と、デスクトップの OS のゴミ箱（Windows・Linux）で戻せる
     restore: async (id) => {
       if (!internal) {
         if (android || id === '') throw new FsError('unsupported', 'OS のゴミ箱から戻してください');
@@ -256,7 +244,6 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
     readUrl: (e) => asset(e),
     // 縮小版は作らず、画像そのものを読む
     thumbUrl: (e) => (e.kind === 'file' && isImageName(e.name, e.mime) ? asset(e) : null),
-    // PDF の 1 ページ目（大きすぎるものは作らない）
     pdfSource: (e) => (e.kind === 'file' && isPdfName(e.name, e.mime) && e.size <= PDF_THUMB_MAX_BYTES ? { url: asset(e), key: `${e.path}:${e.modified}:${e.size}` } : null),
   };
 
@@ -287,7 +274,7 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
     osPath: (path) => toOsPath(path) ?? '',
     fromOsPath: (abs) => relOf(abs) ?? abs,
     isMissing: (e) => e instanceof FsError && (e.code === 'not_found' || e.code === 'not_dir'),
-    // OS のゴミ箱（デスクトップ。元に戻せる）。Android の SD カードは、ゴミ箱の画面が入るまで、ゴミ箱は無い扱い
+    // OS のゴミ箱（デスクトップ。元に戻せる）。Android の SD カードは、隠れたゴミ箱を作らないため、ゴミ箱は無い扱い
     caps: { restore: internal || !android, trash: !android || internal },
   };
 }

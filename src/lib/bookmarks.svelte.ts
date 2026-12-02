@@ -32,7 +32,6 @@ function newId(): string {
 }
 
 class Bookmarks {
-  /** 保存が一度も無い（初めて開いた）か */
   fresh = read(KEY) === null;
   list = $state.raw<Bookmark[]>(parseBookmarks(read(KEY)));
 
@@ -46,7 +45,6 @@ class Bookmarks {
     return this.list.find((b) => b.place === place && b.dir === dir);
   }
 
-  /** 追加する（同じ場所・フォルダがあれば、何もしない） */
   add(place: string, dir: string, name: string): void {
     if (this.find(place, dir)) return;
     this.save([...this.list, { id: newId(), place, dir, name }]);
@@ -56,7 +54,6 @@ class Bookmarks {
     this.save(this.list.filter((b) => b.id !== id));
   }
 
-  /** id のブックマークを、targetId のブックマークがいる位置へ動かす（間にあるものは 1 つずつずれる。並べ替え） */
   moveTo(id: string, targetId: string): void {
     const from = this.list.findIndex((b) => b.id === id);
     const to = this.list.findIndex((b) => b.id === targetId);
@@ -67,7 +64,6 @@ class Bookmarks {
     this.save(next);
   }
 
-  /** 置き場所を外したとき、その場所のブックマークも外す */
   removePlace(place: string): void {
     if (this.list.some((b) => b.place === place)) this.save(this.list.filter((b) => b.place !== place));
   }
@@ -78,7 +74,7 @@ class Bookmarks {
     this.save(initial.map((b) => ({ ...b, id: newId() })));
   }
 
-  /** 試験で、保存を差し替えたあと */
+  /** 保存の中身を読み直す（テストで保存を差し替えたあとに使う） */
   reload(): void {
     this.fresh = read(KEY) === null;
     this.list = parseBookmarks(read(KEY));

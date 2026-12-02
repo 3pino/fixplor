@@ -17,7 +17,6 @@
   let { os }: { os: OsName } = $props();
 
   let status = $state<Record<string, DependencyStatus>>({});
-  /** 「コピーしました」を出している行（id。まとめては ''） */
   let copied = $state<string | null>(null);
   let copyTimer: ReturnType<typeof setTimeout> | undefined;
   let failed = $state<string | null>(null);

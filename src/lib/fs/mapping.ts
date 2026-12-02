@@ -6,7 +6,6 @@
 
 const DRIVE = /^[A-Za-z]:/;
 
-/** OS のパスが Windows の書き方か */
 export function isWindowsPath(abs: string): boolean {
   return DRIVE.test(abs) || abs.startsWith('\\\\');
 }
@@ -19,7 +18,6 @@ export function toOs(path: string, windows: boolean): string | null {
   return rest.length === 0 ? head + '\\' : `${head}\\${rest.join('\\')}`;
 }
 
-/** OS の絶対パス → 画面のパス */
 export function fromOs(abs: string): string {
   if (!isWindowsPath(abs)) return abs.split('/').filter((s) => s !== '').join('/');
   if (abs.startsWith('\\\\')) {

@@ -18,7 +18,6 @@ export type DavProgress = { job: string; done: number; total: number };
 export type DavOptions = {
   /** 置き場所の id（資格情報の保管の名前） */
   id: string;
-  /** 接続先の URL（`https://host/dav/`） */
   base: string;
   /** 認証が通らなかった（401）とき、利用者に入れ直してもらうために呼ぶ */
   onAuthError?: () => void;
@@ -27,7 +26,6 @@ export type DavOptions = {
   /** 中継のスキームの URL にする（試験で差し替える）。既定は Tauri の convertFileSrc */
   proxySrc?: (path: string) => string;
   call?: Call;
-  /** 隠しファイル（. で始まるもの）を一覧に出すか */
   showHidden?: () => boolean;
   /** Rust のコマンドの種類（`dav_*`・`sftp_*`・`ftp_*`）。省くと、接続先の URL（`sftp://` なら sftp、`ftp://`・`ftps://` なら ftp、ほかは dav）から決める */
   proto?: 'dav' | 'sftp' | 'ftp';
@@ -80,7 +78,6 @@ export function createDavFs(options: DavOptions): DavFs {
       throw e;
     }
   };
-  /** 置き場所の指定（どの置き場所の、どの接続先か） */
   const at = { place: id, base };
   const showHidden = options.showHidden ?? (() => false);
   const onProgress = options.onProgress ?? tauriProgress;
@@ -118,7 +115,7 @@ export function createDavFs(options: DavOptions): DavFs {
         await run<void>('dav_put_chunk', new Uint8Array(await blob.slice(offset, offset + CHUNK).arrayBuffer()), headers);
       }
     } catch (e) {
-      // 送れなかった。本当の理由を聞く（答えが成功なら、元の失敗を返す）
+      // 送れなかったときの本当の理由（サーバーの答え・中止）は、ここで分かる（答えが成功なら、元の失敗を返す）
       await run<DavEntry>('dav_put_finish', { job });
       throw e;
     }
@@ -165,7 +162,6 @@ export function createDavFs(options: DavOptions): DavFs {
           if (p.job === job && p.total > 0) onProg?.(Math.min(1, p.done / p.total));
         });
         try {
-          // 送り始める前に中止されていたら、送らない
           if (aborted) throw new FsError('aborted', '中止しました');
           return entry(await put(path, file, job, () => aborted));
         } finally {

@@ -13,7 +13,6 @@
     canWindow,
     onclose,
   }: {
-    /** 検索の対象（左の欄のブックマーク） */
     entries: readonly NavEntry[];
     /** 新しいウィンドウで開けるか（デスクトップだけ） */
     canWindow: boolean;
@@ -31,7 +30,6 @@
     const last = first.endsWith('++') ? '+' : (first.split('+').at(-1) ?? '');
     return [...last].length === 1 || last === 'Space';
   }
-  /** 下に出す、開き方とキー（キーの無いものは出さない。複数あれば、全部） */
   const hints = $derived(
     (
       [
@@ -49,7 +47,6 @@
   let index = $state(0);
   let list: { keydown(e: KeyboardEvent): boolean } | undefined = $state();
 
-  /** 空白で区切った語を、すべて含む（名前・場所の説明。大文字小文字は区別しない） */
   const hits = $derived.by(() => {
     const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
     return entries.filter((e) => {
@@ -74,7 +71,6 @@
     if (ev.isComposing) return;
     const hit = hits[index];
     if (hit) {
-      // 設定のホットキーのとおりに開く（Enter は、既定の「開く」。↑↓・Esc は、一覧が受ける）
       for (const h of hints) {
         if (matchesHotkey(ev, h.keys)) {
           ev.preventDefault();
@@ -126,7 +122,6 @@
     white-space: nowrap;
   }
   .bookmark-search-hints {
-    /* 開き方ごとに 1 行 */
     display: flex;
     flex-direction: column;
     gap: var(--space-1);

@@ -8,13 +8,9 @@ export type PinInfo = { base: string; fingerprint: string };
 export type Probe = { trusted: boolean; fingerprint: string | null; not_after: string | null };
 
 export type Pins = {
-  /** 固定している証明書（接続先・指紋）。無ければ null */
   info(place: string): Promise<PinInfo | null>;
-  /** 接続先が示す証明書を確かめる（握手だけ） */
   probe(base: string): Promise<Probe>;
-  /** この証明書（指紋）だけを信頼する。前の固定は置き換わる */
   set(place: string, base: string, fingerprint: string): Promise<void>;
-  /** 解除する（通常の確かめに戻る） */
   clear(place: string): Promise<void>;
 };
 
@@ -33,7 +29,6 @@ export function formatFingerprint(hex: string): string {
   return (hex.match(/.{1,2}/g) ?? []).join(':').toUpperCase();
 }
 
-/** 有効期限（`2126-10-25T04:58:05Z`）を、日付の文にする。読めなければ null */
 export function expiryText(notAfter: string | null): string | null {
   const m = notAfter?.match(/^(\d{4})-(\d{2})-(\d{2})T/);
   return m ? `${m[1]}年${Number(m[2])}月${Number(m[3])}日` : null;

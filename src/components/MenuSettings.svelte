@@ -22,7 +22,6 @@
   /** 上端の行は、決めていなければ、既定（出さない部品がある）。右クリックのメニューは、全部出す */
   const layoutOf = (which: Which): MenuLayout | undefined => (which === 'header' ? headerLayout(settings.menus.header) : settings.menus[which]);
   const defaultsOf = (items: readonly MenuItemDef[]): string[] => items.map((i) => i.id);
-  /** 並べている項目（出さないものも含む）。表示の順 */
   function rows(which: Which, items: readonly MenuItemDef[]): { id: string; label: string; shown: boolean }[] {
     const hidden = new Set(layoutOf(which)?.hidden ?? []);
     return menuOrder(defaultsOf(items), layoutOf(which)).map((id) => ({ id, label: items.find((i) => i.id === id)?.label ?? id, shown: !hidden.has(id) }));

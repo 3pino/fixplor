@@ -1,6 +1,5 @@
 import type { FsErrorCode, FsPlace } from './fs/types';
 
-// 利用者に見せる文（場所の名前・失敗の説明）。
 
 /** 左の一覧の名前。フォルダは、日本語にせず、そのフォルダの名前（ホームはユーザーの名前、デスクトップは Desktop など）をそのまま出す */
 export function placeLabel(p: FsPlace): string {
@@ -38,7 +37,6 @@ const ERROR_TEXT: Record<FsErrorCode, string> = {
   keychain: '認証情報の保管先が使えません',
 };
 
-/** 失敗の、利用者向けの短い説明 */
 export function errorText(code: FsErrorCode): string {
   return ERROR_TEXT[code];
 }

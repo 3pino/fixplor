@@ -39,14 +39,10 @@
     onclose: (id: number) => void;
     onadd: () => void;
     onduplicate: (id: number) => void;
-    /** from 番目のタブを to 番目へ */
     onmove: (from: number, to: number) => void;
     oncloseothers: (id: number) => void;
-    /** 落とされたもの（エクスプローラーのドラッグのパス）のうち、フォルダを、at 番目（タブの並びの位置）に新しいタブで開く */
     ondropfolders: (paths: string[], at: number) => void;
-    /** タブがウィンドウの外へ落とされた（別のウィンドウで開く。位置は画面の座標） */
     ondetach?: (id: number, at: { x: number; y: number }) => void;
-    /** タイトルバーとして使う（アイコン・最小化・最大化・閉じる・ウィンドウを動かす領域） */
     windowControls?: boolean;
   } = $props();
 
@@ -57,9 +53,7 @@
   let dragHidden = $state(false);
   let hideTimer: ReturnType<typeof setTimeout> | null = null;
   let over = $state<number | null>(null);
-  /** 動かしているタブの幅（+ すき間）。ほかのタブをずらす量 */
   let dragShift = $state(0);
-  /** フォルダのドラッグの、新しいタブの位置（見せる点線のタブ）。null は、いまは受けていない */
   let ghostAt = $state<number | null>(null);
   let ghostLabel = $state('');
   /** 落とした直後（並びを入れ替えるまで）は、ずれの動き（transition）を止める */
@@ -105,7 +99,6 @@
     };
   });
 
-  // タブの並び・名前が変わったら、影を測り直し、見ているタブが隠れていたら見える所まで動かす
   $effect(() => {
     void tabs.map((t) => `${t.id}:${t.label}`).join('|');
     void activeId;
@@ -156,7 +149,6 @@
     menu = null;
   }
 
-  // ---- タブの並べ替えのドラッグ ----
   function dragStart(ev: DragEvent, i: number): void {
     dragging = i;
     const el = ev.currentTarget as HTMLElement;
@@ -171,7 +163,6 @@
     ev.dataTransfer?.setData(TAB_DRAG, String(i));
     if (ev.dataTransfer) ev.dataTransfer.effectAllowed = 'move';
   }
-  /** k 番目のタブを、動かしているタブの空きの分だけずらす量（px） */
   function shiftOf(k: number): number {
     if (dragging === null || over === null || dragging === over) return 0;
     if (dragging < over && k > dragging && k <= over) return -dragShift;
@@ -182,7 +173,6 @@
   // フォルダを含むドラッグだけを受ける（ファイルだけのドラッグでは、何も見せない。落とされても、タブを作る機能が無いので）
   const isFolderDrag = (ev: DragEvent): boolean => !!ev.dataTransfer?.types.includes(EXPLORER_DRAG_TYPE) && !!ev.dataTransfer.types.includes(EXPLORER_DRAG_DIR_TYPE);
 
-  /** フォルダのドラッグの、見せるタブの名前（ドラッグ中の項目のうち、フォルダの名前。複数なら「ほか n 件」） */
   function draggedFolderLabel(): string {
     const dirs = (explorerDragItems() ?? []).filter((i) => i.kind === 'dir');
     if (dirs.length === 0) return '新しいタブ';
@@ -215,7 +205,6 @@
       ev.preventDefault();
       ev.stopPropagation();
       if (ev.dataTransfer) ev.dataTransfer.dropEffect = 'copy';
-      // タブの左半分なら、そのタブの前に。右半分なら、後ろに
       const r = (ev.currentTarget as HTMLElement).getBoundingClientRect();
       showGhost(ev.clientX < r.left + r.width / 2 ? i : i + 1);
     }
@@ -239,7 +228,6 @@
     if (ghostTimer) clearTimeout(ghostTimer);
     ghostTimer = null;
   }
-  /** 欄の、タブの無いところの上 */
   function dragOverBar(ev: DragEvent): void {
     if (isFolderDrag(ev)) {
       ev.preventDefault();
@@ -248,11 +236,9 @@
       else touchGhost();
     } else if (isTabDrag(ev)) {
       ev.preventDefault();
-      // タブの間・空きの上でも、席を追う
       over = slotAt(ev.clientX, over ?? 0);
     }
   }
-  /** 点線のタブの上。位置は、そのまま */
   function dragOverGhost(ev: DragEvent): void {
     if (!isFolderDrag(ev)) return;
     ev.preventDefault();
@@ -279,7 +265,6 @@
   function dropOnBar(ev: DragEvent): void {
     ev.preventDefault();
     if (isTabDrag(ev)) {
-      // タブの無いところ（ずれて空いたところを含む）へ落とした: 見せていた位置へ
       if (over !== null) commitMove(over);
       else reset();
     } else if (isFolderDrag(ev)) dropFolders(ev);

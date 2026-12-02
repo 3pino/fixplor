@@ -4,7 +4,6 @@
 
 export type ViewDef = { id: string; label: string; /** Android で、右スワイプで引き出せるか */ drawer?: boolean };
 
-/** ビューの一覧（ID は保存する。足すときは、ここへ足す） */
 export const VIEWS: readonly ViewDef[] = [
   { id: 'places', label: '場所の欄（ブックマーク・ドライブ）', drawer: true },
   { id: 'parents', label: '親フォルダ' },
@@ -32,5 +31,4 @@ export function parseViews(raw: string | null): ViewSettings {
   }
 }
 
-/** デスクトップで、そのビューを出すか */
 export const viewShown = (views: ViewSettings, id: string): boolean => !views.hidden.includes(id);

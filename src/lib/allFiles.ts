@@ -2,7 +2,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import { isAndroid } from '@3pino/app-kit-web/core/platform';
 
-/** 許可されているか。Android 以外は true（確かめる必要が無い） */
 export async function allFilesGranted(): Promise<boolean> {
   if (!isAndroid()) return true;
   try {

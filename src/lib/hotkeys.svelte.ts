@@ -2,7 +2,7 @@ import { matchesHotkey, matchesMouse, registerHotkeySequences } from '@3pino/app
 import { read, write } from './settings.svelte';
 import { addKey, COMMANDS, effectiveKeys, explorerKeymap, findConflicts, overrideOf, parseOverrides, removeKey, type CommandId, type Overrides } from './hotkeys';
 
-// ホットキーの設定（各デバイスに保存する）。変えた分だけを保存する（lib/hotkeys.ts）。
+// ホットキーの設定（各デバイスに保存する）。変えた分だけを保存する。
 
 const KEY = 'fixplor.hotkeys';
 
@@ -18,7 +18,7 @@ class Hotkeys {
   #syncSequences(): void {
     registerHotkeySequences(COMMANDS.flatMap((c) => effectiveKeys(c.id, this.#over)));
   }
-  /** 保存した値を読み直す（試験で、保存を差し替えたあと） */
+  /** 保存した値を読み直す（テストで、保存を差し替えたあとに使う） */
   reload(): void {
     this.#over = parseOverrides(read(KEY));
     this.#syncSequences();
@@ -29,15 +29,12 @@ class Hotkeys {
   isCustom(id: CommandId): boolean {
     return this.#over[id] !== undefined;
   }
-  /** イベントが、その操作のホットキーに当たるか */
   matches(ev: KeyboardEvent, id: CommandId): boolean {
     return matchesHotkey(ev, this.keys(id));
   }
-  /** マウスの戻る・進むのボタンが、その操作のホットキーに当たるか */
   matchesMouse(ev: MouseEvent, id: CommandId): boolean {
     return matchesMouse(ev, this.keys(id));
   }
-  /** 共有の部品に渡す、一覧の操作のホットキー */
   get keymap() {
     return explorerKeymap(this.#over);
   }

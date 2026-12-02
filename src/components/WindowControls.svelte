@@ -6,7 +6,6 @@
   import X from '@lucide/svelte/icons/x';
   import { isWindowMaximized, minimizeWindow, onWindowResized, quitWindow, toggleMaximizeWindow } from '../lib/windowControls';
 
-  // デスクトップの自前のタイトルバーの右端: 最小化・最大化（最大化中は元に戻す）・閉じる。タブの欄（TabBar）に置く
   let maximized = $state(false);
 
   onMount(() => {

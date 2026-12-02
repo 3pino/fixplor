@@ -1,22 +1,17 @@
 <script lang="ts" module>
-  /** 左の欄の 1 項目（ブックマーク・ドライブ・ネットワークの場所） */
   export type NavEntry = {
     key: string;
     label: string;
     title?: string;
-    /** いま見ている場所か */
     current: boolean;
     /** つながらなかった理由（あれば、印を出す） */
     broken?: string | null;
     open: () => void;
-    /** 新しいタブで開いて、そのタブへ移る */
     openTab: () => void;
-    /** 新しいタブで開く（いまのタブに残る） */
     openTabStay?: () => void;
     openWindow?: () => void;
     /** ブックマークから外す（ブックマークだけ） */
     remove?: () => void;
-    /** 設定を直す・外す（ネットワークの場所だけ） */
     edit?: () => void;
     /** 見た目のルールが決めた、アイコン・色・不透明度（ブックマークだけ。一覧のフォルダと同じ見た目） */
     look?: EntryStyle | null;
@@ -36,8 +31,6 @@
   import MenuItem from '@3pino/ui-kit-web/MenuItem.svelte';
   import { EXPLORER_DRAG_DIR_TYPE, EXPLORER_DRAG_TYPE, explorerDragItems, type EntryStyle } from '@3pino/explorer-kit';
 
-  // 左の欄の中身。上から「ブックマーク」（追加・削除できる。フォルダをドラッグして落としても足せる）、「ドライブ」（この端末のドライブ・SD カード・WSL・ネットワークの場所）。
-  // 項目を右クリック（長押し）すると、新しいタブ・新しいウィンドウで開く・ブックマークから外す、のメニュー。
 
   let {
     bookmarks,
@@ -58,16 +51,12 @@
     canAddBookmark: boolean;
     onaddbookmark: () => void;
     onaddnetwork: () => void;
-    /** エクスプローラーからフォルダをドラッグして落とした（フォルダのパス） */
     ondropdirs: (paths: string[]) => void;
-    /** ブックマークを並べ替えた（key と、動かしたあとの位置。ブックマークの一覧の中での 0 から数えた番号） */
     onmovebookmark: (key: string, toIndex: number) => void;
-    /** 一覧の項目をドラッグして、ブックマークの上に落とした（ブックマークの key と、移動かコピーか） */
     onmoveinto: (key: string, op: 'move' | 'copy') => void;
   } = $props();
 
   let menu = $state.raw<{ entry: NavEntry; x: number; y: number } | null>(null);
-  /** フォルダをドラッグして、「追加」の空きの上に来ている */
   let addDropping = $state(false);
   /** フォルダをドラッグして、左の欄（場所の欄）の上に来ている（「追加」の空きは、このときだけ出す） */
   let dirOverNav = $state(false);
@@ -77,15 +66,12 @@
   const windowDragEnd = (): void => {
     dirOverNav = false;
   };
-  /** 一覧の項目をドラッグして、上に来ているブックマーク（落とすと、その中へ移る） */
   let moveInto = $state<string | null>(null);
 
   // ---- ブックマークの並べ替え（ドラッグ・メニューの「上へ」「下へ」）。タブと同じく、ほかの行がずれて空き、落とすと滑って収まる ----
   /** ドラッグしているブックマークの番号 */
   let dragging = $state<number | null>(null);
-  /** 落とす席（いま指の下の、行の席の番号） */
   let over = $state<number | null>(null);
-  /** 動かしている行の高さ。ほかの行をずらす量 */
   let dragShift = $state(0);
   /** ドラッグを始めた直後は、元の行を消さない（ブラウザがドラッグの絵を取るまで） */
   let dragHidden = $state(false);
@@ -114,7 +100,6 @@
     }
     return rows.length - 1;
   }
-  /** k 番目の行を、動かしている行の空きの分だけずらす量（px） */
   function shiftOf(k: number): number {
     if (dragging === null || over === null || dragging === over) return 0;
     if (dragging < over && k > dragging && k <= over) return -dragShift;
@@ -143,14 +128,12 @@
       if (ev.dataTransfer) ev.dataTransfer.dropEffect = 'move';
       over = slotAt(ev.clientY, indexOf(e.key));
     } else if (isItemDrag(ev)) {
-      // 一覧の項目: そのブックマークのフォルダへ移る（Ctrl を押していればコピー）
       ev.preventDefault();
       ev.stopPropagation();
       if (ev.dataTransfer) ev.dataTransfer.dropEffect = ev.ctrlKey ? 'copy' : 'move';
       moveInto = e.key;
     }
   }
-  /** 行の並びの空き（行と行のあいだ・末尾）の上: 動かしている行の席を追う */
   function listDragOver(ev: DragEvent): void {
     if (!isBookmarkDrag(ev) || dragging === null) return;
     ev.preventDefault();
@@ -246,7 +229,6 @@
   }
 
   const isDirDrag = (ev: DragEvent): boolean => !!ev.dataTransfer?.types.includes(EXPLORER_DRAG_TYPE) && !!ev.dataTransfer.types.includes(EXPLORER_DRAG_DIR_TYPE);
-  /** 末尾の「追加」の空き: フォルダをここへ落とすと、ブックマークに足す */
   function addOver(ev: DragEvent): void {
     if (!isDirDrag(ev)) return;
     ev.preventDefault();
@@ -359,7 +341,6 @@
     flex: none;
     border-radius: var(--radius-sm);
   }
-  /* ブックマークをドラッグして並べ替えるとき: 動かしている行は消え（空きに、ほかの行がずれて入る）、落とすと滑って収まる */
   .places-list {
     position: relative;
   }
@@ -372,7 +353,6 @@
   .place-row-dragging {
     opacity: 0;
   }
-  /* 一覧の項目をドラッグして、ブックマークの上に来たとき（その中へ移る）の印 */
   .place-row-drop {
     outline: 1px dashed var(--accent);
     background: var(--accent-soft);
@@ -438,7 +418,6 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  /* ブックマークのアイコン（色はルールのもの。無ければ文字の色）。文字は長ければ 「…」 */
   .place-icon {
     flex: none;
     display: inline-flex;

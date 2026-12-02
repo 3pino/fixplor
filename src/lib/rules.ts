@@ -10,7 +10,6 @@ export type RuleCondition = {
   field: RuleField;
   op: RuleOp;
   value: string;
-  /** 条件を逆にする（「でない」） */
   not?: boolean;
 };
 
@@ -19,9 +18,7 @@ export type RuleLook = {
   icon?: string;
   /** 色相（0〜360）。アプリの色と同じ明るさ・濃さで、この色相の色にする */
   hue?: number;
-  /** 色（CSS の色。hue より優先） */
   color?: string;
-  /** 行の不透明度（0.1〜1） */
   opacity?: number;
 };
 
@@ -35,7 +32,6 @@ export type AppearanceRule = {
 
 export const FIELD_LABEL: Record<RuleField, string> = { kind: '種類', basename: '名前（拡張子を含む）', stem: '名前（拡張子を除く）', ext: '拡張子', path: 'パス' };
 export const OP_LABEL: Record<RuleOp, string> = { is: 'と等しい', contains: 'を含む', startsWith: 'で始まる', endsWith: 'で終わる', regex: '正規表現に合う' };
-/** 種類の値 */
 export const KIND_LABEL = { dir: 'フォルダ', file: 'ファイル' } as const;
 
 /** 項目から、条件で比べる値を取り出す（拡張子は、ドットなし。ドットで始まるだけの名前（.env）は、拡張子なし） */
@@ -162,9 +158,7 @@ export function defaultRules(): AppearanceRule[] {
   const named = (name: string, stem: string, icon: string): AppearanceRule => ({ id: `default-${stem}`, name, enabled: true, conditions: dir(stem), look: { icon } });
   /** 名前（拡張子を含む）が、一覧のどれかで終わる（`.bashrc`・`foo.yml`。ドットは文字のドットとして扱う） */
   const endsWith = (list: string[]): RuleCondition[] => [{ field: 'basename', op: 'regex', value: `(^|\\.)(${list.map((s) => s.replace(/\./g, '\\.')).join('|')})$` }];
-  /** 拡張子が、一覧のどれか */
   const ext = (list: string[]): RuleCondition[] => [{ field: 'ext', op: 'regex', value: `^(${list.join('|')})$` }];
-  /** 名前（拡張子を含む）が、一覧のどれかと完全に一致 */
   const exactly = (list: string[]): RuleCondition[] => [{ field: 'basename', op: 'regex', value: `^(${list.map((s) => s.replace(/\./g, '\\.')).join('|')})$` }];
   const kind = (id: string, name: string, conditions: RuleCondition[], look: RuleLook): AppearanceRule => ({ id: `default-${id}`, name, enabled: true, conditions, look });
   return [
@@ -210,7 +204,6 @@ export function defaultRules(): AppearanceRule[] {
   ];
 }
 
-/** 新しいルール（フォルダ・名前が一致するだけの、空の見た目） */
 export function newRule(id: string): AppearanceRule {
   return { id, name: '', enabled: true, conditions: [{ field: 'kind', op: 'is', value: 'dir' }], look: {} };
 }

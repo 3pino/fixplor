@@ -1,7 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import { FsError, type FsErrorCode } from './types';
 
-// Rust のコマンドを呼ぶ口（この端末の fs_*・ネットワークの dav_*）と、届いた失敗の読み取り。
 
 const CODES: ReadonlySet<string> = new Set<FsErrorCode>([
   'invalid', 'not_found', 'parent_missing', 'exists', 'same_path', 'into_self',
@@ -24,7 +23,6 @@ export type Call = <T>(cmd: string, args?: Record<string, unknown> | Uint8Array,
 
 export const tauriCall: Call = (cmd, args, headers) => invoke(cmd, args, headers ? { headers } : undefined);
 
-/** call を、失敗を FsError にして返す形にする */
 export function runner(call: Call): Call {
   return async <T>(cmd: string, args?: Record<string, unknown> | Uint8Array, headers?: Record<string, string>): Promise<T> => {
     try {
