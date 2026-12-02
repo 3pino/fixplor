@@ -31,7 +31,6 @@ export class ExplorerBuffer {
     return this.items.length === 0;
   }
 
-  /** 切り取り（move）かコピー（copy）で入れ替える */
   set(mode: TransferOp, items: TransferItem[]): void {
     this.mode = mode;
     this.items = [...items];
@@ -39,7 +38,6 @@ export class ExplorerBuffer {
     this.clipSnapshot = null;
   }
 
-  /** 貼り付けたものを外す（切り取りのとき）。残りが無ければ空にする */
   remove(paths: readonly string[]): void {
     this.items = this.items.filter((i) => !paths.includes(i.path));
     if (this.items.length === 0) this.mode = null;

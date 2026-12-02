@@ -17,10 +17,8 @@
   const { nav, index, host, view } = explorer;
   const dir = $derived(nav.dir);
   const parent = $derived(parentOf(dir));
-  /** いちばん上には、親が無い */
   const atTop = $derived(dir === '');
   const listed = $derived(atTop ? undefined : index.state(parent));
-  // 一覧が無い（まだ読んでいない・変わって捨てられた）ときは、読み込む
   $effect(() => {
     if (atTop) return;
     if (index.state(parent) === undefined) untrack(() => index.ensure(parent));
@@ -33,7 +31,6 @@
   });
 
   let listEl: HTMLElement | undefined = $state();
-  // 開いているフォルダが見えるところへ
   $effect(() => {
     void rows;
     void dir;
@@ -105,7 +102,6 @@
   .parent-row:hover {
     background: var(--surface-2, color-mix(in oklch, var(--text) 8%, var(--bg)));
   }
-  /* いま開いているフォルダ（一覧で選んだ項目と同じ背景） */
   .parent-current,
   .parent-current:hover {
     background: color-mix(in oklch, var(--accent) 18%, var(--bg));

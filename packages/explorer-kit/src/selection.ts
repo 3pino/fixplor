@@ -5,7 +5,6 @@ import { checkTransfer, type TransferItem } from './transfer';
 import { renameAllowed } from './ops';
 import type { Entry, Rules } from './types';
 
-/** 操作に渡す形（移動・コピー・ゴミ箱の位置・元の名前） */
 export function transferItemOf(e: Entry): TransferItem {
   const kind = e.kind === 'dir' ? 'dir' : 'file';
   const place = trashPlace(e);
@@ -15,7 +14,6 @@ export function transferItemOf(e: Entry): TransferItem {
   return { path: e.path, kind };
 }
 
-/** 選んだ項目が全部ゴミ箱の直下の項目か（元へ戻す・完全削除の対象） */
 export function allWholeTrash(entries: readonly Entry[]): boolean {
   return entries.length > 0 && entries.every((e) => trashPlace(e) === 'item');
 }

@@ -8,7 +8,7 @@ import { SvelteSet } from 'svelte/reactivity';
  * 中身はパス（項目の種類は一覧から引く）。
  */
 export class ExplorerSelection {
-  /** PC の操作（常に効く選択）。FileExplorer が、この端末の種類で決める */
+  /** PC の操作（常に効く選択） */
   desktop = $state(false);
   /** 選択モード（タッチの長押し・すべて選ぶで入る。PC でも入るが、0 件で終わらない） */
   private mode = $state(false);
@@ -36,13 +36,11 @@ export class ExplorerSelection {
     return [...this.set];
   }
 
-  /** 選択モードに入り、この項目を選ぶ */
   start(path: string): void {
     this.mode = true;
     this.set.add(path);
   }
 
-  /** 選択モードに入る（項目は選ばない） */
   enter(): void {
     this.mode = true;
   }
@@ -54,7 +52,6 @@ export class ExplorerSelection {
     if (this.set.size === 0 && !this.desktop) this.mode = false;
   }
 
-  /** 与えた項目をすべて選ぶ（選択モードに入る） */
   selectAll(paths: readonly string[]): void {
     this.mode = true;
     for (const p of paths) this.set.add(p);
@@ -68,7 +65,6 @@ export class ExplorerSelection {
     else if (!this.desktop) this.mode = false;
   }
 
-  /** 選びを外し、選択モードを終える（PC は操作が続く） */
   clear(): void {
     this.mode = false;
     this.set.clear();

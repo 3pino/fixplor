@@ -1,9 +1,7 @@
-// 時刻と大きさの書き方（一覧・プロパティ）。
 
 const pad = (n: number): string => String(n).padStart(2, '0');
 const WEEK = ['日', '月', '火', '水', '木', '金', '土'];
 
-/** その日の 0 時（この端末の時刻帯） */
 export function startOfDay(ts: number): number {
   const d = new Date(ts);
   d.setHours(0, 0, 0, 0);
@@ -20,7 +18,6 @@ export function formatFull(ts: number): string {
   return `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日(${WEEK[d.getDay()]}) ${formatTime(ts)}`;
 }
 
-/** 短い時刻（今日は時刻だけ、昨日は「昨日」、ほかは月/日。年が違えば年も） */
 export function formatStamp(ts: number, now: number): string {
   const diff = Math.round((startOfDay(now) - startOfDay(ts)) / 86_400_000);
   if (diff === 0) return formatTime(ts);

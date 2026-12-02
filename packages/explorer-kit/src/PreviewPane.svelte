@@ -26,7 +26,6 @@
 
   const isImage = $derived(entry !== null && entry.kind === 'file' && host.isImage(entry.name, entry.mime));
   const pdf = $derived(entry !== null && entry.kind === 'file' && !entry.trash && !isImage ? urls.pdfSource(entry) : null);
-  /** 先頭を読んで文字か確かめるもの */
   const textual = $derived(entry !== null && entry.kind === 'file' && !entry.trash && !isImage && pdf === null && !OPAQUE.test(entry.name));
 
   type Text = { text: string; html: string | null; truncated: boolean };
@@ -71,7 +70,6 @@
     };
   });
 
-  // フォルダは、直下の一覧
   $effect(() => {
     const e = entry;
     if (e?.kind !== 'dir') return;

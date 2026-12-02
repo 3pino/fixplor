@@ -5,10 +5,8 @@ import type { Component } from 'svelte';
 
 export type EntryKind = 'file' | 'dir';
 
-/** ゴミ箱の 1 件（置き場所が、ゴミ箱の中を仮想のフォルダとして見せるとき） */
 export type TrashEntry = {
   id: string;
-  /** 消したときのパス */
   original_path: string;
   kind: EntryKind;
   size: number;
@@ -49,7 +47,6 @@ export type UploadHandle = { promise: Promise<unknown>; abort: () => void };
  */
 export interface ExplorerApi {
   list(path: string): Promise<Entry[]>;
-  /** 作成・上書き */
   write(path: string, body: Blob | ArrayBuffer | string): Promise<Entry>;
   mkdir(path: string): Promise<Entry>;
   /** ゴミ箱へ入れる。入った項目を返す（id は restore・purge に渡す） */
@@ -59,8 +56,8 @@ export interface ExplorerApi {
   /** ゴミ箱の項目を完全に消す（caps.restore が真のときだけ呼ぶ） */
   purge(id: string): Promise<void>;
   /**
-   * 完全に削除する（元に戻せない）。ゴミ箱の無い置き場所（caps.trash が偽）だけが持つ。部品は、確認を取ってから呼ぶ。
-   * caps.trash が偽なら、部品は trash の代わりにこれを呼ぶ。
+   * 完全に削除する（元に戻せない）。ゴミ箱の無い置き場所（caps.trash が偽）だけが持つ。
+   * 確認は呼び出し側が取るので、ここでは取らない
    */
   remove?(path: string): Promise<void>;
   /**
@@ -78,7 +75,6 @@ export interface ExplorerApi {
   folderSize?(path: string): Promise<{ size: number; partial: boolean }>;
   move(from: string, to: string, overwrite?: boolean): Promise<Entry>;
   copy(from: string, to: string, overwrite?: boolean): Promise<Entry>;
-  /** 進み具合つきで送る（ファイルの選択・貼り付け） */
   upload(path: string, file: Blob, onProgress?: (ratio: number) => void): UploadHandle;
   /**
    * フォルダの中（サブフォルダも）から、名前に文字を含む項目を探す（任意。持たない置き場所は、サブフォルダの検索を出さない）。
@@ -148,7 +144,6 @@ export type ScopeSource = {
   onChange(cb: () => void): () => void;
 };
 
-/** 項目の URL（一覧・サムネイル・拡大表示） */
 export type EntryUrls = {
   /** 開く・保存するときの URL */
   href(e: Entry): string;
@@ -164,7 +159,6 @@ export type ConfirmOptions = { title: string; body?: string; okLabel: string; ng
 export type ToastKind = 'info' | 'error';
 export type ToastAction = { label: string; run: () => void };
 
-/** 拡大表示の 1 件 */
 export type ViewerItem = { src: string; alt: string; downloadUrl: string; kind?: string };
 
 export type ClipboardPeek = { text: boolean; image: boolean } | 'unknown';
@@ -184,12 +178,9 @@ export interface ExplorerHost {
   addBack(run: () => void): () => void;
   /** 拡大表示で開く。gallery は前後に送るときの並び */
   openViewer(item: ViewerItem, gallery: () => ViewerItem[]): void;
-  /** 拡大表示で見られる種類（'image'・'pdf' など）。見られなければ null */
   viewerKind(name: string, mime?: string | null): string | null;
   isImage(name: string, mime?: string | null): boolean;
-  /** 失敗を、利用者向けの文にする */
   errorText(e: unknown): string;
-  /** 診断の記録 */
   log(level: 'info' | 'warn' | 'error', text: string): void;
   platform: {
     isTauri(): boolean;
@@ -204,7 +195,6 @@ export interface ExplorerHost {
     readImage(): Promise<File | null>;
     /** Linux の WebView で、paste の画像が取れないときの読み方 */
     readNativeImage(): Promise<File | null>;
-    /** 文字を貼り付けて作るファイルの名前 */
     textName(): string;
     /**
      * コピー・切り取りした項目を、OS のクリップボードにファイルとして書く（任意。省くと、アプリの中のバッファだけ。文字はどちらでも書かない）。
@@ -237,7 +227,6 @@ export interface ExplorerHost {
   fileAction?: { label: string; icon: Component<{ size?: number; class?: string }>; run(entry: Entry, label: string): void };
 }
 
-/** フォルダの一覧の状態 */
 export type DirState =
   | { kind: 'loading' }
   | { kind: 'ok'; entries: Map<string, Entry> }
@@ -251,22 +240,21 @@ export interface DirIndexLike {
   invalidate(changed: string): void;
 }
 
-/** フォルダごとの表示方法を保存する先（本体の設定） */
-/** 詳細の列の幅（px）。省いた列は既定の幅。名前の列は、残りの幅 */
 /** 項目のアイコン。アイコンの部品か、共通の登録簿（@3pino/ui-kit-web/icons）の名前（lucide・アプリのロゴなど）か、画像の URL */
 export type EntryIcon = Component<{ size?: number | string }> | { iconName: string } | { src: string };
 
 /** 項目の見た目（本体が、条件に合う項目に与える）。省いたものは、既定のまま */
 export type EntryStyle = {
   icon?: EntryIcon;
-  /** アイコンと名前の色（CSS の色） */
   color?: string;
   /** 行全体の不透明度（0〜1） */
   opacity?: number;
 };
 
+/** 詳細の列の幅（px）。省いた列は既定の幅。名前の列は、残りの幅 */
 export type ColumnWidths = Partial<Record<'name' | 'kind' | 'size' | 'modified' | 'created', number>>;
 
+/** フォルダごとの表示方法を保存する先（本体の設定） */
 export type ViewStore = {
   /** 保存されている値（形は部品が確かめる） */
   read(): unknown;

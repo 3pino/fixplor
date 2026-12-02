@@ -17,9 +17,7 @@ export type ExplorerCaps = {
   trash: boolean;
 };
 
-/** 置き場所ごとの言葉（画面に出す文字） */
 export type ExplorerLabels = {
-  /** いちばん上の名前（パスの先頭。例: 「サーバー」「この端末」） */
   root: string;
   /** 外のファイルを取り込む操作の名前（例: 「アップロード」）。省くと、その操作を出さない */
   upload?: string;
@@ -27,7 +25,7 @@ export type ExplorerLabels = {
   scope?: string;
 };
 
-/** エクスプローラー 1 つ分（置き場所・本体から借りる機能・状態）。画面（FileExplorer.svelte）へ渡す */
+/** エクスプローラー 1 つ分（置き場所・本体から借りる機能・状態） */
 export type Explorer = {
   api: ExplorerApi;
   urls: EntryUrls;
@@ -41,7 +39,6 @@ export type Explorer = {
   buffer: ExplorerBuffer;
   selection: ExplorerSelection;
   view: ExplorerView;
-  /** 検索（名前の絞り込み・サブフォルダも探す） */
   search: ExplorerSearch;
   /** 数えたフォルダのサイズの写し（タブを切り替えても、数え直さない） */
   folderSizeCache: FolderSizeCache;

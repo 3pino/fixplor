@@ -35,7 +35,6 @@ const LANGUAGES: Record<string, Loader> = {
   yaml: () => import('highlight.js/lib/languages/yaml'),
 };
 
-/** 拡張子（小文字） → 言語 */
 const BY_EXT: Record<string, string> = {
   sh: 'bash', bash: 'bash', zsh: 'bash', env: 'bash',
   c: 'c', h: 'c',
@@ -63,7 +62,6 @@ const BY_EXT: Record<string, string> = {
   yml: 'yaml', yaml: 'yaml',
 };
 
-/** ファイル名そのもので決まるもの（小文字） */
 const BY_NAME: Record<string, string> = {
   dockerfile: 'dockerfile',
   makefile: 'makefile',
@@ -74,7 +72,6 @@ const BY_NAME: Record<string, string> = {
   '.editorconfig': 'ini',
 };
 
-/** 名前から、色付けの言語を決める（分からなければ null） */
 export function languageOf(name: string): string | null {
   const lower = name.toLowerCase();
   if (BY_NAME[lower]) return BY_NAME[lower];

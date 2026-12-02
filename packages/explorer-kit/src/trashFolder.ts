@@ -9,7 +9,6 @@
 import type { DirState, Entry, TrashEntry } from './types';
 import { baseName, parentOf } from './path';
 
-/** 直下の 1 件（ゴミ箱の項目）の元の名前。ほかの項目は、名前そのもの */
 export function entryLabel(e: Entry): string {
   return e.trash?.kind === 'item' ? baseName(e.trash.entry.original_path) : e.name;
 }
@@ -22,12 +21,10 @@ export function displayEntry(e: Entry): Entry {
   return e.trash?.kind === 'item' ? { ...e, name: entryLabel(e) } : e;
 }
 
-/** ゴミ箱の 1 件（直下の項目）の中身。直下の項目でなければ null */
 export function trashItemOf(e: Entry): TrashEntry | null {
   return e.trash?.kind === 'item' ? e.trash.entry : null;
 }
 
-/** 項目の種類（ゴミ箱の中での位置） */
 export type TrashPlace = 'root' | 'item' | 'inside' | 'normal';
 
 export function trashPlace(e: Entry): TrashPlace {

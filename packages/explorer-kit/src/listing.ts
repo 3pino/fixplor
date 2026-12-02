@@ -28,12 +28,10 @@ export function sortEntries(entries: Iterable<Entry>, key: SortKey = 'name', ord
           : key === 'created'
             ? (a.created ?? 0) - (b.created ?? 0)
             : a.size - b.size;
-    // 同じ値の中は、向きに関係なく名前の順
     return c !== 0 ? c * dir : byName(a, b);
   });
 }
 
-/** 種類の文字（一覧の「種類」）: フォルダ・画像・拡張子（大文字）・ファイル */
 export function kindLabel(e: Entry, isImage: (name: string, mime?: string | null) => boolean): string {
   if (e.kind === 'dir') return 'フォルダ';
   if (isImage(e.name, e.mime)) return '画像';
@@ -48,7 +46,6 @@ export function splitExt(name: string): [string, string] {
   return [name.slice(0, dot), name.slice(dot)];
 }
 
-/** パン屑（置き場所のいちばん上から、いまのフォルダまで）。path は各階層のパス */
 export function breadcrumbs(dir: string): { name: string; path: string }[] {
   const out: { name: string; path: string }[] = [];
   let acc = '';
@@ -64,10 +61,6 @@ export function pathToText(dir: string): string {
   return /^[A-Za-z]:|^\\\\/.test(dir) ? dir : `/${dir}`;
 }
 
-/**
- * パス欄に打った文字を、画面のパスにする（`/home/me/../you/` → `home/you`）。
- * 区切りは `/` も `\` も受ける。`.` は無視し、`..` は 1 つ上へ。先頭の `\\server\share` は、いちばん上の 1 段のまま
- */
 export function textToPath(text: string): string {
   const t = text.trim();
   const unc = t.startsWith('\\\\');
@@ -95,10 +88,6 @@ export function resolveTypedPath(text: string, cwd: string, home?: string): stri
   return textToPath(t);
 }
 
-/**
- * 項目を押したときの動き: フォルダは中へ（enter）、拡大表示で見られるものはその種類（image・pdf など。lib/viewers.ts）、
- * ほかはファイルとして開く・保存する（file）
- */
 export function entryAction(e: Entry, viewerKind: (name: string, mime?: string | null) => string | null): string {
   if (e.kind === 'dir') return 'enter';
   return viewerKind(e.name, e.mime) ?? 'file';

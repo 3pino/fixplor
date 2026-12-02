@@ -77,7 +77,6 @@
   } = $props();
   const ENTRY_IDS = ENTRY_MENU_ITEMS.map((i) => i.id);
   const HEADER_IDS = HEADER_ITEMS.map((i) => i.id);
-  /** 上端の行に出す部品（表示の順） */
   const headerIds = $derived(applyMenuLayout(HEADER_IDS, headerLayout(props.menuLayout?.header)));
   const SPACE_IDS = SPACE_MENU_ITEMS.map((i) => i.id);
   const keysOf = (id: ExplorerHotkeyId): readonly string[] => props.keymap?.[id] ?? EXPLORER_HOTKEYS[id];
@@ -88,19 +87,16 @@
   }
   const explorer = pick();
   const { api, urls, rules, host, nav: fileExplorer, index: dirIndex, buffer: explorerBuffer, selection: explorerSelection, view: explorerView, search } = explorer;
-  /** 仮想のゴミ箱のフォルダ（置き場所の決まり。無ければ null） */
   const trashDir = rules.trashDir ?? null;
   const scopeSource = explorer.scope;
   const labels = explorer.labels;
   const PdfThumb = host.PdfThumb;
-  /** 長押しとみなす時間（ms） */
   const LONG_PRESS_MS = 400;
 
-  // 置き場所の中身を見るパネル（閲覧だけ。書き込み・削除はしない）。見た目は仮（利用者の確認を取る）。
+  // 置き場所の中身を見るパネル（閲覧だけ。書き込み・削除はしない）。
   // フォルダは中へ、画像は拡大表示、ほかのファイルはリンクで開く・保存する（明示的に押したときだけ）。
   // 一覧は dirIndex の写し。files.changed で捨てられたら、ここで読み直す。
   const listing = $derived(fileExplorer.state);
-  /** 開いているフォルダの場所（ゴミ箱の直下の項目は、元の名前で表す） */
   const crumbs = $derived(breadcrumbs(fileExplorer.dir).map((c) => ({ ...c, name: crumbName(c.path, c.name) })));
   function crumbName(path: string, seg: string): string {
     if (!trashDir || parentOf(path) !== trashDir) return seg;
@@ -129,7 +125,6 @@
     const rest = path === '' ? dir : dir.startsWith(path + '/') ? dir.slice(path.length + 1) : '';
     return rest ? childPath(path, rest.split('/')[0]) : null;
   }
-  // フォルダを変えたら、一覧は閉じる
   $effect(() => {
     void fileExplorer.dir;
     untrack(() => (crumbMenu = null));
@@ -177,7 +172,7 @@
     if (dirIndex.state(dir) === undefined) untrack(() => dirIndex.ensure(dir));
   });
 
-  /** PC の Tauri（Windows・Linux）。選択の操作は常に効き、0 件でも終わらない（Android・ブラウザは従来の選択モード） */
+  /** PC の Tauri（Windows・Linux）。選択の操作は常に効き、0 件でも終わらない（Android・ブラウザは、選択モードに入ってから選ぶ） */
   function isDesktopPc(): boolean {
     if (!host.platform.isTauri()) return false;
     const os = host.platform.osName();
@@ -258,7 +253,7 @@
 
   // 選んでいる間の「戻る」（Android の戻る・Alt+←）は、選びを外す（フォルダやパネルは戻らない）。
   // PC の 0 件（操作だけ続いている）では登録しない（戻るを奪わない）
-  // 戻った・上へ上がったときに、いたフォルダをこちらで選んだだけのとき（revealedPath）は、「戻る」を奈わない（ここで止めると、さらに戻れない）
+  // 戻った・上へ上がったときに、いたフォルダをこちらで選んだだけのとき（revealedPath）は、「戻る」を奪わない（ここで止めると、さらに戻れない）
   $effect(() => {
     if (!explorerSelection.showing) return;
     if (revealedPath !== null && explorerSelection.count === 1 && explorerSelection.has(revealedPath)) return;
@@ -273,13 +268,11 @@
     return untrack(() => host.addBack(() => fileExplorer.back()));
   });
 
-  /** 開いているフォルダの表示方法と並び順（フォルダごと・各デバイスに保存） */
   const dirView = $derived(explorerView.of(fileExplorer.dir));
   function setView(v: ViewMode): void {
     explorerView.setView(fileExplorer.dir, v);
   }
 
-  /** 一覧に並べる項目（並び順・名前の絞り込みを反映したもの） */
   const shownEntries = $derived.by((): Entry[] => {
     if (listing?.kind !== 'ok') return [];
     const all = sortEntries([...listing.entries.values()].map(displayEntry), dirView.sortKey, dirView.sortOrder, kindText);
@@ -291,9 +284,7 @@
   // 更新日時は、直下の追加・削除でしか変わらない（深いところの変化は見えない）ので、再読み込み（F5）では、一時記憶した値を捨てて数え直す。
   type FolderSize = { size: number; partial: boolean } | 'loading' | 'error';
   const folderSizes = new SvelteMap<string, FolderSize>();
-  /** 数えた値と、そのときのフォルダの更新日時 */
   const sizeCache = explorer.folderSizeCache;
-  /** フォルダのサイズを、同時に数える数 */
   const SIZE_PARALLEL = 4;
   let sizeGen = 0;
   let sizeReloads = fileExplorer.reloads;
@@ -356,7 +347,6 @@
       .join(';') || undefined,
   );
   let colDrag: { key: ColumnKey; x: number; width: number } | null = null;
-  /** 列の右の境目をつまむ。右へ動かすと、その列が広がる（右の列は、そのまま右へずれる）。左へ動かすと狭まる */
   function startColResize(ev: PointerEvent, key: ColumnKey): void {
     if (ev.button !== 0) return;
     ev.preventDefault();
@@ -377,14 +367,12 @@
     colDrag = null;
     props.oncolumnwidths?.({ ...colWidths });
   }
-  /** 境目をダブルクリックすると、その列の幅を既定に戻す（名前の列は、残りの幅を使う状態に戻る） */
   function resetColWidth(key: ColumnKey): void {
     const { [key]: _drop, ...rest } = colWidths;
     colWidths = rest;
     props.oncolumnwidths?.({ ...rest });
   }
 
-  /** 詳細の「サイズ」の列に出す文字 */
   function sizeCell(e: Entry): string {
     if (e.kind === 'file') return formatSize(e.size);
     const s = e.trash ? undefined : folderSizes.get(e.path);
@@ -397,7 +385,6 @@
 
   // 操作のメニュー（≡）。項目を選んだら閉じてから動く
   let menuOpen = $state(false);
-  /** 上端の行の「並び替え」ボタンのメニュー */
   let sortMenuOpen = $state(false);
   function run(fn: () => void): void {
     menuOpen = false;
@@ -405,9 +392,7 @@
   }
   const VIEW_LABEL = { details: '詳細', grid: 'アイコン' } as const;
   const KEY_LABEL = { name: '名前', kind: '種類', modified: '更新日時', created: '作成日時', size: 'サイズ' } as const;
-  /** 並べ替えと「種類」の列に使う、種類の文字 */
   const kindText = (e: Entry): string => kindLabel(e, host.isImage);
-  /** 見出しを押したときの並べ替え: 並べている列をもう一度押すと、昇順と降順が入れ替わる。別の列なら、その列の昇順 */
   function sortBy(key: SortKey): void {
     explorerView.setSort(fileExplorer.dir, key, dirView.sortKey === key && dirView.sortOrder === 'asc' ? 'desc' : 'asc');
   }
@@ -415,9 +400,7 @@
   const hasCreated = $derived(listing?.kind === 'ok' && [...listing.entries.values()].some((e) => e.created));
   const sortKeys = $derived<readonly SortKey[]>(hasCreated ? ['name', 'kind', 'modified', 'created', 'size'] : ['name', 'kind', 'modified', 'size']);
 
-  /**
-   * 拡大表示で開く（画像・PDF など。lib/viewers.ts）。前後は、このフォルダの拡大表示で見られるものを今の並び順で
-   */
+  /** 画像・PDF などの拡大表示。前後の項目は、このフォルダで拡大表示できるものを今の並び順で渡す */
   function openViewer(e: Entry, pool?: readonly Entry[]): void {
     const item = (x: Entry): ViewerItem => {
       const src = urls.readUrl(x);
@@ -442,7 +425,6 @@
     void tick().then(() => searchInput?.focus());
   }
   const closeSearch = (): void => search.close();
-  /** 文字・「サブフォルダも」が変わったら、探し直す */
   const onSearchInput = (): void => search.refresh(fileExplorer.dir);
   function searchWindowKey(ev: KeyboardEvent): void {
     if (!matchesHotkey(ev, keysOf('search')) || (typingIn(ev.target) && !(ev.ctrlKey || ev.altKey))) return;
@@ -450,7 +432,6 @@
     if (search.open) searchInput?.select();
     else openSearch();
   }
-  /** Esc: 選んでいる項目があれば、選びを外す（入力中・名前の書き換え中・ダイアログやメニューが開いているときは、そちらの Esc） */
   // ---- パス欄（押すと、書き換えられる。Ctrl+L でも） ----
   let pathEditing = $state(false);
   let pathText = $state('');
@@ -494,17 +475,16 @@
       pathEditing = false;
     }
   }
-  /** 欄の、パンくずのボタンでないところを押したら、書き換えを始める */
   function pathFieldClick(ev: MouseEvent): void {
     if (pathEditing || (ev.target instanceof Element && ev.target.closest('.file-explorer-crumb, .file-explorer-crumb-chevron'))) return;
     startPathEdit();
   }
-  // フォルダが変わったら、書き換えは終える
   $effect(() => {
     void fileExplorer.dir;
     untrack(() => (pathEditing = false));
   });
 
+  /** Esc: 選んでいる項目があれば、選びを外す（入力中・名前の書き換え中・ダイアログやメニューが開いているときは、そちらの Esc） */
   function escapeKey(ev: KeyboardEvent): void {
     if (ev.defaultPrevented || !matchesHotkey(ev, keysOf('clearSelection'))) return;
     if (explorerSelection.count === 0 || renamingPath !== null) return;
@@ -512,9 +492,7 @@
     if (document.querySelector('[role="dialog"], [role="menu"], .menu-backdrop')) return;
     explorerSelection.clear();
   }
-  // ---- キーボードの操作（PC）: 矢印で項目を移り（選びも移る。Shift を押しながらなら、選びに足す）、ホットキーで操作する ----
 
-  /** 一覧の列の数（アイコン表示は、並んでいる列の数。詳細は 1） */
   function gridColumns(items: HTMLElement[]): number {
     if (dirView.view !== 'grid') return 1;
     const grid = bodyEl?.querySelector('.file-explorer-view-grid');
@@ -526,7 +504,6 @@
   }
   /** いま「カーソル」がある項目（行にフォーカスがあればそれ。なければ、最後に移ったもの。なければ、選んでいる最後のもの） */
   let cursorPath = $state<string | null>(null);
-  /** カーソルのある項目（PC だけ。一覧にあるもの） */
   const cursorEntry = $derived(explorerSelection.desktop && cursorPath !== null ? (shownEntries.find((x) => x.path === cursorPath) ?? null) : null);
   $effect(() => {
     const e = cursorEntry;
@@ -571,7 +548,6 @@
     if (hide > 0) bodyEl.scrollTop -= hide;
   }
 
-  /** 一覧の最初・最後の項目を選んで、フォーカスする */
   function selectEdge(which: 'first' | 'last'): void {
     const items = [...(bodyEl?.querySelectorAll<HTMLElement>('.file-explorer-item') ?? [])];
     const el = which === 'first' ? items[0] : items.at(-1);
@@ -599,7 +575,6 @@
     if (renamingPath !== null || typingIn(ev.target)) return;
     if (document.querySelector('[role="dialog"], [role="menu"], .menu-backdrop')) return;
     const is = (id: ExplorerHotkeyId): boolean => matchesHotkey(ev, keysOf(id));
-    // 矢印: 移る（選びも移る）・Shift を押しながらは、選びに足す（それぞれ、設定で変えられる）
     const dir = is('moveUp') ? 'up' : is('moveDown') ? 'down' : is('moveLeft') ? 'left' : is('moveRight') ? 'right' : null;
     const extendDir = is('extendUp') ? 'up' : is('extendDown') ? 'down' : is('extendLeft') ? 'left' : is('extendRight') ? 'right' : null;
     if (dir || extendDir) {
@@ -638,7 +613,6 @@
       if (search.open) search.refresh(dir);
     });
   });
-  // 検索を開いている間の「戻る」（Android の戻る・Alt+←）は、検索を閉じる
   $effect(() => {
     if (!search.open) return;
     return untrack(() => host.addBack(() => search.close()));
@@ -653,14 +627,12 @@
     const partial = search.outcome?.partial;
     return n === 0 && !partial ? '見つかりません' : `${n} 件${partial ? `（${why[partial]}）` : ''}`;
   });
-  /** 見つかった項目の場所（探したフォルダからの相対）。直下なら「このフォルダ」 */
   function hitPlace(e: Entry): string {
     const dir = fileExplorer.dir;
     const rel = dir === '' ? e.path : e.path.startsWith(dir + '/') ? e.path.slice(dir.length + 1) : e.path;
     const p = parentOf(rel);
     return p === '' || p === rel ? 'このフォルダ' : p;
   }
-  /** 見つかった項目を開く（フォルダは中へ。ファイルは拡大表示・保存） */
   function activateHit(e: Entry): void {
     if (e.kind === 'dir') {
       closeSearch();
@@ -670,7 +642,6 @@
     if (entryAction(e, host.viewerKind) === 'file') downloadEntry(e);
     else openViewer(e, search.hits);
   }
-  /** 見つかった項目のあるフォルダを開いて、その項目を選ぶ */
   async function revealHit(e: Entry): Promise<void> {
     closeSearch();
     fileExplorer.open(parentOf(e.path));
@@ -684,7 +655,6 @@
 
   // ---- 書き込み（アップロード・新しいフォルダ）。どの人も変えられる。変わったことは files.changed で全員に届く ----
 
-  /** 送信の 1 件（進み・失敗・中止）。送信中と失敗だけ並べ、成功したら消す */
   type UploadRow = { key: number; name: string; ratio: number; error: string | null; abort: (() => void) | null };
   let uploads = $state<UploadRow[]>([]);
   let uploadSeq = 0;
@@ -703,22 +673,17 @@
   // 操作を始めたときの置き場所を一時記憶する。確認や応答を待つあいだに置き場所が変わったら、新しい置き場所へは書かない。
   // 変わったあとは、新しい置き場所の一覧の写し・選択には触らない（前の置き場所の結果は、その分だけ扱う）。
 
-  /** 置き場所の呼び名（labels.scope。既定 '置き場所'） */
   const scopeName = labels.scope ?? '置き場所';
-  /** 置き場所が変わったときの文（操作を止めた理由） */
   const SERVER_CHANGED = `${scopeName}が変わったため、ここで止めました`;
-  /** 置き場所が変わってアップロードを止めたときの文 */
   const UPLOAD_SCOPE_CHANGED = `${scopeName}が変わったためアップロードを中止しました`;
 
   type Scope = { url: string; alive: () => boolean };
 
-  /** 今の置き場所を一時記憶する。alive() は、一時記憶した置き場所のままかを返す */
   function beginScope(): Scope {
     const url = scopeSource.key();
     return { url, alive: () => scopeSource.key() === url };
   }
 
-  /** 範囲の外になっていたら投げる（書込の直前と応答のあとに置く。呼ぶ側の失敗として扱われる） */
   class ServerChangedError extends Error {
     constructor() {
       super(SERVER_CHANGED);
@@ -726,6 +691,7 @@
     }
   }
 
+  /** 範囲の外になっていたら投げる（書込の直前と応答のあとに置く。呼ぶ側の失敗として扱われる） */
   function assertScope(scope: Scope): void {
     if (!scope.alive()) throw new ServerChangedError();
   }
@@ -853,7 +819,6 @@
     }
   }
 
-  // ---- 貼り付け（アプリ内のバッファの項目を、開いているフォルダへ。切り取りは移動、コピーはコピー） ----
 
   let pasting = $state(false);
 
@@ -875,7 +840,6 @@
   // OS にファイルとして書けないとき（WebDAV・Android など）は、コピーした時点のクリップボードの中身を控えておき（文字は書かない）、
   // 貼るときに今の中身と比べる。同じならバッファ、違えばクリップボード
 
-  /** クリップボードの今の中身の見分け（文字はその文字、画像は種類と大きさ、空は ''）。同じ見分けなら、同じ中身とみなす */
   async function clipSignature(): Promise<string> {
     const text = await host.clipboard.readText();
     if (text) return `t:${text}`;
@@ -893,7 +857,7 @@
     return true;
   }
 
-  /** クリップボードに何があるか（貼り付けを押せるか）。開いたとき・前面に戻ったとき・コピーしたとき・メニューを開いたときに確かめ直す */
+  /** クリップボードに何があるか（貼り付けを押せるか） */
   let clip = $state<ClipboardPeek>({ text: false, image: false });
   async function refreshClip(): Promise<void> {
     clip = await host.clipboard.peek();
@@ -969,7 +933,6 @@
     let unlistenHover: (() => void) | undefined;
     let unlistenOsDropFn: (() => void) | undefined;
     if (host.platform.isLinuxDesktop()) {
-      // ホバーハイライト（position + elementFromPoint で最前面確認）
       host.osDrop.listenNative((ev) => {
         if (ev.type === 'enter' || ev.type === 'over') {
           // position=null は fail closed（ハイライトしない）
@@ -989,7 +952,6 @@
         if (!destroyed) host.toast(`ホバーイベントを受け取れませんでした: ${host.errorText(e)}`, 'error');
       });
 
-      // 実際のドロップ（階層ごとアップロード）
       host.osDrop.listen(async (ev) => {
         externalDragOver = false;
         externalDragDepth = 0;
@@ -1041,9 +1003,8 @@
   });
 
   /**
-   * バッファを、OS のクリップボードと結び付ける。置き場所ができるときは、項目をファイルとして書いて印を持つ（文字は書かない）。
-   * 書けないとき（WebDAV・Android など、書いて失敗したときも）は、コピーした時点のクリップボードの中身を控える。
-   * クリック・タップの処理の中から呼ぶ（でないと、クリップボードを読めないことがある）
+   * バッファを OS のクリップボードと結び付ける（詳細は上の「OS のクリップボードとの同期」）。
+   * クリップボードは、クリック・タップの処理の中でないと読めないことがあるので、その中で呼ぶ
    */
   function syncToClipboard(): void {
     const files = host.clipboard.files;
@@ -1071,7 +1032,6 @@
       .finally(done);
   }
 
-  /** 貼り付け（バーのボタン・空きスペースのメニュー）。OS のクリップボードを読んで、何を貼るか決める */
   async function pasteAny(dir: string = fileExplorer.dir): Promise<void> {
     if (pasting) return;
     if (await bufferIsPasteSource()) return paste(dir);
@@ -1121,18 +1081,15 @@
     void pasteWith(fileExplorer.dir, text, files, host.platform.isLinuxDesktop() ? () => host.clipboard.readNativeImage() : async () => null);
   }
 
-  // ---- 空きスペースの長押し（マウスは右クリック）のメニュー: アップロード・新しいフォルダ・貼り付け ----
 
   /** item が真なら、選んでいる項目のメニュー（マウスの右クリック）。偽なら、空きスペースのメニュー */
   let ctx = $state<{ x: number; y: number; item?: boolean } | null>(null);
-  /** プロパティを開いている項目（項目のメニューから） */
   let propsEntry = $state<Entry | null>(null);
   let ctxTimer: ReturnType<typeof setTimeout> | undefined;
   let ctxFrom: { x: number; y: number } | null = null;
   /** 長押しでメニューを出した直後（指を離したときのタップで、出たメニューの幕を押して閉じないように） */
   let ctxByPress = false;
 
-  /** 項目・ボタン・メニューの外（空きスペース）か */
   function isEmptySpot(t: EventTarget | null): boolean {
     return t instanceof Element && !t.closest('.file-explorer-item, .file-explorer-menu, .menu-backdrop, .file-explorer-columns, button, a, input, textarea');
   }
@@ -1187,7 +1144,6 @@
 
   // ---- 複数選択の操作（コピー・切り取り・削除・移動）。まとめて 1 回の確認（削除・上書き） ----
 
-  /** 選んでいる項目（一覧に今ある分。消えたものは外す） */
   const selectedEntries = $derived.by((): Entry[] => {
     if (listing?.kind !== 'ok') return [];
     const want = new Set(explorerSelection.paths());
@@ -1195,7 +1151,6 @@
   });
 
   const selectedItems = $derived(selectedEntries.map(transferItemOf));
-  /** 選んだものが、全部ゴミ箱の直下の項目（元へ戻す・完全削除の対象） */
   const allWhole = $derived(allWholeTrash(selectedEntries));
 
   /** 選んだ項目に、コピーできないもの（ゴミ箱のフォルダ）があれば、その理由 */
@@ -1327,7 +1282,6 @@
     });
   }
 
-  /** 選んだ項目を、押したものに合わせて扱う（ゴミ箱の項目は完全削除、ふつうの項目はゴミ箱へ） */
   function removeSelected(): void {
     if (allWhole) void purgeSelected();
     else void deleteSelected();
@@ -1437,9 +1391,7 @@
     clearInterval(scrollTimer);
   });
   let pressFrom: { x: number; y: number } | null = null;
-  /** 長押しで選択に入ったところ（直後のクリックは無視する） */
   let longPressed = false;
-  /** いまの押し（診断ログ用。タッチ・ペンだけ）。t は押し始めの時刻 */
   let pressLog: { t: number; type: string } | null = null;
 
   // Android で「長押しで振動する（WebView の長押しの合図）のに選択モードにならない」ことがあり、手元で再現しないため、
@@ -1475,9 +1427,7 @@
   //  - タッチ: 長押しで選んだ項目から、指をなぞった範囲まで
   /** 直前の押しがタッチ・ペンか（そのあいだ、項目はドラッグ（HTML5）にしない） */
   let touchPointer = $state(false);
-  /** タッチの長押しから続くなぞり（anchor は最初の項目、base はそれまでの選び） */
   let touchDrag: { anchor: string; base: string[]; x: number; y: number } | null = null;
-  /** マウスの囲み（画面の座標）。base はそれまでの選び。moved は、動かし始めたか */
   let band = $state<{ x1: number; y1: number; x2: number; y2: number } | null>(null);
   /** 囲みの始点。x・y は押した画面の座標、ax・ay は一覧の中の座標（スクロールしても、囲みの始点は同じ項目の上に残る） */
   let bandFrom: { x: number; y: number; ax: number; ay: number; base: string[]; pointerId: number } | null = null;
@@ -1488,13 +1438,11 @@
 
   const itemEls = (): HTMLElement[] => (bodyEl ? [...bodyEl.querySelectorAll<HTMLElement>('li.file-explorer-item[data-path]')] : []);
 
-  /** 画面の座標の下にある項目のパス */
   function pathAt(x: number, y: number): string | null {
     const el = document.elementFromPoint(x, y)?.closest<HTMLElement>('li.file-explorer-item[data-path]');
     return el?.dataset.path ?? null;
   }
 
-  /** 長押しした項目から、いまの指の下の項目まで（並んでいる順）を、それまでの選びに足して選ぶ */
   function selectRangeTo(x: number, y: number): void {
     if (!touchDrag) return;
     const cur = pathAt(x, y);
@@ -1507,7 +1455,6 @@
     explorerSelection.replace([...touchDrag.base, ...order.slice(lo, hi + 1)]);
   }
 
-  /** 囲みの四角と重なる項目を選ぶ */
   function selectBand(): void {
     if (!band || !bandFrom) return;
     const left = Math.min(band.x1, band.x2);
@@ -1744,7 +1691,7 @@
 
   /**
    * 行のキー操作。PC は Enter で開く（Space は押すと選ぶ＝ボタンの既定の押し）。F2 で名前を書き換える。
-   * タッチの選択モードの中では、名前の書き換えはしない（従来どおり）
+   * タッチの選択モードの中では、名前の書き換えはしない
    */
   function rowKey(ev: KeyboardEvent, e: Entry): void {
     if (explorerSelection.desktop && matchesHotkey(ev, keysOf('open'))) {
@@ -1777,7 +1724,6 @@
     return writeBlock(parentOf(e.path));
   }
 
-  /** 書き換えを始める（名前を変えられない項目なら false。そのときは普通に開く） */
   function startRename(e: Entry): boolean {
     if (renameBlock(e)) return false;
     renamingPath = e.path;
@@ -1830,7 +1776,6 @@
       dirIndex.invalidate(path);
       if (renamingPath === path) {
         renamingPath = null;
-        // 新しい名前の項目が一覧に出たら、選んで、カーソルを戻す
         pendingFocus = { path: target, select: true };
       }
     } catch (err) {
@@ -1901,9 +1846,7 @@
     input.style.height = `${input.scrollHeight}px`;
   }
 
-  /** 選んでいる件数（0 のときは操作を押せない） */
   const noneSelected = $derived(explorerSelection.count === 0);
-  /** 上端の件数: 選んでいるときは「N 件選択中」、選んでいないときはフォルダの項目数 */
   const countLabel = $derived.by(() => {
     if (explorerSelection.showing) return `${explorerSelection.count} 件選択中`;
     return listing?.kind === 'ok' ? `${listing.entries.size} 件` : '';
@@ -1923,7 +1866,6 @@
 
   let mkdirOpen = $state(false);
   let mkdirName = $state('');
-  /** フォルダを作る入力か（「新しいフォルダ」。ファイルの入力でも、末尾が / か \ ならフォルダ） */
   let mkdirAsDir = $state(false);
   let mkdirError = $state<string | null>(null);
   let mkdirBusy = $state(false);
@@ -1931,7 +1873,6 @@
   // ---- 内部 DnD（項目をフォルダ・パンくず・空きスペースへドラッグ＆ドロップ） ----
   // ドラッグ中の項目（null なら DnD していない）。タッチの長押しと競合しないよう、HTML5 Drag API のみ
   let dragItems = $state<TransferItem[] | null>(null);
-  /** ハイライト中のドロップ先（フォルダのパス・'' で現在フォルダ・null でハイライト無し） */
   let dragTarget = $state<string | null>(null);
 
   function startItemDrag(ev: DragEvent, e: Entry): void {
@@ -1939,7 +1880,6 @@
     // タッチのなぞり（範囲の選択）の間は、項目のドラッグにしない
     if (touchDrag) { ev.preventDefault(); return; }
     const item = transferItemOf(e);
-    // 選択中にドラッグしたら選択中の全項目を、そうでなければその 1 件だけ
     const items = explorerSelection.active && explorerSelection.has(e.path) ? selectedItems : [item];
     dragItems = items;
     setExplorerDragItems(items.map((i) => ({ path: i.path, kind: i.kind === 'dir' ? 'dir' : 'file' })));
@@ -1959,7 +1899,6 @@
     return !!ev.dataTransfer?.types.includes(EXPLORER_DRAG_TYPE);
   }
 
-  /** フォルダ項目の上（ドロップ先にできるか確認してハイライト） */
   /** フォルダ項目の上（内部 DnD と外部 OS ファイルの両方を受ける） */
   function folderDragOver(ev: DragEvent, folderPath: string): void {
     const internal = isInternalDrag(ev);
@@ -1994,12 +1933,10 @@
     }
 
     if (isExternalFileDrag(ev)) {
-      // 外部 OS ファイル → そのフォルダを宛先としてアップロード
       await bodyExternalDrop(ev, folderPath);
     }
   }
 
-  /** パンくずへのドラッグ（内部 DnD と外部 OS ファイルの両方） */
   function crumbDragOver(ev: DragEvent, dirPath: string): void {
     const internal = isInternalDrag(ev);
     const external = isExternalFileDrag(ev);
@@ -2047,7 +1984,6 @@
     };
   });
 
-  /** 内部 DnD の実行（移動・コピー）。貼り付けと同じ（宛先の一覧を取り、範囲のあいだだけ書く） */
   async function performInternalTransfer(op: TransferOp, items: TransferItem[], destDir: string): Promise<void> {
     await transferInScope(op, items, destDir);
   }
@@ -2191,15 +2127,11 @@
   }
 
   /**
-   * OsDropEntry の逐次アップロード（Windows HTML5 ドロップ・Linux ネイティブドロップ共通）。
-   * 根レベルの同名フォルダはマージせず止める（同名ファイルは確認して上書き）。
-   * 空フォルダも保持（mkdir のみ）。OS 原本は変更しない。
-   */
-  /**
-   * OS ドロップ（Windows HTML5 / Linux ネイティブ）の階層アップロード共通処理。
+   * OS ドロップ（Windows HTML5 / Linux ネイティブ）の階層アップロード共通処理。OS 原本は変更しない。
    * destDir と serverUrl は呼び出し元が await 前に捕捉して渡す（ユーザーが途中でフォルダ移動・置き場所切替しても意図した先へ送る）。
    * 安全方針:
    *  - 宛先一覧が未読・loading・error なら明示取得。失敗なら書込不可
+   *  - 空フォルダも保持する（mkdir のみ）
    *  - 根レベルの同名（クロスタイプ含む）・名前エラーは中止
    *  - 根ファイルの上書きは確認
    *  - mkdir はいかなるエラーでも中止（409 exists も「マージ禁止」なので再開しない）
@@ -2213,7 +2145,6 @@
       return;
     }
 
-    // 宛先一覧を取得（fetchDestEntries で キャッシュ / 明示取得を共通化）
     if (scopeSource.key() !== serverUrl) {
       host.toast(UPLOAD_SCOPE_CHANGED, 'error');
       return;
@@ -2228,7 +2159,6 @@
 
     // 上書きを取り消した根のファイル（その 1 件だけ送らない。ほかは続ける）
     const declined = new Set<string>();
-    // 根レベル（rel に '/' を含まない）の事前確認
     const rootEntries = entries.filter((e) => !e.rel.includes('/'));
     for (const e of rootEntries) {
       const nameErr = rules.nameError(destDir, e.rel);
@@ -2242,12 +2172,10 @@
           host.toast(`「${e.rel}」と同じ名前の${same.kind === 'dir' ? 'フォルダ' : 'ファイル'}があります。中止しました`, 'error');
           return;
         } else {
-          // ファイル→同名フォルダ: 中止
           if (same.kind === 'dir') {
             host.toast(`「${e.rel}」と同じ名前のフォルダがあります。中止しました`, 'error');
             return;
           }
-          // ファイル→同名ファイル: 上書き確認
           if (!(await host.confirm(overwriteConfirm(rules, childPath(destDir, same.name))))) {
             declined.add(e.rel);
             continue;
@@ -2330,7 +2258,6 @@
     }
   }
 
-  /** 新しいファイル（asDir なら、新しいフォルダ）の入力を開く */
   function openMkdir(asDir = false): void {
     mkdirAsDir = asDir;
     mkdirName = '';
@@ -2342,7 +2269,6 @@
     e.preventDefault();
     if (mkdirBusy) return;
     const dir = fileExplorer.dir;
-    // 末尾が / か \ なら、フォルダを作る（それ以外は、空のファイル）
     const typed = mkdirName.trim();
     const isDir = mkdirAsDir || /[/\\]$/.test(typed);
     const name = isDir ? typed.replace(/[/\\]+$/, '').trim() : typed;
@@ -3070,7 +2996,6 @@
     max-height: min(60vh, 24em);
     overflow-y: auto;
   }
-  /* 下端: 件数 */
   .file-explorer-footer {
     flex: none;
     display: flex;
@@ -3087,7 +3012,6 @@
     color: inherit;
     font-size: inherit;
   }
-  /* 今のフォルダ。長ければここだけが縮む */
   .file-explorer-crumb-current {
     flex: 0 1 auto;
     min-width: 3em;
@@ -3123,11 +3047,9 @@
       -webkit-user-select: text;
     }
   }
-  /* 囲んで選んでいる間は、文字を選択させない */
   .file-explorer-body-banding {
     user-select: none;
   }
-  /* マウスで囲んでいる四角（画面の座標。押したものには触らない） */
   .file-explorer-band {
     position: fixed;
     z-index: 1;
@@ -3274,7 +3196,6 @@
     overflow-wrap: anywhere;
     font-family: inherit;
   }
-  /* 削除のボタン（押せるときだけ、危険の色） */
   :global(.icon-btn.file-explorer-danger:not(:disabled)) {
     color: var(--danger);
   }
@@ -3306,7 +3227,6 @@
     top: 0;
     left: 0;
     min-width: 12em;
-    /* 項目の文字を折り返さない（本体が足す項目の名前が長くても） */
     width: max-content;
   }
   /* z-index は指定しない（design-system の .menu は --z-menu。ここで下げると外側の幕（-1）に覆われて項目が押せない） */
@@ -3446,7 +3366,6 @@
   .file-explorer-columns .file-explorer-col-date {
     position: relative;
   }
-  /* 見出しの文字は、押せる（その列で並べ替える）。右寄せの列は、文字を右に寄せる */
   .file-explorer-col-sort {
     display: inline-flex;
     align-items: center;
@@ -3494,7 +3413,6 @@
   .file-explorer-col-grip:hover::after {
     background: var(--border);
   }
-  /* アイコン（グリッド）: 並べ目。画像は正方形の縮小 */
   /* 項目の間と下に空き（押すと選択を解除できる場所）。下は項目 1 つ分（正方形の画像 + 名前）くらい。
      狭い画面は 2 列で項目が画面の半分ほどになるので、幅に合わせる（広い画面は 180px で止める） */
   .file-explorer-view-grid {
@@ -3586,7 +3504,6 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  /* 名前の文字（押すと書き換える） */
   .file-explorer-name-text {
     display: inline-flex;
     max-width: 100%;
@@ -3648,7 +3565,6 @@
       background: var(--hover);
     }
   }
-  /* 内部ドラッグ: フォルダ・パンくずのドロップターゲット（青い輪郭） */
   .file-explorer-item-drag-target {
     outline: 2px solid var(--accent);
     outline-offset: -1px;
@@ -3659,13 +3575,11 @@
     outline: 2px solid var(--accent);
     outline-offset: -1px;
   }
-  /* 現在フォルダ（body）がドロップ先のとき */
   .file-explorer-body.file-explorer-body-drag-target {
     outline: 2px solid var(--accent);
     outline-offset: -2px;
     border-radius: var(--radius-sm);
   }
-  /* 外部ファイルドロップ中のオーバーレイ（ドロップ可能を示す枠） */
   .file-explorer-body.file-explorer-body-external-drop {
     outline: 2px dashed var(--accent);
     outline-offset: -2px;

@@ -1,7 +1,7 @@
 // フォルダの一覧の表示方法と並び順（フォルダごと）の、純粋な部品。
-// 保存先は、デバイスの設定の項目 `explorerDirs`（各デバイスに保存。stores/deviceSettings が読み書きする）。
+// 保存先は、デバイスの設定の項目 `explorerDirs`（各デバイスに保存）。
 // 形: { "<フォルダのパス（ルートは空文字）>": { view, sortKey, sortOrder } }。
-// 上限は 200 件と 24 KiB（超えたら、古く変えたものから捨てる）。読めない値・知らない値は捨てる（古い「一覧」は詳細）。
+// 上限は 200 件と 24 KiB（超えたら、古く変えたものから捨てる）。読めない値・知らない値は捨てる。
 // 注意: オブジェクトの並びは、数に見えるキーを先頭に寄せる。また、置き場所を通すと並びが変わりうる。
 //       そのため「最後に変えたものを末尾」は、オブジェクトの並びが保つ範囲でだけ成り立つ。
 
@@ -11,9 +11,7 @@ export type ViewMode = 'details' | 'grid';
 export type DirView = { view: ViewMode; sortKey: SortKey; sortOrder: SortOrder };
 export type DirViewMap = Record<string, DirView>;
 
-/** 保存しておくフォルダの数の上限 */
 export const EXPLORER_DIRS_MAX = 200;
-/** 保存の大きさの上限（UTF-8 のバイト数） */
 export const EXPLORER_DIRS_MAX_BYTES = 24 * 1024;
 
 export const DEFAULT_DIR_VIEW: DirView = { view: 'details', sortKey: 'name', sortOrder: 'asc' };
@@ -60,14 +58,12 @@ function fitDirViewMap(entries: [string, DirView][]): DirViewMap {
   return out;
 }
 
-/** フォルダの表示を 1 つ変えた結果（変えたものを最後に置く）。元の map は変えない */
 export function withDirView(map: DirViewMap, dir: string, v: DirView): DirViewMap {
   const entries = Object.entries(map).filter(([d]) => d !== dir);
   entries.push([dir, v]);
   return fitDirViewMap(entries);
 }
 
-/** このフォルダの表示（決めていなければ、いちばん近い上のフォルダ。どこにも無ければ既定） */
 export function inheritedDirView(map: DirViewMap, dir: string, parentOf: (d: string) => string): DirView {
   for (let d = dir; ; d = parentOf(d)) {
     const v = map[d];

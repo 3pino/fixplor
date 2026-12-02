@@ -14,7 +14,6 @@ export class ExplorerNav {
 
   constructor(private readonly index: DirIndexLike) {}
 
-  /** フォルダを開く（一覧が手元になければ読む）。前のフォルダは「戻る」の履歴に積む */
   open(dir: string): void {
     if (dir !== this.dir) {
       this.history = [...this.history, this.dir];
@@ -24,7 +23,6 @@ export class ExplorerNav {
     this.index.ensure(dir);
   }
 
-  /** 前に開いていたフォルダへ戻る。履歴が無ければ false */
   back(): boolean {
     const prev = this.history.at(-1);
     if (prev === undefined) return false;
@@ -35,7 +33,6 @@ export class ExplorerNav {
     return true;
   }
 
-  /** 「戻る」で戻ったフォルダへ、また進む。無ければ false */
   forward(): boolean {
     const next = this.future.at(-1);
     if (next === undefined) return false;
@@ -52,14 +49,13 @@ export class ExplorerNav {
     this.future = [];
   }
 
-  /** 1 つ上のフォルダへ。いちばん上なら false（呼ぶ側で画面を閉じるなどする） */
+  /** 1 つ上のフォルダへ。いちばん上なら false */
   up(): boolean {
     if (this.dir === '') return false;
     this.open(parentOf(this.dir));
     return true;
   }
 
-  /** 今のフォルダの一覧の状態（描画の中で読む。無ければ読み始める必要がある） */
   get state(): DirState | undefined {
     return this.index.state(this.dir);
   }

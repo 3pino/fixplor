@@ -54,7 +54,6 @@ export function ruleTexts(rules: Rules): Required<Omit<RuleTexts, 'trashNote' | 
   };
 }
 
-/** 項目の操作（名前の変更・切り取り・削除）が、今できるか。できないときは理由 */
 export type Allowed = { ok: true } | { ok: false; message: string };
 
 /** 項目の名前の変更・削除の可否（特別なフォルダそのものだけ不可） */
@@ -101,7 +100,6 @@ export function sameNameEntry(rules: Rules, entries: ReadonlyMap<string, Entry>,
   return undefined;
 }
 
-/** アップロード（作成・上書き）の決め方 */
 export type UploadPlan =
   | { kind: 'create'; path: string }
   | { kind: 'overwrite'; path: string }
@@ -123,7 +121,6 @@ export function planUpload(rules: Rules, dir: string, name: string, state: { kin
   return { kind: 'overwrite', path: childPath(dir, same.name) };
 }
 
-/** 項目の親のフォルダ（名前の変更の先） */
 export function renameTarget(path: string, to: string): string {
   return childPath(parentOf(path), to);
 }

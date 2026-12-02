@@ -5,14 +5,12 @@ import type { DirIndexLike, DirState, Entry } from '../types';
 /** 読めなかった一覧を読み直すまでの時間（ms） */
 const RETRY_MS = 5_000;
 
-/** 変わった項目が、このフォルダの一覧を変えるか（項目そのもの・親・中身） */
 export function affects(dir: string, changed: string): boolean {
   if (dir === changed || dir === parentOf(changed)) return true;
   return dir.startsWith(changed + '/');
 }
 
 export type DirIndexOptions = {
-  /** フォルダの中身を読む */
   list(dir: string): Promise<Entry[]>;
   /** 失敗が「そのフォルダが無い」か（無ければ、どの失敗も error） */
   isMissing?(e: unknown): boolean;
@@ -20,7 +18,6 @@ export type DirIndexOptions = {
 
 /**
  * フォルダの一覧の手元の写し。必要になったフォルダだけ読み、変わったら（invalidate）その写しを捨てる。
- * 見ている側は、描画の中で state() を読み、無ければ ensure() で読み始める。
  * 読めなかったものは、次に必要になったとき（ensure）もう一度読む。
  */
 export class DirIndex implements DirIndexLike {
@@ -35,7 +32,6 @@ export class DirIndex implements DirIndexLike {
     return this.dirs.get(dir);
   }
 
-  /** フォルダの一覧が手元になければ読む（読み込み中は何もしない） */
   ensure(dir: string): void {
     const st = this.dirs.get(dir);
     // 読めなかったものは RETRY_MS のあと読み直す（一時的な失敗が、再読み込みまで続かないように）

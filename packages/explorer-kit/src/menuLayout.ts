@@ -4,11 +4,9 @@
 export type MenuLayout = {
   /** 並べた順の ID（ここに無い項目は、既定の順で、最後に続く） */
   order?: readonly string[];
-  /** 出さない ID */
   hidden?: readonly string[];
 };
 
-/** 並びと表示（entry: 項目の右クリックのメニュー。space: 空きの右クリックのメニュー。header: 上端の行の部品） */
 export type MenuLayouts = { entry?: MenuLayout; space?: MenuLayout; header?: MenuLayout };
 
 export type MenuItemDef = { id: string; label: string };
@@ -25,7 +23,6 @@ export const ENTRY_MENU_ITEMS: readonly MenuItemDef[] = [
   { id: 'app', label: 'アプリの項目（ブックマークなど）' },
 ];
 
-/** 空きの右クリックのメニューにある項目（既定の順） */
 export const SPACE_MENU_ITEMS: readonly MenuItemDef[] = [
   { id: 'upload', label: 'アップロード' },
   { id: 'newFile', label: '新しいファイル' },
@@ -53,10 +50,8 @@ export const HEADER_ITEMS: readonly MenuItemDef[] = [
   { id: 'newFolder', label: '新しいフォルダ' },
 ];
 
-/** 上端の行で、決めていないときに出さない部品（足したいときだけ、設定で出す） */
 export const HEADER_DEFAULT_HIDDEN: readonly string[] = ['hidden', 'newFile', 'newFolder'];
 
-/** 上端の行の並びと出さない部品。決めていなければ、既定（HEADER_DEFAULT_HIDDEN を出さない） */
 export const headerLayout = (layout?: MenuLayout): MenuLayout => layout ?? { order: [], hidden: [...HEADER_DEFAULT_HIDDEN] };
 
 /** 表示の順（出さない項目も含む）。知らない ID は捨て、並べていない項目は、既定の順で後ろに続く */
@@ -68,20 +63,17 @@ export function menuOrder(defaults: readonly string[], layout?: MenuLayout): str
   return out;
 }
 
-/** 出す項目の ID（表示の順。出さないものを除く） */
 export function applyMenuLayout(defaults: readonly string[], layout?: MenuLayout): string[] {
   const hidden = new Set(layout?.hidden ?? []);
   return menuOrder(defaults, layout).filter((id) => !hidden.has(id));
 }
 
-/** id を、動かしたあとの位置（toIndex）へ。並び全体を、order として持つ */
 export function reorderMenu(defaults: readonly string[], layout: MenuLayout | undefined, id: string, toIndex: number): MenuLayout {
   const order = menuOrder(defaults, layout).filter((x) => x !== id);
   order.splice(Math.max(0, Math.min(order.length, toIndex)), 0, id);
   return { order, hidden: [...(layout?.hidden ?? [])] };
 }
 
-/** id を、出す・出さない */
 export function setMenuHidden(layout: MenuLayout | undefined, id: string, hidden: boolean): MenuLayout {
   const rest = (layout?.hidden ?? []).filter((x) => x !== id);
   return { order: [...(layout?.order ?? [])], hidden: hidden ? [...rest, id] : rest };

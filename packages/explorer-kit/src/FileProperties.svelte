@@ -10,10 +10,9 @@
   import type { Explorer } from './explorer';
 
   // 項目のプロパティ（読むだけ）。作成日時は出さない（更新日時だけ）。
-  // 名前とパスは押すとコピーする。ファイルには、本体の操作（host.fileAction。例: アプリの別の機能への入口）を出せる
-  // 。フォルダはサイズを非同期で取得する。見た目は仮
+  // 名前とパスは押すとコピーする。ファイルには、本体の操作（host.fileAction。例: アプリの別の機能への入口）を出せる。
+  // フォルダのサイズは非同期で取得する
   let { explorer, entry, onclose }: { explorer: Explorer; entry: Entry; onclose: () => void } = $props();
-  /** 本体の操作（例: アプリの別の機能への入口）。無ければ出さない */
   const fileAction = $derived(explorer.host.fileAction);
   const isFile = $derived(entry.kind === 'file');
   /** 名前（ゴミ箱の直下の項目は元の名前。パスは別名のまま、元の場所を別に出す） */
@@ -111,7 +110,6 @@
     margin: 0;
     font-size: var(--fs-sm);
   }
-  /* 見出し（名前・パスなど）は選べない */
   .file-properties dt {
     color: var(--text-muted);
     user-select: none;
@@ -121,7 +119,6 @@
     margin: 0;
     min-width: 0;
   }
-  /* 押すとコピーする値（見た目は文字のまま。コピーの印を小さく添える） */
   .file-properties-copy {
     display: inline;
     padding: 0;

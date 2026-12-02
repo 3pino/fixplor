@@ -29,7 +29,6 @@ export type Check = { ok: true } | { ok: false; message: string };
 const ok: Check = { ok: true };
 const fail = (message: string): Check => ({ ok: false, message });
 
-/** 項目を、移動先のフォルダへ move / copy できるか（置き場所の決まりと同じ） */
 export function checkTransfer(rules: Rules, op: TransferOp, item: TransferItem, destDir: string): Check {
   const texts = ruleTexts(rules);
   if (rules.specialDir !== null && item.path === rules.specialDir) return fail(texts.reserved);
@@ -41,7 +40,6 @@ export function checkTransfer(rules: Rules, op: TransferOp, item: TransferItem, 
     const back = parentOf(trash.restoreTo);
     return destDir === back ? ok : fail(`ゴミ箱の項目は、元の場所（${back === '' ? `${texts.root}の直下` : back}）へだけ戻せます`);
   }
-  // フォルダを自分自身・子孫へは移動もコピーもできない
   if (item.kind === 'dir' && (destDir === item.path || destDir.startsWith(item.path + '/'))) {
     return op === 'move' ? fail('フォルダを自分の中へは移せません') : fail('フォルダを自分の中へはコピーできません');
   }
@@ -51,10 +49,8 @@ export function checkTransfer(rules: Rules, op: TransferOp, item: TransferItem, 
   return ok;
 }
 
-/** 1 件の貼り付けの決まり */
 export type Planned = {
   item: TransferItem;
-  /** 先の名前（移動・コピー先の項目名） */
   name: string;
   /** 先のパス（上書きのときは、既存の項目の名前に合わせる） */
   to: string;
@@ -63,10 +59,6 @@ export type Planned = {
   message?: string;
 };
 
-/**
- * 同じフォルダへのコピーの名前（`a.txt` → `a copy.txt`。あれば `a copy 2.txt`）。拡張子のあるファイルは、拡張子の前に付ける。
- * exists は、同じ名前が先にあるか
- */
 export function copyName(name: string, kind: 'file' | 'dir', exists: (name: string) => boolean): string {
   const dot = name.lastIndexOf('.');
   const split = kind === 'file' && dot > 0;

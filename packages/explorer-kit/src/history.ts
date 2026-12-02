@@ -5,7 +5,6 @@ import type { ExplorerApi, TrashEntry } from './types';
 // 1 つの項目は、操作した置き場所（api）を持つので、別の置き場所を見ていても、同じ置き場所へ戻す。
 
 export type HistoryEntry = {
-  /** 画面に出す名前（例: 「名前の変更: a.txt → b.txt」） */
   label: string;
   undo(): Promise<void>;
   redo(): Promise<void>;
@@ -16,7 +15,6 @@ const LIMIT = 100;
 export class ExplorerHistory {
   #undo: HistoryEntry[] = [];
   #redo: HistoryEntry[] = [];
-  /** 実行中（二重に走らせない） */
   #busy = false;
 
   get canUndo(): boolean {
@@ -25,7 +23,6 @@ export class ExplorerHistory {
   get canRedo(): boolean {
     return this.#redo.length > 0;
   }
-  /** 次に元に戻す操作の名前 */
   get undoLabel(): string | null {
     return this.#undo.at(-1)?.label ?? null;
   }
@@ -94,7 +91,6 @@ type Api = Pick<ExplorerApi, 'move' | 'copy' | 'trash' | 'restore'>;
 
 const nameOf = (path: string): string => path.slice(path.lastIndexOf('/') + 1);
 
-/** 名前の変更・移動（from → to）。上書きしていないものだけ */
 export function moveEntry(api: Pick<Api, 'move'>, moves: readonly { from: string; to: string }[], onChange: (path: string) => void = () => {}): HistoryEntry {
   const parent = (p: string): string => p.slice(0, Math.max(0, p.lastIndexOf('/')));
   const label = moves.length === 1 ? `${parent(moves[0].from) === parent(moves[0].to) ? '名前の変更' : '移動'}: ${nameOf(moves[0].from)}` : `移動: ${moves.length} 件`;
@@ -168,7 +164,6 @@ export function trashEntry(api: Pick<Api, 'trash' | 'restore'>, items: { path: s
   };
 }
 
-/** 新しいファイル・フォルダ。元に戻すと、ゴミ箱へ入れる（やり直しは、そこから戻す） */
 export function createEntry(api: Pick<Api, 'trash' | 'restore'>, path: string, kind: 'file' | 'dir', onChange: (path: string) => void = () => {}): HistoryEntry {
   let id: string | null = null;
   return {

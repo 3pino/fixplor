@@ -1,7 +1,6 @@
 import type { Entry, ExplorerApi, SearchOutcome } from '../types';
 import { SEARCH_MAX_HITS } from '../types';
 
-/** 名前に text を含むか（大文字小文字・全角半角の大文字小文字は区別しない。空の text は、すべて当たる） */
 export function matchesName(name: string, text: string): boolean {
   const t = text.trim().toLowerCase();
   return t === '' || name.toLowerCase().includes(t);
@@ -19,9 +18,7 @@ export class ExplorerSearch {
   recursive = $state(true);
   hits = $state.raw<Entry[]>([]);
   running = $state(false);
-  /** 最後まで調べたか・途中で止めたか（検索が終わったら入る） */
   outcome = $state.raw<SearchOutcome | null>(null);
-  /** 失敗の文（画面に出す） */
   error = $state<string | null>(null);
 
   #ctl: AbortController | null = null;
@@ -33,7 +30,6 @@ export class ExplorerSearch {
     private readonly delayMs = 250,
   ) {}
 
-  /** サブフォルダも探せる置き場所か */
   get available(): boolean {
     return this.api.search !== undefined;
   }
@@ -43,12 +39,11 @@ export class ExplorerSearch {
     return this.open && this.recursive && this.available && this.text.trim() !== '';
   }
 
-  /** 名前の絞り込みをするか（サブフォルダは探さない） */
   get filtering(): boolean {
     return this.open && !this.showingResults && this.text.trim() !== '';
   }
 
-  /** 検索を（予約して）やり直す。文字・サブフォルダの切り替え・フォルダの変更のたびに呼ぶ */
+  /** 検索を（予約して）やり直す */
   refresh(dir: string): void {
     this.#cancelRun();
     this.hits = [];
@@ -103,7 +98,6 @@ export class ExplorerSearch {
     }
   }
 
-  /** 閉じる（検索を止めて、文字も捨てる） */
   close(): void {
     this.#cancelRun();
     this.open = false;
