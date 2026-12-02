@@ -65,7 +65,7 @@ describe('裏の更新の確認', () => {
     expect(localStorage.getItem(CHECKED_AT_KEY)).toBeNull();
   });
 
-  it('起動時に、静かに（quiet）確認して、確認した時刻を覚える', async () => {
+  it('起動時に、静かに（quiet）確認して、確認した時刻を保存する', async () => {
     start();
     await flush();
     expect(checks).toEqual([true]);

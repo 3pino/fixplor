@@ -149,7 +149,7 @@
   let credsRev = $state(0);
   const pins = createPins();
   const smb = createSmb();
-  /** SMB の置き場所を開いて分かった、この端末の中のパス（左の欄で、いま見ている場所を示すため。覚えるだけで、保存はしない） */
+  /** SMB の置き場所を開いて分かった、この端末の中のパス（左の欄で、いま見ている場所を示すため。一時記憶するだけで、保存はしない） */
   let smbRoots = $state.raw<Record<string, string>>({});
 
   const explorer = $derived(current?.explorer ?? null);
@@ -227,7 +227,7 @@
   const sdFsOf = new Map<string, LocalFs>();
   let sdList = $state.raw<{ id: string; name: string }[]>([]);
 
-  /** いま見るエクスプローラーを決める（見ているタブの、見ている置き場所として覚える） */
+  /** いま見るエクスプローラーを決める（見ているタブの、見ている置き場所として記録する） */
   function setCurrent(b: Bundle): void {
     const t = activeTab();
     t.currentId = b.id;

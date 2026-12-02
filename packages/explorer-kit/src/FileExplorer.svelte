@@ -225,7 +225,7 @@
       if (asked !== null && parentOf(asked) === dir) revealPath = asked;
     });
   });
-  // フォルダごとに、最後に選んだ項目を覚える（空にしたときは、前のものを残す）
+  // フォルダごとに、最後に選んだ項目を一時記憶する（空にしたときは、前のものを残す）
   $effect(() => {
     const last = explorerSelection.paths().at(-1);
     if (last === undefined || !explorerSelection.desktop) return;
@@ -287,8 +287,8 @@
   });
 
   // ---- フォルダのサイズ（詳細の「サイズ」の列）。置き場所が folderSize を持つときだけ、フォルダを 1 つずつ順に数える ----
-  // 数えた値は覚えておき、フォルダの更新日時が変わっていなければ、数え直さない（開き直しても、すぐ出る）。
-  // 更新日時は、直下の追加・削除でしか変わらない（深いところの変化は見えない）ので、再読み込み（F5）では、覚えた値を捨てて数え直す。
+  // 数えた値は一時記憶しておき、フォルダの更新日時が変わっていなければ、数え直さない（開き直しても、すぐ出る）。
+  // 更新日時は、直下の追加・削除でしか変わらない（深いところの変化は見えない）ので、再読み込み（F5）では、一時記憶した値を捨てて数え直す。
   type FolderSize = { size: number; partial: boolean } | 'loading' | 'error';
   const folderSizes = new SvelteMap<string, FolderSize>();
   /** 数えた値と、そのときのフォルダの更新日時 */
@@ -329,7 +329,7 @@
           if (gen !== sizeGen) return;
           try {
             const value = await count.call(api, e.path);
-            // 途中で一覧が変わっても、数えた値は覚える（次の回で使える）
+            // 途中で一覧が変わっても、数えた値は一時記憶する（次の回で使える）
             sizeCache.set(e.path, { value, modified: e.modified });
             folderSizes.set(e.path, value);
           } catch {
@@ -700,7 +700,7 @@
   }
 
   // ---- 送る・移す・消す・戻すの範囲（置き場所） ----
-  // 操作を始めたときの置き場所を覚える。確認や応答を待つあいだに置き場所が変わったら、新しい置き場所へは書かない。
+  // 操作を始めたときの置き場所を一時記憶する。確認や応答を待つあいだに置き場所が変わったら、新しい置き場所へは書かない。
   // 変わったあとは、新しい置き場所の一覧の写し・選択には触らない（前の置き場所の結果は、その分だけ扱う）。
 
   /** 置き場所の呼び名（labels.scope。既定 '置き場所'） */
@@ -712,7 +712,7 @@
 
   type Scope = { url: string; alive: () => boolean };
 
-  /** 今の置き場所を覚える。alive() は、覚えた置き場所のままかを返す */
+  /** 今の置き場所を一時記憶する。alive() は、一時記憶した置き場所のままかを返す */
   function beginScope(): Scope {
     const url = scopeSource.key();
     return { url, alive: () => scopeSource.key() === url };

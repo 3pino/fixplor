@@ -6,7 +6,7 @@ const f = (path: string): Entry => ({ name: path.split('/').pop()!, path, kind: 
 const d = (path: string): Entry => ({ ...f(path), kind: 'dir', size: 0 });
 const parent = (p: string): string => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '');
 
-/** 木から、list を作る（読んだフォルダを覚える） */
+/** 木から、list を作る（読んだフォルダを記録する） */
 function tree(all: Entry[]) {
   const reads: string[] = [];
   const list = async (dir: string): Promise<Entry[]> => {

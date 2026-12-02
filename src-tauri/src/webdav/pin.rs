@@ -180,7 +180,7 @@ impl ServerCertVerifier for PinVerifier {
     }
 }
 
-/// 示された葉の証明書を覚えて、必ず握手を止める（確認用）
+/// 示された葉の証明書を一時記憶して、必ず握手を止める（確認用）
 #[derive(Debug)]
 struct ProbeVerifier {
     seen: Arc<Mutex<Option<Vec<u8>>>>,
@@ -248,7 +248,7 @@ pub async fn probe(base: &str) -> FsResult<Probe> {
             }
         }
     }
-    // 2. 示された証明書を覚えて止める
+    // 2. 示された証明書を一時記憶して止める
     let seen = Arc::new(Mutex::new(None));
     let p = provider();
     let v = Arc::new(ProbeVerifier { seen: seen.clone(), algs: algs(&p) });

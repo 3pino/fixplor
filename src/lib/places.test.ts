@@ -58,7 +58,7 @@ describe('置き場所の保存', () => {
     expect(localStorage.getItem('fixplor.places')).toBe('[]');
   });
 
-  it('名前が空なら、ホスト名を名前にする。URL が正しくなければ、覚えない', () => {
+  it('名前が空なら、ホスト名を名前にする。URL が正しくなければ、保存しない', () => {
     const r = places.add('  ', 'https://nas.example:8443/dav');
     expect(r.ok && r.place.name).toBe('nas.example:8443');
     expect(places.add('x', 'nope').ok).toBe(false);
@@ -66,7 +66,7 @@ describe('置き場所の保存', () => {
     expect(places.update('missing', 'x', 'https://h/').ok).toBe(false);
   });
 
-  it('資格情報は覚えない（保存する値に、URL の名前・パスワード以外が無い）', () => {
+  it('資格情報は保存しない（保存する値に、URL の名前・パスワード以外が無い）', () => {
     places.add('x', 'https://h.example/dav');
     expect(Object.keys(JSON.parse(localStorage.getItem('fixplor.places')!)[0]).sort()).toEqual(['id', 'name', 'url']);
   });

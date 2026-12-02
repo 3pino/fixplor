@@ -2,7 +2,7 @@
 //!  - 固定（指紋）があれば、その証明書だけを受け入れる（WebDAV の固定と同じ置き場・同じ指紋）。
 //!  - 無ければ、通常の確かめ（OS の証明書の保管庫。Android は同梱の証明書）。通らなければ、`tls` で断って、画面が確認のダイアログを出す。
 //!
-//! 示された葉の証明書は、確かめの結果と一緒に覚えておく（失敗の理由を、固定の話に直すため・確認のため）。
+//! 示された葉の証明書は、確かめの結果と一緒に一時記憶しておく（失敗の理由を、固定の話に直すため・確認のため）。
 
 use crate::webdav::pin::{fingerprint_of, Fingerprint, PIN_MISMATCH};
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};

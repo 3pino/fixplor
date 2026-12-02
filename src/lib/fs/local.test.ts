@@ -8,7 +8,7 @@ const raw = (path: string, over: Partial<FsEntry> = {}): FsEntry => ({
   name: path.split(/[\\/]/).pop()!, path, kind: 'file', size: 3, modified: 5, hidden: false, readonly: false, symlink: false, ...over,
 });
 
-/** Rust の代わり。呼ばれたコマンドを覚え、cmd ごとの答えを返す */
+/** Rust の代わり。呼ばれたコマンドを記録し、cmd ごとの答えを返す */
 function fake(answers: Record<string, unknown>, start = '/home/me') {
   const calls: unknown[][] = [];
   const call: Call = async (cmd, args, headers) => {

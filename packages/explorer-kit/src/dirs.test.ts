@@ -99,7 +99,7 @@ describe('大きさの予算（UTF-8 のバイト・長いパス・日本語の�
     expect(map).not.toHaveProperty(`${name}0`);
   });
 
-  it('1 件だけでも大きさの上限を超えるものは覚えない（サーバーに送れない値を作らない）', () => {
+  it('1 件だけでも大きさの上限を超えるものは保存しない（サーバーに送れない値を作らない）', () => {
     const huge = 'x'.repeat(EXPLORER_DIRS_MAX_BYTES * 2);
     const map = withDirView({}, huge, DEFAULT_DIR_VIEW);
     expect(map).toEqual({});

@@ -70,7 +70,7 @@ describe('プラグインの入口', () => {
     expect(await where('docs/gone.txt')).toBe('docs');
     expect(await where('top.txt')).toBe('');
     expect(mod.d.opened).toEqual(['fixplor', 'fixplor', 'fixplor', 'fixplor']);
-    // 開いている画面があれば、そこで開く（覚えない）
+    // 開いている画面があれば、そこで開く（保存しない）
     const opened: string[] = [];
     shelf.pendingDir = null;
     shelf.current = { nav: { open: (p: string) => opened.push(p) } } as never;

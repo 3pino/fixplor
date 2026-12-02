@@ -177,7 +177,7 @@
     ev.preventDefault();
     commitDrop(over ?? dragging);
   }
-  /** 落とす: ずれた見た目の位置から滑らせるため、いまの位置を覚えてから、動きを止めて並べ替える */
+  /** 落とす: ずれた見た目の位置から滑らせるため、いまの位置を記録してから、動きを止めて並べ替える */
   function commitDrop(to: number): void {
     const from = dragging;
     if (from === null || from === to) {

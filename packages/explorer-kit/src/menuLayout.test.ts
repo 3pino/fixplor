@@ -13,7 +13,7 @@ describe('右クリックのメニューの並びと表示', () => {
     expect(applyMenuLayout(D, { order: ['c', 'a'], hidden: ['b'] })).toEqual(['c', 'a', 'd']);
     expect(applyMenuLayout(D, { hidden: D })).toEqual([]);
   });
-  it('動かす: 動かしたあとの位置へ。出す・出さないは、並びと別に覚える', () => {
+  it('動かす: 動かしたあとの位置へ。出す・出さないは、並びと別に保存する', () => {
     expect(menuOrder(D, reorderMenu(D, undefined, 'a', 2))).toEqual(['b', 'c', 'a', 'd']);
     expect(menuOrder(D, reorderMenu(D, undefined, 'd', 0))).toEqual(['d', 'a', 'b', 'c']);
     expect(menuOrder(D, reorderMenu(D, undefined, 'a', 99))).toEqual(['b', 'c', 'd', 'a']);

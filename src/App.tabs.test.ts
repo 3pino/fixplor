@@ -4,7 +4,7 @@ import { flushSync, mount, unmount } from 'svelte';
 import type { FsEntry } from './lib/fs/types';
 import { hotkeys } from './lib/hotkeys.svelte';
 
-// ウィンドウの操作（最後のタブを閉じる・別のウィンドウで開く）は、呼んだことだけを覚える偽物にする
+// ウィンドウの操作（最後のタブを閉じる・別のウィンドウで開く）は、呼んだことだけを記録する偽物にする
 const win = vi.hoisted(() => ({ quit: vi.fn(async () => {}), exit: vi.fn(async () => {}), controls: vi.fn(() => false), open: vi.fn(async (_tab: { place: string; dir: string }, _at?: { x: number; y: number }) => {}) }));
 vi.mock('./lib/windowControls', async (orig) => ({ ...(await orig<typeof import('./lib/windowControls')>()), hasWindowControls: win.controls, quitWindow: win.quit, exitApp: win.exit, openTabInNewWindow: win.open }));
 
@@ -35,7 +35,7 @@ const fake = vi.hoisted(() => {
   return { tree, dav, calls, invoke };
 });
 vi.mock('@tauri-apps/api/core', () => ({ invoke: fake.invoke, convertFileSrc: (p: string, proto = 'asset') => `${proto}://localhost/${encodeURIComponent(p)}` }));
-// 作ったエクスプローラーが受け取ったバッファを覚える（タブのあいだで共有されるかを見る）
+// 作ったエクスプローラーが受け取ったバッファを記録する（タブのあいだで共有されるかを見る）
 const made = vi.hoisted(() => ({ buffers: [] as { place: string; buffer: unknown }[] }));
 vi.mock('@3pino/explorer-kit', async (orig) => {
   const real = await orig<typeof import('@3pino/explorer-kit')>();
@@ -902,7 +902,7 @@ describe('左の欄: ブックマークとドライブ・戻る／進む', () =>
     const types = ['application/x-explorer-kit-items', 'application/x-explorer-kit-has-dir'];
     expect(marks()).toEqual(['me']);
     expect(target.querySelector('.places-add-slot')).toBeNull(); // ふだんは、空きを出さない
-    // フォルダのドラッグ（ドラッグしている項目は、一覧の dragstart が覚える）。左の欄の上に来ると、空きが出る
+    // フォルダのドラッグ（ドラッグしている項目は、一覧の dragstart が一時記憶する）。左の欄の上に来ると、空きが出る
     const folder = target.querySelector<HTMLElement>('.file-explorer-item[data-path="home/me/docs"]')!;
     folder.dispatchEvent(drag('dragstart', [], {}));
     target.querySelector('.places')!.dispatchEvent(drag('dragover', types));

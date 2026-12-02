@@ -31,7 +31,7 @@
   /** 「デフォルトに戻す」の確認（ポップアップ） */
   let confirmReset = $state(false);
 
-  /** 色の決め方（色の設定を切っているときも、選びは覚えておく） */
+  /** 色の決め方（色の設定を切っているときも、選びは一時記憶しておく） */
   let colorKind = $state<'hue' | 'color'>('hue');
 
   const DEFAULT_HUE = 0;

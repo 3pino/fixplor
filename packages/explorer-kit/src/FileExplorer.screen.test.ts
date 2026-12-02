@@ -3113,7 +3113,7 @@ describe('作成日時・フォルダのサイズの写し・貼り付けの予�
     h.current = null;
   });
 
-  it('数えたフォルダのサイズは覚える: フォルダの更新日時が同じなら、一覧を読み直しても数え直さない。再読み込み（F5）で数え直す', async () => {
+  it('数えたフォルダのサイズは一時記憶する: フォルダの更新日時が同じなら、一覧を読み直しても数え直さない。再読み込み（F5）で数え直す', async () => {
     h.folderSize.mockClear();
     const el = await render();
     await vi.waitFor(() => expect(rowOf(el, 'docs').querySelector('.file-explorer-col-size')?.textContent).toBe('2.0 KB'));
@@ -3122,7 +3122,7 @@ describe('作成日時・フォルダのサイズの写し・貼り付けの予�
     menuClick(el, '更新日時');
     await new Promise((r) => setTimeout(r, 20));
     expect(h.folderSize).toHaveBeenCalledTimes(1);
-    // 再読み込み → 覚えた値を捨てて、数え直す
+    // 再読み込み → 一時記憶した値を捨てて、数え直す
     fileExplorer.reload();
     await vi.waitFor(() => expect(h.folderSize).toHaveBeenCalledTimes(2));
   });
@@ -3426,7 +3426,7 @@ describe('列の幅・待つカーソル・戻ったときのフォーカス・�
     expect(document.activeElement?.closest('.file-explorer-item')?.getAttribute('data-path')).toBe('docs');
   });
 
-  it('フォルダごとに、最後に選んだ項目を覚える。そのフォルダへ入る・戻るとき、そこを選び直す（上がったときは、いたフォルダ）', async () => {
+  it('フォルダごとに、最後に選んだ項目を一時記憶する。そのフォルダへ入る・戻るとき、そこを選び直す（上がったときは、いたフォルダ）', async () => {
     const el = await render();
     await vi.waitFor(() => expect(el.querySelector('.file-explorer-item')).not.toBeNull());
     // docs へ入る（前に選んだ項目が無いので、最初の項目を選ぶ）。そこで pic.png を選んで、上へ上がる（いたフォルダ docs が選ばれる）

@@ -4,7 +4,7 @@ import { flushSync, mount, unmount } from 'svelte';
 import type { FsEntry } from './lib/fs/types';
 
 // アプリ全体（外枠 + 共有の部品 + この端末の置き場所）を、Rust の代わりの偽物の上で動かす。
-// 偽物は、OS のパスをキーにしたメモリの中の木。呼ばれたコマンドを覚える。
+// 偽物は、OS のパスをキーにしたメモリの中の木。呼ばれたコマンドを記録する。
 const fake = vi.hoisted(() => {
   const tree = new Map<string, 'file' | 'dir'>();
   const calls: [string, unknown][] = [];
@@ -175,7 +175,7 @@ describe('fixplor の画面（この端末のファイル）', () => {
 
   });
 
-  it('隠しファイルの切り替えは、読み直して反映し、次に開いたときも覚えている', async () => {
+  it('隠しファイルの切り替えは、読み直して反映し、次に開いたときも保存されている', async () => {
     app = mount(App, { target });
     await settle();
     // 隠しファイルの切り替えは、≡ のメニューの中

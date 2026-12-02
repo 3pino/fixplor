@@ -11,7 +11,7 @@ export type ViewMode = 'details' | 'grid';
 export type DirView = { view: ViewMode; sortKey: SortKey; sortOrder: SortOrder };
 export type DirViewMap = Record<string, DirView>;
 
-/** 覚えておくフォルダの数の上限 */
+/** 保存しておくフォルダの数の上限 */
 export const EXPLORER_DIRS_MAX = 200;
 /** 保存の大きさの上限（UTF-8 のバイト数） */
 export const EXPLORER_DIRS_MAX_BYTES = 24 * 1024;
@@ -49,7 +49,7 @@ function byteLength(s: string): number {
   return new TextEncoder().encode(s).length;
 }
 
-/** 件数と大きさの上限に収める（先頭＝古いものから捨てる）。1 件だけでも大きさを超えるなら、その件は覚えない */
+/** 件数と大きさの上限に収める（先頭＝古いものから捨てる）。1 件だけでも大きさを超えるなら、その件は保存しない */
 function fitDirViewMap(entries: [string, DirView][]): DirViewMap {
   let kept = entries.length > EXPLORER_DIRS_MAX ? entries.slice(entries.length - EXPLORER_DIRS_MAX) : entries;
   let out = Object.fromEntries(kept);

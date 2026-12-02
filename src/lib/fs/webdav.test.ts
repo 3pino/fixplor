@@ -156,7 +156,7 @@ describe('書き込み（黙って上書きしない）', () => {
     await fs.api.list('');
     await fs.api.write('a.txt', new Blob(['hello']));
     expect(opens(calls)[0].ifMatch).toBe('5-abc');
-    // 書いた結果の ETag を覚える（続けて上書きできる）
+    // 書いた結果の ETag を一時記憶する（続けて上書きできる）
     await fs.api.write('a.txt', 'again');
     expect(opens(calls)[1].ifMatch).toBe('6-def');
   });

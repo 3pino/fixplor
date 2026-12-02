@@ -146,7 +146,7 @@ describe('ネットワークの場所（WebDAV）', () => {
     expect(JSON.parse(localStorage.getItem('fixplor.places')!)).toEqual([{ id: places.list[0].id, name: '自宅', url: 'https://nas.example/dav/' }]);
   });
 
-  it('正しくない URL は、理由を出して、覚えない', async () => {
+  it('正しくない URL は、理由を出して、保存しない', async () => {
     app = mount(App, { target });
     await settle();
     button('ネットワークの場所を追加').click();
@@ -159,7 +159,7 @@ describe('ネットワークの場所（WebDAV）', () => {
     expect(document.querySelector('.modal')).not.toBeNull();
   });
 
-  it('次に開いたとき、覚えた場所が一覧に出る（開くまでは、つながない）', async () => {
+  it('次に開いたとき、保存した場所が一覧に出る（開くまでは、つながない）', async () => {
     places.add('職場', 'https://work.example/webdav/');
     app = mount(App, { target });
     await settle();
@@ -360,7 +360,7 @@ describe('認証（Basic・認証情報は fixplor 独自の保管先）', () =>
     expect(credSets()).toEqual([]);
   });
 
-  it('キーチェーンが使えなければ、理由を出して保存しない（置き場所も覚えない。平文では残さない）', async () => {
+  it('キーチェーンが使えなければ、理由を出して保存しない（置き場所も保存しない。平文では残さない）', async () => {
     fake.state.credFail = true;
     app = mount(App, { target });
     await settle();
