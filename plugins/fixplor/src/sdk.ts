@@ -4,7 +4,6 @@
 
 export type EntryKind = 'file' | 'dir';
 
-/** 共有フォルダの項目（サーバーの SharedEntry と同じ形） */
 export type SharedEntry = {
   name: string;
   path: string;
@@ -17,7 +16,6 @@ export type SharedEntry = {
   trash?: unknown;
 };
 
-/** ゴミ箱の 1 件（サーバーの SharedTrashEntry と同じ形） */
 export type SharedTrash = {
   id: string;
   original_path: string;
@@ -31,7 +29,6 @@ import type { ClipboardPeek, ExplorerHost } from '@3pino/explorer-kit';
 
 export type Cleanup = () => void;
 
-/** この端末の環境（`disnans.app.platform`。読み取りのみ） */
 export type HostPlatform = { readonly tauri: boolean; readonly os: string; readonly linuxDesktop: boolean };
 
 /** `this.files`（共有フォルダ。permissions に "files" が要る） */
@@ -45,8 +42,6 @@ export interface HostFiles {
   move(from: string, to: string, opts?: { overwrite?: boolean }): Promise<SharedEntry>;
   copy(from: string, to: string, opts?: { overwrite?: boolean }): Promise<SharedEntry>;
   onChange(cb: (ev: { path: string }) => void): Cleanup;
-  // ---- API 19 ----
-  /** `<img>`・保存に使う URL（同期。項目を渡す: 添付は ID の URL・ゴミ箱の中身はパスの URL） */
   url(entry: SharedEntry, opts?: { thumb?: boolean }): string;
   upload(path: string, data: Blob, opts?: { onProgress?(sent: number, total: number): void; signal?: AbortSignal }): Promise<SharedEntry>;
   size(path?: string): Promise<{ size: number; files: number; dirs: number }>;
@@ -82,7 +77,6 @@ export interface HostUi {
     peek(): Promise<ClipboardPeek>;
     textName(): string;
   };
-  /** OS からのドロップ（explorer-kit の osDrop と同じ形） */
   osDrop: ExplorerHost['osDrop'];
 }
 
@@ -102,7 +96,6 @@ export type HostView = {
   icon?: string;
 };
 
-/** `Plugin` の基底（本体が渡す）。このプラグインが使う分 */
 export interface HostPluginBase {
   readonly files: HostFiles;
   readonly app: { readonly isMobile: boolean; readonly platform: HostPlatform };
@@ -112,14 +105,12 @@ export interface HostPluginBase {
   saveData(data: unknown): Promise<void>;
   /** セッションのない view（factory には session が null で渡る） */
   registerView(type: string, factory: (session: unknown | null) => HostView, options?: { layout?: 'full' }): void;
-  /** セッションのない view をパネルに開く */
   openView(type: string): void;
   register(cleanup: Cleanup): void;
 }
 
 export type PluginConstructor = abstract new () => HostPluginBase & { onload(): void | Promise<void>; onunload?(): void };
 
-/** グローバルの `disnans` のうち、このプラグインが使う分 */
 export interface HostGlobal {
   Plugin: PluginConstructor;
   ui: HostUi;

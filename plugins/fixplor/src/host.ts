@@ -51,10 +51,8 @@ export function createHost(disnans: Pick<HostGlobal, 'ui'>, opts: { platform: Ho
       file: (req) => ui.download(req),
       intercept: (ev, req) => ui.interceptDownload(ev, req),
     },
-    // OS からのドロップは、本体の口（explorer-kit の osDrop と同じ形）をそのまま使う
     osDrop: ui.osDrop,
     PdfThumb,
-    // ファイルのプロパティの「メッセージを検索」: このファイルの名前でメッセージを探す
     fileAction: {
       label: 'メッセージを検索',
       icon: Search,

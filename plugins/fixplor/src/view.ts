@@ -8,9 +8,7 @@ import { createViewStore } from './store.svelte';
 import { createUrls } from './urls';
 import type { HostGlobal, HostPluginBase, HostView } from './sdk';
 
-/** 開いている画面（エクスプローラー）と、開くフォルダの引き継ぎ（本文のリンクから開くとき） */
 export type Shelf = {
-  /** いま開いている画面のエクスプローラー（無ければ null） */
   current: Explorer | null;
   /** 次に開く画面が、最初に出すフォルダ（開いたら 1 度だけ使う） */
   pendingDir: string | null;
@@ -65,7 +63,6 @@ export function createExplorerView({ plugin, disnans, shelf = createShelf() }: P
         explorer.nav.dir = shelf.pendingDir;
         shelf.pendingDir = null;
       }
-      // 共有フォルダの変更（どの端末の変更でも）は、一覧の写しへ伝える
       const offChange = files.onChange((ev) => explorer.index.invalidate(ev.path));
       view.explorer = explorer;
       shelf.current = explorer;

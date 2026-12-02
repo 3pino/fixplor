@@ -149,7 +149,6 @@ const server = http.createServer(async (req, res) => {
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
 const FAKE = `http://127.0.0.1:${server.address().port}`;
 
-// ---- 本体（vite の開発サーバー）と Chromium ----
 const vite = await createServer({ root: APP_DIR, server: { host: '127.0.0.1', port: 0 }, logLevel: 'error' });
 const profile = makeProfile('fixplor-host-');
 let chrome, ws;
@@ -197,7 +196,6 @@ try {
     if (m.method === 'Runtime.exceptionThrown') errors.push(m.params.exceptionDetails.exception?.description ?? m.params.exceptionDetails.text);
     if (m.method === 'Runtime.consoleAPICalled' && m.params.type === 'error') errors.push(m.params.args.map((a) => a.value ?? a.description).join(' '));
   });
-  // 同梱のファイルを、作った成果物へ差し替える
   const served = new Set();
   const core = { 'manifest.json': [manifestText, 'application/json'], 'main.js': [mainJs, 'text/javascript'], 'styles.css': [stylesCss, 'text/css'], 'icon.svg': [iconSvg, 'image/svg+xml'] };
   ws.onMessage((m) => {
@@ -271,7 +269,6 @@ try {
     const mark = requests.length;
     await evaluate(`${rowOf('a.txt')}.querySelector('.file-explorer-row').click()`);
     await evaluate(`document.querySelector('button[aria-label="削除"]').click()`);
-    // 本物の確認ダイアログ（本体の ui.confirm）
     await waitFor(`[...document.querySelectorAll('.modal button, .confirm-dialog-actions button')].some((b) => b.textContent.trim() === 'ゴミ箱に移す')`, 5000, '確認ダイアログ');
     await evaluate(`[...document.querySelectorAll('.modal button, .confirm-dialog-actions button')].find((b) => b.textContent.trim() === 'ゴミ箱に移す').click()`);
     await waitFor(`!${rowOf('a.txt')}`);
@@ -294,7 +291,6 @@ try {
   });
 
   await check('一覧のサムネイルは、画像の URL（縮小版の指定は本体が決める）を <img> に使う', async () => {
-    // アイコン表示にして、サムネイルを出す
     await evaluate(`[...document.querySelectorAll('button')].find((b) => b.getAttribute('aria-label') === 'メニュー').click()`);
     await evaluate(`[...document.querySelectorAll('[role=menuitem], .menu-item, button')].find((b) => b.textContent.trim().startsWith('アイコン')).click()`);
     await waitFor(`document.querySelector('.file-explorer-thumb img')`, 5000, 'サムネイル');
@@ -332,7 +328,6 @@ try {
   await check('本文のファイルリンクの開き手が登録される。呼ぶと、そのフォルダを開く（フォルダならその中）', async () => {
     const opener = await evaluate(`(async () => { const m = await import('/src/lib/linkOpener.svelte.ts'); return typeof m.linkOpener(); })()`);
     assert.equal(opener, 'function');
-    // 別の画面へ移ってから、リンクで戻る
     await evaluate(`(async () => { (await import('/src/lib/stores/ui.svelte.ts')).ui.selectTab('chat', true); })()`);
     await sleep(300);
     await evaluate(`(async () => { (await import('/src/lib/linkOpener.svelte.ts')).linkOpener()('docs/memo.md', null); })()`);
@@ -409,7 +404,6 @@ try {
   try {
     ws?.close();
   } catch {
-    /* 終わり */
   }
   if (chrome) stopChrome(chrome, profile);
   server.close();

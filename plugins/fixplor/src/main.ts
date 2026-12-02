@@ -4,22 +4,18 @@ import { hostGlobal, type HostPluginBase } from './sdk';
 
 const disnans = hostGlobal();
 
-/** プラグインの ID（view の type） */
 export const ID = 'fixplor';
 /** ナビの項目の id（本体の中で一意にするため、プラグイン ID を前に付ける） */
 export const NAV_ID = `${ID}:files`;
 
-/** 共有フォルダのエクスプローラー */
 export default class FixplorPlugin extends disnans.Plugin {
   onload(): void {
     const shelf = createShelf();
     const self = this as unknown as HostPluginBase;
-    // セッションを持たない view（共有フォルダは誰のものでもない。カードも作らない）。全画面で開く（本体の見出しは無い。上端の安全域は本体が空ける。view は安全域を扱わない）
+    // 共有フォルダは誰のものでもないので、セッションを持たない view にする（カードも作らない）。全画面で開く（上端の安全域は本体が空けるので、view は扱わない）
     this.registerView(ID, () => createExplorerView({ plugin: self, disnans, shelf }), { layout: 'full' });
-    // ナビバーの入口（選ぶと、この view をパネルに開く）
     const nav = disnans.ui.navItem({ id: NAV_ID, label: 'ファイル', icon: 'folder', view: ID });
     this.register(() => nav.close());
-    // 本文のファイルのリンクを押したら、そのファイルのあるフォルダ（リンクがフォルダならその中）を開く
     const off = disnans.chat?.registerLinkOpener((path) => void openAt(self, shelf, path));
     if (off) this.register(off);
   }
