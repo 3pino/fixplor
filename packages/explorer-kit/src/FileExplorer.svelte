@@ -1972,7 +1972,6 @@
     }
   }
 
-  // 一覧の外のドロップ先（左の欄のブックマークなど）へ、ドラッグしている項目を移す・コピーする口
   $effect(() => {
     explorer.dropDragged = async (destDir, op) => {
       const items = dragItems;

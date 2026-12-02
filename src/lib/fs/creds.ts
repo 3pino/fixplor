@@ -21,7 +21,7 @@ export type Creds = {
   clear(place: string): Promise<void>;
   /** これらの置き場所の資格情報を、パスワード・鍵も含めて全部受け取る（あるものだけ。設定の「ネットワークの場所」用） */
   all(places: string[]): Promise<CredSecret[]>;
-  /** 以前の OS のキーチェーンに残っている資格情報を、新しい保管先へ移す（起動時に呼ぶ。済んでいれば何もしない） */
+  /** OS のキーチェーンに保管していた資格情報を、fixplor 独自の保管先へ移す。済んでいれば何もしない */
   migrate(places: string[]): Promise<Migrated>;
 };
 

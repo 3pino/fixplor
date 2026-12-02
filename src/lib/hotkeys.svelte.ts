@@ -14,7 +14,7 @@ class Hotkeys {
   constructor() {
     this.#syncSequences();
   }
-  /** 連続のキー（`G H`）を、土台に登録する（1 回のキー `H` より先に当てるため。設定が変わるたびに） */
+  /** 連続のキー（`G H`）を、土台に登録する（1 回のキー `H` より先に当てるため） */
   #syncSequences(): void {
     registerHotkeySequences(COMMANDS.flatMap((c) => effectiveKeys(c.id, this.#over)));
   }
