@@ -4,7 +4,7 @@
 use super::commands::{Conns, Puts};
 use super::pin::{fingerprint_of, not_after, parse_fingerprint, probe, to_hex, Pins};
 use super::proxy::serve;
-use super::secret::{MemoryStore, SecretStore};
+use super::secret::{Creds, MemoryStore, SecretStore};
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
