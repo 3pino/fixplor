@@ -173,7 +173,7 @@ fn a_broken_file_starts_empty_and_a_missing_directory_refuses_to_pin() {
     assert_eq!(Pins::load(Some(path)).info("p1"), None);
     // 保存先が無い環境では、固定したつもりにならない
     assert_eq!(Pins::load(None).set("p1", "https://a.example/dav/", &hex_a()).unwrap_err().code, "io");
-    // 保存できなければ、覚えも変えない
+    // 保存できなければ、メモリの中の値も変えない
     let blocked = dir.path().join("file");
     std::fs::write(&blocked, "x").unwrap();
     let pins = Pins::load(Some(blocked.join("dav-pins.json")));

@@ -1,7 +1,7 @@
 import { read, write } from './settings.svelte';
 
 // 追加したネットワークの置き場所（WebDAV・SFTP・FTP・SMB）。名前と URL だけを、各デバイスに保存する（資格情報は、まだ持たない）。
-// 置き場所を消しても、サーバーのファイルは消えない（覚えを外すだけ）。
+// 置き場所を消しても、サーバーのファイルは消えない（一覧から外すだけ）。
 
 export type DavPlace = { id: string; name: string; url: string };
 

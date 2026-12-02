@@ -253,7 +253,7 @@ impl Creds {
         };
         let stored = Stored { base: base_url.as_str().to_string(), user: user.to_string(), password, key };
         let raw = serde_json::to_string(&stored).map_err(|e| FsError::new("io", e.to_string()))?;
-        // 先に保管先へ。書けなければ、覚えも変えない
+        // 先に保管先へ。書けなければ、メモリの中の値も変えない
         self.store.set(place, &raw)?;
         self.cache.lock().unwrap().insert(place.to_string(), Some(stored));
         Ok(())

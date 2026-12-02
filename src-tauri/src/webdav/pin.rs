@@ -116,7 +116,7 @@ impl Pins {
         let mut map = self.map.lock().unwrap();
         let mut next = map.clone();
         next.insert(place.to_string(), PinRec { base: url.as_str().to_string(), fingerprint: to_hex(&fp) });
-        // 先に保存。書けなければ、覚えも変えない
+        // 先に保存。書けなければ、メモリの中の値も変えない
         self.persist(&next)?;
         *map = next;
         Ok(())

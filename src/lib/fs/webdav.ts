@@ -53,7 +53,7 @@ const tauriProgress: NonNullable<DavOptions['onProgress']> = (handler) => listen
 export const PROXY_SCHEME = 'fixdav';
 
 /**
- * 中身を読む URL。更新日時と大きさを付けるので、中身が変われば別の URL になる（WebView の覚えが古くならない）。
+ * 中身を読む URL。更新日時と大きさを付けるので、中身が変われば別の URL になる（WebView のキャッシュが古くならない）。
  * Rust が受けて、保管してある資格情報を付けて取りに行く（`src-tauri/src/webdav/proxy.rs`）
  */
 export function davProxyUrl(place: string, base: string, path: string, version: string, src: (path: string) => string = (p) => convertFileSrc(p, PROXY_SCHEME)): string {

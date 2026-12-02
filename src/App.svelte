@@ -618,7 +618,7 @@
     if (initial.length > 0) bookmarks.seed(initial);
   }
 
-  /** 置き場所の覚えを変えたとき、作ってあった置き場所を捨てる（URL・名前が変わったので、作り直す） */
+  /** 置き場所の保存内容を変えたとき、作ってあった置き場所を捨てる（URL・名前が変わったので、作り直す） */
   function forget(id: string): void {
     davFsOf.delete(id);
     bufferOf.delete(id);
@@ -719,7 +719,7 @@
       if (cred) await creds.set(r.place.id, r.place.url, cred.user, cred.password, cred.key);
       else if (hadCred) await creds.clear(r.place.id);
     } catch (e) {
-      // 資格情報を保管できなかったので、置き場所の覚えも元に戻す（認証のない置き場所に見えてしまわないように）
+      // 資格情報を保管できなかったので、置き場所の保存も元に戻す（認証のない置き場所に見えてしまわないように）
       if (editing) saved.update(editing.id, editing.name, editing.url);
       else saved.remove(r.place.id);
       return errorMessage(e);

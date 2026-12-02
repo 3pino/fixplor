@@ -3429,7 +3429,7 @@ describe('列の幅・待つカーソル・戻ったときのフォーカス・�
   it('フォルダごとに、最後に選んだ項目を覚える。そのフォルダへ入る・戻るとき、そこを選び直す（上がったときは、いたフォルダ）', async () => {
     const el = await render();
     await vi.waitFor(() => expect(el.querySelector('.file-explorer-item')).not.toBeNull());
-    // docs へ入る（覚えが無いので、最初の項目を選ぶ）。そこで pic.png を選んで、上へ上がる（いたフォルダ docs が選ばれる）
+    // docs へ入る（前に選んだ項目が無いので、最初の項目を選ぶ）。そこで pic.png を選んで、上へ上がる（いたフォルダ docs が選ばれる）
     fileExplorer.open('docs');
     await vi.waitFor(() => expect(h.list).toHaveBeenCalledWith('docs'));
     await vi.waitFor(() => expect(el.querySelector('.file-explorer-item')).not.toBeNull());

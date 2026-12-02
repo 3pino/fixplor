@@ -2,7 +2,7 @@
 //!
 //! - **暗号化しない**（OS のキーチェーンも使わない）。ユーザーが決めた方式。ファイルは、作るときに所有者だけが読み書きできる権限にする（Unix 系）。
 //! - 中身は人が読める JSON（`{"version":1,"migrated":true,"entries":{"<id>":{"base":…,"user":…,"password":…}}}`）。
-//! - 書くときは、一時のファイルへ書いてから付け替える（途中で止まっても、前の中身が残る）。書けなければ、覚えも変えない。
+//! - 書くときは、一時のファイルへ書いてから付け替える（途中で止まっても、前の中身が残る）。書けなければ、メモリの中の値も変えない。
 //! - 読めない中身（壊れている・読む権限が無い）は、空として扱わず、使えない（`keychain` の失敗）ことにする。空として上書きして、残っている資格情報を失わないため。
 //! - `migrated` は、以前のキーチェーンからの引っ越しが済んだ印（`Creds::migrate`）。
 
@@ -61,7 +61,7 @@ impl FileStore {
         write_private(&tmp, json.as_bytes()).and_then(|()| std::fs::rename(&tmp, path)).map_err(|e| Unavailable(format!("保存できません: {e}")))
     }
 
-    /// 変えて、書けたら覚えに反映する（書けなければ、何も変えない）
+    /// 変えて、書けたらメモリの中の値に反映する（書けなければ、何も変えない）
     fn update<T>(&self, f: impl FnOnce(&mut FileData) -> T) -> Result<T, Unavailable> {
         let mut guard = self.data.lock().unwrap();
         let cur = guard.as_ref().map_err(|m| Unavailable(m.clone()))?;
@@ -191,9 +191,9 @@ mod tests {
     }
 
     #[test]
-    fn 書けなければ_覚えも変えない() {
+    fn 書けなければ_メモリの中も変えない() {
         let dir = tempfile::tempdir().unwrap();
-        // 一時ファイルの名前がフォルダで塗さっていて、書けない
+        // 一時ファイルの名前がフォルダで塞がっていて、書けない
         let path = dir.path().join("dav-creds.json");
         std::fs::create_dir(path.with_extension("json.tmp")).unwrap();
         let s = FileStore::load(Some(path));

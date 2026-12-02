@@ -142,7 +142,7 @@ describe('ネットワークの場所（WebDAV）', () => {
     expect(called('dav_list')).toEqual([{ place: places.list[0].id, base: 'https://nas.example/dav/', path: '' }]);
     expect(called('dav_cred_set')).toEqual([]);
     expect(names()).toEqual(['docs', 'a.txt']);
-    // 覚えには名前と URL だけ
+    // 保存するのは名前と URL だけ
     expect(JSON.parse(localStorage.getItem('fixplor.places')!)).toEqual([{ id: places.list[0].id, name: '自宅', url: 'https://nas.example/dav/' }]);
   });
 
@@ -231,7 +231,7 @@ describe('ネットワークの場所（WebDAV）', () => {
     expect(target.querySelector('.place-broken')).toBeNull();
   });
 
-  it('直す: 名前と URL を変えると、新しい接続先で開き直す。外す: 確認のあと覚えを消すだけで、サーバーには何も送らない', async () => {
+  it('直す: 名前と URL を変えると、新しい接続先で開き直す。外す: 確認のあと一覧から外す（保存を消す）だけで、サーバーには何も送らない', async () => {
     places.add('自宅', 'https://nas.example/dav/');
     app = mount(App, { target });
     await settle();

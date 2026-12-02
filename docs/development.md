@@ -41,8 +41,8 @@ GitHub Actions: `CI`（型・試験・ビルド。Rust は Linux と Windows。A
 | `src-tauri/src/webdav/secret.rs`・`filestore.rs`・`proxy.rs` | 資格情報（`dav-creds.json`。偽物に差し替えられる入れ物。以前の OS のキーチェーンからの引っ越しを含む）と、画像・PDF の中継（`fixdav` スキーム） |
 | `src/lib/fs/creds.ts`・`sources.ts` | 資格情報の口（パスワードは Rust へ渡すだけ）・表示の URL から項目のパスをたどる |
 | `src/components/Lightbox.svelte` | 拡大表示（土台の `@3pino/viewer-kit-web`）への、本体のつなぎ |
-| `src/lib/places.svelte.ts` | 追加したネットワークの場所（名前と URL）の覚え |
-| `src/lib/bookmarks.svelte.ts`・`src/components/PlacesNav.svelte` | ブックマーク（置き場所とフォルダの覚え）と、左の欄（ブックマーク・ドライブ。右クリックのメニュー） |
+| `src/lib/places.svelte.ts` | 追加したネットワークの場所（名前と URL）の保存 |
+| `src/lib/bookmarks.svelte.ts`・`src/components/PlacesNav.svelte` | ブックマーク（置き場所とフォルダの保存）と、左の欄（ブックマーク・ドライブ。右クリックのメニュー） |
 | `src/lib/fs/local.ts` | この端末を、共有の部品の置き場所（`ExplorerApi`）として見せる |
 | `src/lib/fs/mapping.ts` | 画面のパス（相対・区切り `/`）と OS の絶対パスの対応（POSIX・Windows） |
 | `src/lib/host.svelte.ts` | 共有の部品へ貸す本体の機能（通知・確認・戻る・ファイルを開く・クリップボード）。通知・確認・戻るの状態と部品は、共有の土台 `@3pino/app-kit-web`（`/shell`）のもの |

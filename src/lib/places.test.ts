@@ -39,13 +39,13 @@ describe('URL の確かめ', () => {
   });
 });
 
-describe('置き場所の覚え', () => {
+describe('置き場所の保存', () => {
   beforeEach(() => {
     localStorage.clear();
     for (const p of [...places.list]) places.remove(p.id);
   });
 
-  it('追加・名前と URL の変更・削除ができ、覚えは再読み込みしても残る', async () => {
+  it('追加・名前と URL の変更・削除ができ、保存は再読み込みしても残る', async () => {
     const a = places.add('家', 'https://nas.example/dav');
     expect(a.ok).toBe(true);
     if (!a.ok) return;

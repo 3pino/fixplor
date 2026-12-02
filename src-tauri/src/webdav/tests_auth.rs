@@ -200,7 +200,7 @@ fn without_a_keychain_it_fails_clearly_and_keeps_nothing_elsewhere() {
         assert_eq!(e.code, "keychain");
         assert!(e.message.starts_with("認証情報の保管先が使えません"), "{}", e.message);
     }
-    // 書けなかったものを、覚えの中だけに持たない（あとで、保管したように見えない）
+    // 書けなかったものを、メモリの中だけに持たない（あとで、保管したように見えない）
     assert!(c.info("p").is_err());
     assert!(broken.map.lock().unwrap().is_empty());
 }
