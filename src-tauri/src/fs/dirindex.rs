@@ -200,7 +200,7 @@ pub fn scan(roots: &[PathBuf], skip_mounts: &HashSet<PathBuf>, throttle: Throttl
         }
         while let Some(dir) = stack.pop() {
             reads = reads.wrapping_add(1);
-            if reads % throttle.every == 0 {
+            if reads.is_multiple_of(throttle.every) {
                 std::thread::sleep(throttle.nap);
             }
             let Ok(read) = std::fs::read_dir(&dir) else { continue };
