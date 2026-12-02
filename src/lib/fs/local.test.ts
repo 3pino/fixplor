@@ -37,6 +37,18 @@ describe('この端末の置き場所（POSIX）', () => {
     ]);
   });
 
+  it('フォルダの索引: 語を渡して探し、OS のパスを画面のパスに戻す。様子はそのまま', async () => {
+    const status = { building: true, count: 12, updated: 0 };
+    const { call, calls } = fake({ fs_dir_index_search: ['/home/me/docs', '/srv/x'], fs_dir_index_status: status });
+    const fs = await createLocalFs({ call });
+    expect(await fs.dirSearch(['doc'], 20)).toEqual(['home/me/docs', 'srv/x']);
+    expect(await fs.dirIndexStatus()).toEqual(status);
+    expect(calls.slice(1)).toEqual([
+      ['fs_dir_index_search', { words: ['doc'], limit: 20 }],
+      ['fs_dir_index_status', undefined],
+    ]);
+  });
+
   it('隠しファイルは、出すと決めたときだけ一覧に入れる', async () => {
     let show = false;
     const { call } = fake({ fs_list: [raw('/a/.env', { hidden: true }), raw('/a/seen')] });

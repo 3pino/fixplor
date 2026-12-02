@@ -170,6 +170,19 @@ fn fs_search_cancel(searches: tauri::State<'_, Searches>, job: String) -> bool {
     }
 }
 
+/// この端末のフォルダの索引（「フォルダへジャンプ」の、いちばん優先度の低い候補）から探す。全部の語を含むパスを、`limit` 件（200 まで）。OS のパスで返す
+#[tauri::command]
+async fn fs_dir_index_search(index: tauri::State<'_, std::sync::Arc<fs::dirindex::DirIndex>>, words: Vec<String>, limit: usize) -> FsResult<Vec<String>> {
+    let index = index.inner().clone();
+    blocking("fs_dir_index_search", move || Ok(index.search(&words, limit.min(200)))).await
+}
+
+/// フォルダの索引の様子（作成中か・件数・最後に作った時刻）
+#[tauri::command]
+fn fs_dir_index_status(index: tauri::State<'_, std::sync::Arc<fs::dirindex::DirIndex>>) -> fs::dirindex::Status {
+    index.status()
+}
+
 /// 外部のコマンド（依存）が入っているか。候補の名前を順に試して、最初に呼べたもの（名前と版）を返す。無ければ null
 #[tauri::command]
 async fn fs_which(candidates: Vec<String>) -> FsResult<Option<fs::Found>> {
@@ -235,6 +248,10 @@ pub fn run() {
             app.manage(jobs);
             app.manage(puts);
             app.manage(Searches::default());
+            // フォルダの索引: キャッシュのフォルダの dir-index.txt。起動の少し後に、保存が古ければ裏で作り直す
+            let index = std::sync::Arc::new(fs::dirindex::DirIndex::load(app.path().app_cache_dir().ok().map(|d| d.join("dir-index.txt"))));
+            app.manage(index.clone());
+            fs::dirindex::spawn_background(index);
             Ok(())
         })
         .register_asynchronous_uri_scheme_protocol("fixdav", |ctx, request, responder| {
@@ -287,6 +304,8 @@ pub fn run() {
             clipboard_token,
             exit_app,
             ftp::commands::ftp_list,
+            fs_dir_index_search,
+            fs_dir_index_status,
             ftp::commands::ftp_stat,
             ftp::commands::ftp_mkdir,
             ftp::commands::ftp_put_open,

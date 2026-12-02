@@ -42,6 +42,10 @@ export type LocalFs = {
   /** Android: 差した SD カード（/storage/<uuid>。path は OS のパス・name は表示名）。無ければ空 */
   volumes(): Promise<FsPlace[]>;
   open(path: string): Promise<void>;
+  /** この端末のフォルダの索引（Rust。フォルダへジャンプの、いちばん優先度の低い候補）から、全部の語を含むフォルダを探す。画面のパスで返す。Android は索引が無い（常に空） */
+  dirSearch(words: string[], limit: number): Promise<string[]>;
+  /** 索引の様子（Android は null） */
+  dirIndexStatus(): Promise<{ building: boolean; count: number; updated: number } | null>;
   /** 画面のパス → OS の絶対パス（場所の欄に出す）。Windows のいちばん上は空文字 */
   osPath(path: string): string;
   fromOsPath(abs: string): string;
@@ -271,6 +275,8 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
     places,
     volumes,
     open: (path) => run<void>('fs_open', { path: os(path) }),
+    dirSearch: async (words, limit) => (android ? [] : (await run<string[]>('fs_dir_index_search', { words, limit })).flatMap((abs) => relOf(abs) ?? [])),
+    dirIndexStatus: async () => (android ? null : run<{ building: boolean; count: number; updated: number }>('fs_dir_index_status')),
     osPath: (path) => toOsPath(path) ?? '',
     fromOsPath: (abs) => relOf(abs) ?? abs,
     isMissing: (e) => e instanceof FsError && (e.code === 'not_found' || e.code === 'not_dir'),

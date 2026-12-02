@@ -13,6 +13,8 @@ const fake = vi.hoisted(() => {
   const tree = new Map<string, 'file' | 'dir'>();
   const dav = new Map<string, 'file' | 'dir'>();
   const calls: [string, unknown][] = [];
+  /** フォルダの索引（Rust）の中身と様子 */
+  const index = { dirs: [] as string[], building: false };
   const parent = (p: string): string => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) || '/' : '');
   const entry = (path: string): FsEntry => ({
     name: path.slice(path.lastIndexOf('/') + 1), path, kind: tree.get(path)!, size: tree.get(path) === 'dir' ? null : 4, modified: 1_700_000_000_000,
@@ -25,6 +27,8 @@ const fake = vi.hoisted(() => {
       case 'fs_start_dir': return '/home/me';
       case 'fs_places': return [{ kind: 'home', path: '/home/me', name: '' }];
       case 'fs_list': return [...tree.keys()].filter((p) => p !== '/' && parent(p) === args!.path).map(entry);
+      case 'fs_dir_index_search': return index.dirs.filter((d) => (args as unknown as { words: string[] }).words.every((w) => d.toLowerCase().includes(w)));
+      case 'fs_dir_index_status': return { building: index.building, count: index.dirs.length, updated: 0 };
       case 'dav_cred_info': return null;
       case 'dav_pin_info': return null;
       case 'dav_list': return [...dav.keys()].filter((p) => parent(p) === args!.path && p !== '').map(davRaw);
@@ -32,7 +36,7 @@ const fake = vi.hoisted(() => {
       default: throw { code: 'unsupported', message: cmd };
     }
   };
-  return { tree, dav, calls, invoke };
+  return { tree, dav, calls, invoke, index };
 });
 vi.mock('@tauri-apps/api/core', () => ({ invoke: fake.invoke, convertFileSrc: (p: string, proto = 'asset') => `${proto}://localhost/${encodeURIComponent(p)}` }));
 // 作ったエクスプローラーが受け取ったバッファを記録する（タブのあいだで共有されるかを見る）
@@ -69,6 +73,8 @@ beforeEach(() => {
   hotkeys.reload();
   bookmarks.reload();
   visits.reload();
+  fake.index.dirs = [];
+  fake.index.building = false;
   fake.calls.length = 0;
   made.buffers.length = 0;
   fake.tree.clear();
@@ -858,40 +864,44 @@ describe('左の欄: ブックマークとドライブ・戻る／進む', () =>
     expect(target.querySelector('.file-explorer-crumb')!.textContent).toContain('自宅');
   });
 
-  it('フォルダへジャンプ（Ctrl+J）: 1 秒見たフォルダを履歴に記録し、よく使う順に出す。いま見ているフォルダは出さない。ブックマークも候補。Enter で開く', async () => {
+  it('フォルダへジャンプ（Ctrl+J）: 開いたフォルダを履歴に記録し、よく使う順に出す（起動で戻したフォルダは数えない）。いま見ているフォルダは出さない。Enter で開く', async () => {
     await start();
-    const dwell = (): Promise<void> => new Promise((r) => setTimeout(r, 1100));
+    expect(visits.list).toEqual([]);
+    const counts = (): Record<string, number> => Object.fromEntries(visits.list.map((v) => [v.dir.split('/').at(-1), v.count]));
     await goTo('/home/me/docs');
-    await dwell();
     await goTo('/home/me/pics');
-    await new Promise((r) => setTimeout(r, 100)); // 1 秒未満で出ていく。記録しない
     await goTo('/home/me/docs');
-    await dwell();
-    await goTo('/home/me');
-    await dwell();
-    expect(visits.ranked().map((v) => v.dir.split('/').at(-1))).toEqual(['docs', 'me']);
-    expect(visits.list.find((v) => v.dir.endsWith('docs'))!.count).toBe(2);
+    // 一番上（コンピューター）は記録しない
+    expect(counts()).toEqual({ home: 3, me: 3, docs: 2, pics: 1 });
+    // タブを切り替える・設定を開いて戻るだけでは、記録しない
+    await key('t');
+    await key('Tab');
+    await settle();
+    expect(counts()).toEqual({ home: 3, me: 3, docs: 2, pics: 1 });
     // 開く
     await key('j');
     const dialog = document.querySelector('[role="dialog"]')!;
     expect(dialog.getAttribute('aria-label')).toBe('フォルダへジャンプ');
     const options = (): string[] => [...document.querySelectorAll('[role="dialog"] [role="option"] .bookmark-search-name')].map((o) => o.textContent ?? '');
-    // いま見ている me は出さない
-    expect(options()).toEqual(['docs']);
+    // いま見ている docs は出さない（me のブックマークは、履歴と重ならない）
+    expect(options().sort()).toEqual(['home', 'me', 'pics']);
+    expect(options()[0]).not.toBe('pics');
     const input = document.querySelector<HTMLInputElement>('[role="dialog"] input')!;
-    input.value = 'doc';
+    input.value = 'pic';
     input.dispatchEvent(new Event('input', { bubbles: true }));
     await settle();
-    expect(options()).toEqual(['docs']);
+    expect(options()).toEqual(['pics']);
     input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
     await settle();
     expect(document.querySelector('[role="dialog"]')).toBeNull();
-    expect([...target.querySelectorAll('.file-explorer-crumb')].map((c) => c.textContent?.trim()).join('/')).toBe('コンピューター/home/me/docs');
-    // 開いた直後は docs を見ている。候補は me（履歴）と、まだ訪れていないブックマークは、重ならずに 1 回だけ
+    expect([...target.querySelectorAll('.file-explorer-crumb')].map((c) => c.textContent?.trim()).join('/')).toBe('コンピューター/home/me/pics');
+    // ジャンプで開いたものも、開いたので記録する。いまは pics を見ているので、候補に docs が戻る
+    expect(counts().pics).toBe(2);
     await key('j');
-    expect(options()).toEqual(['me']);
+    expect(options()).toContain('docs');
+    expect(options()).not.toContain('pics');
     await key('Escape', {});
-  }, 20000);
+  });
 
   it('フォルダへジャンプ: 履歴が無いときはブックマークを候補にする。履歴の名前に当たるものを、パスだけに当たるものより先に出す', async () => {
     visits.record('local', '/home/me/docs', Date.now() - 1000);
@@ -901,7 +911,10 @@ describe('左の欄: ブックマークとドライブ・戻る／進む', () =>
     await goTo('/home/me/pics');
     await key('j');
     const options = (): string[] => [...document.querySelectorAll('[role="dialog"] [role="option"] .bookmark-search-name')].map((o) => o.textContent ?? '');
-    expect(options()).toEqual(['docs', 'in', 'me']);
+    // docs がいちばん（2 回訪れた）、in が最後（同点なら、最近訪れたものが先）
+    expect(options()[0]).toBe('docs');
+    expect(options().at(-1)).toBe('in');
+    expect([...options()].sort()).toEqual(['docs', 'home', 'in', 'me']);
     const input = document.querySelector<HTMLInputElement>('[role="dialog"] input')!;
     input.value = 'docs';
     input.dispatchEvent(new Event('input', { bubbles: true }));
@@ -912,6 +925,36 @@ describe('左の欄: ブックマークとドライブ・戻る／進む', () =>
     input.dispatchEvent(new Event('input', { bubbles: true }));
     await settle();
     expect(options()[0]).toBe('in');
+    await key('Escape', {});
+  });
+
+  it('フォルダへジャンプ: ディスク全体の索引の候補は、語を打ったときだけ、いちばん最後に足す。履歴・ブックマークと重ならない。作成中は、その案内を出す', async () => {
+    fake.index.dirs = ['/srv/data/projects', '/srv/data/projects2', '/home/me/docs'];
+    fake.index.building = true;
+    visits.record('local', 'srv/data/projects', Date.now() - 1000);
+    await start();
+    await key('j');
+    const options = (): string[] => [...document.querySelectorAll('[role="dialog"] [role="option"] .bookmark-search-name')].map((o) => o.textContent ?? '');
+    const paths = (): string[] => [...document.querySelectorAll('[role="dialog"] [role="option"] .bookmark-search-path')].map((o) => o.textContent ?? '');
+    expect(document.querySelector('.bookmark-search-note')!.textContent).toContain('作成中');
+    // 語が空のときは、索引を探さない
+    expect(fake.calls.some(([c]) => c === 'fs_dir_index_search')).toBe(false);
+    // いま見ている me（ブックマーク）は出さない
+    expect(options()).toEqual(['projects']);
+    const input = document.querySelector<HTMLInputElement>('[role="dialog"] input')!;
+    input.value = 'projects';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    await new Promise((r) => setTimeout(r, 400));
+    await settle();
+    // 履歴の projects が先。索引の projects は重ならず、projects2 だけが最後に足される
+    expect(options()).toEqual(['projects', 'projects2']);
+    expect(paths()[1]).toBe('/srv/data/projects2');
+    expect(fake.calls.filter(([c]) => c === 'fs_dir_index_search').at(-1)).toEqual(['fs_dir_index_search', { words: ['projects'], limit: 30 }]);
+    await key('Escape', {});
+    // 作り終えていれば、案内は出さない
+    fake.index.building = false;
+    await key('j');
+    expect(document.querySelector('.bookmark-search-note')).toBeNull();
     await key('Escape', {});
   });
 

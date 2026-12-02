@@ -2,6 +2,7 @@
 //! Tauri には依らない（`lib.rs` のコマンドが呼ぶ）。決まりは `ops.rs` の先頭。
 
 mod deps;
+pub mod dirindex;
 mod entry;
 mod error;
 mod ops;

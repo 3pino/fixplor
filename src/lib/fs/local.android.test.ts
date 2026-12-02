@@ -68,6 +68,17 @@ describe('この端末（Android）', () => {
   });
 });
 
+describe('フォルダの索引（Android には無い）', () => {
+  it('Rust を呼ばず、候補は空・様子は null', async () => {
+    const { call, calls } = fake();
+    const fs = await createLocalFs({ call });
+    calls.length = 0;
+    expect(await fs.dirSearch(['a'], 5)).toEqual([]);
+    expect(await fs.dirIndexStatus()).toBeNull();
+    expect(calls).toEqual([]);
+  });
+});
+
 describe('SD カード（/storage/<uuid>。別の置き場所）', () => {
   const SD_ROOT = '/storage/1A2B-3C4D';
 

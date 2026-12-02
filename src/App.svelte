@@ -363,15 +363,22 @@
     write(TABS_KEY, serializeTabs({ tabs: list, active: Math.max(0, tabs.findIndex((t) => t.id === activeId)) }));
   });
 
-  // 見ているフォルダを、「フォルダへジャンプ」の履歴に記録する。通り過ぎるだけ（↑↓ で入ってすぐ戻る・パスを打つ途中）は数えず、VISIT_DWELL_MS 見続けたときだけ
-  const VISIT_DWELL_MS = 1000;
+  // 「フォルダへジャンプ」の履歴に、開いたフォルダを記録する。一覧がフォルダを開く操作（ダブルクリック・パス欄・戻る・進む・ブックマークなど）で、見ているフォルダが変わったときだけ。
+  // 起動で戻したタブ・タブの切り替え・置き場所の切り替えは、開いたことにしない（エクスプローラーごとに、最初に見たフォルダを基準にする）
+  const seenDir = new WeakMap<object, string>();
   $effect(() => {
     if (!tabsReady || activeSettings || !current || !explorer) return;
     const place = current.id;
     const dir = explorer.nav.dir;
-    const timer = setTimeout(() => visits.record(place, dir), VISIT_DWELL_MS);
-    return () => clearTimeout(timer);
+    const before = seenDir.get(explorer);
+    seenDir.set(explorer, dir);
+    if (before !== undefined && before !== dir) untrack(() => recordVisit(place, dir));
   });
+  /** 開いたフォルダを履歴に記録する（この端末の一番上＝ドライブの一覧は、ドライブの項目があるので記録しない） */
+  function recordVisit(place: string, dir: string): void {
+    if (place === LOCAL && dir === '') return;
+    visits.record(place, dir);
+  }
 
   /** Android: 全ファイルへのアクセスの許可が無い（許可されるまで、一覧の上に案内を出し続ける） */
   let needAllFiles = $state(false);
@@ -487,6 +494,7 @@
    * （ウィンドウの操作が無い環境では、新しいタブ）。設定のタブを見ているときは、設定を残して、新しいタブで開く
    */
   function openAt(place: string, dir?: string, how: 'here' | 'tab' | 'tabStay' | 'window' = 'here'): void {
+    if (dir !== undefined && how !== 'here') recordVisit(place, dir);
     if (how === 'window' && windowControls) {
       void openTabInNewWindow({ place, dir: dir ?? startDir(place) }).catch((e) => host.toast(`別のウィンドウで開けませんでした: ${failureText(e)}`, 'error'));
       return;
@@ -554,6 +562,19 @@
    * 「フォルダへジャンプ」の候補（開くたびに作る）: 訪れたフォルダをよく使う順に、続けて、まだ訪れていないブックマーク・ドライブ。
    * いま見ているフォルダは出さない。外した置き場所・抜いた SD カードのフォルダも出さない
    */
+  function placeEntry(key: string, place: string, dir: string): NavEntry {
+    return {
+      key,
+      label: bookmarkName(place, dir),
+      title: place === LOCAL ? (localFs?.osPath(dir) || '/') : `${placeName(place)}: ${dir || '/'}`,
+      current: false,
+      open: () => openAt(place, dir),
+      openTab: () => openAt(place, dir, 'tab'),
+      openTabStay: () => openAt(place, dir, 'tabStay'),
+      openWindow: () => openAt(place, dir, 'window'),
+    };
+  }
+
   function jumpEntries(): NavEntry[] {
     const here = hereOf();
     const seen = new Set<string>(here ? [`${here.place}\n${here.dir}`] : []);
@@ -562,16 +583,7 @@
       const id = `${v.place}\n${v.dir}`;
       if (seen.has(id) || !placeExists(v.place)) continue;
       seen.add(id);
-      out.push({
-        key: `visit:${id}`,
-        label: bookmarkName(v.place, v.dir),
-        title: v.place === LOCAL ? (localFs?.osPath(v.dir) || '/') : `${placeName(v.place)}: ${v.dir || '/'}`,
-        current: false,
-        open: () => openAt(v.place, v.dir),
-        openTab: () => openAt(v.place, v.dir, 'tab'),
-        openTabStay: () => openAt(v.place, v.dir, 'tabStay'),
-        openWindow: () => openAt(v.place, v.dir, 'window'),
-      });
+      out.push(placeEntry(`visit:${id}`, v.place, v.dir));
     }
     const bookmarked = new Map(bookmarks.list.map((b) => [b.id, `${b.place}\n${b.dir}`]));
     for (const e of bookmarkEntries) if (!seen.has(bookmarked.get(e.key) ?? e.key)) out.push(e);
@@ -580,6 +592,34 @@
     for (const e of searchDrives) if (!seen.has(driveId(e.key))) out.push(e);
     return out;
   }
+
+  /**
+   * 「フォルダへジャンプ」のいちばん優先度の低い候補: この端末のフォルダの索引（Rust。ファイルシステム全体）から。絞り込みの語があるときだけ探し、
+   * 履歴・ブックマーク・いま見ているフォルダと重なるものは除く
+   */
+  async function jumpMore(words: string[]): Promise<NavEntry[]> {
+    const fs = localFs;
+    if (!fs) return [];
+    const dirs = await fs.dirSearch(words, JUMP_INDEX_HITS);
+    const have = new Set<string>([...visits.list, ...bookmarks.list].filter((x) => x.place === LOCAL).map((x) => x.dir));
+    const here = hereOf();
+    if (here?.place === LOCAL) have.add(here.dir);
+    return dirs.filter((d) => !have.has(d)).map((d) => placeEntry(`index:${d}`, LOCAL, d));
+  }
+  const JUMP_INDEX_HITS = 30;
+  /** 「フォルダへジャンプ」の下に出す、索引の案内（作成中・まだ無いときだけ） */
+  let jumpNote = $state('');
+  $effect(() => {
+    if (!jumpOpen) return;
+    jumpNote = '';
+    void localFs
+      ?.dirIndexStatus()
+      .then((s) => {
+        if (!s) return;
+        jumpNote = s.building ? 'ディスク全体の索引を作成中です（できるまで、履歴とブックマークだけから探します）' : s.count === 0 ? 'ディスク全体の索引は、起動のしばらく後に作り始めます' : '';
+      })
+      .catch(() => {});
+  });
 
   /** ブックマークを並べ替える（key は、ブックマークの id。toIndex は、左の欄に出ているブックマークの中での、動かしたあとの番号） */
   function moveBookmark(key: string, toIndex: number): void {
@@ -1349,7 +1389,7 @@
   <BookmarkSearch entries={bookmarkSearchEntries} canWindow={windowControls} onclose={() => (bookmarkSearchOpen = false)} />
 {/if}
 {#if jumpOpen}
-  <BookmarkSearch entries={jumpEntries()} canWindow={windowControls} title="フォルダへジャンプ" none="まだ、ジャンプできるフォルダがありません（フォルダを開くと、ここに溜まります）" nameFirst onclose={() => (jumpOpen = false)} />
+  <BookmarkSearch entries={jumpEntries()} more={jumpMore} note={jumpNote} canWindow={windowControls} title="フォルダへジャンプ" none="まだ、ジャンプできるフォルダがありません（フォルダを開くと、ここに溜まります）" nameFirst onclose={() => (jumpOpen = false)} />
 {/if}
 {#if certDialog}
   <CertDialog place={certDialog.place} previous={certDialog.previous} probe={(base) => pins.probe(base)} ontrust={(fp) => trustCert(certDialog!.place, fp)} onclose={() => (certDialog = null)} />

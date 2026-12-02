@@ -236,7 +236,7 @@ pub fn removable_mounts(text: &str) -> Vec<String> {
 }
 
 /// mounts の中の `\040`（空白）などの 8 進の書き方を戻す
-fn unescape_mount(raw: &str) -> String {
+pub(super) fn unescape_mount(raw: &str) -> String {
     let bytes = raw.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;

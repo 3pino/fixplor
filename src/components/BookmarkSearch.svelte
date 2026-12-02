@@ -16,6 +16,8 @@
     title = 'ブックマークから検索',
     none = 'ブックマークがありません',
     nameFirst = false,
+    more,
+    note = '',
   }: {
     entries: readonly NavEntry[];
     /** 新しいウィンドウで開けるか（デスクトップだけ） */
@@ -27,6 +29,10 @@
     none?: string;
     /** 名前（フォルダの名前）に全部の語が当たるものを、パスだけに当たるものより先にする（どちらも、渡された順のまま） */
     nameFirst?: boolean;
+    /** 絞り込みの語を渡して、続きの候補を非同期に足す（いちばん優先度の低い候補。語が空のときは呼ばない。キーがすでにある候補と重なるものは出さない） */
+    more?: (words: string[]) => Promise<NavEntry[]>;
+    /** 一覧の下に出す、短い案内 */
+    note?: string;
   } = $props();
 
   /** 一度に出す候補の数の上限（履歴が多いときの表示を軽くする。絞り込めば、この外のものも出る） */
@@ -60,18 +66,51 @@
   let index = $state(0);
   let list: { keydown(e: KeyboardEvent): boolean } | undefined = $state();
 
+  const words = $derived(query.trim().toLowerCase().split(/\s+/).filter(Boolean));
+  /** `more` が足した候補（打つたびに、少し待って引き直す。古い答えは捨てる） */
+  let extra = $state.raw<NavEntry[]>([]);
+  const MORE_DELAY_MS = 150;
+  $effect(() => {
+    const ws = words;
+    if (!more || ws.length === 0) {
+      extra = [];
+      return;
+    }
+    let alive = true;
+    const timer = setTimeout(() => {
+      more(ws).then(
+        (r) => {
+          if (alive) extra = r;
+        },
+        () => {
+          if (alive) extra = [];
+        },
+      );
+    }, MORE_DELAY_MS);
+    return () => {
+      alive = false;
+      clearTimeout(timer);
+    };
+  });
+
   const hits = $derived.by(() => {
-    const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
     const found = entries.filter((e) => {
       const text = `${e.label}\n${e.title ?? ''}`.toLowerCase();
       return words.every((w) => text.includes(w));
     });
     if (nameFirst && words.length > 0) {
       const named = (e: NavEntry): boolean => words.every((w) => e.label.toLowerCase().includes(w));
-      return [...found.filter(named), ...found.filter((e) => !named(e))].slice(0, MAX_HITS);
+      return withExtra([...found.filter(named), ...found.filter((e) => !named(e))].slice(0, MAX_HITS));
     }
-    return found.slice(0, MAX_HITS);
+    return withExtra(found.slice(0, MAX_HITS));
   });
+  /** `more` の候補を、最後に足す（すでにあるものと重なるものは除く） */
+  function withExtra(main: NavEntry[]): NavEntry[] {
+    if (extra.length === 0) return main;
+    const have = new Set(main.map((e) => e.key));
+    const entryKeys = new Set(entries.map((e) => e.key));
+    return [...main, ...extra.filter((e) => !have.has(e.key) && !entryKeys.has(e.key))];
+  }
   // 絞り込みで選びが範囲の外に出ないように
   $effect(() => {
     if (index >= hits.length) index = 0;
@@ -113,6 +152,7 @@
   {:else}
     <p class="muted bookmark-search-none">{entries.length === 0 ? none : '見つかりません'}</p>
   {/if}
+  {#if note}<p class="muted bookmark-search-note">{note}</p>{/if}
   {#if hints.length > 0}
     <p class="muted bookmark-search-hints">
       {#each hints as h (h.how)}
@@ -144,6 +184,10 @@
     flex-direction: column;
     gap: var(--space-1);
     margin: var(--space-3) 0 0;
+    font-size: var(--fs-sm);
+  }
+  .bookmark-search-note {
+    margin: var(--space-2) 0 0;
     font-size: var(--fs-sm);
   }
   .bookmark-search-none {
