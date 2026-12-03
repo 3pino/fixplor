@@ -44,6 +44,10 @@ export type LocalFs = {
   open(path: string): Promise<void>;
   /** この端末のフォルダの索引（Rust。フォルダへジャンプの、いちばん優先度の低い候補）から、全部の語を含むフォルダを探す。画面のパスで返す。Android は索引が無い（常に空） */
   dirSearch(words: string[], limit: number): Promise<string[]>;
+  /** 索引に入れないものの既定（Android は空） */
+  dirIndexDefaults(): Promise<string[]>;
+  /** 索引に入れないものを決める。rebuild が真なら、すぐ裏で作り直す（Android は何もしない） */
+  dirIndexConfigure(ignore: string[], rebuild: boolean): Promise<void>;
   /** 索引の様子（Android は null） */
   dirIndexStatus(): Promise<{ building: boolean; count: number; updated: number } | null>;
   /** 画面のパス → OS の絶対パス（場所の欄に出す）。Windows のいちばん上は空文字 */
@@ -276,6 +280,10 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
     volumes,
     open: (path) => run<void>('fs_open', { path: os(path) }),
     dirSearch: async (words, limit) => (android ? [] : (await run<string[]>('fs_dir_index_search', { words, limit })).flatMap((abs) => relOf(abs) ?? [])),
+    dirIndexDefaults: async () => (android ? [] : run<string[]>('fs_dir_index_defaults')),
+    dirIndexConfigure: async (ignore, rebuild) => {
+      if (!android) await run<void>('fs_dir_index_configure', { ignore, rebuild });
+    },
     dirIndexStatus: async () => (android ? null : run<{ building: boolean; count: number; updated: number }>('fs_dir_index_status')),
     osPath: (path) => toOsPath(path) ?? '',
     fromOsPath: (abs) => relOf(abs) ?? abs,

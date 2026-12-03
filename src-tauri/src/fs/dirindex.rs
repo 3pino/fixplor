@@ -3,8 +3,9 @@
 //! - フォルダの絶対パスだけを、メモリに持つ（ファイルは入れない）。保存は、アプリのキャッシュの `dir-index.txt`（1 行に 1 パス。先頭行は版と作った時刻）。起動したら、保存があれば、すぐ使える。
 //! - 作り直しは、起動の少し後（`START_DELAY`）に、裏のスレッドで 1 回。保存が `MAX_AGE` より古い・無いときだけ。作っている間も、前の索引で探せる。
 //! - **邪魔をしない**: 数フォルダ読むごとに少し眠る（`Throttle`）。根の中は 1 つのスレッドで、順に深さ優先で下りる。
-//! - 入れないもの: 名前が `.` で始まるフォルダ・`node_modules`・`__pycache__`・ごみ箱・`System Volume Information`・（Windows）ドライブ直下の `Windows`・（Linux）`/proc` `/sys` `/dev` `/run` `/snap`・
-//!   OS が作る仮想・ネットワークのマウント先（`/proc/self/mounts` の種類で見分ける）。シンボリックリンク・ジャンクションは辿らない。Windows は、固定ドライブと取り外せるドライブだけ。
+//! - 入れないもの（`Ignore`。利用者が設定で編集できる。既定は `default_ignore`）: 名前（`*`・`?` が使える。`.*` は `.` で始まるもの）か、パス（`/` か `\` を含む。その下も入れない）。
+//!   これとは別に、いつも入れないもの: OS が作る仮想・ネットワークのマウント先（`/proc/self/mounts` の種類で見分ける）・シンボリックリンク・ジャンクション。Windows は、固定ドライブと取り外せるドライブだけ。
+//! - 入れないものを変えたら、保存の索引は古い扱い（保存に、作ったときのリストの印を持つ）。設定から、すぐ作り直せる。
 //! - 名前に改行を含むものは入れない。読めないフォルダは飛ばす。
 //! - 探すのは、大文字小文字を区別しない部分一致（全部の語を含むもの）。名前に当たるものを先に、浅いものを先に、短いものを先に並べる。
 
@@ -20,7 +21,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 pub const START_DELAY: Duration = Duration::from_secs(30);
 /// 保存した索引が、これより古ければ作り直す
 pub const MAX_AGE: Duration = Duration::from_secs(12 * 60 * 60);
-const HEADER: &str = "#fixplor-dirindex 1";
+const HEADER: &str = "#fixplor-dirindex 2";
 
 /// 索引の様子（画面が「作成中」の案内を出すため）
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
@@ -49,8 +50,118 @@ pub struct DirIndex {
     dirs: RwLock<Arc<Vec<String>>>,
     updated: AtomicU64,
     building: AtomicBool,
+    /// 入れないもの（利用者の編集か、既定）
+    ignore: RwLock<Vec<String>>,
+    /// 持っている索引を作ったときの、入れないものの印
+    built_sig: AtomicU64,
     /// 保存の書き込みが重ならないように
     saving: Mutex<()>,
+}
+
+/// 入れないものの一覧の印（FNV-1a。一覧が変わったかを見分けるだけ）
+fn signature(list: &[String]) -> u64 {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in list.iter().flat_map(|s| s.bytes().chain(std::iter::once(b'\n'))) {
+        h = (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3);
+    }
+    h
+}
+
+/// 入れないものの既定（名前の `.*`・node_modules など。Windows はドライブ直下の Windows、Linux は /proc など）
+pub fn default_ignore() -> Vec<String> {
+    let mut out: Vec<&str> = vec![".*", "node_modules", "__pycache__", "$RECYCLE.BIN", "System Volume Information", "lost+found"];
+    if cfg!(windows) {
+        out.push("?:\\Windows");
+    } else {
+        out.extend(["/proc", "/sys", "/dev", "/run", "/snap"]);
+    }
+    out.into_iter().map(str::to_string).collect()
+}
+
+/// 利用者が書いた入れないものを整える（前後の空白を除く・空の行と `#` で始まる行を捨てる・同じものは 1 つ）
+pub fn clean_ignore(list: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for s in list {
+        let s = s.trim();
+        if s.is_empty() || s.starts_with('#') || out.iter().any(|o| o == s) {
+            continue;
+        }
+        out.push(s.to_string());
+    }
+    out
+}
+
+/// 入れないものの照合（`*`・`?` つき。Windows は大文字小文字を区別しない）
+pub struct Ignore {
+    /// 名前だけで当てるもの
+    names: Vec<String>,
+    /// パスで当てるもの（`/` で区切った段ごと。その下も入れない）
+    paths: Vec<Vec<String>>,
+}
+
+fn fold(s: &str) -> String {
+    if cfg!(windows) {
+        s.to_lowercase()
+    } else {
+        s.to_string()
+    }
+}
+
+/// `*`（0 文字以上）・`?`（1 文字）だけの照合
+fn glob(pat: &[char], text: &[char]) -> bool {
+    let (mut p, mut t) = (0, 0);
+    let mut back: Option<(usize, usize)> = None;
+    while t < text.len() {
+        if p < pat.len() && pat[p] == '*' {
+            back = Some((p, t));
+            p += 1;
+        } else if p < pat.len() && (pat[p] == '?' || pat[p] == text[t]) {
+            p += 1;
+            t += 1;
+        } else if let Some((bp, bt)) = back {
+            p = bp + 1;
+            t = bt + 1;
+            back = Some((bp, bt + 1));
+        } else {
+            return false;
+        }
+    }
+    pat[p..].iter().all(|c| *c == '*')
+}
+
+fn glob_str(pat: &str, text: &str) -> bool {
+    glob(&pat.chars().collect::<Vec<_>>(), &text.chars().collect::<Vec<_>>())
+}
+
+impl Ignore {
+    pub fn new(list: &[String]) -> Self {
+        let mut names = Vec::new();
+        let mut paths = Vec::new();
+        for s in clean_ignore(list) {
+            let s = fold(&s.replace('\\', "/"));
+            if s.contains('/') {
+                let segs: Vec<String> = s.trim_end_matches('/').split('/').map(str::to_string).collect();
+                paths.push(segs);
+            } else {
+                names.push(s);
+            }
+        }
+        Self { names, paths }
+    }
+
+    /// 名前が `name`、パスが `path` のフォルダを、入れないか
+    pub fn skips(&self, name: &str, path: &str) -> bool {
+        let name = fold(name);
+        if self.names.iter().any(|p| glob_str(p, &name)) {
+            return true;
+        }
+        if self.paths.is_empty() {
+            return false;
+        }
+        let path = fold(&path.replace('\\', "/"));
+        let segs: Vec<&str> = path.split('/').collect();
+        self.paths.iter().any(|p| segs.len() >= p.len() && p.iter().zip(&segs).all(|(a, b)| glob_str(a, b)))
+    }
 }
 
 fn now_ms() -> u64 {
@@ -60,8 +171,21 @@ fn now_ms() -> u64 {
 impl DirIndex {
     /// 保存から読む。無い・読めない・形が違うときは、空から始める
     pub fn load(file: Option<PathBuf>) -> Self {
-        let (dirs, updated) = file.as_deref().and_then(read_saved).unwrap_or_default();
-        Self { file, dirs: RwLock::new(Arc::new(dirs)), updated: AtomicU64::new(updated), building: AtomicBool::new(false), saving: Mutex::new(()) }
+        let (dirs, updated, sig) = file.as_deref().and_then(read_saved).unwrap_or_default();
+        Self {
+            file,
+            dirs: RwLock::new(Arc::new(dirs)),
+            updated: AtomicU64::new(updated),
+            building: AtomicBool::new(false),
+            ignore: RwLock::new(default_ignore()),
+            built_sig: AtomicU64::new(sig),
+            saving: Mutex::new(()),
+        }
+    }
+
+    /// 入れないものを決める（作り直しは、別に呼ぶ）
+    pub fn configure(&self, list: &[String]) {
+        *self.ignore.write().unwrap() = clean_ignore(list);
     }
 
     pub fn status(&self) -> Status {
@@ -71,7 +195,7 @@ impl DirIndex {
     /// 作り直すべきか（まだ作っていない・保存が古い）
     pub fn stale(&self, max_age: Duration) -> bool {
         let at = self.updated.load(Ordering::Relaxed);
-        at == 0 || now_ms().saturating_sub(at) > max_age.as_millis() as u64
+        at == 0 || now_ms().saturating_sub(at) > max_age.as_millis() as u64 || signature(&self.ignore.read().unwrap()) != self.built_sig.load(Ordering::Relaxed)
     }
 
     /// 全部の語を含むフォルダ（大文字小文字は区別しない）を、`limit` 件まで。名前に当たるもの・浅いもの・短いものが先
@@ -101,11 +225,20 @@ impl DirIndex {
         if self.building.swap(true, Ordering::SeqCst) {
             return false;
         }
-        let dirs = scan(roots, skip_mounts, throttle);
-        *self.dirs.write().unwrap() = Arc::new(dirs);
-        self.updated.store(now_ms(), Ordering::Relaxed);
+        loop {
+            let list = self.ignore.read().unwrap().clone();
+            let sig = signature(&list);
+            let dirs = scan(roots, skip_mounts, &Ignore::new(&list), throttle);
+            *self.dirs.write().unwrap() = Arc::new(dirs);
+            self.updated.store(now_ms(), Ordering::Relaxed);
+            self.built_sig.store(sig, Ordering::Relaxed);
+            self.save();
+            // 作っている間に、入れないものが変わっていたら、もう一度
+            if signature(&self.ignore.read().unwrap()) == sig {
+                break;
+            }
+        }
         self.building.store(false, Ordering::SeqCst);
-        self.save();
         true
     }
 
@@ -121,7 +254,7 @@ impl DirIndex {
             }
             let tmp = path.with_extension("txt.tmp");
             let mut w = std::io::BufWriter::new(std::fs::File::create(&tmp)?);
-            writeln!(w, "{HEADER} {at}")?;
+            writeln!(w, "{HEADER} {at} {}", self.built_sig.load(Ordering::Relaxed))?;
             for d in dirs.iter() {
                 writeln!(w, "{d}")?;
             }
@@ -133,11 +266,14 @@ impl DirIndex {
     }
 }
 
-fn read_saved(path: &Path) -> Option<(Vec<String>, u64)> {
+fn read_saved(path: &Path) -> Option<(Vec<String>, u64, u64)> {
     let text = std::fs::read_to_string(path).ok()?;
     let mut lines = text.lines();
-    let at = lines.next()?.strip_prefix(HEADER)?.trim().parse::<u64>().ok()?;
-    Some((lines.filter(|l| !l.is_empty()).map(str::to_string).collect(), at))
+    let head = lines.next()?.strip_prefix(HEADER)?;
+    let mut f = head.split_whitespace();
+    let at = f.next()?.parse::<u64>().ok()?;
+    let sig = f.next()?.parse::<u64>().ok()?;
+    Some((lines.filter(|l| !l.is_empty()).map(str::to_string).collect(), at, sig))
 }
 
 /// `hay` が `needle`（小文字にそろえた語）を、大文字小文字を区別せずに含むか。ASCII だけなら、確保なしで比べる
@@ -150,21 +286,6 @@ fn contains_ci(hay: &str, needle: &str) -> bool {
         return false;
     }
     hay.to_lowercase().contains(needle)
-}
-
-/// 索引に入れないフォルダの名前（どこにあっても）
-pub fn skip_name(name: &str) -> bool {
-    name.starts_with('.')
-        || ["node_modules", "__pycache__", "$recycle.bin", "system volume information", "lost+found"].iter().any(|s| name.eq_ignore_ascii_case(s))
-}
-
-/// 根の直下で入れないフォルダの名前
-fn skip_top(name: &str) -> bool {
-    if cfg!(windows) {
-        name.eq_ignore_ascii_case("Windows")
-    } else {
-        ["proc", "sys", "dev", "run", "snap"].contains(&name)
-    }
 }
 
 /// `/proc/self/mounts` から、入れないマウント先（仮想・ネットワーク・snap など）を取り出す。`/` 自身は入れない
@@ -190,7 +311,7 @@ pub fn skipped_mounts(text: &str) -> HashSet<PathBuf> {
 }
 
 /// 根の下のフォルダを、全部集める（根も含める）。深さ優先
-pub fn scan(roots: &[PathBuf], skip_mounts: &HashSet<PathBuf>, throttle: Throttle) -> Vec<String> {
+pub fn scan(roots: &[PathBuf], skip_mounts: &HashSet<PathBuf>, ignore: &Ignore, throttle: Throttle) -> Vec<String> {
     let mut out = Vec::new();
     let mut reads = 0u32;
     for root in roots {
@@ -204,7 +325,6 @@ pub fn scan(roots: &[PathBuf], skip_mounts: &HashSet<PathBuf>, throttle: Throttl
                 std::thread::sleep(throttle.nap);
             }
             let Ok(read) = std::fs::read_dir(&dir) else { continue };
-            let top = dir == *root;
             for entry in read.flatten() {
                 let Ok(ft) = entry.file_type() else { continue };
                 // シンボリックリンク・ジャンクションは、is_dir が偽になる（辿らない）
@@ -213,10 +333,13 @@ pub fn scan(roots: &[PathBuf], skip_mounts: &HashSet<PathBuf>, throttle: Throttl
                 }
                 let name = entry.file_name();
                 let Some(name) = name.to_str() else { continue };
-                if skip_name(name) || (top && skip_top(name)) || name.contains('\n') {
+                if name.contains('\n') {
                     continue;
                 }
                 let path = entry.path();
+                if ignore.skips(name, &path.to_string_lossy()) {
+                    continue;
+                }
                 if skip_mounts.contains(&path) {
                     continue;
                 }
@@ -304,7 +427,7 @@ mod tests {
         let t = tempfile::tempdir().unwrap();
         tree(t.path(), &["docs/in", "pics", ".git/objects", ".cache/x", "app/node_modules/pkg", "app/src", "__pycache__", "$RECYCLE.BIN/s", "lost+found"]);
         std::fs::write(t.path().join("docs/file.txt"), "x").unwrap();
-        let mut got = rel(t.path(), &scan(&[t.path().to_path_buf()], &HashSet::new(), Throttle::NONE));
+        let mut got = rel(t.path(), &scan(&[t.path().to_path_buf()], &HashSet::new(), &Ignore::new(&default_ignore()), Throttle::NONE));
         got.sort();
         assert_eq!(got, vec!["", "/app", "/app/src", "/docs", "/docs/in", "/pics"]);
     }
@@ -316,7 +439,7 @@ mod tests {
         tree(t.path(), &["a/b"]);
         std::os::unix::fs::symlink(t.path().join("a"), t.path().join("a/loop")).unwrap();
         std::os::unix::fs::symlink(t.path().join("a"), t.path().join("link")).unwrap();
-        let mut got = rel(t.path(), &scan(&[t.path().to_path_buf()], &HashSet::new(), Throttle::NONE));
+        let mut got = rel(t.path(), &scan(&[t.path().to_path_buf()], &HashSet::new(), &Ignore::new(&default_ignore()), Throttle::NONE));
         got.sort();
         assert_eq!(got, vec!["", "/a", "/a/b"]);
     }
@@ -326,7 +449,7 @@ mod tests {
         let t = tempfile::tempdir().unwrap();
         tree(t.path(), &["keep/x", "mnt/nas/y"]);
         let skip = HashSet::from([t.path().join("mnt/nas")]);
-        let mut got = rel(t.path(), &scan(&[t.path().to_path_buf(), t.path().join("none")], &skip, Throttle::NONE));
+        let mut got = rel(t.path(), &scan(&[t.path().to_path_buf(), t.path().join("none")], &skip, &Ignore::new(&default_ignore()), Throttle::NONE));
         got.sort();
         // 無い根は、根の名前だけ入る（読めないので、中は無い）
         assert!(got.contains(&"/mnt".to_string()) && !got.contains(&"/mnt/nas".to_string()) && !got.contains(&"/mnt/nas/y".to_string()), "{got:?}");
@@ -346,7 +469,7 @@ mod tests {
         let t = tempfile::tempdir().unwrap();
         tree(t.path(), paths);
         let idx = DirIndex::load(None);
-        assert!(idx.rebuild(&[t.path().to_path_buf()], &HashSet::new(), Throttle::NONE));
+        assert!(idx.rebuild(&[t.path().to_path_buf()], &HashSet::new(), &Ignore::new(&default_ignore()), Throttle::NONE));
         (t, idx)
     }
 
@@ -412,8 +535,66 @@ mod tests {
     fn 作っている最中は_もう一つ作り始めない() {
         let idx = DirIndex::load(None);
         idx.building.store(true, Ordering::SeqCst);
-        assert!(!idx.rebuild(&[], &HashSet::new(), Throttle::NONE));
+        assert!(!idx.rebuild(&[], &HashSet::new(), &Ignore::new(&default_ignore()), Throttle::NONE));
         assert!(idx.status().building);
+    }
+
+    fn ign(list: &[&str]) -> Ignore {
+        Ignore::new(&list.iter().map(|s| s.to_string()).collect::<Vec<_>>())
+    }
+
+    #[test]
+    fn 入れないもの_名前とパス_ワイルドカード() {
+        let i = ign(&[".*", "node_modules", "build-*", "tmp?", "/srv/cache", "/data/*/old", "  ", "# メモ"]);
+        assert!(i.skips(".git", "/x/.git"));
+        assert!(i.skips("node_modules", "/x/node_modules"));
+        assert!(i.skips("build-1", "/x/build-1"));
+        assert!(i.skips("build-", "/x/build-"));
+        assert!(!i.skips("rebuild-1", "/x/rebuild-1"));
+        assert!(i.skips("tmp1", "/x/tmp1") && !i.skips("tmp", "/x/tmp") && !i.skips("tmp12", "/x/tmp12"));
+        // パス: そのフォルダと、その下
+        assert!(i.skips("cache", "/srv/cache"));
+        assert!(i.skips("deep", "/srv/cache/deep"));
+        assert!(!i.skips("cache", "/srv/cache2"));
+        assert!(!i.skips("cache", "/home/srv/cache"));
+        assert!(i.skips("old", "/data/a/old"));
+        assert!(!i.skips("old", "/data/a/b/old"));
+        assert!(!i.skips("docs", "/x/docs"));
+        // バックスラッシュのパスも使える
+        assert!(ign(&["\\srv\\cache"]).skips("cache", "/srv/cache"));
+        assert!(!ign(&[]).skips(".git", "/x/.git"));
+    }
+
+    #[test]
+    fn 既定の入れないものと_整え方() {
+        let d = default_ignore();
+        assert!(d.contains(&".*".to_string()) && d.contains(&"node_modules".to_string()));
+        assert_eq!(d.iter().any(|s| s == "/proc"), cfg!(not(windows)));
+        assert_eq!(d.iter().any(|s| s == "?:\\Windows"), cfg!(windows));
+        assert_eq!(clean_ignore(&[" a ".into(), "".into(), "#c".into(), "a".into(), "b".into()]), vec!["a", "b"]);
+    }
+
+    #[test]
+    fn 入れないものを変えると_古い扱いになり_作り直すと反映される() {
+        let t = tempfile::tempdir().unwrap();
+        tree(t.path(), &["keep", ".hidden", "vendor/x"]);
+        let file = t.path().join("c").join("dir-index.txt");
+        let idx = DirIndex::load(Some(file.clone()));
+        let roots = [t.path().to_path_buf()];
+        idx.rebuild(&roots, &HashSet::new(), Throttle::NONE);
+        assert!(!idx.stale(MAX_AGE));
+        assert!(idx.search(&q(&["hidden"]), 5).is_empty());
+        assert_eq!(idx.search(&q(&["vendor"]), 5).len(), 2);
+        // 同じ設定の保存は、読み直しても古くならない
+        assert!(!DirIndex::load(Some(file.clone())).stale(MAX_AGE));
+        idx.configure(&["vendor".to_string()]);
+        assert!(idx.stale(MAX_AGE));
+        idx.rebuild(&roots, &HashSet::new(), Throttle::NONE);
+        assert!(!idx.stale(MAX_AGE));
+        assert_eq!(idx.search(&q(&["hidden"]), 5).len(), 1);
+        assert!(idx.search(&q(&["vendor"]), 5).is_empty());
+        // 既定で読み直したところは、作ったときとリストが違うので古い扱い
+        assert!(DirIndex::load(Some(file)).stale(MAX_AGE));
     }
 
     #[test]

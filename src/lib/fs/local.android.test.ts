@@ -75,6 +75,8 @@ describe('フォルダの索引（Android には無い）', () => {
     calls.length = 0;
     expect(await fs.dirSearch(['a'], 5)).toEqual([]);
     expect(await fs.dirIndexStatus()).toBeNull();
+    expect(await fs.dirIndexDefaults()).toEqual([]);
+    await fs.dirIndexConfigure(['a'], true);
     expect(calls).toEqual([]);
   });
 });

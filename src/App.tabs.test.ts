@@ -28,6 +28,8 @@ const fake = vi.hoisted(() => {
       case 'fs_places': return [{ kind: 'home', path: '/home/me', name: '' }];
       case 'fs_list': return [...tree.keys()].filter((p) => p !== '/' && parent(p) === args!.path).map(entry);
       case 'fs_dir_index_search': return index.dirs.filter((d) => (args as unknown as { words: string[] }).words.every((w) => d.toLowerCase().includes(w)));
+      case 'fs_dir_index_defaults': return ['.*', 'node_modules'];
+      case 'fs_dir_index_configure': return undefined;
       case 'fs_dir_index_status': return { building: index.building, count: index.dirs.length, updated: 0 };
       case 'dav_cred_info': return null;
       case 'dav_pin_info': return null;
@@ -949,12 +951,51 @@ describe('左の欄: ブックマークとドライブ・戻る／進む', () =>
     // 履歴の projects が先。索引の projects は重ならず、projects2 だけが最後に足される
     expect(options()).toEqual(['projects', 'projects2']);
     expect(paths()[1]).toBe('/srv/data/projects2');
-    expect(fake.calls.filter(([c]) => c === 'fs_dir_index_search').at(-1)).toEqual(['fs_dir_index_search', { words: ['projects'], limit: 30 }]);
+    expect(fake.calls.filter(([c]) => c === 'fs_dir_index_search').at(-1)).toEqual(['fs_dir_index_search', { words: ['projects'], limit: 200 }]);
     await key('Escape', {});
     // 作り終えていれば、案内は出さない
     fake.index.building = false;
     await key('j');
     expect(document.querySelector('.bookmark-search-note')).toBeNull();
+    await key('Escape', {});
+  });
+
+  it('フォルダへジャンプ: 開いたことのあるフォルダ同士は、先頭一致がいちばん（開いた回数に関わらず）', async () => {
+    const t = Date.now() - 1000;
+    for (let i = 0; i < 5; i++) visits.record('local', '/home/me/documents', t);
+    visits.record('local', '/home/me/music', t);
+    visits.record('local', '/home/me/music', t);
+    await start();
+    await goTo('/home/me/docs');
+    await key('j');
+    const options = (): string[] => [...document.querySelectorAll('[role="dialog"] [role="option"] .bookmark-search-name')].map((o) => o.textContent ?? '');
+    expect(options().slice(0, 2)).toEqual(['documents', 'music']);
+    const input = document.querySelector<HTMLInputElement>('[role="dialog"] input')!;
+    input.value = 'm';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    await settle();
+    // 先頭一致（music・me）が先。documents（回数が多い）・home は名前に m を含むだけなので、その後ろ
+    expect(options()).toEqual(['music', 'me', 'documents', 'home']);
+    await key('Escape', {});
+  });
+
+  it('フォルダへジャンプ: ディスク全体の索引の候補は、開いたことのある親フォルダの点数で並ぶ（近い親から 1、1/2、1/4）', async () => {
+    const t = Date.now() - 1000;
+    for (let i = 0; i < 4; i++) visits.record('local', 'srv/work', t);
+    visits.record('local', 'srv', t);
+    visits.record('local', 'opt/side', t);
+    // 索引の順（浅いものが先）: 親の点数が無い < opt/side（点数 4）< srv/work（点数 16 + 2）
+    fake.index.dirs = ['/x/app', '/opt/side/app', '/srv/work/deep/app', '/srv/app'];
+    await start();
+    await key('j');
+    const paths = (): string[] => [...document.querySelectorAll('[role="dialog"] [role="option"] .bookmark-search-path')].map((o) => o.textContent ?? '');
+    const input = document.querySelector<HTMLInputElement>('[role="dialog"] input')!;
+    input.value = 'app';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    await new Promise((r) => setTimeout(r, 400));
+    await settle();
+    // srv/work/deep/app: 近い順に deep(0)、1/2 × work(16)、1/4 × srv(4) = 9。srv/app: srv(4)。opt/side/app: side(4)。同点は索引の順
+    expect(paths()).toEqual(['/srv/work/deep/app', '/opt/side/app', '/srv/app', '/x/app']);
     await key('Escape', {});
   });
 

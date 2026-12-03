@@ -19,6 +19,8 @@
   import PlacesNav, { type NavEntry } from './components/PlacesNav.svelte';
   import { bookmarks } from './lib/bookmarks.svelte';
   import { visits } from './lib/visits.svelte';
+  import { indexIgnore } from './lib/indexIgnore.svelte';
+  import { rankByParents } from './lib/jumpRank';
   import BookmarkSearch from './components/BookmarkSearch.svelte';
   import CertDialog from './components/CertDialog.svelte';
   import SettingsView from './components/SettingsView.svelte';
@@ -78,6 +80,8 @@
   let current = $state.raw<Bundle | null>(null);
   /** この端末の置き場所（タブで共有）。ネットワークの置き場所は置き場所ごとに 1 つ（読んだ ETag を、タブのあいだで共有する） */
   let localFs: LocalFs | null = null;
+  /** フォルダの索引を持つこの端末の置き場所（デスクトップ。設定に「フォルダの索引」を出す） */
+  let indexFs = $state.raw<LocalFs | null>(null);
   const davFsOf = new Map<string, ReturnType<typeof createDavFs>>();
   /** 切り取り・コピーのバッファは、同じ置き場所のタブで共有する（別の置き場所とは共有しない。パスが別のものになる） */
   const bufferOf = new Map<string, ExplorerBuffer>();
@@ -419,6 +423,11 @@
     void (async () => {
       try {
         localFs = await createLocalFs({ showHidden: () => settings.showHidden });
+        // ディスク全体のフォルダの索引（デスクトップだけ）。入れないものを変えていれば、起動の少し後の作り直しに使うよう渡す
+        if (!isAndroid()) {
+          indexFs = localFs;
+          if (indexIgnore.custom) void localFs.dirIndexConfigure(indexIgnore.custom, false).catch(() => {});
+        }
         places = await localFs.places();
         seedBookmarks();
         const vols = await localFs.volumes();
@@ -585,11 +594,13 @@
       seen.add(id);
       out.push(placeEntry(`visit:${id}`, v.place, v.dir));
     }
-    const bookmarked = new Map(bookmarks.list.map((b) => [b.id, `${b.place}\n${b.dir}`]));
-    for (const e of bookmarkEntries) if (!seen.has(bookmarked.get(e.key) ?? e.key)) out.push(e);
-    // ドライブの項目が指す場所（置き場所 + 改行 + フォルダ）。訪れた履歴と同じ形
-    const driveId = (key: string): string => (key.startsWith('drive:') ? `${LOCAL}\n${key.slice('drive:'.length)}` : key.startsWith('sd:') ? `${SD}${key.slice('sd:'.length)}\n` : key.startsWith('net:') ? `${key.slice('net:'.length)}\n` : key);
-    for (const e of searchDrives) if (!seen.has(driveId(e.key))) out.push(e);
+    // まだ開いたことのないブックマーク・ドライブは、開いたことのある親フォルダの点数で並べる（lib/jumpRank.ts）
+    const bookmarkAt = new Map(bookmarks.list.map((b) => [b.id, { place: b.place, dir: b.dir }]));
+    // ドライブの項目が指す場所（置き場所とフォルダ）。訪れた履歴と同じ形
+    const driveAt = (key: string): { place: string; dir: string } =>
+      key.startsWith('drive:') ? { place: LOCAL, dir: key.slice('drive:'.length) } : key.startsWith('sd:') ? { place: SD + key.slice('sd:'.length), dir: '' } : key.startsWith('net:') ? { place: key.slice('net:'.length), dir: '' } : { place: key, dir: '' };
+    const tail = [...bookmarkEntries.map((e) => ({ e, ...(bookmarkAt.get(e.key) ?? { place: e.key, dir: '' }) })), ...searchDrives.map((e) => ({ e, ...driveAt(e.key) }))].filter((x) => !seen.has(`${x.place}\n${x.dir}`));
+    out.push(...rankByParents(tail, (x) => x, visits.list).map((x) => x.e));
     return out;
   }
 
@@ -600,12 +611,21 @@
   async function jumpMore(words: string[]): Promise<NavEntry[]> {
     const fs = localFs;
     if (!fs) return [];
-    const dirs = await fs.dirSearch(words, JUMP_INDEX_HITS);
+    const dirs = await fs.dirSearch(words, JUMP_INDEX_CANDIDATES);
     const have = new Set<string>([...visits.list, ...bookmarks.list].filter((x) => x.place === LOCAL).map((x) => x.dir));
     const here = hereOf();
     if (here?.place === LOCAL) have.add(here.dir);
-    return dirs.filter((d) => !have.has(d)).map((d) => placeEntry(`index:${d}`, LOCAL, d));
+    // 索引の順（名前に当たるもの・浅いもの・短いもの）を、親フォルダの点数の高い順に並べ直し（同点は索引の順のまま）、上から JUMP_INDEX_HITS 件
+    return rankByParents(
+      dirs.filter((d) => !have.has(d)),
+      (d) => ({ place: LOCAL, dir: d }),
+      visits.list,
+    )
+      .slice(0, JUMP_INDEX_HITS)
+      .map((d) => placeEntry(`index:${d}`, LOCAL, d));
   }
+  /** 索引から引く候補の数（並べ直すための、多い目の数）と、出す数 */
+  const JUMP_INDEX_CANDIDATES = 200;
   const JUMP_INDEX_HITS = 30;
   /** 「フォルダへジャンプ」の下に出す、索引の案内（作成中・まだ無いときだけ） */
   let jumpNote = $state('');
@@ -1154,7 +1174,7 @@
         <!-- 設定のタブがあるあいだは、他のタブを見ていても作ったままにする（戻ったとき、ホットキーの画面・開いた節・検索の文字が続きから見える） -->
         {#if hasSettingsTab}
           <div class="settings-host" style:display={activeSettings ? 'flex' : 'none'}>
-            <SettingsView {updater} active={activeSettings} addBack={(run) => host.addBack(run)} network={{ creds, rev: credsRev, onadd: () => void openDialog(), onedit: (p) => void openDialog(p), onremove: (p) => void removePlace(p) }} />
+            <SettingsView {updater} active={activeSettings} addBack={(run) => host.addBack(run)} index={indexFs ? { fs: indexFs } : undefined} network={{ creds, rev: credsRev, onadd: () => void openDialog(), onedit: (p) => void openDialog(p), onremove: (p) => void removePlace(p) }} />
           </div>
         {/if}
         {#if !activeSettings}
@@ -1389,7 +1409,7 @@
   <BookmarkSearch entries={bookmarkSearchEntries} canWindow={windowControls} onclose={() => (bookmarkSearchOpen = false)} />
 {/if}
 {#if jumpOpen}
-  <BookmarkSearch entries={jumpEntries()} more={jumpMore} note={jumpNote} canWindow={windowControls} title="フォルダへジャンプ" none="まだ、ジャンプできるフォルダがありません（フォルダを開くと、ここに溜まります）" nameFirst onclose={() => (jumpOpen = false)} />
+  <BookmarkSearch entries={jumpEntries()} more={jumpMore} note={jumpNote} canWindow={windowControls} title="フォルダへジャンプ" none="まだ、ジャンプできるフォルダがありません（フォルダを開くと、ここに溜まります）" nameFirst tier={(e) => (e.key.startsWith('visit:') ? 0 : 1)} onclose={() => (jumpOpen = false)} />
 {/if}
 {#if certDialog}
   <CertDialog place={certDialog.place} previous={certDialog.previous} probe={(base) => pins.probe(base)} ontrust={(fp) => trustCert(certDialog!.place, fp)} onclose={() => (certDialog = null)} />

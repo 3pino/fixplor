@@ -49,6 +49,17 @@ describe('この端末の置き場所（POSIX）', () => {
     ]);
   });
 
+  it('フォルダの索引: 入れないものの既定を読み、一覧を渡す（すぐ作り直すかどうかも渡す）', async () => {
+    const { call, calls } = fake({ fs_dir_index_defaults: ['.*', 'node_modules'], fs_dir_index_configure: undefined });
+    const fs = await createLocalFs({ call });
+    expect(await fs.dirIndexDefaults()).toEqual(['.*', 'node_modules']);
+    await fs.dirIndexConfigure(['build-*'], true);
+    expect(calls.slice(1)).toEqual([
+      ['fs_dir_index_defaults', undefined],
+      ['fs_dir_index_configure', { ignore: ['build-*'], rebuild: true }],
+    ]);
+  });
+
   it('隠しファイルは、出すと決めたときだけ一覧に入れる', async () => {
     let show = false;
     const { call } = fake({ fs_list: [raw('/a/.env', { hidden: true }), raw('/a/seen')] });

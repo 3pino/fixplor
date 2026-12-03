@@ -21,6 +21,7 @@ export const LOCAL_KEYS: readonly LocalKey[] = [
   { key: 'fixplor.places', owner: 'lib/places.svelte.ts', purpose: '追加したネットワークの場所（名前と URL）', kind: 'state' },
   { key: 'fixplor.bookmarks', owner: 'lib/bookmarks.svelte.ts', purpose: 'ブックマーク（置き場所とフォルダ）。左の欄の上の節', kind: 'state' },
   { key: 'fixplor.visits', owner: 'lib/visits.svelte.ts', purpose: '訪れたフォルダの履歴（回数と最後の時刻。「フォルダへジャンプ」の候補）', kind: 'state' },
+  { key: 'fixplor.indexIgnore', owner: 'lib/indexIgnore.svelte.ts', purpose: 'ディスク全体のフォルダ索引に入れないもの（利用者が編集した一覧。無ければ既定）', kind: 'state' },
   { key: 'fixplor.updateCheckedAt', owner: 'lib/updateWatch.ts', purpose: 'アプリの更新を最後に確認した時刻', kind: 'cache' },
   { key: 'fixplor.updateNotifiedVersion', owner: 'lib/updateWatch.ts', purpose: '新しい版を知らせた版（同じ版は 1 回だけ知らせる）', kind: 'cache' },
 ];

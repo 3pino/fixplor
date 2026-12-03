@@ -177,6 +177,27 @@ async fn fs_dir_index_search(index: tauri::State<'_, std::sync::Arc<fs::dirindex
     blocking("fs_dir_index_search", move || Ok(index.search(&words, limit.min(200)))).await
 }
 
+/// フォルダの索引に入れないものの既定（設定の「初期値に戻す」）
+#[tauri::command]
+fn fs_dir_index_defaults() -> Vec<String> {
+    fs::dirindex::default_ignore()
+}
+
+/// 入れないものを決める。`rebuild` が真なら、すぐ裏で作り直す（設定で変えたとき）。偃なら、起動の少し後の作り直しに任せる（起動で保存の設定を渡すとき）
+#[tauri::command]
+fn fs_dir_index_configure(index: tauri::State<'_, std::sync::Arc<fs::dirindex::DirIndex>>, ignore: Vec<String>, rebuild: bool) {
+    index.configure(&ignore);
+    if rebuild {
+        let index = index.inner().clone();
+        let _ = std::thread::Builder::new().name("dir-index".into()).spawn(move || {
+            let roots = fs::dirindex::default_roots();
+            if !roots.is_empty() {
+                index.rebuild(&roots, &fs::dirindex::default_skip_mounts(), fs::dirindex::Throttle::GENTLE);
+            }
+        });
+    }
+}
+
 /// フォルダの索引の様子（作成中か・件数・最後に作った時刻）
 #[tauri::command]
 fn fs_dir_index_status(index: tauri::State<'_, std::sync::Arc<fs::dirindex::DirIndex>>) -> fs::dirindex::Status {
@@ -306,6 +327,8 @@ pub fn run() {
             ftp::commands::ftp_list,
             fs_dir_index_search,
             fs_dir_index_status,
+            fs_dir_index_defaults,
+            fs_dir_index_configure,
             ftp::commands::ftp_stat,
             ftp::commands::ftp_mkdir,
             ftp::commands::ftp_put_open,

@@ -18,6 +18,7 @@
     nameFirst = false,
     more,
     note = '',
+    tier = () => 0,
   }: {
     entries: readonly NavEntry[];
     /** 新しいウィンドウで開けるか（デスクトップだけ） */
@@ -27,12 +28,14 @@
     title?: string;
     /** 候補が 1 つも無いときの案内 */
     none?: string;
-    /** 名前（フォルダの名前）に全部の語が当たるものを、パスだけに当たるものより先にする（どちらも、渡された順のまま） */
+    /** 名前（フォルダの名前）の先頭が最初の語と一致するもの、全部の語が当たるものを、パスだけに当たるものより先にする（どれも、渡された順のまま） */
     nameFirst?: boolean;
     /** 絞り込みの語を渡して、続きの候補を非同期に足す（いちばん優先度の低い候補。語が空のときは呼ばない。キーがすでにある候補と重なるものは出さない） */
     more?: (words: string[]) => Promise<NavEntry[]>;
     /** 一覧の下に出す、短い案内 */
     note?: string;
+    /** nameFirst の並べ替えをする候補か（0）、渡された順のままにする候補か（それ以外。このグループの候補は、0 の候補の後ろ） */
+    tier?: (e: NavEntry) => number;
   } = $props();
 
   /** 一度に出す候補の数の上限（履歴が多いときの表示を軽くする。絞り込めば、この外のものも出る） */
@@ -99,8 +102,14 @@
       return words.every((w) => text.includes(w));
     });
     if (nameFirst && words.length > 0) {
-      const named = (e: NavEntry): boolean => words.every((w) => e.label.toLowerCase().includes(w));
-      return withExtra([...found.filter(named), ...found.filter((e) => !named(e))].slice(0, MAX_HITS));
+      // グループ 0（開いたことのあるもの）だけ、名前の先頭が最初の語と一致するもの → 名前に全部の語が当たるもの → それ以外（開いた回数などの順は、どれもこの中での同点として、渡された順のまま）。ほかは渡された順
+      const rank = (e: NavEntry): number => {
+        const label = e.label.toLowerCase();
+        return label.startsWith(words[0]) ? 0 : words.every((w) => label.includes(w)) ? 1 : 2;
+      };
+      const visited = found.filter((e) => tier(e) === 0);
+      const sorted = visited.map((e, i) => ({ e, i, r: rank(e) })).sort((a, b) => a.r - b.r || a.i - b.i).map((x) => x.e);
+      return withExtra([...sorted, ...found.filter((e) => tier(e) !== 0)].slice(0, MAX_HITS));
     }
     return withExtra(found.slice(0, MAX_HITS));
   });
