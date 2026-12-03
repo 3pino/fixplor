@@ -469,7 +469,7 @@ mod tests {
         let t = tempfile::tempdir().unwrap();
         tree(t.path(), paths);
         let idx = DirIndex::load(None);
-        assert!(idx.rebuild(&[t.path().to_path_buf()], &HashSet::new(), &Ignore::new(&default_ignore()), Throttle::NONE));
+        assert!(idx.rebuild(&[t.path().to_path_buf()], &HashSet::new(), Throttle::NONE));
         (t, idx)
     }
 
@@ -535,7 +535,7 @@ mod tests {
     fn 作っている最中は_もう一つ作り始めない() {
         let idx = DirIndex::load(None);
         idx.building.store(true, Ordering::SeqCst);
-        assert!(!idx.rebuild(&[], &HashSet::new(), &Ignore::new(&default_ignore()), Throttle::NONE));
+        assert!(!idx.rebuild(&[], &HashSet::new(), Throttle::NONE));
         assert!(idx.status().building);
     }
 
