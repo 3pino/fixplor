@@ -67,15 +67,9 @@ fn signature(list: &[String]) -> u64 {
     h
 }
 
-/// 入れないものの既定（名前の `.*`・node_modules など。Windows はドライブ直下の Windows、Linux は /proc など）
+/// 入れないものの既定。Windows・Linux で共通（どちらのものも入れてよい：ドライブ直下の Windows は Linux のパスに当たらず、`/proc` などは Windows のパス（`C:/...`）に当たらない）
 pub fn default_ignore() -> Vec<String> {
-    let mut out: Vec<&str> = vec![".*", "node_modules", "__pycache__", "$RECYCLE.BIN", "System Volume Information", "lost+found"];
-    if cfg!(windows) {
-        out.push("?:\\Windows");
-    } else {
-        out.extend(["/proc", "/sys", "/dev", "/run", "/snap"]);
-    }
-    out.into_iter().map(str::to_string).collect()
+    [".*", "node_modules", "__pycache__", "$RECYCLE.BIN", "System Volume Information", "lost+found", "?:\\Windows", "/proc", "/sys", "/dev", "/run", "/snap"].into_iter().map(str::to_string).collect()
 }
 
 /// 利用者が書いた入れないものを整える（前後の空白を除く・空の行と `#` で始まる行を捨てる・同じものは 1 つ）
@@ -569,8 +563,12 @@ mod tests {
     fn 既定の入れないものと_整え方() {
         let d = default_ignore();
         assert!(d.contains(&".*".to_string()) && d.contains(&"node_modules".to_string()));
-        assert_eq!(d.iter().any(|s| s == "/proc"), cfg!(not(windows)));
-        assert_eq!(d.iter().any(|s| s == "?:\\Windows"), cfg!(windows));
+        // Windows と Linux で共通
+        assert!(d.contains(&"/proc".to_string()) && d.contains(&"?:\\Windows".to_string()));
+        let i = Ignore::new(&d);
+        assert!(i.skips("proc", "/proc") && i.skips("Windows", "C:\\Windows") && i.skips("System32", "D:/Windows/System32"));
+        // 相手の OS のパスには当たらない
+        assert!(!i.skips("Windows", "/home/me/Windows") && !i.skips("proc", "C:/proc") && !i.skips("run", "C:/Users/run"));
         assert_eq!(clean_ignore(&[" a ".into(), "".into(), "#c".into(), "a".into(), "b".into()]), vec!["a", "b"]);
     }
 
