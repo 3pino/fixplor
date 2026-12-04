@@ -28,7 +28,7 @@ xvfb-run -a npm run check:host                                # 作ったプラ�
 
 起動して Rust まで届いているかは、`FIXPLOR_TRACE=1` を付けて起動すると、呼ばれたコマンドの名前と結果が標準エラーに出ます（パスや中身は出しません）。
 
-GitHub Actions: `CI`（型・試験・ビルド。Rust は Linux と Windows。Android のデバッグ APK のコンパイルとプラグインの JVM 試験）、`Release`（`v` で始まるタグを打つと、Linux の deb・AppImage・Windows のインストーラー・Android の APK を署名つきで作り、`latest.json` と共に GitHub のリリースに載せる。手で動かすと、作るだけ）、`Plugin`（`plugin-fixplor-v` で始まるタグで、Disnans のプラグインを載せる）。
+GitHub Actions: `CI`（型・試験・ビルド。Rust は Linux と Windows。Android のデバッグ APK のコンパイルとプラグインの JVM 試験）、`Release`（`v` で始まるタグを打つと、Linux の deb・AppImage・Windows のインストーラー・Android の APK を署名つきで作り、`latest.json` と共に GitHub のリリースに載せる。手で動かすと、作るだけ）、`Plugin`（`plugin-fixplor-v` で始まるタグで、Disnans のプラグインを載せる）。Android のビルド・試験は、Maven が 429（Too Many Requests）で落とすことがあるので、`scripts/retry-on-429.sh` で包み、429 で失敗したときだけ待ってやり直す（最大 4 回。ほかの失敗はやり直さない）。
 
 ### 構成
 
