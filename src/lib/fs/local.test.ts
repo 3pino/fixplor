@@ -49,6 +49,31 @@ describe('この端末の置き場所（POSIX）', () => {
     ]);
   });
 
+  it('gitRoot: .git があるいちばん近いフォルダ（自分自身も含む）を返す。無ければ null。読めないところは「無い」とする', async () => {
+    const stats: string[] = [];
+    const make = (hasGit: string[]) => {
+      stats.length = 0;
+      const call: Call = async (cmd, args) => {
+        if (cmd === 'fs_start_dir') return '/home/me' as never;
+        if (cmd !== 'fs_stat') return undefined as never;
+        const path = (args as { path: string }).path;
+        stats.push(path);
+        if (hasGit.includes(path)) return raw(path, { kind: 'dir' }) as never;
+        throw new FsError(path.includes('/denied') ? 'denied' : 'not_found', 'x');
+      };
+      return createLocalFs({ call });
+    };
+    expect(await (await make(['/home/me/work/.git'])).gitRoot('home/me/work/app/src')).toBe('home/me/work');
+    expect(stats).toEqual(['/home/me/work/app/src/.git', '/home/me/work/app/.git', '/home/me/work/.git']);
+    expect(await (await make(['/home/me/work/.git'])).gitRoot('home/me/work')).toBe('home/me/work');
+    expect(await (await make([])).gitRoot('home/me')).toBeNull();
+    expect(stats).toEqual(['/home/me/.git', '/home/.git']);
+    expect(await (await make(['/home/me/.git'])).gitRoot('home/denied/x')).toBe(null);
+    // 根（空）は調べない
+    expect(await (await make([])).gitRoot('')).toBeNull();
+    expect(stats).toEqual([]);
+  });
+
   it('フォルダの索引: 入れないものの既定を読み、一覧を渡す（すぐ作り直すかどうかも渡す）', async () => {
     const { call, calls } = fake({ fs_dir_index_defaults: ['.*', 'node_modules'], fs_dir_index_configure: undefined });
     const fs = await createLocalFs({ call });

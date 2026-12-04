@@ -18,9 +18,9 @@
   import PlaceDialog from './components/PlaceDialog.svelte';
   import PlacesNav, { type NavEntry } from './components/PlacesNav.svelte';
   import { bookmarks } from './lib/bookmarks.svelte';
-  import { visits } from './lib/visits.svelte';
+  import { visits, visitScore } from './lib/visits.svelte';
   import { indexIgnore } from './lib/indexIgnore.svelte';
-  import { rankByParents } from './lib/jumpRank';
+  import { rankJump, STRENGTH, type Anchor } from './lib/jumpRank';
   import BookmarkSearch from './components/BookmarkSearch.svelte';
   import CertDialog from './components/CertDialog.svelte';
   import SettingsView from './components/SettingsView.svelte';
@@ -594,15 +594,77 @@
       seen.add(id);
       out.push(placeEntry(`visit:${id}`, v.place, v.dir));
     }
-    // まだ開いたことのないブックマーク・ドライブは、開いたことのある親フォルダの点数で並べる（lib/jumpRank.ts）
-    const bookmarkAt = new Map(bookmarks.list.map((b) => [b.id, { place: b.place, dir: b.dir }]));
-    // ドライブの項目が指す場所（置き場所とフォルダ）。訪れた履歴と同じ形
-    const driveAt = (key: string): { place: string; dir: string } =>
-      key.startsWith('drive:') ? { place: LOCAL, dir: key.slice('drive:'.length) } : key.startsWith('sd:') ? { place: SD + key.slice('sd:'.length), dir: '' } : key.startsWith('net:') ? { place: key.slice('net:'.length), dir: '' } : { place: key, dir: '' };
-    const tail = [...bookmarkEntries.map((e) => ({ e, ...(bookmarkAt.get(e.key) ?? { place: e.key, dir: '' }) })), ...searchDrives.map((e) => ({ e, ...driveAt(e.key) }))].filter((x) => !seen.has(`${x.place}\n${x.dir}`));
-    out.push(...rankByParents(tail, (x) => x, visits.list).map((x) => x.e));
+    // まだ開いたことのないブックマーク・ドライブ（並べるのは、BookmarkSearch が jumpRank でする）
+    const bookmarkAt = new Map(bookmarks.list.map((b) => [b.id, `${b.place}\n${b.dir}`]));
+    for (const e of [...bookmarkEntries, ...searchDrives]) {
+      const t = jumpTargetOf(e.key, bookmarkAt);
+      if (!seen.has(`${t.place}\n${t.dir}`)) out.push(e);
+    }
     return out;
   }
+
+  /** 候補のキーが指す場所（置き場所とフォルダ）。ブックマークの id は、id → 「置き場所 + 改行 + フォルダ」の表で引く */
+  function jumpTargetOf(key: string, bookmarkAt: ReadonlyMap<string, string>): { place: string; dir: string } {
+    const split = (id: string): { place: string; dir: string } => {
+      const i = id.indexOf('\n');
+      return { place: id.slice(0, i), dir: id.slice(i + 1) };
+    };
+    if (key.startsWith('visit:')) return split(key.slice('visit:'.length));
+    if (key.startsWith('index:')) return { place: LOCAL, dir: key.slice('index:'.length) };
+    if (key.startsWith('drive:')) return { place: LOCAL, dir: key.slice('drive:'.length) };
+    if (key.startsWith('sd:')) return { place: SD + key.slice('sd:'.length), dir: '' };
+    if (key.startsWith('net:')) return { place: key.slice('net:'.length), dir: '' };
+    const b = bookmarkAt.get(key);
+    return b === undefined ? { place: key, dir: '' } : split(b);
+  }
+
+  /** いま見ているフォルダがある git リポジトリの根（ジャンプを開いたときに調べる。この端末だけ） */
+  let jumpGit = $state<string | null>(null);
+  $effect(() => {
+    if (!jumpOpen) return;
+    const fs = localFs;
+    const here = hereOf();
+    if (!fs || here?.place !== LOCAL) {
+      jumpGit = null;
+      return;
+    }
+    let alive = true;
+    void fs.gitRoot(here.dir).then(
+      (r) => {
+        if (alive) jumpGit = r;
+      },
+      () => {
+        if (alive) jumpGit = null;
+      },
+    );
+    return () => {
+      alive = false;
+    };
+  });
+
+  /**
+   * 「フォルダへジャンプ」の並べ替え（lib/jumpRank.ts）を、いまの履歴・ブックマーク・いま見ているフォルダで作る。
+   * 開いたことがあるか・名前の当たり方で段を決め、同じ段の中は「開いた頻度 + 基準点（いま見ているフォルダ・git の根・ブックマーク・ホーム・ドライブ）からの近さ」の高い順
+   */
+  function jumpRanker(): (entries: NavEntry[], words: string[]) => NavEntry[] {
+    const now = Date.now();
+    const freq = new Map(visits.list.map((v) => [`${v.place}\n${v.dir}`, visitScore(v, now)]));
+    const bookmarkAt = new Map(bookmarks.list.map((b) => [b.id, `${b.place}\n${b.dir}`]));
+    const anchors: Anchor[] = [];
+    const here = hereOf();
+    if (here && here.dir !== '') anchors.push({ ...here, strength: STRENGTH.here });
+    if (jumpGit !== null) anchors.push({ place: LOCAL, dir: jumpGit, strength: STRENGTH.git });
+    for (const b of bookmarks.list) if (b.dir !== '' && placeExists(b.place)) anchors.push({ place: b.place, dir: b.dir, strength: STRENGTH.bookmark });
+    const home = localFs?.start ?? '';
+    if (home !== '') anchors.push({ place: LOCAL, dir: home, strength: STRENGTH.home });
+    for (const p of places) if ((p.kind === 'volume' || p.kind === 'root') && p.path !== '') anchors.push({ place: LOCAL, dir: p.path, strength: STRENGTH.root });
+    const cand = (e: NavEntry) => {
+      const t = jumpTargetOf(e.key, bookmarkAt);
+      return { ...t, names: [e.label, baseName(t.dir)].filter((n) => n !== ''), freq: freq.get(`${t.place}\n${t.dir}`) ?? null };
+    };
+    return (entries, words) => rankJump(entries, cand, words, anchors);
+  }
+  const jumpRank = (entries: NavEntry[], words: string[]): NavEntry[] => jumpRanker()(entries, words);
 
   /**
    * 「フォルダへジャンプ」のいちばん優先度の低い候補: この端末のフォルダの索引（Rust。ファイルシステム全体）から。絞り込みの語があるときだけ探し、
@@ -615,18 +677,13 @@
     const have = new Set<string>([...visits.list, ...bookmarks.list].filter((x) => x.place === LOCAL).map((x) => x.dir));
     const here = hereOf();
     if (here?.place === LOCAL) have.add(here.dir);
-    // 索引の順（名前に当たるもの・浅いもの・短いもの）を、親フォルダの点数の高い順に並べ直し（同点は索引の順のまま）、上から JUMP_INDEX_HITS 件
-    return rankByParents(
-      dirs.filter((d) => !have.has(d)),
-      (d) => ({ place: LOCAL, dir: d }),
-      visits.list,
-    )
-      .slice(0, JUMP_INDEX_HITS)
-      .map((d) => placeEntry(`index:${d}`, LOCAL, d));
+    // 索引の順（名前に当たるもの・浅いもの・短いもの）を、他の候補と同じ基準で並べ直し、上から JUMP_INDEX_HITS 件（全体でもう一度並べる）
+    const found = dirs.filter((d) => !have.has(d)).map((d) => placeEntry(`index:${d}`, LOCAL, d));
+    return jumpRank(found, words).slice(0, JUMP_INDEX_HITS);
   }
   /** 索引から引く候補の数（並べ直すための、多い目の数）と、出す数 */
-  const JUMP_INDEX_CANDIDATES = 200;
-  const JUMP_INDEX_HITS = 30;
+  const JUMP_INDEX_CANDIDATES = 500;
+  const JUMP_INDEX_HITS = 100;
   /** 「フォルダへジャンプ」の下に出す、索引の案内（作成中・まだ無いときだけ） */
   let jumpNote = $state('');
   $effect(() => {
@@ -1409,7 +1466,7 @@
   <BookmarkSearch entries={bookmarkSearchEntries} canWindow={windowControls} onclose={() => (bookmarkSearchOpen = false)} />
 {/if}
 {#if jumpOpen}
-  <BookmarkSearch entries={jumpEntries()} more={jumpMore} note={jumpNote} canWindow={windowControls} title="フォルダへジャンプ" none="まだ、ジャンプできるフォルダがありません（フォルダを開くと、ここに溜まります）" nameFirst tier={(e) => (e.key.startsWith('visit:') ? 0 : 1)} onclose={() => (jumpOpen = false)} />
+  <BookmarkSearch entries={jumpEntries()} more={jumpMore} note={jumpNote} canWindow={windowControls} title="フォルダへジャンプ" none="まだ、ジャンプできるフォルダがありません（フォルダを開くと、ここに溜まります）" rank={jumpRank} onclose={() => (jumpOpen = false)} />
 {/if}
 {#if certDialog}
   <CertDialog place={certDialog.place} previous={certDialog.previous} probe={(base) => pins.probe(base)} ontrust={(fp) => trustCert(certDialog!.place, fp)} onclose={() => (certDialog = null)} />

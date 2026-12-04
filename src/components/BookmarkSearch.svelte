@@ -7,7 +7,7 @@
   import { hotkeys } from '../lib/hotkeys.svelte';
 
   // ブックマークから検索（ブックマークとドライブ）と、フォルダへジャンプ（よく使う順の履歴を含む）の共通の画面: 名前や場所を打って絞り込む。↑↓で選ぶ。Esc で閉じる。
-  // 候補の並びは、渡された順（ジャンプは、よく使う順）。
+  // 候補の並びは、渡された順。ジャンプは、rank が（`more` の候補も含めて）並べ直す。
   // 開き方は、設定のホットキー（開く・新しいタブで開く・新しいタブで開いて移る・新しいウィンドウで開く）のとおり。下に、そのキーを小さく出す。
   let {
     entries,
@@ -15,10 +15,9 @@
     onclose,
     title = 'ブックマークから検索',
     none = 'ブックマークがありません',
-    nameFirst = false,
+    rank,
     more,
     note = '',
-    tier = () => 0,
   }: {
     entries: readonly NavEntry[];
     /** 新しいウィンドウで開けるか（デスクトップだけ） */
@@ -28,14 +27,12 @@
     title?: string;
     /** 候補が 1 つも無いときの案内 */
     none?: string;
-    /** 名前（フォルダの名前）の先頭が最初の語と一致するもの、全部の語が当たるものを、パスだけに当たるものより先にする（どれも、渡された順のまま） */
-    nameFirst?: boolean;
-    /** 絞り込みの語を渡して、続きの候補を非同期に足す（いちばん優先度の低い候補。語が空のときは呼ばない。キーがすでにある候補と重なるものは出さない） */
+    /** 絞り込んだ候補（`more` の候補を含む）を、語（小文字）を渡して並べ直す。無ければ、渡された順のまま（`more` の候補は、いちばん後ろ） */
+    rank?: (entries: NavEntry[], words: string[]) => NavEntry[];
+    /** 絞り込みの語を渡して、続きの候補を非同期に足す（語が空のときは呼ばない。キーがすでにある候補と重なるものは出さない） */
     more?: (words: string[]) => Promise<NavEntry[]>;
     /** 一覧の下に出す、短い案内 */
     note?: string;
-    /** nameFirst の並べ替えをする候補か（0）、渡された順のままにする候補か（それ以外。このグループの候補は、0 の候補の後ろ） */
-    tier?: (e: NavEntry) => number;
   } = $props();
 
   /** 一度に出す候補の数の上限（履歴が多いときの表示を軽くする。絞り込めば、この外のものも出る） */
@@ -101,16 +98,7 @@
       const text = `${e.label}\n${e.title ?? ''}`.toLowerCase();
       return words.every((w) => text.includes(w));
     });
-    if (nameFirst && words.length > 0) {
-      // グループ 0（開いたことのあるもの）だけ、名前の先頭が最初の語と一致するもの → 名前に全部の語が当たるもの → それ以外（開いた回数などの順は、どれもこの中での同点として、渡された順のまま）。ほかは渡された順
-      const rank = (e: NavEntry): number => {
-        const label = e.label.toLowerCase();
-        return label.startsWith(words[0]) ? 0 : words.every((w) => label.includes(w)) ? 1 : 2;
-      };
-      const visited = found.filter((e) => tier(e) === 0);
-      const sorted = visited.map((e, i) => ({ e, i, r: rank(e) })).sort((a, b) => a.r - b.r || a.i - b.i).map((x) => x.e);
-      return withExtra([...sorted, ...found.filter((e) => tier(e) !== 0)].slice(0, MAX_HITS));
-    }
+    if (rank) return rank(withExtra(found), words).slice(0, MAX_HITS);
     return withExtra(found.slice(0, MAX_HITS));
   });
   /** `more` の候補を、最後に足す（すでにあるものと重なるものは除く） */
