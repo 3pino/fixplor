@@ -37,8 +37,17 @@ describe('この端末の置き場所（POSIX）', () => {
     ]);
   });
 
+  it('起動で渡されたフォルダは画面のパスで、無い・読めないときは null', async () => {
+    const a = await createLocalFs({ call: fake({ fs_launch_dir: '/home/me/docs' }).call });
+    expect(await a.launchDir()).toBe('home/me/docs');
+    const b = await createLocalFs({ call: fake({ fs_launch_dir: null }).call });
+    expect(await b.launchDir()).toBeNull();
+    const c = await createLocalFs({ call: fake({ fs_launch_dir: new FsError('io', 'x') }).call });
+    expect(await c.launchDir()).toBeNull();
+  });
+
   it('フォルダのインデックス: 語を渡して探し、OS のパスを画面のパスに戻す。様子はそのまま', async () => {
-    const status = { building: true, count: 12, updated: 0 };
+    const status = { building: true, count: 12, updated: 0, tookMs: 0 };
     const { call, calls } = fake({ fs_dir_index_search: ['/home/me/docs', '/srv/x'], fs_dir_index_status: status });
     const fs = await createLocalFs({ call });
     expect(await fs.dirSearch(['doc'], 20)).toEqual(['home/me/docs', 'srv/x']);

@@ -15,7 +15,7 @@
   let defaults = $state.raw<string[]>([]);
   /** 編集中の文字（保存済みの一覧、無ければ既定） */
   let text = $state('');
-  let status = $state.raw<{ building: boolean; count: number; updated: number } | null>(null);
+  let status = $state.raw<{ building: boolean; count: number; updated: number; tookMs: number } | null>(null);
   let loaded = $state(false);
   let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -68,6 +68,7 @@
     text = defaults.join('\n');
   }
 
+  const took = (ms: number): string => (ms < 1000 ? `${ms} ミリ秒` : ms < 60_000 ? `${(ms / 1000).toFixed(1)} 秒` : `${Math.floor(ms / 60_000)} 分 ${Math.round((ms % 60_000) / 1000)} 秒`);
   const when = (ms: number): string => (ms > 0 ? new Date(ms).toLocaleString() : 'まだ作っていません');
 </script>
 
@@ -75,7 +76,7 @@
   <p class="muted index-hint">「フォルダへジャンプ」が使う、この端末全体のフォルダ一覧です。</p>
   {#if status}
     <StatusLine kind={status.building ? 'accent' : 'ok'} class="index-status">
-      {#if status.building}作成中です（いまのインデックスは {status.count} 件）{:else}{status.count} 件（最後に作った時刻: {when(status.updated)}）{/if}
+      {#if status.building}作成中です（いまのインデックスは {status.count} 件）{:else}{status.count} 件（最後に作った時刻: {when(status.updated)}{#if status.tookMs > 0}、作成に {took(status.tookMs)}{/if}）{/if}
     </StatusLine>
   {/if}
   <label class="field-label" for="index-ignore">入れないもの（1 行に 1 つ）</label>

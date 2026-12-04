@@ -226,7 +226,7 @@ describe('fixplor の画面（この端末のファイル）', () => {
     expect(names()).toEqual(['docs', 'a.txt']);
   });
 
-  it('画像は拡大表示で開く（前後の画像へ移れる）。「保存」は既定のアプリで開く。Esc で閉じる。画像でないファイルは、拡大表示にしない', async () => {
+  it('画像は、Enter・ダブルクリックで OS のアプリで開く。Ctrl+Enter（プレビュー）で拡大表示（前後の画像へ移れる）。「保存」は既定のアプリで開く。Esc で閉じる。画像でないファイルは、拡大表示にしない', async () => {
     fake.tree.set('/home/me/p.png', 'file');
     fake.tree.set('/home/me/q.png', 'file');
     app = mount(App, { target });
@@ -234,11 +234,23 @@ describe('fixplor の画面（この端末のファイル）', () => {
     const open = (name: string): void => {
       row(name).querySelector('.file-explorer-row, a, button')!.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
     };
+    const preview = (name: string): void => {
+      row(name).querySelector('.file-explorer-row, a, button')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true, cancelable: true }));
+    };
     open('a.txt');
     await settle();
     expect(document.querySelector('.lightbox')).toBeNull();
     expect(called('fs_open')).toEqual([{ path: '/home/me/a.txt' }]);
+    // 画像も、開くのは OS のアプリ
     open('p.png');
+    await settle();
+    expect(document.querySelector('.lightbox')).toBeNull();
+    expect(called('fs_open').at(-1)).toEqual({ path: '/home/me/p.png' });
+    // 拡大表示はプレビュー。画像でないファイルでは何も起きない
+    preview('a.txt');
+    await settle();
+    expect(document.querySelector('.lightbox')).toBeNull();
+    preview('p.png');
     await settle();
     const view = document.querySelector('.lightbox')!;
     expect(view.querySelector('img')!.getAttribute('src')).toBe('asset://localhost/' + encodeURIComponent('/home/me/p.png'));
@@ -252,7 +264,7 @@ describe('fixplor の画面（この端末のファイル）', () => {
     await settle();
     expect(called('fs_open').at(-1)).toEqual({ path: '/home/me/q.png' });
     expect(document.querySelector('.lightbox')).toBeNull();
-    open('p.png');
+    preview('p.png');
     await settle();
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     await settle();

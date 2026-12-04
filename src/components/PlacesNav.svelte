@@ -26,6 +26,8 @@
   import ArrowUp from '@lucide/svelte/icons/arrow-up';
   import ArrowDown from '@lucide/svelte/icons/arrow-down';
   import IconButton from '@3pino/ui-kit-web/IconButton.svelte';
+  import { isAndroid } from '@3pino/app-kit-web/core/platform';
+  import { menuHaptic } from '../lib/haptics';
   import Icon from '@3pino/ui-kit-web/Icon.svelte';
   import Menu from '@3pino/ui-kit-web/Menu.svelte';
   import MenuItem from '@3pino/ui-kit-web/MenuItem.svelte';
@@ -219,8 +221,11 @@
     const to = indexOf(key) + step;
     if (to >= 0 && to < bookmarks.length) onmovebookmark(key, to);
   }
+  /** Android は、長押しがドラッグの開始になってしまうので、並べ替えはメニュー（上へ・下へ）だけ */
+  const touchOnly = isAndroid();
   function openMenu(ev: MouseEvent, entry: NavEntry): void {
     ev.preventDefault();
+    menuHaptic();
     menu = { entry, x: ev.clientX, y: ev.clientY };
   }
   function pick(run: () => void): void {
@@ -259,7 +264,7 @@
     class:place-row-drop={sortable && moveInto === e.key}
     data-row-key={sortable ? e.key : undefined}
     style:transform={sortable && shiftOf(k) !== 0 ? `translateY(${shiftOf(k)}px)` : undefined}
-    draggable={sortable}
+    draggable={sortable && !touchOnly}
     ondragstart={sortable ? (ev) => bookmarkDragStart(ev, e) : undefined}
     ondragover={sortable ? (ev) => bookmarkDragOver(ev, e) : undefined}
     ondragleave={sortable ? () => bookmarkDragLeave(e) : undefined}

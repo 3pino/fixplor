@@ -46,6 +46,8 @@ export type LocalFs = {
   open(path: string): Promise<void>;
   /** この端末のフォルダのインデックス（Rust。フォルダへジャンプの、いちばん優先度の低い候補）から、全部の語を含むフォルダを探す。画面のパスで返す。Android はインデックスが無い（常に空） */
   dirSearch(words: string[], limit: number): Promise<string[]>;
+  /** 起動のときに渡されたフォルダ（ファイルマネージャーとして「開く」で起動されたとき）を画面のパスで。無ければ null（Android も null） */
+  launchDir(): Promise<string | null>;
   /** このフォルダ（か、その上のフォルダ）のうち、`.git` があるいちばん近いもの（git リポジトリの根）。無ければ null（Android も null） */
   gitRoot(dir: string): Promise<string | null>;
   /** インデックスに入れないものの既定（Android は空） */
@@ -53,7 +55,7 @@ export type LocalFs = {
   /** インデックスに入れないものを決める。rebuild が真なら、すぐ裏で作り直す（Android は何もしない） */
   dirIndexConfigure(ignore: string[], rebuild: boolean): Promise<void>;
   /** インデックスの状態（Android は null） */
-  dirIndexStatus(): Promise<{ building: boolean; count: number; updated: number } | null>;
+  dirIndexStatus(): Promise<{ building: boolean; count: number; updated: number; tookMs: number } | null>;
   /** 画面のパス → OS の絶対パス（場所の欄に出す）。Windows のいちばん上は空文字 */
   osPath(path: string): string;
   fromOsPath(abs: string): string;
@@ -120,6 +122,7 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
       // ショートカットは、リンク先がフォルダなら、フォルダのアイコンで見せる（押したときの動きは、ふつうのファイルのまま）
       ...(raw.linkKind === 'dir' ? { iconKind: 'dir' as const } : {}),
       ...(raw.linkKind ? { shortcut: true } : {}),
+      ...(raw.symlink ? { symlink: true } : {}),
     };
   };
   const places = async (): Promise<FsPlace[]> =>
@@ -215,6 +218,15 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
       await run<void>('fs_remove', { path: os(path) });
     },
     home: () => (android ? '' : fromOs(startOs)),
+    // アプリを選んで開く（Android は無い）
+    ...(android
+      ? {}
+      : {
+          openWith: {
+            list: (path: string) => run<{ id: string; name: string }[] | null>('fs_open_with_list', { path: os(path) }),
+            run: (path: string, app: string | null) => run<void>('fs_open_with', { path: os(path), app }),
+          },
+        }),
     // 項目へのショートカットを同じフォルダに作る（Windows: .lnk、Linux: シンボリックリンク。Android は無い）
     ...(android ? {} : { createShortcut: async (path: string) => entry(await run<FsEntry>('fs_create_shortcut', { path: os(path) })) }),
     // フォルダへのショートカット（Windows の .lnk）のリンク先。フォルダでない・読めないときは null
@@ -296,6 +308,11 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
     start: android ? '' : fromOs(startOs),
     places,
     volumes,
+    launchDir: async () => {
+      if (android) return null;
+      const abs = await run<string | null>('fs_launch_dir').catch(() => null);
+      return abs ? relOf(abs) : null;
+    },
     open: (path) => run<void>('fs_open', { path: os(path) }),
     dirSearch: async (words, limit) => (android ? [] : (await run<string[]>('fs_dir_index_search', { words, limit })).flatMap((abs) => relOf(abs) ?? [])),
     gitRoot: async (dir) => {
@@ -318,7 +335,7 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
     dirIndexConfigure: async (ignore, rebuild) => {
       if (!android) await run<void>('fs_dir_index_configure', { ignore, rebuild });
     },
-    dirIndexStatus: async () => (android ? null : run<{ building: boolean; count: number; updated: number }>('fs_dir_index_status')),
+    dirIndexStatus: async () => (android ? null : run<{ building: boolean; count: number; updated: number; tookMs: number }>('fs_dir_index_status')),
     osPath: (path) => toOsPath(path) ?? '',
     fromOsPath: (abs) => relOf(abs) ?? abs,
     isMissing: (e) => e instanceof FsError && (e.code === 'not_found' || e.code === 'not_dir'),

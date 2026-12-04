@@ -1,15 +1,15 @@
 import { getItem, setItem } from '@3pino/app-kit-web/core/storage';
-import { parseMenuLayouts, type ColumnWidths, type MenuLayouts } from '@3pino/explorer-kit';
-import { defaultRules, parseRules, type AppearanceRule } from './rules';
+import { parseMenuLayouts, type ColumnWidths, type MenuLayouts, type SortKey } from '@3pino/explorer-kit';
+import { defaultRules, parseRules, withAddedDefaults, type AppearanceRule } from './rules';
 import { parseViews, type ViewSettings } from './views';
 
 /** 見た目のルール。保存したものが無ければ、初めから入っているルール（全部消したときは「[]」を保存するので、空のまま） */
-const initialRules = (raw: string | null): AppearanceRule[] => (raw === null ? defaultRules() : parseRules(raw));
+const initialRules = (raw: string | null): AppearanceRule[] => (raw === null ? defaultRules() : withAddedDefaults(parseRules(raw)));
 
 // 各デバイスに保存する設定（localStorage）。隠しファイルを出すか・フォルダごとの表示方法と並び順。
 // 使うキーは localKeys.ts に登録する（試験が止める）。
 
-const KEYS = { showHidden: 'fixplor.showHidden', dirs: 'fixplor.dirs', columns: 'fixplor.columns', menus: 'fixplor.menus', rules: 'fixplor.rules', views: 'fixplor.views' } as const;
+const KEYS = { showHidden: 'fixplor.showHidden', foldersFirst: 'fixplor.foldersFirst', dirs: 'fixplor.dirs', columns: 'fixplor.columns', menus: 'fixplor.menus', rules: 'fixplor.rules', views: 'fixplor.views', haptics: 'fixplor.haptics' } as const;
 
 /** 読む・書く（localStorage を直接は使わず、土台のストレージを通す。使えない環境や容量不足でも落ちない） */
 export const read = (key: string): string | null => getItem(key);
@@ -36,7 +36,22 @@ export function parseColumns(raw: string | null): ColumnWidths {
   return out;
 }
 
+export const SORT_KEYS: readonly SortKey[] = ['name', 'kind', 'modified', 'created', 'size'];
+
+/** フォルダを先に並べるか。決めた並び替えの項目だけ持つ（形の違う値は捨てる） */
+export function parseFoldersFirst(raw: string | null): Partial<Record<SortKey, boolean>> {
+  const v = parse(raw);
+  const out: Partial<Record<SortKey, boolean>> = {};
+  if (typeof v !== 'object' || v === null || Array.isArray(v)) return out;
+  for (const k of SORT_KEYS) {
+    const b = (v as Record<string, unknown>)[k];
+    if (typeof b === 'boolean') out[k] = b;
+  }
+  return out;
+}
+
 class Settings {
+  #foldersFirst = $state.raw<Partial<Record<SortKey, boolean>>>(parseFoldersFirst(read(KEYS.foldersFirst)));
   #showHidden = $state(read(KEYS.showHidden) === '1');
   /** フォルダごとの表示（形は共有の部品が確かめる。壊れた値は既定になる） */
   #dirs = $state.raw<unknown>(parse(read(KEYS.dirs)));
@@ -45,6 +60,7 @@ class Settings {
   #menus = $state.raw<MenuLayouts>(parseMenuLayouts(read(KEYS.menus)));
   #rules = $state.raw<AppearanceRule[]>(initialRules(read(KEYS.rules)));
   #views = $state.raw<ViewSettings>(parseViews(read(KEYS.views)));
+  #haptics = $state(read(KEYS.haptics) !== '0');
 
   get showHidden(): boolean {
     return this.#showHidden;
@@ -52,6 +68,15 @@ class Settings {
   set showHidden(on: boolean) {
     this.#showHidden = on;
     write(KEYS.showHidden, on ? '1' : '0');
+  }
+
+  /** この並び替えの項目で、フォルダを先に並べるか（決めていなければ、名前の順のときだけ先） */
+  foldersFirst(key: SortKey): boolean {
+    return this.#foldersFirst[key] ?? key === 'name';
+  }
+  setFoldersFirst(key: SortKey, on: boolean): void {
+    this.#foldersFirst = { ...this.#foldersFirst, [key]: on };
+    write(KEYS.foldersFirst, JSON.stringify(this.#foldersFirst));
   }
 
   get columns(): ColumnWidths {
@@ -77,6 +102,15 @@ class Settings {
   set rules(list: AppearanceRule[]) {
     this.#rules = list;
     write(KEYS.rules, JSON.stringify(list));
+  }
+
+  /** 長押しでメニューを出すときに振動するか（Android。既定はする） */
+  get haptics(): boolean {
+    return this.#haptics;
+  }
+  set haptics(on: boolean) {
+    this.#haptics = on;
+    write(KEYS.haptics, on ? '1' : '0');
   }
 
   get views(): ViewSettings {

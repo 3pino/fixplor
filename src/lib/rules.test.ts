@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Entry } from '@3pino/explorer-kit';
-import { type RuleLook, defaultRules, fieldValue, hueColor, lookOf, matchesCondition, matchesRule, newRule, parseRules, type AppearanceRule } from './rules';
+import { type RuleLook, defaultRules, fieldValue, hueColor, lookOf, matchesCondition, matchesRule, newRule, parseRules, withAddedDefaults, type AppearanceRule } from './rules';
 import { loadLucide, lookupIcon } from '@3pino/ui-kit-web/icons';
 import { defineBrandIcons } from '@3pino/ui-kit-web/brandIcons';
 import { isLucideName, LUCIDE_NAMES, lucideAliases, lucideCanonical, searchLucide } from './lucideIcons';
@@ -185,6 +185,24 @@ describe('見た目を重ねる', () => {
     // 設定ファイルに見えるだけのものは当てない
     for (const name of ['myconfig.txt', 'bashrc.txt', 'a.yml.bak', 'tsconfig']) expect(lookOf(e(name), d)!.icon, name).not.toBe('settings');
     expect(lookOf(e('a.ymll'), d)!.icon).toBe('file');
+  });
+});
+
+describe('ショートカット（.lnk）のアイコン', () => {
+  it('初めから入っているルールは、.lnk に square-arrow-up-right-exit。ファイルのルールより前', () => {
+    const d = defaultRules();
+    expect(lookOf(e('proj.lnk'), d)).toEqual({ icon: 'square-arrow-up-right-exit' });
+    expect(d.findIndex((r) => r.id === 'default-shortcut')).toBeLessThan(d.findIndex((r) => r.id === 'default-file'));
+  });
+
+  it('保存済みのルールに無ければ、ファイルのルールの前へ入れる。すでにあるとき・ファイルのルールが無いときは変えない', () => {
+    const old = defaultRules().filter((r) => r.id !== 'default-shortcut');
+    const next = withAddedDefaults(old);
+    expect(next.map((r) => r.id).filter((id) => id === 'default-shortcut' || id === 'default-file')).toEqual(['default-shortcut', 'default-file']);
+    expect(next).toHaveLength(old.length + 1);
+    expect(withAddedDefaults(next)).toEqual(next);
+    const noFile = old.filter((r) => r.id !== 'default-file');
+    expect(withAddedDefaults(noFile)).toEqual(noFile);
   });
 });
 

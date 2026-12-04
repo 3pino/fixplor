@@ -9,10 +9,12 @@ export type LocalKey = { key: string; prefix?: true; owner: string; purpose: str
 export const LOCAL_KEYS: readonly LocalKey[] = [
   { key: 'fixplor.showHidden', owner: 'lib/settings.svelte.ts', purpose: '隠しファイルを出すか', kind: 'state' },
   { key: 'fixplor.dirs', owner: 'lib/settings.svelte.ts', purpose: 'フォルダごとの表示方法と並び順', kind: 'state' },
+  { key: 'fixplor.foldersFirst', owner: 'lib/settings.svelte.ts', purpose: '並び替えの項目ごとの、フォルダを先に並べるか（決めた分だけ。無ければ名前だけ先）', kind: 'state' },
   { key: 'fixplor.columns', owner: 'lib/settings.svelte.ts', purpose: '詳細の列の幅（見出しの境目をつまんで変えた分）', kind: 'state' },
   { key: 'fixplor.menus', owner: 'lib/settings.svelte.ts', purpose: '上端の行の部品・右クリックのメニューの並びと、出さない項目（上端の行・項目の右クリック・空きの右クリック）', kind: 'state' },
   { key: 'fixplor.rules', owner: 'lib/settings.svelte.ts', purpose: '見た目のルール（条件に合うファイル・フォルダのアイコン・色）', kind: 'state' },
   { key: 'fixplor.views', owner: 'lib/settings.svelte.ts', purpose: 'ビュー（ブックマークビューなど）の出す・出さない（デスクトップ）と、右スワイプで引き出す画面（Android）', kind: 'state' },
+  { key: 'fixplor.haptics', owner: 'lib/settings.svelte.ts', purpose: '長押しでメニューを出すときの振動（Android。無ければする）', kind: 'state' },
   { key: 'fixplor.hotkeys', owner: 'lib/hotkeys.svelte.ts', purpose: '利用者が変えたホットキー（既定と違う操作だけ）', kind: 'state' },
   { key: 'fixplor.tabs', owner: 'App.svelte', purpose: '開いているタブ（置き場所と開いているフォルダ）と、見ているタブ。起動で戻す', kind: 'state' },
   { key: 'fixplor.placesWidth', owner: 'App.svelte', purpose: 'ブックマークビューの幅（px）', kind: 'state' },

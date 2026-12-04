@@ -16,7 +16,8 @@
   import UpdateSettings from '@3pino/app-kit-web/updater/UpdateSettings.svelte';
   import Toggle from '@3pino/ui-kit-web/Toggle.svelte';
   import { isAndroid, isDesktopWindowsOrLinuxTauri, osName } from '@3pino/app-kit-web/core/platform';
-  import { settings } from '../lib/settings.svelte';
+  import { settings, SORT_KEYS } from '../lib/settings.svelte';
+  const SORT_LABEL = { name: '名前', kind: '種類', modified: '更新日時', created: '作成日時', size: 'サイズ' } as const;
   import { viewShown, VIEWS } from '../lib/views';
   import { desktopOs } from '../lib/dependencies';
   import DependencySettings from './DependencySettings.svelte';
@@ -129,6 +130,26 @@
               {/snippet}
             </SettingRow>
           {/if}
+        </Section>
+
+        {#if android}
+          <Section title="振動" class="settings-haptics">
+            <SettingRow name="長押しで振動" class="settings-haptics-row">
+              {#snippet control()}
+                <Toggle checked={settings.haptics} label="長押しでメニューを出すときに振動する" onchange={(on) => (settings.haptics = on)} />
+              {/snippet}
+            </SettingRow>
+          </Section>
+        {/if}
+
+        <Section title="フォルダを先に並べる" class="settings-folders-first">
+          {#each SORT_KEYS as k (k)}
+            <SettingRow name={SORT_LABEL[k]} class="settings-folders-first-row">
+              {#snippet control()}
+                <Toggle checked={settings.foldersFirst(k)} label={`${SORT_LABEL[k]}で並べるとき、フォルダを先に並べる`} onchange={(on) => settings.setFoldersFirst(k, on)} />
+              {/snippet}
+            </SettingRow>
+          {/each}
         </Section>
 
         <Section title="ビュー" class="settings-views">

@@ -22,9 +22,9 @@
   },
   "dependencies": {
     "@3pino/app-kit-web": "github:3pino/app-kit-web#v0.8.0",
-    "@3pino/design-system": "github:3pino/design-system#v0.4.2",
+    "@3pino/design-system": "github:3pino/design-system#v0.4.3",
     "@3pino/explorer-kit": "*",
-    "@3pino/ui-kit-web": "git+https://github.com/3pino/ui-kit-web.git#v0.3.6",
+    "@3pino/ui-kit-web": "git+https://github.com/3pino/ui-kit-web.git#v0.3.9",
     "@3pino/viewer-kit-web": "git+https://github.com/3pino/viewer-kit-web.git#v0.1.0",
     "@lucide/svelte": "^1.53.0",
     "@tauri-apps/api": "^2.12.2",

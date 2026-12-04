@@ -19,7 +19,9 @@
   import Info from '@lucide/svelte/icons/info';
   import Pencil from '@lucide/svelte/icons/pencil';
   import LinkIcon from '@lucide/svelte/icons/link';
+  import AppWindow from '@lucide/svelte/icons/app-window';
   import IconButton from '@3pino/ui-kit-web/IconButton.svelte';
+  import { vibrate } from '@3pino/ui-kit-web/haptics';
   import EntryGlyph from './EntryGlyph.svelte';
   import PanelBar from '@3pino/ui-kit-web/PanelBar.svelte';
   import Button from '@3pino/ui-kit-web/Button.svelte';
@@ -37,7 +39,7 @@
   import { SEARCH_MAX_HITS } from './types';
   import Menu from '@3pino/ui-kit-web/Menu.svelte';
   import MenuItem from '@3pino/ui-kit-web/MenuItem.svelte';
-  import { applyMenuLayout, ENTRY_MENU_ITEMS, HEADER_ITEMS, headerLayout, POPUP_MENU_ITEMS, SPACE_MENU_ITEMS, type MenuLayouts } from './menuLayout';
+  import { applyMenuLayout, ENTRY_MENU_ITEMS, HEADER_ITEMS, headerLayout, POPUP_MENU_ITEMS, popupLayout, SPACE_MENU_ITEMS, type MenuLayouts } from './menuLayout';
   import { breadcrumbs, entryAction, kindLabel, pathToText, resolveTypedPath, sortEntries, splitExt, type SortKey } from './listing';
   import type { ViewMode } from './stores/view.svelte';
   import { baseName, parentOf } from './path';
@@ -50,15 +52,15 @@
   import type { Explorer } from './explorer';
   import { EXPLORER_HOTKEYS, matchesHotkey, type ExplorerHotkeyId, type Keymap } from './hotkeys';
   import { copyEntry, createEntry, explorerHistory, moveEntry, trashEntry } from './history';
-  import type { ClipboardPeek, ColumnWidths, Entry, EntryStyle, ExplorerApi, OsDropEntry, ViewerItem } from './types';
+  import type { ClipboardPeek, ColumnWidths, Entry, EntryStyle, ExplorerApi, OpenApp, OsDropEntry, ViewerItem } from './types';
 
   // エクスプローラーの画面（一覧・アイコン表示・選択・コピー・移動・ゴミ箱・名前の変更・外からの取り込み）。
   // 置き場所（api）と、本体から借りる機能（host）は explorer で受け取る（explorer.ts）。この部品の一生のあいだ変わらない
   // （別の置き場所を見せるときは、{#key} で作り直す）。
   const props: {
     explorer: Explorer;
-    /** ≡ のメニューの先頭に足す項目（本体の操作。引数は、押したあとにメニューを閉じる関数） */
-    menu?: Snippet<[() => void]>;
+    /** ≡ のメニューに足す項目（本体の操作。引数は項目の ID（`back`・`forward`・`up`・`hidden`）と、押したあとにメニューを閉じる関数） */
+    menu?: Snippet<[string, () => void]>;
     /** 項目を右クリックしたメニューの終わりに足す項目（1 件だけ選んでいるとき。本体の操作。引数は、選んだ項目と、押したあとにメニューを閉じる関数） */
     entryMenu?: Snippet<[Entry, () => void]>;
     /** 上端の行に足す部品（本体の操作。引数は部品の ID: `back`・`forward`・`up`・`hidden`。並びと出す／出さないは menuLayout.header） */
@@ -80,7 +82,7 @@
   const HEADER_IDS = HEADER_ITEMS.map((i) => i.id);
   const headerIds = $derived(applyMenuLayout(HEADER_IDS, headerLayout(props.menuLayout?.header)));
   const SPACE_IDS = SPACE_MENU_ITEMS.map((i) => i.id);
-  const popupIds = $derived(applyMenuLayout(POPUP_MENU_ITEMS.map((i) => i.id), props.menuLayout?.popup));
+  const popupIds = $derived(applyMenuLayout(POPUP_MENU_ITEMS.map((i) => i.id), popupLayout(props.menuLayout?.popup)));
   const keysOf = (id: ExplorerHotkeyId): readonly string[] => props.keymap?.[id] ?? EXPLORER_HOTKEYS[id];
   /** 入力欄に文字を打っているところか（修飾キーのないホットキーは、働かせない） */
   const typingIn = (t: EventTarget | null): boolean => t instanceof Element && t.closest('input, textarea, select, [contenteditable="true"]') !== null;
@@ -277,7 +279,7 @@
 
   const shownEntries = $derived.by((): Entry[] => {
     if (listing?.kind !== 'ok') return [];
-    const all = sortEntries([...listing.entries.values()].map(displayEntry), dirView.sortKey, dirView.sortOrder, kindText);
+    const all = sortEntries([...listing.entries.values()].map(displayEntry), dirView.sortKey, dirView.sortOrder, kindText, explorer.foldersFirst(dirView.sortKey));
     return search.filtering ? all.filter((x) => matchesName(x.name, search.text)) : all;
   });
 
@@ -412,7 +414,7 @@
       pool
         ? pool.filter((x) => x.kind === 'file' && host.viewerKind(x.name, x.mime) !== null).map(item)
         : listing?.kind === 'ok'
-        ? sortEntries([...listing.entries.values()].map(displayEntry), dirView.sortKey, dirView.sortOrder, kindText)
+        ? sortEntries([...listing.entries.values()].map(displayEntry), dirView.sortKey, dirView.sortOrder, kindText, explorer.foldersFirst(dirView.sortKey))
             .filter((x) => x.kind === 'file' && host.viewerKind(x.name, x.mime) !== null)
             .map(item)
         : [];
@@ -1116,6 +1118,7 @@
       ctxFrom = null;
       if (!at) return;
       ctxByPress = true;
+      vibrate(15);
       openCtx(at.x, at.y);
     }, LONG_PRESS_MS);
   }
@@ -1418,6 +1421,7 @@
     pressTimer = setTimeout(() => {
       longPressed = true;
       pressFrom = null;
+      vibrate(15);
       const before = explorerSelection.paths();
       explorerSelection.start(path);
       // タッチ・ペンは、そのまま指をなぞると範囲を選ぶ（長押しのまま、ドラッグでの選択を始める）
@@ -1623,6 +1627,7 @@
       clearTimeout(pressTimer);
       pressFrom = null;
       longPressed = true;
+      vibrate(15);
       explorerSelection.start(path);
       logPress('contextmenu で選択モードに入った');
     }
@@ -1698,7 +1703,7 @@
   function activateEntry(e: Entry): void {
     const action = entryAction(e, host.viewerKind);
     // フォルダへのショートカット（.lnk）: リンク先のフォルダへ入る。解けないときは、ふつうのファイルとして開く
-    if (action !== 'enter' && e.iconKind === 'dir' && api.linkTarget) {
+    if (action !== 'enter' && (e.iconKind === 'dir' || e.shortcut) && api.linkTarget) {
       const fallback = (): void => (action === 'file' ? downloadEntry(e) : openViewer(e));
       void api.linkTarget(e.path).then(
         (dir) => (dir === null ? fallback() : fileExplorer.open(dir)),
@@ -1707,12 +1712,45 @@
       return;
     }
     if (action === 'enter') fileExplorer.open(e.path);
-    else if (action === 'file') downloadEntry(e);
+    // この端末の PC: 画像・PDF も OS のアプリで開く（拡大表示は、プレビューの操作）。タッチ・ネットワークの場所は、拡大表示
+    else if (action === 'file' || (explorerSelection.desktop && api.openWith)) downloadEntry(e);
     else openViewer(e);
   }
 
   function downloadEntry(e: Entry): void {
     void host.download.file({ url: urls.href(e), name: e.name });
+  }
+
+  /** プレビュー（拡大表示）。画像・PDF など、拡大表示できるファイルだけ。できたら true */
+  function previewEntry(e: Entry): boolean {
+    if (e.kind !== 'file' || e.trash || host.viewerKind(e.name, e.mime) === null) return false;
+    openViewer(e);
+    return true;
+  }
+
+  // ---- アプリを選んで開く（置き場所が openWith を持つときだけ） ----
+  let openWithMenu = $state<{ x: number; y: number; path: string; apps: OpenApp[] } | null>(null);
+
+  /** 選べるアプリの一覧を、at の近くに出す。OS が選ぶ画面を出す環境は、その画面を出す */
+  async function openWithEntry(e: Entry, at: { x: number; y: number }): Promise<void> {
+    const w = api.openWith;
+    if (!w || e.kind !== 'file' || e.trash) return;
+    try {
+      const apps = await w.list(e.path);
+      if (apps === null) await w.run(e.path, null);
+      else if (apps.length === 0) host.toast('開けるアプリが見つかりません', 'error');
+      else openWithMenu = { ...at, path: e.path, apps };
+    } catch (err) {
+      host.toast(host.errorText(err), 'error');
+    }
+  }
+  async function openWithApp(path: string, app: string): Promise<void> {
+    openWithMenu = null;
+    try {
+      await api.openWith?.run(path, app);
+    } catch (err) {
+      host.toast(host.errorText(err), 'error');
+    }
   }
 
   /**
@@ -1723,6 +1761,17 @@
     if (explorerSelection.desktop && matchesHotkey(ev, keysOf('open'))) {
       ev.preventDefault();
       activateEntry(e);
+      return;
+    }
+    // プレビュー（拡大表示）。拡大表示できないファイル・フォルダでは、キーの既定の動き（Space は選ぶ）のまま
+    if (explorerSelection.desktop && matchesHotkey(ev, keysOf('preview')) && previewEntry(e)) {
+      ev.preventDefault();
+      return;
+    }
+    if (explorerSelection.desktop && api.openWith && e.kind === 'file' && matchesHotkey(ev, keysOf('openWith'))) {
+      ev.preventDefault();
+      const box = (ev.currentTarget as HTMLElement).getBoundingClientRect();
+      void openWithEntry(e, { x: box.left + 24, y: box.bottom });
       return;
     }
     if (!matchesHotkey(ev, keysOf('rename'))) return;
@@ -2361,8 +2410,27 @@
         <Menu class="file-explorer-popup-menu file-explorer-menu" label="{labels.root}の操作" onclose={() => (menuOpen = false)}>
           <!-- 表示・並び替えは、開いているフォルダの設定（各デバイスに保存。決めていない下のフォルダも従う） -->
           {#each popupIds as id (id)}
-            {#if id === 'app'}
-              {@render props.menu?.(() => (menuOpen = false))}
+            {#if id === 'back' || id === 'forward' || id === 'up' || id === 'hidden'}
+              {@render props.menu?.(id, () => (menuOpen = false))}
+            {:else if id === 'selectAll'}
+              {#if listing?.kind === 'ok' && explorerSelection.showing}
+                <MenuItem icon={SquareCheck} onclick={() => run(() => explorerSelection.selectAll([...listing.entries.values()].map((e) => e.path)))}>すべて選ぶ</MenuItem>
+              {/if}
+            {:else if id === 'copy'}
+              <MenuItem icon={Copy} disabled={noneSelected || copyBlocked !== null} onclick={() => run(copySelected)}>コピー</MenuItem>
+            {:else if id === 'cut'}
+              <MenuItem icon={Scissors} disabled={noneSelected || cutBlocked !== null} onclick={() => run(cutSelected)}>切り取り</MenuItem>
+            {:else if id === 'paste'}
+              <MenuItem icon={ClipboardPaste} disabled={!canPaste || pasting} onclick={() => run(() => void pasteAny())}>貼り付け</MenuItem>
+            {:else if id === 'delete'}
+              {#if allWhole}
+                <MenuItem icon={RotateCcw} disabled={noneSelected || actionBusy} onclick={() => run(() => void restoreSelected())}>元へ戻す</MenuItem>
+                <MenuItem icon={Trash} danger disabled={noneSelected || deleteBlocked !== null || actionBusy} onclick={() => run(removeSelected)}>完全削除</MenuItem>
+              {:else}
+                <MenuItem icon={Trash} danger disabled={noneSelected || deleteBlocked !== null || actionBusy} onclick={() => run(removeSelected)}>削除</MenuItem>
+              {/if}
+            {:else if id === 'search'}
+              <MenuItem icon={SearchIcon} onclick={() => run(() => (search.open ? closeSearch() : openSearch()))}>検索</MenuItem>
             {:else if id === 'newFile'}
               {#if canCreate}<MenuItem icon={FilePlus} onclick={() => run(() => openMkdir())}>新しいファイル</MenuItem>{/if}
             {:else if id === 'newFolder'}
@@ -2567,7 +2635,7 @@
                 </span>
               {:else}
                 <!-- 名前の文字を押すと書き換える（文字の外の行は、押すと開く） -->
-                <span class="file-explorer-name"><span class="file-explorer-name-text">{#if e.shortcut}{e.name.replace(/\.lnk$/i, '')}{:else if e.kind === 'file' && splitExt(e.name)[1]}<span class="file-explorer-name-stem">{splitExt(e.name)[0]}</span><span class="file-explorer-name-ext">{splitExt(e.name)[1]}</span>{:else}{e.name}{/if}</span></span>
+                <span class="file-explorer-name"><span class="file-explorer-name-text">{#if e.shortcut}{e.name.replace(/\.lnk$/i, '')}{:else if e.kind === 'file' && splitExt(e.name)[1]}<span class="file-explorer-name-stem">{splitExt(e.name)[0]}</span><span class="file-explorer-name-ext">{splitExt(e.name)[1]}</span>{:else}{e.name}{/if}</span>{#if e.symlink}<span class="file-explorer-symlink" title="シンボリックリンク" role="img" aria-label="シンボリックリンク"><LinkIcon size={12} /></span>{/if}</span>
               {/if}
             {/snippet}
             {#snippet row()}
@@ -2794,6 +2862,10 @@
             {:else}
               <MenuItem icon={Trash} danger disabled={deleteBlocked !== null || actionBusy} onclick={() => runCtx(removeSelected)}>削除</MenuItem>
             {/if}
+          {:else if id === 'openWith'}
+            {#if only && only.kind === 'file' && !only.trash && api.openWith}
+              <MenuItem icon={AppWindow} onclick={() => { const at = { x: ctx?.x ?? 0, y: ctx?.y ?? 0 }; runCtx(() => void openWithEntry(only, at)); }}>アプリを選んで開く</MenuItem>
+            {/if}
           {:else if id === 'shortcut'}
             {#if only && !only.trash && api.createShortcut && writeBlock(fileExplorer.dir) === null}
               <MenuItem icon={LinkIcon} onclick={() => runCtx(() => void makeShortcut(only))}>ショートカットを作成</MenuItem>
@@ -2832,6 +2904,18 @@
       </Menu>
       {/if}
     {/if}
+  </div>
+{/if}
+
+<!-- 「アプリを選んで開く」で選べるアプリの一覧 -->
+{#if openWithMenu}
+  {@const m = openWithMenu}
+  <div class="file-explorer-context" style:left="{m.x}px" style:top="{m.y}px">
+    <Menu class="file-explorer-context-menu file-explorer-menu" label="アプリを選んで開く" onclose={() => (openWithMenu = null)}>
+      {#each m.apps as a (a.id)}
+        <MenuItem onclick={() => void openWithApp(m.path, a.id)}>{a.name}</MenuItem>
+      {/each}
+    </Menu>
   </div>
 {/if}
 
@@ -3549,6 +3633,13 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  .file-explorer-symlink {
+    display: inline-flex;
+    flex: none;
+    margin-left: var(--space-1);
+    color: var(--text-muted);
+    vertical-align: middle;
   }
   .file-explorer-name-text {
     display: inline-flex;

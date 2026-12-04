@@ -17,6 +17,8 @@ export type ExplorerHotkeyId =
   | 'search'
   | 'editPath'
   | 'open'
+  | 'preview'
+  | 'openWith'
   | 'rename'
   | 'clearSelection'
   | 'moveUp'
@@ -47,6 +49,8 @@ export const EXPLORER_HOTKEYS: Record<ExplorerHotkeyId, readonly string[]> = {
   search: ['Ctrl+F'],
   editPath: ['Ctrl+L'],
   open: ['Enter'],
+  preview: ['Ctrl+Enter', 'Space'],
+  openWith: ['Shift+Enter'],
   rename: ['F2'],
   clearSelection: ['Escape'],
   moveUp: ['ArrowUp'],

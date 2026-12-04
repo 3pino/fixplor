@@ -1609,6 +1609,70 @@ describe('PC の選択（0 件でも続く。ダブルクリック・Enter で�
     h.current = null;
   });
 
+  it('ショートカットは、ヘッダーの属性がフォルダを示さなくても（iconKind が無くても）、Enter でリンク先を解いて、フォルダなら中へ入る', async () => {
+    h.current = [...listing, { ...entry('net.lnk'), shortcut: true }];
+    h.linkTarget.mockImplementation(async () => 'work/net');
+    const el = await render();
+    await vi.waitFor(() => expect(rowOf(el, 'net')).toBeTruthy());
+    keyRow(el, 'net', 'Enter');
+    await vi.waitFor(() => expect(fileExplorer.dir).toBe('work/net'));
+    h.current = null;
+    fileExplorer.open('');
+  });
+
+  it('Ctrl+Enter・Space はプレビュー（拡大表示できるファイルだけ）。拡大表示できないものでは何もしない', async () => {
+    const el = await render();
+    const press = (name: string, init: KeyboardEventInit) => {
+      rowOf(el, name).querySelector<HTMLElement>('.file-explorer-row')!.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init }));
+      flushSync();
+    };
+    press('a.txt', { key: 'Enter', ctrlKey: true });
+    press('docs', { key: ' ' });
+    expect(ui.lightbox).toBeNull();
+    press('pic.png', { key: ' ' });
+    expect(ui.lightbox).not.toBeNull();
+    ui.lightbox = null;
+    press('pic.png', { key: 'Enter', ctrlKey: true });
+    expect(ui.lightbox).not.toBeNull();
+    ui.lightbox = null;
+  });
+
+  it('Shift+Enterで、アプリを選んで開く。一覧から選ぶとそのアプリで開く。OS が選ぶ環境（一覧が null）は、その画面を出す', async () => {
+    const list = vi.fn(async (_p: string): Promise<{ id: string; name: string }[] | null> => [{ id: 'ed.desktop', name: 'エディター' }]);
+    const run = vi.fn(async (_p: string, _a: string | null) => {});
+    explorer.api.openWith = { list, run };
+    try {
+      const el = await render();
+      const press = (name: string) => {
+        rowOf(el, name).querySelector<HTMLElement>('.file-explorer-row')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', shiftKey: true, bubbles: true, cancelable: true }));
+      };
+      press('a.txt');
+      await vi.waitFor(() => expect(document.querySelector('.file-explorer-context .menu-item')?.textContent?.trim()).toBe('エディター'));
+      expect(list).toHaveBeenCalledWith('a.txt');
+      document.querySelector<HTMLElement>('.file-explorer-context .menu-item')!.click();
+      await vi.waitFor(() => expect(run).toHaveBeenCalledWith('a.txt', 'ed.desktop'));
+      // フォルダでは出さない
+      list.mockClear();
+      press('docs');
+      expect(list).not.toHaveBeenCalled();
+      // OS が選ぶ環境
+      list.mockImplementation(async () => null);
+      press('a.txt');
+      await vi.waitFor(() => expect(run).toHaveBeenLastCalledWith('a.txt', null));
+    } finally {
+      delete explorer.api.openWith;
+    }
+  });
+
+  it('シンボリックリンクには、名前の横に印を出す', async () => {
+    h.current = [...listing, { ...entry('ln.txt'), symlink: true }];
+    const el = await render();
+    await vi.waitFor(() => expect(rowOf(el, 'ln.txt')).toBeTruthy());
+    expect(rowOf(el, 'ln.txt').querySelector('.file-explorer-symlink')).not.toBeNull();
+    expect(rowOf(el, 'a.txt').querySelector('.file-explorer-symlink')).toBeNull();
+    h.current = null;
+  });
+
   it('ダブルクリックで画像を開く（拡大表示）', async () => {
     const el = await render();
     rowOf(el, 'pic.png').querySelector<HTMLElement>('.file-explorer-row')!.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true }));

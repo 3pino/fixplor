@@ -6,7 +6,7 @@
   import SortableList from '@3pino/ui-kit-web/SortableList.svelte';
   import StatusLine from '@3pino/ui-kit-web/StatusLine.svelte';
   import Toggle from '@3pino/ui-kit-web/Toggle.svelte';
-  import { ENTRY_MENU_ITEMS, HEADER_ITEMS, headerLayout, menuOrder, POPUP_MENU_ITEMS, reorderMenu, setMenuHidden, SPACE_MENU_ITEMS, type MenuItemDef, type MenuLayout, type MenuLayouts } from '@3pino/explorer-kit';
+  import { ENTRY_MENU_ITEMS, HEADER_ITEMS, headerLayout, menuOrder, POPUP_MENU_ITEMS, popupLayout, reorderMenu, setMenuHidden, SPACE_MENU_ITEMS, type MenuItemDef, type MenuLayout, type MenuLayouts } from '@3pino/explorer-kit';
   import { settings } from '../lib/settings.svelte';
 
   // 設定の「メニュー」: 上端の行の部品と、項目の右クリック・空きの右クリックに出す項目を、並べ替え・出す／出さないの切り替えで決める。
@@ -17,11 +17,11 @@
     { which: 'header', title: '上端の行', hint: 'パス欄の左右に並べる部品', items: HEADER_ITEMS },
     { which: 'entry', title: 'ファイルとフォルダを右クリック', hint: '選んだ項目のメニュー', items: ENTRY_MENU_ITEMS },
     { which: 'space', title: '空きを右クリック', hint: 'フォルダの何もないところのメニュー', items: SPACE_MENU_ITEMS },
-    { which: 'popup', title: '≡ メニュー', hint: '右端の ≡ を押したときのメニュー', items: POPUP_MENU_ITEMS.map((i) => (i.id === 'app' ? { ...i, label: '隠しファイルの表示' } : i)) },
+    { which: 'popup', title: '≡ メニュー', hint: '右端の ≡ を押したときのメニュー', items: POPUP_MENU_ITEMS },
   ];
 
-  /** 上端の行は、決めていなければ、既定（出さない部品がある）。右クリックのメニューは、全部出す */
-  const layoutOf = (which: Which): MenuLayout | undefined => (which === 'header' ? headerLayout(settings.menus.header) : settings.menus[which]);
+  /** 上端の行と ≡ は、決めていなければ、既定（出さない項目がある）。右クリックのメニューは、全部出す */
+  const layoutOf = (which: Which): MenuLayout | undefined => (which === 'header' ? headerLayout(settings.menus.header) : which === 'popup' ? popupLayout(settings.menus.popup) : settings.menus[which]);
   const defaultsOf = (items: readonly MenuItemDef[]): string[] => items.map((i) => i.id);
   function rows(which: Which, items: readonly MenuItemDef[]): { id: string; label: string; shown: boolean }[] {
     const hidden = new Set(layoutOf(which)?.hidden ?? []);

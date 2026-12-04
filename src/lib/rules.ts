@@ -198,10 +198,22 @@ export function defaultRules(): AppearanceRule[] {
     kind('json', 'JSON', ext(['cson', 'json', 'jsonc', 'jsonl']), { icon: 'braces', hue: 109 }),
     kind('ebook', '電子書籍', ext(['ebook', 'epub', 'mobi']), { icon: 'book-open', hue: 70 }),
     kind('sha', 'sha', ext(['sha1', 'sha224', 'sha256', 'sha384', 'sha512']), {icon: 'shield-check'}),
+    kind('shortcut', 'ショートカット', ext(['lnk']), { icon: 'square-arrow-up-right-exit' }),
     { id: 'default-image', name: '画像', enabled: true, conditions: ext(['png', 'jpe?g', 'gif', 'webp', 'svgz?', 'bmp', 'avif', 'ico']), look: { icon: 'image' } },
     { id: 'default-pdf', name: 'PDF', enabled: true, conditions: [{ field: 'ext', op: 'is', value: 'pdf' }], look: { icon: 'file-text' } },
     { id: 'default-file', name: 'ファイル', enabled: true, conditions: [{ field: 'kind', op: 'is', value: 'file' }], look: { icon: 'file' } },
   ];
+}
+
+/** あとから初めのルールに足したものの id。保存済みのルールに無ければ、「ファイル」のルールの前へ入れる（不要なら、無効にする） */
+const ADDED_LATER = ['default-shortcut'];
+
+export function withAddedDefaults(saved: AppearanceRule[]): AppearanceRule[] {
+  const at = saved.findIndex((r) => r.id === 'default-file');
+  if (at < 0) return saved;
+  const have = new Set(saved.map((r) => r.id));
+  const add = defaultRules().filter((r) => ADDED_LATER.includes(r.id) && !have.has(r.id));
+  return add.length === 0 ? saved : [...saved.slice(0, at), ...add, ...saved.slice(at)];
 }
 
 export function newRule(id: string): AppearanceRule {

@@ -4,6 +4,7 @@ import { ExplorerNav } from './stores/nav.svelte';
 import { ExplorerSearch } from './stores/search.svelte';
 import { ExplorerSelection } from './stores/selection.svelte';
 import { ExplorerView } from './stores/view.svelte';
+import type { SortKey } from './listing';
 import type { DirIndexLike, EntryUrls, ExplorerApi, ExplorerHost, Rules, ScopeSource, ViewStore } from './types';
 
 /** できること（無い操作は出さない） */
@@ -42,6 +43,8 @@ export type Explorer = {
   search: ExplorerSearch;
   /** 数えたフォルダのサイズの写し（タブを切り替えても、数え直さない） */
   folderSizeCache: FolderSizeCache;
+  /** この並び替えの項目で、フォルダを先に並べるか */
+  foldersFirst: (key: SortKey) => boolean;
   /** フォルダごとに、最後に選んだ項目（パス）。戻る・下へ入る・上がるとき、そこを選び直す（アプリを閉じるまで。保存はしない） */
   lastSelected: Map<string, string>;
   /**
@@ -81,6 +84,8 @@ export type ExplorerOptions = {
    * 省くと、ここで作る。置き場所が違うものとは共有しないこと。
    */
   folderSizeCache?: FolderSizeCache;
+  /** 並び替えの項目ごとに、フォルダを先に並べるか（利用者が決める。省くといつも先）。画面の状態を読む関数でよい（変わると一覧が並び直す） */
+  foldersFirst?: (key: SortKey) => boolean;
   /** 検索を始めるまでの待ち（ms。文字を打ち終えるのを待つ。試験で縮める。既定 250） */
   searchDelayMs?: number;
   /** 一覧の失敗が「そのフォルダが無い」か（index を省いたときだけ使う） */
@@ -128,6 +133,7 @@ export function createExplorer(options: ExplorerOptions): Explorer {
     view,
     search,
     folderSizeCache,
+    foldersFirst: options.foldersFirst ?? (() => true),
     lastSelected,
     revealRequest: null,
     dropDragged: null,

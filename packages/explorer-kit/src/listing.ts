@@ -9,17 +9,17 @@ export type SortOrder = 'asc' | 'desc';
 const byName = (a: Entry, b: Entry) => a.name.localeCompare(b.name, 'ja', { numeric: true, sensitivity: 'base' });
 
 /**
- * 並び順: フォルダは向きに関係なく先。同じ種類の中を key で並べる（向きは asc・desc）。
+ * 並び順: foldersFirst が真（既定）なら、フォルダは向きに関係なく先。同じ種類の中を key で並べる（向きは asc・desc）。偽なら、フォルダもファイルも分けずに key で並べる。
  * 同じ値のものは、向きに関係なく名前の順（大文字・小文字・数字の桁を区別しない）。
  * 種類（kind）で並べるときは、種類の文字を返す kindOf（一覧の「種類」の列と同じもの）を渡す（無ければ、名前の順）
  */
-export function sortEntries(entries: Iterable<Entry>, key: SortKey = 'name', order: SortOrder = 'asc', kindOf?: (e: Entry) => string): Entry[] {
+export function sortEntries(entries: Iterable<Entry>, key: SortKey = 'name', order: SortOrder = 'asc', kindOf?: (e: Entry) => string, foldersFirst = true): Entry[] {
   const dir = order === 'asc' ? 1 : -1;
   return [...entries].sort((a, b) => {
     // フォルダへのショートカットも、フォルダの位置（ファイルより前）
     const aDir = a.kind === 'dir' || a.iconKind === 'dir';
     const bDir = b.kind === 'dir' || b.iconKind === 'dir';
-    if (aDir !== bDir) return aDir ? -1 : 1;
+    if (foldersFirst && aDir !== bDir) return aDir ? -1 : 1;
     if (key === 'name') return byName(a, b) * dir;
     const c =
       key === 'kind'
@@ -37,7 +37,7 @@ export function sortEntries(entries: Iterable<Entry>, key: SortKey = 'name', ord
 
 export function kindLabel(e: Entry, isImage: (name: string, mime?: string | null) => boolean): string {
   if (e.kind === 'dir') return 'フォルダ';
-  if (e.shortcut) return 'ショートカット';
+  if (e.shortcut) return e.iconKind === 'dir' ? 'フォルダ' : 'ファイル';
   if (isImage(e.name, e.mime)) return '画像';
   const dot = e.name.lastIndexOf('.');
   return dot > 0 && dot < e.name.length - 1 ? e.name.slice(dot + 1).toUpperCase() : 'ファイル';

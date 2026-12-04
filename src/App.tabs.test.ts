@@ -30,7 +30,7 @@ const fake = vi.hoisted(() => {
       case 'fs_dir_index_search': return index.dirs.filter((d) => (args as unknown as { words: string[] }).words.every((w) => d.toLowerCase().includes(w)));
       case 'fs_dir_index_defaults': return ['.*', 'node_modules'];
       case 'fs_dir_index_configure': return undefined;
-      case 'fs_dir_index_status': return { building: index.building, count: index.dirs.length, updated: 0 };
+      case 'fs_dir_index_status': return { building: index.building, count: index.dirs.length, updated: 0, tookMs: 0 };
       case 'dav_cred_info': return null;
       case 'dav_pin_info': return null;
       case 'dav_list': return [...dav.keys()].filter((p) => parent(p) === args!.path && p !== '').map(davRaw);
@@ -653,13 +653,13 @@ describe('タブ', () => {
     expect(tabLabels()).toEqual(['docs']);
   });
 
-  it('選んだフォルダを、新しいタブで開いてそこへ移る（Ctrl+Enter）・今のタブに残って開く（既定のキーは無し）・新しいウィンドウ（Ctrl+Shift+Enter）で開く', async () => {
+  it('選んだフォルダを、新しいタブで開いてそこへ移る（Alt+Enter）・今のタブに残って開く（既定のキーは無し）・新しいウィンドウ（Ctrl+Shift+Enter）で開く', async () => {
     await start();
     await goTo('/home/me');
     // 移ると、最初の項目（docs）が選ばれている
     await settle();
     // 選んだものが無いとき・ファイルのときは、何もしない
-    await key('Enter', { ctrlKey: true });
+    await key('Enter', { altKey: true });
     expect(tabLabels()).toEqual(['me', 'docs']);
     expect(activeLabel()).toBe('docs');
     // 今のタブに残って開く操作（キーは、設定で付ける）
@@ -790,7 +790,7 @@ describe('左の欄: ブックマークとドライブ・戻る／進む', () =>
     expect(target.querySelector('.places-add-slot')).toBeNull(); // 追加の空きは、フォルダをドラッグしてきたときだけ出る
   });
 
-  it('ホットキー（設定で付ける）: ブックマークの n 番目を開く。ブックマークから検索（絞り込み・Enter で開く・Ctrl+Enter で新しいタブ・Esc で閉じる）', async () => {
+  it('ホットキー（設定で付ける）: ブックマークの n 番目を開く。ブックマークから検索（絞り込み・Enter で開く・Alt+Enter で新しいタブ・Esc で閉じる）', async () => {
     await start();
     await goTo('/home/me/docs');
     await click(target.querySelector('button[aria-label="いま開いているフォルダをブックマークに追加"]')!);
@@ -819,15 +819,15 @@ describe('左の欄: ブックマークとドライブ・戻る／進む', () =>
     await settle();
     expect(document.querySelector('[role="dialog"]')).toBeNull();
     expect(here()).toBe('コンピューター/home/me/pics');
-    // Ctrl+Enter: 新しいタブ。Esc: 閉じる
+    // Alt+Enter: 新しいタブ。Esc: 閉じる
     await key('p');
     // 下に、開き方のキーを小さく出す（「フォルダを」は付けない。キーが無いものは出さない）
-    expect([...document.querySelectorAll('.bookmark-search-hint')].map((h) => h.textContent?.replace(/\s+/g, ' ').trim())).toEqual(['開く Enter', '新しいタブで開いて移る Ctrl+Enter']);
+    expect([...document.querySelectorAll('.bookmark-search-hint')].map((h) => h.textContent?.replace(/\s+/g, ' ').trim())).toEqual(['開く Enter', '新しいタブで開いて移る Alt+Enter']);
     // 1 つの操作に複数のキーがあれば、全部出す（開き方ごとに 1 行）。文字・Shift+文字は、入力に使うので、ここでは出さず、働かせない
     await key('Escape', {});
     hotkeys.set('file.openNewTab', ['Ctrl+Alt+Enter', 'a', 'Shift+B', 'F2']);
     await key('p');
-    expect([...document.querySelectorAll('.bookmark-search-hint')].map((h) => h.textContent?.replace(/\s+/g, ' ').trim())).toEqual(['開く Enter', '新しいタブで開く Ctrl+Alt+Enter F2', '新しいタブで開いて移る Ctrl+Enter']);
+    expect([...document.querySelectorAll('.bookmark-search-hint')].map((h) => h.textContent?.replace(/\s+/g, ' ').trim())).toEqual(['開く Enter', '新しいタブで開く Ctrl+Alt+Enter F2', '新しいタブで開いて移る Alt+Enter']);
     expect(document.querySelectorAll('.bookmark-search-hint')).toHaveLength(3);
     input().dispatchEvent(new KeyboardEvent('keydown', { key: 'a', bubbles: true, cancelable: true }));
     await settle();
@@ -839,7 +839,7 @@ describe('左の欄: ブックマークとドライブ・戻る／進む', () =>
     input().value = 'doc';
     input().dispatchEvent(new Event('input', { bubbles: true }));
     await settle();
-    input().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true, cancelable: true }));
+    input().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', altKey: true, bubbles: true, cancelable: true }));
     await settle();
     expect(tabLabels()).toEqual(['pics', 'docs']);
     await key('p');
@@ -1122,7 +1122,7 @@ describe('左の欄: ブックマークとドライブ・戻る／進む', () =>
       expect(row.style.opacity).toBe('0.5');
       expect(target.querySelector<HTMLElement>('.file-explorer-item[data-path="home/me/docs"]')!.style.getPropertyValue('--entry-color')).toBe('');
       await rightClick(row.querySelector('.file-explorer-row')!);
-      expect(menuItems('.file-explorer-context')).toEqual(['プロパティ', 'コピー', '名前の変更', '削除', 'ショートカットを作成']); // 切り取りは出さない。ブックマークはフォルダだけ
+      expect(menuItems('.file-explorer-context')).toEqual(['プロパティ', 'コピー', '名前の変更', '削除', 'アプリを選んで開く', 'ショートカットを作成']); // 切り取りは出さない。ブックマークはフォルダだけ
       // 設定の画面に、入口がある
       await click(target.querySelector('.about-row')!);
       expect(target.querySelector('.settings-link-menus')).not.toBeNull();

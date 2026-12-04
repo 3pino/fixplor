@@ -1,7 +1,7 @@
-//! Windows のショートカット（.lnk）のリンク先。COM を使わず、ファイルの `LinkInfo` から、リンク先のパスを読む（MS-SHLLINK）。
-//! 一覧で「フォルダへのショートカット」を開いたときに、その先のフォルダへ入るために使う。
-//! 読めるのは、LinkInfo が、ローカルのパス（`C:\…`）か、ネットワークの共有（`\\ホスト\共有\…`）を持つもの。
-//! 特別なフォルダ（コントロールパネルなど）や、リンク先のパスを持たないものは読めない（None。ふつうのファイルとして OS に開かせる）。
+//! Windows のショートカット（.lnk）のリンク先。一覧で「フォルダへのショートカット」を開いたときに、その先のフォルダへ入るために使う。
+//! Windows では、まだ OS（`IShellLinkW`）に先を尋ねる。答えられないときと他の OS では、ファイルの `LinkInfo` からリンク先のパスを読む（MS-SHLLINK）。
+//! LinkInfo から読めるのは、ローカルのパス（`C:\…`）か、ネットワークの共有（`\\ホスト\共有\…`）を持つもの。
+//! どちらでも読めないもの（コントロールパネルなどの特別なフォルダ・先が無いもの）は None（ふつうのファイルとして OS に開かせる）。
 
 use std::path::{Path, PathBuf};
 
@@ -101,16 +101,63 @@ pub fn parse_target(bytes: &[u8]) -> Option<String> {
     None
 }
 
+/// ファイルの中身（`LinkInfo`）から読むリンク先
+fn target_from_file(path: &Path) -> Option<PathBuf> {
+    use std::io::Read;
+    let mut bytes = Vec::new();
+    std::fs::File::open(path).ok()?.take(MAX_LEN).read_to_end(&mut bytes).ok()?;
+    Some(PathBuf::from(parse_target(&bytes)?))
+}
+
+/// OS に、リンク先を尋ねる（Windows）。先が動いていても、探しには行かない
+#[cfg(windows)]
+fn target_from_shell(path: &Path) -> Option<PathBuf> {
+    use std::os::windows::ffi::OsStringExt;
+    use windows::core::{Interface, HSTRING};
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::Storage::FileSystem::WIN32_FIND_DATAW;
+    use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoUninitialize, IPersistFile, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, STGM_READ};
+    use windows::Win32::UI::Shell::{IShellLinkW, ShellLink, SLR_NOSEARCH, SLR_NOUPDATE, SLR_NO_UI};
+
+    // SAFETY: COM を、このスレッドだけで使って閉じる。渡す文字列とバッファは、この呼び出しのあいだ生きている
+    unsafe {
+        // すでに別の形で初期化されていても（RPC_E_CHANGED_MODE）、そのまま使える
+        let initialized = CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_ok();
+        let found = (|| -> windows::core::Result<PathBuf> {
+            let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
+            let file: IPersistFile = link.cast()?;
+            file.Load(&HSTRING::from(path.as_os_str()), STGM_READ)?;
+            // 先が無いときは失敗するが、パスは読めることがあるので、結果は無視する
+            let _ = link.Resolve(HWND::default(), (SLR_NO_UI.0 | SLR_NOSEARCH.0 | SLR_NOUPDATE.0) as u32);
+            let mut buf = [0u16; 1024];
+            let mut data = WIN32_FIND_DATAW::default();
+            link.GetPath(&mut buf, &mut data, 0)?;
+            let len = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+            Ok(PathBuf::from(std::ffi::OsString::from_wide(&buf[..len])))
+        })();
+        if initialized {
+            CoUninitialize();
+        }
+        found.ok().filter(|p| !p.as_os_str().is_empty())
+    }
+}
+
+#[cfg(windows)]
+fn resolve(path: &Path) -> Option<PathBuf> {
+    target_from_shell(path).or_else(|| target_from_file(path))
+}
+
+#[cfg(not(windows))]
+fn resolve(path: &Path) -> Option<PathBuf> {
+    target_from_file(path)
+}
+
 /// フォルダへのショートカットなら、その先のフォルダ。ショートカットでない・先がフォルダでない・読めない・先が無いときは None
 pub fn link_dir(path: &Path) -> Option<PathBuf> {
-    use std::io::Read;
     if !path.extension().is_some_and(|e| e.eq_ignore_ascii_case("lnk")) {
         return None;
     }
-    let mut bytes = Vec::new();
-    std::fs::File::open(path).ok()?.take(MAX_LEN).read_to_end(&mut bytes).ok()?;
-    let target = PathBuf::from(parse_target(&bytes)?);
-    target.is_dir().then_some(target)
+    resolve(path).filter(|t| t.is_dir())
 }
 
 #[cfg(test)]

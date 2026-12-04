@@ -232,6 +232,24 @@ fn fs_start_dir() -> String {
     fs::start_dir()
 }
 
+/// 起動のときに渡されたフォルダ（ファイルマネージャーとして「開く」で起動されたとき）。無ければ None
+#[tauri::command]
+fn fs_launch_dir() -> Option<String> {
+    fs::launch_dir(std::env::args().skip(1)).map(|p| p.to_string_lossy().into_owned())
+}
+
+/// 「アプリを選んで開く」で選べるアプリの一覧。OS が選ぶ画面を出す環境（Windows）は null
+#[tauri::command]
+async fn fs_open_with_list(path: String) -> FsResult<Option<Vec<fs::OpenApp>>> {
+    blocking("fs_open_with_list", move || fs::open_with_apps(&fs::abs(&path)?)).await
+}
+
+/// アプリを選んで開く。app が null なら OS が選ぶ画面を出す（Windows）
+#[tauri::command]
+async fn fs_open_with(path: String, app: Option<String>) -> FsResult<()> {
+    blocking("fs_open_with", move || fs::open_with(&fs::abs(&path)?, app.as_deref())).await
+}
+
 /// ファイルを、OS の既定のアプリで開く
 #[tauri::command]
 fn fs_open(app: tauri::AppHandle, path: String) -> FsResult<()> {
@@ -340,6 +358,9 @@ pub fn run() {
             fs_which,
             fs_places,
             fs_start_dir,
+            fs_launch_dir,
+            fs_open_with_list,
+            fs_open_with,
             fs_open,
             clipboard_set_files,
             clipboard_token,

@@ -182,6 +182,7 @@
       host: createHost(host, parts),
       isMissing: parts.isMissing,
       viewStore,
+      foldersFirst: (key) => settings.foldersFirst(key),
       ...extra,
     });
   }
@@ -466,6 +467,11 @@
         tabs = made;
         activate(made[Math.min(first.active, made.length - 1)].id);
         if (!own) tabsReady = true;
+        // ファイルマネージャーとして「開く」で起動されたら、そのフォルダを新しいタブで開く
+        if (!own) {
+          const launched = await localFs.launchDir();
+          if (launched !== null) addTab({ place: LOCAL, dir: launched });
+        }
       } catch (e) {
         failed = failureText(e);
       }
@@ -1287,8 +1293,16 @@
                 {/if}
               {/if}
             {/snippet}
-            {#snippet menu(close)}
-              <MenuItem icon={Eye} onclick={() => { close(); toggleHidden(); }}>隠しファイルを表示{#if settings.showHidden}<Check size={14} />{/if}</MenuItem>
+            {#snippet menu(id, close)}
+              {#if id === 'back'}
+                <MenuItem icon={ArrowLeft} disabled={!host.canBack} onclick={() => { close(); host.back(); }}>戻る</MenuItem>
+              {:else if id === 'forward'}
+                <MenuItem icon={ArrowRight} disabled={explorer.nav.future.length === 0} onclick={() => { close(); explorer?.nav.forward(); }}>進む</MenuItem>
+              {:else if id === 'up'}
+                <MenuItem icon={ArrowUp} disabled={explorer.nav.dir === ''} onclick={() => { close(); explorer?.nav.up(); }}>上のフォルダへ</MenuItem>
+              {:else if id === 'hidden'}
+                <MenuItem icon={Eye} onclick={() => { close(); toggleHidden(); }}>隠しファイルを表示{#if settings.showHidden}<Check size={14} />{/if}</MenuItem>
+              {/if}
             {/snippet}
           </FileExplorer>
         {/key}

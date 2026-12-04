@@ -39,6 +39,8 @@
   } = $props();
 
   const SCHEMES = ['https://', 'http://', 'sftp://', 'ftp://', 'ftps://', 'smb://'];
+  /** 選択肢の補足（頭だけでは何のことか分からないもの） */
+  const SCHEME_NOTE: Record<string, string> = { 'https://': 'WebDAV', 'http://': 'WebDAV', 'sftp://': 'SFTP', 'ftp://': 'FTP', 'ftps://': 'FTPS', 'smb://': 'SMB' };
   const SCHEME_AT_START = /^[a-z][a-z0-9+.-]*:\/\//i;
 
   /** URL を、プロトコルと、そのあとに分ける（知らないプロトコルは分けない） */
@@ -102,7 +104,7 @@
     <label class="field-label" for="place-url">URL</label>
     <div class="place-row">
       <select id="place-scheme" class="select place-scheme" aria-label="プロトコル" bind:value={scheme}>
-        {#each SCHEMES as s (s)}<option value={s}>{s}</option>{/each}
+        {#each SCHEMES as s (s)}<option value={s}>{s} ({SCHEME_NOTE[s]})</option>{/each}
       </select>
       <TextInput id="place-url" class="place-rest" bind:value={rest} placeholder={scheme === 'smb://' ? 'host/share/' : 'host/path/'} inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false" required />
     </div>

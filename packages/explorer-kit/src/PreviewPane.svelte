@@ -25,7 +25,7 @@
   const OPAQUE = /\.(mp4|m4v|mkv|mov|avi|webm|wmv|mp3|m4a|flac|wav|ogg|opus|aac|zip|7z|rar|gz|bz2|xz|zst|tar|tgz|iso|dmg|exe|dll|so|dylib|bin|apk|jar|class|woff2?|ttf|otf|ico|psd|docx?|xlsx?|pptx?|odt|ods|odp)$/i;
 
   // フォルダへのショートカット（.lnk）は、開いた先のフォルダを見せる
-  const isLink = $derived(entry !== null && entry.kind === 'file' && entry.iconKind === 'dir' && api.linkTarget !== undefined);
+  const isLink = $derived(entry !== null && entry.kind === 'file' && (entry.iconKind === 'dir' || entry.shortcut === true) && api.linkTarget !== undefined);
   let linkDir = $state<string | null>(null);
   $effect(() => {
     const e = entry;
@@ -99,7 +99,7 @@
     const st = index.state(listPath);
     if (st?.kind !== 'ok') return [];
     const v = view.of(listPath);
-    return sortEntries([...st.entries.values()].map(displayEntry), v.sortKey, v.sortOrder, (x) => kindLabel(x, host.isImage));
+    return sortEntries([...st.entries.values()].map(displayEntry), v.sortKey, v.sortOrder, (x) => kindLabel(x, host.isImage), explorer.foldersFirst(v.sortKey));
   });
   const childState = $derived(listPath === null ? undefined : index.state(listPath));
 

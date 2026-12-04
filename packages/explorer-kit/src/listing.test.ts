@@ -46,12 +46,22 @@ describe('sortEntries（並べ方と向き）', () => {
 });
 
 describe('フォルダへのショートカット', () => {
-  it('並べるときはフォルダと同じ位置（ファイルより前）。種類は「ショートカット」', () => {
+  it('並べるときはフォルダと同じ位置（ファイルより前）。種類はリンク先に合わせてフォルダかファイル', () => {
     const link = { ...e('b.lnk'), iconKind: 'dir' as const, shortcut: true };
     const fileLink = { ...e('c.lnk'), shortcut: true };
     const names = sortEntries([e('a.txt'), fileLink, link, e('zdir', 'dir')]).map((x) => x.name);
     expect(names).toEqual(['b.lnk', 'zdir', 'a.txt', 'c.lnk']);
-    expect(kindLabel(link)).toBe('ショートカット');
+    expect(kindLabel(link)).toBe('フォルダ');
+    expect(kindLabel(fileLink)).toBe('ファイル');
+  });
+});
+
+describe('sortEntries（フォルダを先にしない）', () => {
+  it('フォルダもファイルも分けずに、名前の順に並べる。既定はフォルダが先', () => {
+    const list = [e('b.txt'), e('a.txt'), e('c', 'dir')];
+    expect(sortEntries(list).map((x) => x.name)).toEqual(['c', 'a.txt', 'b.txt']);
+    expect(sortEntries(list, 'name', 'asc', undefined, false).map((x) => x.name)).toEqual(['a.txt', 'b.txt', 'c']);
+    expect(sortEntries(list, 'name', 'desc', undefined, false).map((x) => x.name)).toEqual(['c', 'b.txt', 'a.txt']);
   });
 });
 

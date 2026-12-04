@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name={{name}}
+GenericName=File Manager
+GenericName[ja]=ファイルマネージャー
+{{#if comment}}
+Comment={{comment}}
+{{/if}}
+Exec={{exec}} %U
+Icon={{icon}}
+Terminal=false
+Categories=Utility;System;FileManager;
+MimeType=inode/directory;

@@ -19,19 +19,33 @@ export const ENTRY_MENU_ITEMS: readonly MenuItemDef[] = [
   { id: 'rename', label: '名前の変更' },
   { id: 'restore', label: '元へ戻す' },
   { id: 'delete', label: '削除' },
+  { id: 'openWith', label: 'アプリを選んで開く' },
   { id: 'shortcut', label: 'ショートカットを作成' },
   { id: 'properties', label: 'プロパティ' },
   { id: 'app', label: 'ブックマークなど' },
 ];
 
-/** 右端の ≡ のメニューにある項目（既定の順）。`app` は、本体が足す項目（`menu`）のまとまり */
+/** 右端の ≡ のメニューにある項目（既定の順）。上端の行とほぼ同じ。戻る・進む・上へ・隠しファイルは、本体が足す（`menu`） */
 export const POPUP_MENU_ITEMS: readonly MenuItemDef[] = [
-  { id: 'app', label: 'アプリの項目' },
+  { id: 'hidden', label: '隠しファイルの表示' },
   { id: 'newFile', label: '新しいファイル' },
   { id: 'newFolder', label: '新しいフォルダ' },
   { id: 'view', label: '表示' },
   { id: 'sort', label: '並び替え' },
+  { id: 'back', label: '戻る' },
+  { id: 'forward', label: '進む' },
+  { id: 'up', label: '上のフォルダへ' },
+  { id: 'selectAll', label: 'すべて選ぶ' },
+  { id: 'copy', label: 'コピー' },
+  { id: 'cut', label: '切り取り' },
+  { id: 'paste', label: '貼り付け' },
+  { id: 'delete', label: '削除' },
+  { id: 'search', label: '検索' },
 ];
+
+export const POPUP_DEFAULT_HIDDEN: readonly string[] = ['back', 'forward', 'up', 'selectAll', 'copy', 'cut', 'paste', 'delete', 'search'];
+
+export const popupLayout = (layout?: MenuLayout): MenuLayout => layout ?? { order: [], hidden: [...POPUP_DEFAULT_HIDDEN] };
 
 export const SPACE_MENU_ITEMS: readonly MenuItemDef[] = [
   { id: 'upload', label: 'アップロード' },

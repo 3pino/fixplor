@@ -15,7 +15,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// 保存したインデックスが、これより古ければ作り直す
 pub const MAX_AGE: Duration = Duration::from_secs(12 * 60 * 60);
@@ -23,11 +23,14 @@ const HEADER: &str = "#fixplor-dirindex 2";
 
 /// インデックスの様子（画面が「作成中」の案内を出すため）
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Status {
     pub building: bool,
     pub count: usize,
     /// 最後に作った時刻（UNIX 時間のミリ秒。まだ無ければ 0）
     pub updated: u64,
+    /// 最後に作ったときにかかった時間（ミリ秒。わからなければ 0）
+    pub took_ms: u64,
 }
 
 /// 読むときの使い方: 同時に読むスレッドの数と、優先度を下げるか
@@ -58,6 +61,7 @@ pub struct DirIndex {
     file: Option<PathBuf>,
     dirs: RwLock<Arc<Vec<String>>>,
     updated: AtomicU64,
+    took_ms: AtomicU64,
     building: AtomicBool,
     /// 入れないもの（利用者の編集か、既定）
     ignore: RwLock<Vec<String>>,
@@ -174,11 +178,12 @@ fn now_ms() -> u64 {
 impl DirIndex {
     /// 保存から読む。無い・読めない・形が違うときは、空から始める
     pub fn load(file: Option<PathBuf>) -> Self {
-        let (dirs, updated, sig) = file.as_deref().and_then(read_saved).unwrap_or_default();
+        let (dirs, updated, sig, took) = file.as_deref().and_then(read_saved).unwrap_or_default();
         Self {
             file,
             dirs: RwLock::new(Arc::new(dirs)),
             updated: AtomicU64::new(updated),
+            took_ms: AtomicU64::new(took),
             building: AtomicBool::new(false),
             ignore: RwLock::new(default_ignore()),
             built_sig: AtomicU64::new(sig),
@@ -192,7 +197,7 @@ impl DirIndex {
     }
 
     pub fn status(&self) -> Status {
-        Status { building: self.building.load(Ordering::Relaxed), count: self.dirs.read().unwrap().len(), updated: self.updated.load(Ordering::Relaxed) }
+        Status { building: self.building.load(Ordering::Relaxed), count: self.dirs.read().unwrap().len(), updated: self.updated.load(Ordering::Relaxed), took_ms: self.took_ms.load(Ordering::Relaxed) }
     }
 
     /// 作り直すべきか（まだ作っていない・保存が古い）
@@ -231,8 +236,10 @@ impl DirIndex {
         loop {
             let list = self.ignore.read().unwrap().clone();
             let sig = signature(&list);
+            let started = Instant::now();
             let dirs = scan(roots, skip_mounts, &Ignore::new(&list), throttle);
             *self.dirs.write().unwrap() = Arc::new(dirs);
+            self.took_ms.store(started.elapsed().as_millis() as u64, Ordering::Relaxed);
             self.updated.store(now_ms(), Ordering::Relaxed);
             self.built_sig.store(sig, Ordering::Relaxed);
             self.save();
@@ -257,7 +264,7 @@ impl DirIndex {
             }
             let tmp = path.with_extension("txt.tmp");
             let mut w = std::io::BufWriter::new(std::fs::File::create(&tmp)?);
-            writeln!(w, "{HEADER} {at} {}", self.built_sig.load(Ordering::Relaxed))?;
+            writeln!(w, "{HEADER} {at} {} {}", self.built_sig.load(Ordering::Relaxed), self.took_ms.load(Ordering::Relaxed))?;
             for d in dirs.iter() {
                 writeln!(w, "{d}")?;
             }
@@ -269,14 +276,16 @@ impl DirIndex {
     }
 }
 
-fn read_saved(path: &Path) -> Option<(Vec<String>, u64, u64)> {
+fn read_saved(path: &Path) -> Option<(Vec<String>, u64, u64, u64)> {
     let text = std::fs::read_to_string(path).ok()?;
     let mut lines = text.lines();
     let head = lines.next()?.strip_prefix(HEADER)?;
     let mut f = head.split_whitespace();
     let at = f.next()?.parse::<u64>().ok()?;
     let sig = f.next()?.parse::<u64>().ok()?;
-    Some((lines.filter(|l| !l.is_empty()).map(str::to_string).collect(), at, sig))
+    // かかった時間は、無い保存も読める
+    let took = f.next().and_then(|t| t.parse::<u64>().ok()).unwrap_or(0);
+    Some((lines.filter(|l| !l.is_empty()).map(str::to_string).collect(), at, sig, took))
 }
 
 /// `hay` が `needle`（小文字にそろえた語）を、大文字小文字を区別せずに含むか。ASCII だけなら、確保なしで比べる
@@ -555,7 +564,7 @@ mod tests {
         let file = t.path().join("cache").join("dir-index.txt");
         let idx = DirIndex::load(Some(file.clone()));
         assert!(idx.stale(MAX_AGE));
-        assert_eq!(idx.status(), Status { building: false, count: 0, updated: 0 });
+        assert_eq!(idx.status(), Status { building: false, count: 0, updated: 0, took_ms: 0 });
         idx.rebuild(&[t.path().join("one"), t.path().join("three")], &HashSet::new(), Throttle::NONE);
         let st = idx.status();
         assert_eq!(st.count, 3);

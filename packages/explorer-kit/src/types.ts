@@ -34,9 +34,14 @@ export type Entry = {
   trash?: TrashNode;
   /** 一覧のアイコンだけを、この種類で見せる（Windows のショートカット（.lnk）の、リンク先の種類）。押したときの動きは変わらない */
   iconKind?: EntryKind;
-  /** ショートカット（Windows の .lnk）。名前の拡張子は出さず、種類は「ショートカット」 */
+  /** ショートカット（Windows の .lnk）。名前の拡張子は出さず、種類はリンク先に合わせて「フォルダ」か「ファイル」 */
   shortcut?: boolean;
+  /** シンボリックリンク（Linux）。名前の横に印を出す。開くときはリンク先の種類として扱う */
+  symlink?: boolean;
 };
+
+/** 「アプリを選んで開く」で選べるアプリ（id は、開くときに渡す） */
+export type OpenApp = { id: string; name: string };
 
 export type Size = { size: number; files: number; dirs: number };
 
@@ -69,6 +74,15 @@ export interface ExplorerApi {
   trashable?(path: string): boolean;
   /** 項目へのショートカットを、同じフォルダに作る（任意。無ければ、右クリックに「ショートカットを作成」を出さない）。作った項目を返す */
   createShortcut?(path: string): Promise<Entry>;
+  /**
+   * 「アプリを選んで開く」（任意。無ければ、その操作を出さない）。
+   * list: 選べるアプリの一覧。null は、OS が選ぶ画面を出す環境（run を app = null で呼ぶ）。
+   * run: そのアプリ（list の id）で開く。app が null なら、OS が選ぶ画面を出す
+   */
+  openWith?: {
+    list(path: string): Promise<OpenApp[] | null>;
+    run(path: string, app: string | null): Promise<void>;
+  };
   /**
    * ショートカット（`iconKind` が `dir` のファイル。Windows の .lnk）のリンク先のフォルダ（任意）。フォルダなら、そのパス。解けない・フォルダでなければ null。
    * 部品は、ショートカットを開くとき（Enter・ダブルクリック）、これが答えたフォルダへ入る。null や失敗のときは、ふつうのファイルとして開く
