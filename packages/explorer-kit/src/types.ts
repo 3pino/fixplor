@@ -65,6 +65,11 @@ export interface ExplorerApi {
    * 部品は確認を取って、`remove` で完全に削除する（元に戻せない）
    */
   trashable?(path: string): boolean;
+  /**
+   * ショートカット（`iconKind` が `dir` のファイル。Windows の .lnk）のリンク先のフォルダ（任意）。フォルダなら、そのパス。解けない・フォルダでなければ null。
+   * 部品は、ショートカットを開くとき（Enter・ダブルクリック）、これが答えたフォルダへ入る。null や失敗のときは、ふつうのファイルとして開く
+   */
+  linkTarget?(path: string): Promise<string | null>;
   /** ホームのフォルダのパス（任意。パス欄の `~` が指す。省くと `~` は解かない） */
   home?(): string;
   size(path: string): Promise<Size>;

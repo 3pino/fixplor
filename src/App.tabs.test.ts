@@ -1091,7 +1091,7 @@ describe('左の欄: ブックマークとドライブ・戻る／進む', () =>
     const slot = target.querySelector<HTMLElement>('.places-add-slot')!;
     slot.dispatchEvent(drag('dragover', types));
     await settle();
-    expect(slot.textContent).toContain('フォルダをここへドロップして追加');
+    expect(slot.textContent?.trim()).toBe('追加');
     expect(slot.classList.contains('places-add-slot-drop')).toBe(true);
     slot.dispatchEvent(drag('drop', types));
     await settle();

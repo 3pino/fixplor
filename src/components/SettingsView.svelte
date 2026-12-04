@@ -8,14 +8,12 @@
   import Package from '@lucide/svelte/icons/package';
   import Network from '@lucide/svelte/icons/network';
   import FolderSearch from '@lucide/svelte/icons/folder-search';
-  import RefreshCw from '@lucide/svelte/icons/refresh-cw';
-  import Button from '@3pino/ui-kit-web/Button.svelte';
   import IconButton from '@3pino/ui-kit-web/IconButton.svelte';
   import PanelBar from '@3pino/ui-kit-web/PanelBar.svelte';
   import Section from '@3pino/ui-kit-web/Section.svelte';
   import SettingRow from '@3pino/ui-kit-web/SettingRow.svelte';
-  import StatusLine from '@3pino/ui-kit-web/StatusLine.svelte';
   import type { UpdateState } from '@3pino/app-kit-web/updater';
+  import UpdateSettings from '@3pino/app-kit-web/updater/UpdateSettings.svelte';
   import Toggle from '@3pino/ui-kit-web/Toggle.svelte';
   import { isAndroid, isDesktopWindowsOrLinuxTauri, osName } from '@3pino/app-kit-web/core/platform';
   import { settings } from '../lib/settings.svelte';
@@ -32,14 +30,17 @@
   // 設定（タブの 1 つ）: 「操作」の「ホットキー」（押すと、操作ごとにキーを変えられる画面が開く）と、バージョン（いまの版と、アプリの更新の確認・入れ替え）。
   // 見た目は disnans の設定に合わせる（節 Section・行 SettingRow・スクロールの .scroll・サブページの戻る）。
   // 更新は、取得して入れ替えたあと、アプリを起動し直す。updater は土台の Updater（試験では偽物）。開いたときに版を読む。
-  // 確認は、押したときだけ（裏の確認は updateWatch が行う）。
+  // 確認は、押したときだけ（裏の確認は updateWatch が行う）。手で確認して最新だったときだけ、notify で「最新です」を知らせる。
   let {
     updater,
     addBack,
     active = true,
     network,
     index,
+    notify,
   }: {
+    /** 手で確認して最新だったときの知らせ（トースト） */
+    notify?: (text: string) => void;
     /** 「フォルダの索引」の設定（この端末のドライブ全体の索引。デスクトップだけ）。無ければ、この項目は出さない */
     index?: ComponentProps<typeof IndexSettings>;
     /** 「ネットワークの場所」の設定（追加・直す・外すはアプリ本体のダイアログ）。無ければ、この項目は出さない */
@@ -59,12 +60,9 @@
     };
   } = $props();
 
-  const st = $derived(updater.state);
-  const busy = $derived(st.kind === 'checking' || st.kind === 'downloading' || st.kind === 'installing');
   let sub = $state<'hotkeys' | 'menus' | 'rules' | 'network' | 'index' | 'dependencies' | null>(null);
   /** 外部のコマンドの「依存」は、デスクトップだけ（Android・ブラウザーでは、出さない） */
   const depOs = isDesktopWindowsOrLinuxTauri() ? desktopOs(osName()) : null;
-  const mb = (n: number): string => (n / 1024 / 1024).toFixed(1);
   /** Android は、ビューを「出す・出さない」ではなく、右スワイプで引き出す画面を選ぶ */
   const android = isAndroid();
   const setViewShown = (id: string, on: boolean): void => {
@@ -161,46 +159,8 @@
           {/if}
         </Section>
 
-        <Section title="バージョン">
-          <div class="about selectable">
-            <SettingRow name="fixplor" class="settings-version-row">
-              {#snippet control()}
-                <span class="about-version">{updater.supported ? (updater.version ? `v${updater.version}` : '…') : '開発版'}</span>
-                {#if updater.supported && st.kind !== 'available'}
-                  <IconButton class="about-check" label="アップデートを確認" title="アップデートを確認" disabled={busy} onclick={() => void updater.check()}>
-                    <RefreshCw size={18} class={st.kind === 'checking' ? 'spin' : ''} />
-                  </IconButton>
-                {/if}
-              {/snippet}
-            </SettingRow>
-            {#if !updater.supported}
-              <p class="about-note">この環境では、アプリの更新を確認できません。</p>
-            {:else if st.kind === 'checking'}
-              <StatusLine kind="muted" busy>確認しています…</StatusLine>
-            {:else if st.kind === 'latest'}
-              <StatusLine kind="ok">最新です</StatusLine>
-            {:else if st.kind === 'available'}
-              <StatusLine kind="accent">新しいバージョンがあります: v{st.version}</StatusLine>
-              {#if st.notes}<pre class="about-notes">{st.notes}</pre>{/if}
-            {:else if st.kind === 'downloading'}
-              <StatusLine kind="muted" busy>
-                ダウンロード中…
-                {#if st.total}{Math.floor((st.downloaded / st.total) * 100)}%{:else}{mb(st.downloaded)} MB{/if}
-              </StatusLine>
-              <progress class="about-progress" max={st.total ?? undefined} value={st.total ? st.downloaded : undefined}></progress>
-            {:else if st.kind === 'installing'}
-              <StatusLine kind="muted" busy>アップデートしています…（このあと、アプリを起動し直します）</StatusLine>
-            {:else if st.kind === 'error'}
-              <StatusLine kind="error">エラー: {st.message}</StatusLine>
-              <p class="about-note">うまくいかないときは、リリースページから直接ダウンロードできます。</p>
-            {/if}
-            <div class="about-actions">
-              {#if st.kind === 'error'}<Button class="about-release" onclick={() => void updater.openReleasePage()}>リリースページを開く</Button>{/if}
-              {#if updater.supported && st.kind === 'available'}
-                <Button class="about-install" variant="primary" onclick={() => void updater.install()}>アップデート</Button>
-              {/if}
-            </div>
-          </div>
+        <Section title="アプリについて">
+          <UpdateSettings {updater} appName="fixplor" {notify} />
         </Section>
       {/if}
     </div>
@@ -232,39 +192,5 @@
     align-items: center;
     gap: var(--space-2);
     color: var(--text-muted);
-  }
-  .about {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-2);
-  }
-  .about p {
-    margin: 0;
-  }
-  .about-version {
-    font-weight: var(--fw-semibold);
-  }
-  .about-note {
-    color: var(--text-muted);
-    font-size: var(--fs-base);
-  }
-  .about-notes {
-    margin: 0;
-    max-height: 200px;
-    overflow: auto;
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-    font-family: inherit;
-    font-size: var(--fs-base);
-    color: var(--text-muted);
-  }
-  .about-progress {
-    width: 100%;
-    /* ブラウザの既定の色（青・緑）にせず、アプリのアクセントの色（--hue）にする */
-    accent-color: var(--accent);
-  }
-  .about-actions {
-    display: flex;
-    gap: var(--space-2);
   }
 </style>

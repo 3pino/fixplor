@@ -19,13 +19,14 @@ const all = vi.fn(async (ids: string[]): Promise<CredSecret[]> => SECRETS.filter
 const onadd = vi.fn();
 const onedit = vi.fn();
 const onremove = vi.fn();
+const onopen = vi.fn();
 
 const ids = (): string[] => places.list.map((p) => p.id);
 const text = (sel: string): string[] => [...document.querySelectorAll(sel)].map((e) => e.textContent?.trim() ?? '');
 const names = (): string[] => places.list.map((p) => p.name);
 
 async function show(): Promise<void> {
-  app = mount(NetworkSettings, { target: document.body, props: { creds: { all }, onadd, onedit, onremove } });
+  app = mount(NetworkSettings, { target: document.body, props: { creds: { all }, onadd, onedit, onremove, onopen } });
   await settle();
 }
 
@@ -38,6 +39,7 @@ beforeEach(() => {
   onadd.mockClear();
   onedit.mockClear();
   onremove.mockClear();
+  onopen.mockClear();
 });
 afterEach(() => {
   if (app) void unmount(app);
@@ -98,6 +100,14 @@ describe('設定の「ネットワークの場所」', () => {
     document.querySelector<HTMLButtonElement>('.network-remove')!.click();
     expect(onedit).toHaveBeenCalledWith(a.place);
     expect(onremove).toHaveBeenCalledWith(a.place);
+  });
+
+  it('「新しいタブで開く」: 保存してあるフォルダ（この場所）を渡して本体へ頃む', async () => {
+    const a = places.add('自宅', 'https://nas.example/dav');
+    if (!a.ok) throw new Error('追加できません');
+    await show();
+    document.querySelector<HTMLButtonElement>('.network-open')!.click();
+    expect(onopen).toHaveBeenCalledWith(a.place);
   });
 
   it('並べ替えると、場所の並びが変わって保存される（左の欄もこの順）', async () => {

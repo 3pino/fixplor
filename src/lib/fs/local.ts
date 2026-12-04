@@ -28,6 +28,8 @@ export type LocalOptions = {
   showHidden?: () => boolean;
   /** Android: 置き場所の根（保存領域）。省くと内部ストレージ。SD カードは /storage/<uuid>（ゴミ箱なし・完全に削除だけ） */
   volume?: string;
+  /** Windows: いちばん上（PC）の一覧に、ドライブのほかに出す共有（`\\host\share`。登録した SMB など） */
+  networkRoots?: () => string[];
 };
 
 export type LocalFs = {
@@ -187,7 +189,9 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
       if (internal && path.startsWith(TRASH_DIR + '/')) return trashInside(path);
       const abs = toOsPath(path);
       if (abs === null) {
-        return (await places()).filter((p) => p.kind === 'volume').map((p) => ({ name: p.path, path: p.path, kind: 'dir', size: 0, modified: 0, mime: null }));
+        const drives = (await places()).filter((p) => p.kind === 'volume').map((p) => p.path);
+        const shares = (options.networkRoots?.() ?? []).map(fromOs).filter((s) => !drives.includes(s));
+        return [...drives, ...shares].map((path) => ({ name: path, path, kind: 'dir' as const, size: 0, modified: 0, mime: null }));
       }
       const all = await run<FsEntry[]>('fs_list', { path: abs });
       const shown = (showHidden() ? all : all.filter((e) => !e.hidden)).map(entry);
@@ -210,8 +214,17 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
       await run<void>('fs_remove', { path: os(path) });
     },
     home: () => (android ? '' : fromOs(startOs)),
-    // Windows の WSL の中（\\wsl$\…・\\wsl.localhost\…）は、OS のゴミ箱に入らず、そのまま消えてしまうので、ゴミ箱の対象にしない
-    trashable: (path) => !(windows && /^\\\\wsl(\$|\.localhost)\\/i.test(toOsPath(path) ?? '')),
+    // フォルダへのショートカット（Windows の .lnk）のリンク先。フォルダでない・読めないときは null
+    linkTarget: async (path) => {
+      if (android) return null;
+      const target = await run<string | null>('fs_link_dir', { path: os(path) });
+      return target ? relOf(target) : null;
+    },
+    // Windows のネットワーク共有（\\ホスト\共有。SMB・WSL を含む）と、Linux の GVFS（gio mount した共有）は OS のゴミ箱に入らず、そのまま消える
+    trashable: (path) => {
+      const abs = toOsPath(path) ?? '';
+      return !((windows && abs.startsWith('\\\\')) || (!windows && !android && /^\/run\/user\/\d+\/gvfs\//.test(abs)));
+    },
     // 元の場所へ戻す（同名・親の無さは Rust が断る）。Android のアプリの中のゴミ箱と、デスクトップの OS のゴミ箱（Windows・Linux）で戻せる
     restore: async (id) => {
       if (!internal) {

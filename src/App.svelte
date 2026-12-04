@@ -32,6 +32,7 @@
   import { startUpdateWatch } from './lib/updateWatch';
   import Lightbox from './components/Lightbox.svelte';
   import { createLocalFs, type LocalFs } from './lib/fs/local';
+  import { smbUnc } from './lib/fs/smb';
   import { createDavFs } from './lib/fs/webdav';
   import { createCreds, type CredInfo } from './lib/fs/creds';
   import { createPins } from './lib/fs/pins';
@@ -422,7 +423,7 @@
     const stopWatch = startUpdateWatch({ updater, notify: (text, action) => host.toast(text, 'info', action), openAbout: openSettings });
     void (async () => {
       try {
-        localFs = await createLocalFs({ showHidden: () => settings.showHidden });
+        localFs = await createLocalFs({ showHidden: () => settings.showHidden, networkRoots: () => saved.list.flatMap((p) => (isSmb(p.url) ? (smbUnc(p.url) ?? []) : [])) });
         // ディスク全体のフォルダの索引（デスクトップだけ）。入れないものを変えていれば、起動の少し後の作り直しに使うよう渡す
         if (!isAndroid()) {
           indexFs = localFs;
@@ -1231,7 +1232,7 @@
         <!-- 設定のタブがあるあいだは、他のタブを見ていても作ったままにする（戻ったとき、ホットキーの画面・開いた節・検索の文字が続きから見える） -->
         {#if hasSettingsTab}
           <div class="settings-host" style:display={activeSettings ? 'flex' : 'none'}>
-            <SettingsView {updater} active={activeSettings} addBack={(run) => host.addBack(run)} index={indexFs ? { fs: indexFs } : undefined} network={{ creds, rev: credsRev, onadd: () => void openDialog(), onedit: (p) => void openDialog(p), onremove: (p) => void removePlace(p) }} />
+            <SettingsView {updater} notify={(text) => host.toast(text)} active={activeSettings} addBack={(run) => host.addBack(run)} index={indexFs ? { fs: indexFs } : undefined} network={{ creds, rev: credsRev, onadd: () => void openDialog(), onedit: (p) => void openDialog(p), onremove: (p) => void removePlace(p), onopen: (p) => (isSmb(p.url) ? void openSmb(p, 'tab') : openAt(p.id, '', 'tab')) }} />
           </div>
         {/if}
         {#if !activeSettings}

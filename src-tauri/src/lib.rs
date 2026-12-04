@@ -47,6 +47,12 @@ async fn fs_stat(path: String) -> FsResult<Entry> {
     blocking("fs_stat", move || fs::entry_of(&fs::abs(&path)?)).await
 }
 
+/// フォルダへのショートカット（.lnk）のリンク先（OS のパス）。ショートカットでない・先がフォルダでない・読めないときは null
+#[tauri::command]
+async fn fs_link_dir(path: String) -> FsResult<Option<String>> {
+    blocking("fs_link_dir", move || Ok(fs::link_dir(&fs::abs(&path)?).map(|p| p.to_string_lossy().into_owned()))).await
+}
+
 #[tauri::command]
 async fn fs_mkdir(path: String) -> FsResult<Entry> {
     blocking("fs_mkdir", move || fs::mkdir(&fs::abs(&path)?)).await
@@ -304,6 +310,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             fs_list,
             fs_stat,
+            fs_link_dir,
             fs_mkdir,
             fs_write,
             fs_move,

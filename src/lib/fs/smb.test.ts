@@ -1,6 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import type { Call } from './call';
-import { createSmb } from './smb';
+import { createSmb, smbUnc } from './smb';
+
+describe('共有の Windows 上のパス', () => {
+  it('smb://ホスト/共有/… から \\\\ホスト\\共有 を作る（つながなくても。共有名が無ければ null）', () => {
+    expect(smbUnc('smb://100.1.2.3/share')).toBe('\\\\100.1.2.3\\share');
+    expect(smbUnc('smb://nas/My%20Docs/sub/dir/')).toBe('\\\\nas\\My Docs');
+    expect(smbUnc('smb://nas/')).toBeNull();
+    expect(smbUnc('https://nas/share')).toBeNull();
+    expect(smbUnc('nonsense')).toBeNull();
+  });
+});
 
 describe('SMB（OS がつないだ共有を開く）', () => {
   it('置き場所の id と接続先を Rust へ渡し、この端末のパスを受け取る', async () => {

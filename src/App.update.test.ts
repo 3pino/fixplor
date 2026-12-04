@@ -136,7 +136,7 @@ describe('アプリの更新', () => {
     expect(modalText()).toContain('バージョン');
     expect(modalText()).toContain('v0.1.0');
     expect(modalText()).toContain('新しいバージョンがあります: v0.2.0');
-    expect(modalText()).toContain('あれ');
+    expect(modalText()).not.toContain('あれ'); // リリースノートは出さない
   });
 
   it('「アップデート」: 進みを出し、終わったらアプリを起動し直す', async () => {
@@ -151,7 +151,7 @@ describe('アプリの更新', () => {
     await settle();
     expect(modalText()).toContain('ダウンロード中');
     expect(modalText()).toContain('40%');
-    expect(document.querySelector('.about-progress')).not.toBeNull();
+    expect(document.querySelector('.update-progress')).not.toBeNull();
     expect(h.state.log).not.toContain('relaunch');
     h.state.holdDownload();
     await settle();
@@ -164,10 +164,10 @@ describe('アプリの更新', () => {
     await settle();
     aboutRow().click();
     await settle();
-    expect(document.querySelector('.about-install')).toBeNull();
+    expect(document.querySelector('.update-install')).toBeNull();
     button('アップデートを確認').click();
     await settle();
-    expect(modalText()).toContain('最新です');
+    expect(document.querySelector('.toast')!.textContent).toContain('最新です');
     expect(h.state.log.filter((l) => l === 'check')).toHaveLength(2);
     // 設定のタブは、タブの × で閉じる（ダイアログではない）
     button('「設定」のタブを閉じる').click();

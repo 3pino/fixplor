@@ -2,6 +2,7 @@
   import Pencil from '@lucide/svelte/icons/pencil';
   import Plus from '@lucide/svelte/icons/plus';
   import Trash from '@lucide/svelte/icons/trash-2';
+  import ExternalLink from '@lucide/svelte/icons/external-link';
   import Button from '@3pino/ui-kit-web/Button.svelte';
   import IconButton from '@3pino/ui-kit-web/IconButton.svelte';
   import Section from '@3pino/ui-kit-web/Section.svelte';
@@ -22,6 +23,7 @@
     onadd,
     onedit,
     onremove,
+    onopen,
   }: {
     creds: Pick<Creds, 'all'>;
     /** 認証情報が変わるたびに増える数（ダイアログで保存した・外したあと、読み込み直す） */
@@ -29,6 +31,8 @@
     onadd: () => void;
     onedit: (place: DavPlace) => void;
     onremove: (place: DavPlace) => void;
+    /** 保存してあるフォルダ（この場所の接続先）を、新しいタブで開く */
+    onopen?: (place: DavPlace) => void;
   } = $props();
 
   let secrets = $state.raw<Record<string, CredSecret>>({});
@@ -77,6 +81,7 @@
         <div class="network-item">
           <SettingRow name={p.name} description={p.url} class="network-row">
             {#snippet control()}
+              {#if onopen}<IconButton class="network-open" label={`「${p.name}」を新しいタブで開く`} title="新しいタブで開く" onclick={() => onopen(p)}><ExternalLink size={16} /></IconButton>{/if}
               <IconButton class="network-edit" label={`「${p.name}」を編集`} title="編集" onclick={() => onedit(p)}><Pencil size={16} /></IconButton>
               <IconButton class="network-remove" label={`「${p.name}」を外す`} title="一覧から外す" onclick={() => onremove(p)}><Trash size={16} /></IconButton>
             {/snippet}

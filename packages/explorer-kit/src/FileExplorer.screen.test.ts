@@ -45,6 +45,8 @@ afterEach(async () => {
   // h.list: mockClear ではなく実装ごとリセット（DnD テストで上書きした mockImplementation を消す）
   h.list.mockReset();
   h.list.mockImplementation(async () => h.current ?? listing);
+  h.linkTarget.mockReset();
+  h.linkTarget.mockImplementation(async () => null);
   h.remove.mockClear();
   h.trash.mockClear();
   h.purge.mockClear();
@@ -1469,7 +1471,7 @@ describe('PC の選択（0 件でも続く。ダブルクリック・Enter で�
     expect(count(el)).toBe('1 件選択中');
   });
 
-  it('選んでいるときに別の項目を押すと、それだけを選ぶ。Ctrl・Shift を押しながらなら、足す・外す', async () => {
+  it('選んでいるときに別の項目を押すと、それだけを選ぶ。Ctrl を押しながらなら、足す・外す。Shift は範囲を選ぶ', async () => {
     const el = await render();
     clickRow(el, 'a.txt');
     clickRow(el, 'docs');
@@ -1480,13 +1482,39 @@ describe('PC の選択（0 件でも続く。ダブルクリック・Enter で�
     };
     withKey('a.txt', { ctrlKey: true });
     expect(explorerSelection.paths().sort()).toEqual(['a.txt', 'docs']);
-    withKey('pic.png', { shiftKey: true });
+    withKey('pic.png', { ctrlKey: true });
     expect(explorerSelection.paths().sort()).toEqual(['a.txt', 'docs', 'pic.png']);
     withKey('docs', { ctrlKey: true });
     expect(explorerSelection.paths().sort()).toEqual(['a.txt', 'pic.png']);
     // 複数選んでいるうちの 1 つを（キー無しで）押すと、それだけにする
     clickRow(el, 'a.txt');
     expect(explorerSelection.paths()).toEqual(['a.txt']);
+  });
+
+  it('Shift を押しながら押すと、起点（最後に Shift なしで押した項目）から押した項目までを選ぶ。起点は変えず、Ctrl も押すと選びに足す', async () => {
+    const el = await render();
+    const order = [...el.querySelectorAll('.file-explorer-item')].map((li) => li.getAttribute('data-path') ?? '');
+    const withKey = (name: string, init: MouseEventInit): void => {
+      rowOf(el, name).querySelector<HTMLElement>('.file-explorer-row')!.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1, ...init }));
+      flushSync();
+    };
+    expect(order).toHaveLength(3);
+    clickRow(el, order[0]);
+    withKey(order[2], { shiftKey: true });
+    expect(explorerSelection.paths()).toEqual(order);
+    // 起点は、最初の項目のまま。中の項目を Shift で押すと、範囲が縮む
+    withKey(order[1], { shiftKey: true });
+    expect(explorerSelection.paths()).toEqual([order[0], order[1]]);
+    // Shift なしの押しは、その項目だけを選び、ここが新しい起点
+    clickRow(el, order[2]);
+    expect(explorerSelection.paths()).toEqual([order[2]]);
+    withKey(order[0], { shiftKey: true });
+    expect(explorerSelection.paths().sort()).toEqual([...order].sort());
+    // Ctrl+Shift: いまの選びに範囲を足す
+    clickRow(el, order[0]);
+    withKey(order[2], { ctrlKey: true });
+    withKey(order[1], { ctrlKey: true, shiftKey: true });
+    expect(explorerSelection.paths().sort()).toEqual([...order].sort());
   });
 
   it('Esc で、選びを外す（入力中・ダイアログやメニューが開いているときは、外さない）', async () => {
@@ -1558,6 +1586,26 @@ describe('PC の選択（0 件でも続く。ダブルクリック・Enter で�
     expect(downloadFile).toHaveBeenCalledTimes(1);
     // Enter で開いたときは選びは変わらない（0 件のまま）
     expect(count(el)).toBe('3 件');
+  });
+
+  it('フォルダへのショートカット（iconKind が dir）: Enter でリンク先のフォルダへ入る。解けないときはふつうのファイルとして開く', async () => {
+    h.current = [...listing, { ...entry('proj.lnk'), iconKind: 'dir' }];
+    h.linkTarget.mockImplementation(async () => 'work/proj');
+    const el = await render();
+    await vi.waitFor(() => expect(rowOf(el, 'proj.lnk')).toBeTruthy());
+    keyRow(el, 'proj.lnk', 'Enter');
+    await vi.waitFor(() => expect(fileExplorer.dir).toBe('work/proj'));
+    expect(h.linkTarget).toHaveBeenCalledWith('proj.lnk');
+    expect(downloadFile).not.toHaveBeenCalled();
+    // 解けない（フォルダでない・先が無い）ときは、ふつうのファイル（OS に開かせる）
+    fileExplorer.open('');
+    flushSync();
+    await vi.waitFor(() => expect(rowOf(el, 'proj.lnk')).toBeTruthy());
+    h.linkTarget.mockImplementation(async () => null);
+    keyRow(el, 'proj.lnk', 'Enter');
+    await vi.waitFor(() => expect(downloadFile).toHaveBeenCalledTimes(1));
+    expect(fileExplorer.dir).toBe('');
+    h.current = null;
   });
 
   it('ダブルクリックで画像を開く（拡大表示）', async () => {

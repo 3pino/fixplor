@@ -177,6 +177,23 @@ describe('この端末の置き場所（Windows）', () => {
     expect(fs.osPath('C:/Users/me')).toBe('C:\\Users\\me');
     expect(fs.rules.nameError('C:', 'a:b')).not.toBeNull();
   });
+
+  it('フォルダへのショートカット: Rust が答えたリンク先を画面のパスにする。無ければ null', async () => {
+    const a = fake({ fs_link_dir: 'D:\\data\\proj' }, 'C:\\Users\\me');
+    const fs = await createLocalFs({ call: a.call });
+    expect(await fs.api.linkTarget?.('C:/Users/me/proj.lnk')).toBe('D:/data/proj');
+    expect(a.calls.at(-1)).toEqual(['fs_link_dir', { path: 'C:\\Users\\me\\proj.lnk' }]);
+    const none = await createLocalFs({ call: fake({ fs_link_dir: null }, 'C:\\Users\\me').call });
+    expect(await none.api.linkTarget?.('C:/Users/me/x.lnk')).toBeNull();
+  });
+
+  it('いちばん上には、ドライブのあとに、登録した共有（\\\\ホスト\\共有）も並ぶ。共有の中も開ける', async () => {
+    const { call, calls } = fake({ fs_places: [{ kind: 'volume', path: 'C:\\', name: 'C:' }], fs_list: [raw('\\\\nas\\pub\\docs', { kind: 'dir', size: null, modified: null })] }, 'C:\\Users\\me');
+    const fs = await createLocalFs({ call, networkRoots: () => ['\\\\nas\\pub', '\\\\10.0.0.2\\share'] });
+    expect((await fs.api.list('')).map((e) => [e.name, e.path])).toEqual([['C:', 'C:'], ['\\\\nas\\pub', '\\\\nas\\pub'], ['\\\\10.0.0.2\\share', '\\\\10.0.0.2\\share']]);
+    expect((await fs.api.list('\\\\nas\\pub')).map((e) => e.path)).toEqual(['\\\\nas\\pub/docs']);
+    expect(calls.at(-1)).toEqual(['fs_list', { path: '\\\\nas\\pub\\' }]);
+  });
 });
 
 describe('WSL の中は、ゴミ箱へ移せない（確認のうえ完全に削除する）', () => {
@@ -187,8 +204,13 @@ describe('WSL の中は、ゴミ箱へ移せない（確認のうえ完全に削
     expect(win.api.trashable?.(wsl)).toBe(false);
     expect(win.api.trashable?.(win.fromOsPath('\\\\wsl.localhost\\Ubuntu\\x'))).toBe(false);
     expect(win.api.trashable?.('C:/Users/me/a.txt')).toBe(true);
+    // SMB の共有（\\ホスト\共有）も、ゴミ箱に入らない
+    expect(win.api.trashable?.(win.fromOsPath('\\\\100.1.2.3\\share\\a.txt'))).toBe(false);
     const lin = await createLocalFs({ call: fake({}).call });
     expect(lin.api.trashable?.('home/me/a.txt')).toBe(true);
+    // Linux: gio mount した共有（GVFS）は移せない
+    expect(lin.api.trashable?.('run/user/1000/gvfs/smb-share:server=nas,share=pub/a.txt')).toBe(false);
+    expect(lin.api.trashable?.('run/user/abc/gvfs/x')).toBe(true);
   });
 });
 

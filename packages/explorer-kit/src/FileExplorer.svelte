@@ -1392,6 +1392,8 @@
   });
   let pressFrom: { x: number; y: number } | null = null;
   let longPressed = false;
+  /** PC: Shift を押しながらの範囲選択の起点（最後に Shift なしで押した項目） */
+  let rangeAnchor: string | null = null;
   let pressLog: { t: number; type: string } | null = null;
 
   // Android で「長押しで振動する（WebView の長押しの合図）のに選択モードにならない」ことがあり、手元で再現しないため、
@@ -1661,7 +1663,20 @@
         renameTimer = setTimeout(() => startRename(e), DOUBLE_CLICK_MS);
         return;
       }
-      // PC: Ctrl・Shift を押しながらなら、選びに足す・外す。押さないなら、その項目だけを選ぶ（選んでいる唯一の項目を押したときは、外す）
+      // PC: Shift を押しながらなら、起点から押した項目までの範囲を選ぶ（Ctrl も押していれば、いまの選びに足す。起点は変えない）。起点がこの一覧に無いときは、下のふつうの選び
+      if (explorerSelection.desktop && ev.shiftKey) {
+        const paths = shownEntries.map((x) => x.path);
+        const from = paths.indexOf(rangeAnchor ?? explorerSelection.paths().at(-1) ?? '');
+        const to = paths.indexOf(e.path);
+        if (from >= 0 && to >= 0) {
+          const range = paths.slice(Math.min(from, to), Math.max(from, to) + 1);
+          explorerSelection.replace(ev.ctrlKey ? [...explorerSelection.paths(), ...range] : range);
+          rangeAnchor ??= paths[from];
+          return;
+        }
+      }
+      // PC: Ctrl を押しながらなら、選びに足す・外す。押さないなら、その項目だけを選ぶ（選んでいる唯一の項目を押したときは、外す）
+      rangeAnchor = e.path;
       const only = explorerSelection.count === 1 && explorerSelection.has(e.path);
       if (explorerSelection.desktop && !(ev.ctrlKey || ev.shiftKey) && !only) explorerSelection.replace([e.path]);
       else explorerSelection.toggle(e.path);
@@ -1680,6 +1695,15 @@
    */
   function activateEntry(e: Entry): void {
     const action = entryAction(e, host.viewerKind);
+    // フォルダへのショートカット（.lnk）: リンク先のフォルダへ入る。解けないときは、ふつうのファイルとして開く
+    if (action !== 'enter' && e.iconKind === 'dir' && api.linkTarget) {
+      const fallback = (): void => (action === 'file' ? downloadEntry(e) : openViewer(e));
+      void api.linkTarget(e.path).then(
+        (dir) => (dir === null ? fallback() : fileExplorer.open(dir)),
+        fallback,
+      );
+      return;
+    }
     if (action === 'enter') fileExplorer.open(e.path);
     else if (action === 'file') downloadEntry(e);
     else openViewer(e);

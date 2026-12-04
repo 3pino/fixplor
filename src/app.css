@@ -35,3 +35,26 @@ textarea,
   user-select: text;
   -webkit-user-select: text;
 }
+
+/* スクロールバー: どこでも、デザインシステムの .scroll と同じ細い見た目（OS 既定の太いバーを出さない）。
+   scrollbar-width・scrollbar-color に対応した WebView（WebView2・新しい WebKitGTK）はこちら、古い WebKit は ::-webkit-scrollbar */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}
+@supports not (scrollbar-width: thin) {
+  *::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  *::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  *::-webkit-scrollbar-thumb {
+    background: var(--border);
+    border-radius: 4px;
+  }
+  *::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+}

@@ -299,7 +299,7 @@
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <div class="places-add-slot" class:places-add-slot-drop={addDropping} ondragover={addOver} ondragleave={addLeave} ondrop={addDrop}>
       <Plus size={14} />
-      <span class="muted">フォルダをここへドロップして追加</span>
+      <span class="muted">追加</span>
     </div>
   {/if}
 </section>
