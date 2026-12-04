@@ -22,7 +22,7 @@
   },
   "dependencies": {
     "@3pino/app-kit-web": "git+https://github.com/3pino/app-kit-web.git#v0.6.2",
-    "@3pino/design-system": "git+https://github.com/3pino/design-system.git#v0.4.1",
+    "@3pino/design-system": "github:3pino/design-system#v0.4.2",
     "@3pino/explorer-kit": "*",
     "@3pino/ui-kit-web": "git+https://github.com/3pino/ui-kit-web.git#v0.3.6",
     "@3pino/viewer-kit-web": "git+https://github.com/3pino/viewer-kit-web.git#v0.1.0",
