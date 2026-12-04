@@ -12,18 +12,18 @@ export const LOCAL_KEYS: readonly LocalKey[] = [
   { key: 'fixplor.columns', owner: 'lib/settings.svelte.ts', purpose: '詳細の列の幅（見出しの境目をつまんで変えた分）', kind: 'state' },
   { key: 'fixplor.menus', owner: 'lib/settings.svelte.ts', purpose: '上端の行の部品・右クリックのメニューの並びと、出さない項目（上端の行・項目の右クリック・空きの右クリック）', kind: 'state' },
   { key: 'fixplor.rules', owner: 'lib/settings.svelte.ts', purpose: '見た目のルール（条件に合うファイル・フォルダのアイコン・色）', kind: 'state' },
-  { key: 'fixplor.views', owner: 'lib/settings.svelte.ts', purpose: 'ビュー（場所の欄など）の出す・出さない（デスクトップ）と、右スワイプで引き出す画面（Android）', kind: 'state' },
+  { key: 'fixplor.views', owner: 'lib/settings.svelte.ts', purpose: 'ビュー（ブックマークビューなど）の出す・出さない（デスクトップ）と、右スワイプで引き出す画面（Android）', kind: 'state' },
   { key: 'fixplor.hotkeys', owner: 'lib/hotkeys.svelte.ts', purpose: '利用者が変えたホットキー（既定と違う操作だけ）', kind: 'state' },
   { key: 'fixplor.tabs', owner: 'App.svelte', purpose: '開いているタブ（置き場所と開いているフォルダ）と、見ているタブ。起動で戻す', kind: 'state' },
-  { key: 'fixplor.placesWidth', owner: 'App.svelte', purpose: '左の場所の欄の幅（px）', kind: 'state' },
+  { key: 'fixplor.placesWidth', owner: 'App.svelte', purpose: 'ブックマークビューの幅（px）', kind: 'state' },
   { key: 'fixplor.parentsWidth', owner: 'App.svelte', purpose: '親フォルダのビューの幅（px）', kind: 'state' },
   { key: 'fixplor.previewWidth', owner: 'App.svelte', purpose: 'プレビューのビューの幅（px）', kind: 'state' },
   { key: 'fixplor.places', owner: 'lib/places.svelte.ts', purpose: '追加したネットワークの場所（名前と URL）', kind: 'state' },
   { key: 'fixplor.bookmarks', owner: 'lib/bookmarks.svelte.ts', purpose: 'ブックマーク（置き場所とフォルダ）。左の欄の上の節', kind: 'state' },
   { key: 'fixplor.visits', owner: 'lib/visits.svelte.ts', purpose: '訪れたフォルダの履歴（回数と最後の時刻。「フォルダへジャンプ」の候補）', kind: 'state' },
-  { key: 'fixplor.indexIgnore', owner: 'lib/indexIgnore.svelte.ts', purpose: 'ディスク全体のフォルダ索引に入れないもの（利用者が編集した一覧。無ければ既定）', kind: 'state' },
-  { key: 'fixplor.updateCheckedAt', owner: 'lib/updateWatch.ts', purpose: 'アプリの更新を最後に確認した時刻', kind: 'cache' },
-  { key: 'fixplor.updateNotifiedVersion', owner: 'lib/updateWatch.ts', purpose: '新しい版を知らせた版（同じ版は 1 回だけ知らせる）', kind: 'cache' },
+  { key: 'fixplor.indexIgnore', owner: 'lib/indexIgnore.svelte.ts', purpose: 'ディスク全体のフォルダのインデックスに入れないもの（利用者が編集した一覧。無ければ既定）', kind: 'state' },
+  { key: 'fixplor.updateCheckedAt', owner: 'App.svelte（土台の startUpdateWatch）', purpose: 'アプリの更新を最後に確認した時刻', kind: 'cache' },
+  { key: 'fixplor.updateNotifiedVersion', owner: 'App.svelte（土台の startUpdateWatch）', purpose: '新しい版を知らせた版（同じ版は 1 回だけ知らせる）', kind: 'cache' },
 ];
 
 export const registeredKey = (key: string): LocalKey | undefined => findRegisteredKey(LOCAL_KEYS, key);

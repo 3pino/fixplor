@@ -1,6 +1,6 @@
 //! OS のクリップボードに、コピー・切り取りしたファイルを書く（エクスプローラー・ファイルマネージャーに貼り付けられるように）。
 //!
-//! 書くのはファイルの一覧（と、コピーか移動か）だけで、文字（パスの並び）は書かない。
+//! 書くのはファイルの一覧（と、コピーか移動か）。
 //!  - Windows: `CF_HDROP`（ファイルの一覧）と `Preferred DropEffect`（コピー = 1・移動 = 2）。
 //!  - Linux: `text/uri-list`・`x-special/gnome-copied-files`（GNOME・Thunar など。先頭の行が copy / cut）・`application/x-kde-cutselection`（KDE）。
 //!    GTK のクリップボードを使う（X11 でも Wayland でも同じ。GTK の操作はメインのスレッドで行う）。
@@ -14,15 +14,27 @@ use crate::fs::{FsError, FsResult};
 /// 印を入れる形式の名前（Windows: 登録する形式の名前、Linux: 形式の名前（ターゲット））
 pub const TOKEN_FORMAT: &str = "application/x-fixplor-buffer";
 
+/// クリップボードに、貼り付けられる文字・画像があるか
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+pub struct Peek {
+    pub text: bool,
+    pub image: bool,
+}
+
 #[cfg(windows)]
 mod win;
 #[cfg(windows)]
-pub use win::{set_files, token};
+pub use win::{peek, set_files, token};
 
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "linux")]
-pub use linux::{set_files, token};
+pub use linux::{peek, set_files, token};
+
+#[cfg(not(any(windows, target_os = "linux")))]
+pub async fn peek(_app: &tauri::AppHandle) -> FsResult<Peek> {
+    Err(unsupported())
+}
 
 #[cfg(not(any(windows, target_os = "linux")))]
 pub async fn set_files(_app: &tauri::AppHandle, _paths: Vec<String>, _mv: bool, _token: String) -> FsResult<()> {

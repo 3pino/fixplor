@@ -57,10 +57,14 @@ export function cycleIndex(index: number, length: number, step: 1 | -1): number 
   return (index + step + length) % length;
 }
 
+/** フォルダの名前（パスの最後の段）。ネットワーク共有の根（\\ホスト\共有名）は、共有名だけ。無ければ空 */
+export function leafName(dir: string): string {
+  return dir.slice(Math.max(dir.lastIndexOf('/'), dir.lastIndexOf('\\')) + 1);
+}
+
 export function tabLabel(placeName: string, dir: string): string {
   if (dir === '') return placeName;
-  const base = dir.slice(dir.lastIndexOf('/') + 1);
-  return base === '' ? placeName : base;
+  return leafName(dir) || placeName;
 }
 
 export const SETTINGS_PLACE = 'fixplor:settings';

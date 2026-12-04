@@ -9,6 +9,7 @@ mod lnk;
 mod ops;
 mod places;
 mod search;
+mod shortcut;
 pub mod trash;
 
 pub use deps::{which, Found};
@@ -18,6 +19,7 @@ pub use lnk::link_dir;
 pub use ops::{copy, mkdir, os_trash_restore, remove, rename, size, size_within, trash, write_file, Size};
 pub use places::{places, start_dir, Place};
 pub use search::{search, Limits, Outcome, Partial};
+pub use shortcut::create_shortcut;
 
 #[cfg(test)]
 mod tests;

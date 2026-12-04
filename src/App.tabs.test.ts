@@ -13,7 +13,7 @@ const fake = vi.hoisted(() => {
   const tree = new Map<string, 'file' | 'dir'>();
   const dav = new Map<string, 'file' | 'dir'>();
   const calls: [string, unknown][] = [];
-  /** フォルダの索引（Rust）の中身と様子 */
+  /** フォルダのインデックス（Rust）の中身と様子 */
   const index = { dirs: [] as string[], building: false };
   const parent = (p: string): string => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) || '/' : '');
   const entry = (path: string): FsEntry => ({
@@ -449,7 +449,7 @@ describe('タブ', () => {
     await click(button('自宅'));
     await key('t');
     expect(tabLabels()).toEqual(['自宅', '自宅']);
-    await click(button('「自宅」を直す'));
+    await click(button('「自宅」を編集'));
     await click(button('一覧から外す'));
     await click(button('外す'));
     expect(places.list).toEqual([]);
@@ -929,7 +929,7 @@ describe('左の欄: ブックマークとドライブ・戻る／進む', () =>
     await key('Escape', {});
   });
 
-  it('フォルダへジャンプ: ディスク全体の索引の候補は、語を打ったときだけ、いちばん最後に足す。履歴・ブックマークと重ならない。作成中は、その案内を出す', async () => {
+  it('フォルダへジャンプ: ディスク全体のインデックスの候補は、語を打ったときだけ、いちばん最後に足す。履歴・ブックマークと重ならない。作成中は、その案内を出す', async () => {
     fake.index.dirs = ['/srv/data/projects', '/srv/data/projects2', '/home/me/docs'];
     fake.index.building = true;
     visits.record('local', 'srv/data/projects', Date.now() - 1000);
@@ -938,7 +938,7 @@ describe('左の欄: ブックマークとドライブ・戻る／進む', () =>
     const options = (): string[] => [...document.querySelectorAll('[role="dialog"] [role="option"] .bookmark-search-name')].map((o) => o.textContent ?? '');
     const paths = (): string[] => [...document.querySelectorAll('[role="dialog"] [role="option"] .bookmark-search-path')].map((o) => o.textContent ?? '');
     expect(document.querySelector('.bookmark-search-note')!.textContent).toContain('作成中');
-    // 語が空のときは、索引を探さない
+    // 語が空のときは、インデックスを探さない
     expect(fake.calls.some(([c]) => c === 'fs_dir_index_search')).toBe(false);
     // いま見ている me（ブックマーク）は出さない
     expect(options()).toEqual(['projects']);
@@ -947,7 +947,7 @@ describe('左の欄: ブックマークとドライブ・戻る／進む', () =>
     input.dispatchEvent(new Event('input', { bubbles: true }));
     await new Promise((r) => setTimeout(r, 400));
     await settle();
-    // 履歴の projects が先。索引の projects は重ならず、projects2 だけが最後に足される
+    // 履歴の projects が先。インデックスの projects は重ならず、projects2 だけが最後に足される
     expect(options()).toEqual(['projects', 'projects2']);
     expect(paths()[1]).toBe('/srv/data/projects2');
     expect(fake.calls.filter(([c]) => c === 'fs_dir_index_search').at(-1)).toEqual(['fs_dir_index_search', { words: ['projects'], limit: 500 }]);
@@ -1003,8 +1003,8 @@ describe('左の欄: ブックマークとドライブ・戻る／進む', () =>
     await key('Escape', {});
   });
 
-  it('フォルダへジャンプ: ディスク全体の索引の候補は、開いたことが無いもの同士として、いま見ているフォルダに近い順に並ぶ', async () => {
-    // 索引の順（浅いものが先）は、/x/app・/opt/app・/srv/work/app。いま見ている /home/me/docs の下の app が、距離 1 でいちばん先
+  it('フォルダへジャンプ: ディスク全体のインデックスの候補は、開いたことが無いもの同士として、いま見ているフォルダに近い順に並ぶ', async () => {
+    // インデックスの順（浅いものが先）は、/x/app・/opt/app・/srv/work/app。いま見ている /home/me/docs の下の app が、距離 1 でいちばん先
     fake.index.dirs = ['/x/app', '/opt/app', '/srv/work/app', '/home/me/docs/app'];
     await start();
     await goTo('/home/me/docs');
@@ -1122,7 +1122,7 @@ describe('左の欄: ブックマークとドライブ・戻る／進む', () =>
       expect(row.style.opacity).toBe('0.5');
       expect(target.querySelector<HTMLElement>('.file-explorer-item[data-path="home/me/docs"]')!.style.getPropertyValue('--entry-color')).toBe('');
       await rightClick(row.querySelector('.file-explorer-row')!);
-      expect(menuItems('.file-explorer-context')).toEqual(['プロパティ', 'コピー', '名前の変更', '削除']); // 切り取りは出さない。ブックマークはフォルダだけ
+      expect(menuItems('.file-explorer-context')).toEqual(['プロパティ', 'コピー', '名前の変更', '削除', 'ショートカットを作成']); // 切り取りは出さない。ブックマークはフォルダだけ
       // 設定の画面に、入口がある
       await click(target.querySelector('.about-row')!);
       expect(target.querySelector('.settings-link-menus')).not.toBeNull();
@@ -1178,9 +1178,9 @@ describe('左の欄: ブックマークとドライブ・戻る／進む', () =>
     expect(activeLabel()).toBe('me');
     await click([...target.querySelectorAll('section[aria-label="ブックマーク"] .place-open')][1]);
     expect(activeLabel()).toBe('movies');
-    // 右クリックには、「直す・外す」がある（ネットワークの場所）
+    // 右クリックには、「編集」がある（ネットワークの場所）
     await rightClick([...target.querySelectorAll('section[aria-label="ドライブ"] .place-open')][0]);
-    expect(menuItems('.places-menu-anchor')).toEqual(['新しいタブで開く', '直す・外す']);
+    expect(menuItems('.places-menu-anchor')).toEqual(['新しいタブで開く', '編集']);
     bookmarks.removePlace(p.place.id);
     await settle();
     expect(marks()).toEqual(['me']);

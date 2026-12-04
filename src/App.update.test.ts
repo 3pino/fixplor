@@ -63,7 +63,9 @@ vi.mock('@tauri-apps/api/core', () => ({
 import App from './App.svelte';
 import { updater } from './lib/stores/updater.svelte';
 import { bookmarks } from './lib/bookmarks.svelte';
-import { CHECKED_AT_KEY, NOTIFIED_KEY } from './lib/updateWatch';
+import { updateWatchKeys } from '@3pino/app-kit-web/updater';
+
+const { checkedAt: CHECKED_AT_KEY, notified: NOTIFIED_KEY } = updateWatchKeys('fixplor');
 
 const settle = async (): Promise<void> => {
   for (let i = 0; i < 10; i++) {
@@ -124,14 +126,14 @@ describe('アプリの更新', () => {
     expect(h.state.log).toEqual([]);
   });
 
-  it('新しい版があると、トースト（1 回だけ）と行の点。「更新」で、設定のタブが開く', async () => {
+  it('新しい版があると、トースト（1 回だけ）と行の点。「設定を開く」で、設定のタブが開く', async () => {
     h.state.update = { version: '0.2.0', body: '直したこと\n- あれ' };
     app = mount(App, { target });
     await settle();
     expect(document.querySelector('.toast')!.textContent).toContain('新しいバージョン v0.2.0 があります');
     expect(localStorage.getItem(NOTIFIED_KEY)).toBe('0.2.0');
     expect(dot()!.getAttribute('aria-label')).toBe('新しいバージョンがあります');
-    button('更新').click();
+    button('設定を開く').click();
     await settle();
     expect(modalText()).toContain('バージョン');
     expect(modalText()).toContain('v0.1.0');

@@ -64,7 +64,7 @@ fn put(format: u32, bytes: &[u8]) -> FsResult<()> {
     }
 }
 
-/// ファイルの一覧・コピーか移動か・印を書く（前の中身は消える。文字は書かない）
+/// ファイルの一覧・コピーか移動か・印を書く（前の中身は消える）
 fn write(paths: &[String], mv: bool, token: &str) -> FsResult<()> {
     check(paths)?;
     let _open = Open::new()?;
@@ -102,6 +102,19 @@ pub async fn set_files(_app: &tauri::AppHandle, paths: Vec<String>, mv: bool, to
     tauri::async_runtime::spawn_blocking(move || write(&paths, mv, &token))
         .await
         .map_err(|e| io(&format!("処理を終えられませんでした: {e}")))?
+}
+
+/// 文字・画像の形式があるか（形式の有無だけ。クリップボードは開かない）
+fn available() -> super::Peek {
+    const CF_DIB: u32 = 8;
+    const CF_UNICODETEXT: u32 = 13;
+    const CF_DIBV5: u32 = 17;
+    let has = |format: u32| format != 0 && unsafe { IsClipboardFormatAvailable(format) }.is_ok();
+    super::Peek { text: has(CF_UNICODETEXT), image: has(CF_DIB) || has(CF_DIBV5) || has(format_of(w!("PNG"))) }
+}
+
+pub async fn peek(_app: &tauri::AppHandle) -> FsResult<super::Peek> {
+    Ok(available())
 }
 
 pub async fn token(_app: &tauri::AppHandle) -> FsResult<Option<String>> {

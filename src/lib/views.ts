@@ -5,9 +5,9 @@
 export type ViewDef = { id: string; label: string; /** Android で、右スワイプで引き出せるか */ drawer?: boolean };
 
 export const VIEWS: readonly ViewDef[] = [
-  { id: 'places', label: '場所の欄（ブックマーク・ドライブ）', drawer: true },
+  { id: 'places', label: 'ブックマーク', drawer: true },
   { id: 'parents', label: '親フォルダ' },
-  { id: 'preview', label: 'プレビュー（カーソルの項目の中身）' },
+  { id: 'preview', label: 'プレビュー' },
 ];
 
 /** ビューの設定（hidden: デスクトップで出さないビュー。swipe: Android で右スワイプで引き出すビュー） */

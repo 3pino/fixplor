@@ -43,8 +43,8 @@ const type = async (text: string): Promise<void> => {
   await settle();
 };
 
-describe('設定: フォルダの索引', () => {
-  it('保存が無ければ既定の一覧を出し、索引の件数を案内する。何も変えていないので、保存は押せない', async () => {
+describe('設定: フォルダのインデックス', () => {
+  it('保存が無ければ既定の一覧を出し、インデックスの件数を案内する。何も変えていないので、保存は押せない', async () => {
     app = mount(IndexSettings, { target, props: { fs: fakeFs() } });
     await settle();
     expect(area().value).toBe(DEFAULTS.join('\n'));

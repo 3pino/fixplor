@@ -1,4 +1,4 @@
-import type { ExplorerHost } from '@3pino/explorer-kit';
+import type { ClipboardPeek, ExplorerHost } from '@3pino/explorer-kit';
 import { tauriCall, type Call } from './fs/call';
 
 export type FileClipboard = NonNullable<ExplorerHost['clipboard']['files']>;
@@ -6,6 +6,17 @@ export type FileClipboard = NonNullable<ExplorerHost['clipboard']['files']>;
 /** この端末のファイルを、OS のクリップボードへ書ける OS（Rust の clipboard/ がある）。Android は、アプリの中のバッファだけ */
 export function canWriteFiles(os: string): boolean {
   return os === 'windows' || os === 'linux';
+}
+
+/** クリップボードに、貼り付けられる文字・画像があるか（Rust の `clipboard_peek`。中身は読まない）。Windows・Linux 以外と失敗は「不明」 */
+export async function peekClipboard(os: string, call: Call = tauriCall): Promise<ClipboardPeek> {
+  if (!canWriteFiles(os)) return 'unknown';
+  try {
+    const p = await call<{ text: boolean; image: boolean }>('clipboard_peek');
+    return { text: p.text, image: p.image };
+  } catch {
+    return 'unknown';
+  }
 }
 
 /**

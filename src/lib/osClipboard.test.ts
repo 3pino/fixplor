@@ -1,5 +1,19 @@
 import { describe, expect, it, vi } from 'vitest';
-import { canWriteFiles, fileClipboard } from './osClipboard';
+import { canWriteFiles, fileClipboard, peekClipboard } from './osClipboard';
+
+describe('貼り付けられるものがあるか', () => {
+  it('Windows・Linux は Rust に尋ねる。それ以外と、尋ねられないときは不明（押せるまま）', async () => {
+    const call = vi.fn(async () => ({ text: false, image: true }));
+    expect(await peekClipboard('linux', call as never)).toEqual({ text: false, image: true });
+    expect(call).toHaveBeenCalledWith('clipboard_peek');
+    expect(await peekClipboard('android', call as never)).toBe('unknown');
+    expect(call).toHaveBeenCalledTimes(1);
+    const failing = vi.fn(async () => {
+      throw new Error('x');
+    });
+    expect(await peekClipboard('windows', failing as never)).toBe('unknown');
+  });
+});
 
 describe('OS のクリップボードへファイルとして書く口', () => {
   it('書ける OS は Windows と Linux だけ（Android は、アプリの中のバッファだけ）', () => {

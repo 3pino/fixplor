@@ -58,6 +58,18 @@ describe('設定の「右クリックのメニュー」', () => {
     expect(toggle('header', '新しいフォルダ').getAttribute('aria-checked')).toBe('false');
   });
 
+  it('≡ メニュー: 初めは全部出す。出さないものを選ぶと保存され、全部出さなくても警告は出さない', async () => {
+    expect(toggle('popup', '隠しファイルの表示').getAttribute('aria-checked')).toBe('true');
+    expect(toggle('popup', '並び替え').getAttribute('aria-checked')).toBe('true');
+    toggle('popup', '並び替え').click();
+    await settle();
+    expect(settings.menus.popup?.hidden).toEqual(['sort']);
+    expect(JSON.parse(localStorage.getItem('fixplor.menus')!).popup.hidden).toEqual(['sort']);
+    for (const item of ['隠しファイルの表示', '新しいファイル', '新しいフォルダ', '表示']) toggle('popup', item).click();
+    await settle();
+    expect(document.querySelector('.menu-settings-popup')!.textContent).not.toContain('メニューは出ません');
+  });
+
   it('出す・出さないを切り替えると、保存される（もう一方のメニューは変えない）。既定に戻せる', async () => {
     toggle('entry', '切り取り').click();
     await settle();

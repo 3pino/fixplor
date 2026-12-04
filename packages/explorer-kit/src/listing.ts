@@ -16,7 +16,10 @@ const byName = (a: Entry, b: Entry) => a.name.localeCompare(b.name, 'ja', { nume
 export function sortEntries(entries: Iterable<Entry>, key: SortKey = 'name', order: SortOrder = 'asc', kindOf?: (e: Entry) => string): Entry[] {
   const dir = order === 'asc' ? 1 : -1;
   return [...entries].sort((a, b) => {
-    if (a.kind !== b.kind) return a.kind === 'dir' ? -1 : 1;
+    // フォルダへのショートカットも、フォルダの位置（ファイルより前）
+    const aDir = a.kind === 'dir' || a.iconKind === 'dir';
+    const bDir = b.kind === 'dir' || b.iconKind === 'dir';
+    if (aDir !== bDir) return aDir ? -1 : 1;
     if (key === 'name') return byName(a, b) * dir;
     const c =
       key === 'kind'
@@ -34,6 +37,7 @@ export function sortEntries(entries: Iterable<Entry>, key: SortKey = 'name', ord
 
 export function kindLabel(e: Entry, isImage: (name: string, mime?: string | null) => boolean): string {
   if (e.kind === 'dir') return 'フォルダ';
+  if (e.shortcut) return 'ショートカット';
   if (isImage(e.name, e.mime)) return '画像';
   const dot = e.name.lastIndexOf('.');
   return dot > 0 && dot < e.name.length - 1 ? e.name.slice(dot + 1).toUpperCase() : 'ファイル';
@@ -78,7 +82,7 @@ export function textToPath(text: string): string {
  * パス欄に打った文字を、移る先の画面のパスにする。`textToPath` に加えて、次を解く。
  * - `~`・`~/docs`（`~\docs`）: ホーム（`home`。無い置き場所では、そのまま `textToPath` に渡す）から
  * - `.`・`..`・`./a`・`../a`: 今いるフォルダ（`cwd`）から
- * 先頭が `/`・`\`・ドライブ・`\\`・ほかの名前なら、これまでどおり、いちばん上からのパス
+ * 先頭が `/`・`\`・ドライブ・`\\`・ほかの名前なら、いちばん上からのパス
  */
 export function resolveTypedPath(text: string, cwd: string, home?: string): string {
   const t = text.trim();

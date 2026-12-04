@@ -29,12 +29,12 @@
   import { detachedStart, exitApp, hasWindowControls, openTabInNewWindow, quitWindow } from './lib/windowControls';
   import { showUpdateBadge, UPDATE_BADGE_LABEL } from '@3pino/app-kit-web/updater';
   import { updater } from './lib/stores/updater.svelte';
-  import { startUpdateWatch } from './lib/updateWatch';
+  import { startUpdateWatch } from '@3pino/app-kit-web/updater';
   import Lightbox from './components/Lightbox.svelte';
   import { createLocalFs, type LocalFs } from './lib/fs/local';
   import { smbUnc } from './lib/fs/smb';
   import { createDavFs } from './lib/fs/webdav';
-  import { createCreds, type CredInfo } from './lib/fs/creds';
+  import { createCreds, type CredSecret } from './lib/fs/creds';
   import { createPins } from './lib/fs/pins';
   import { createSmb } from './lib/fs/smb';
   import { fromOs } from './lib/fs/mapping';
@@ -53,7 +53,7 @@
   import { places as saved, isSmb, type DavPlace } from './lib/places.svelte';
   import { read, settings, write } from './lib/settings.svelte';
   import { APP_COMMANDS, type CommandId } from './lib/hotkeys';
-  import { MAX_TABS, SETTINGS_PLACE, cycleIndex, indexAfterClose, moveItem, parseSavedTabs, serializeTabs, tabLabel } from './lib/tabs';
+  import { MAX_TABS, SETTINGS_PLACE, cycleIndex, indexAfterClose, moveItem, parseSavedTabs, serializeTabs, tabLabel, leafName } from './lib/tabs';
 
   // 外枠（上のバー・左の場所の一覧）と、エクスプローラーの本体。
   // 本体は共有の部品（@3pino/explorer-kit）に、置き場所（この端末、または追加したネットワークの場所）を渡したもの。
@@ -81,7 +81,7 @@
   let current = $state.raw<Bundle | null>(null);
   /** この端末の置き場所（タブで共有）。ネットワークの置き場所は置き場所ごとに 1 つ（読んだ ETag を、タブのあいだで共有する） */
   let localFs: LocalFs | null = null;
-  /** フォルダの索引を持つこの端末の置き場所（デスクトップ。設定に「フォルダの索引」を出す） */
+  /** フォルダのインデックスを持つこの端末の置き場所（デスクトップ。設定に「フォルダのインデックス」を出す） */
   let indexFs = $state.raw<LocalFs | null>(null);
   const davFsOf = new Map<string, ReturnType<typeof createDavFs>>();
   /** 切り取り・コピーのバッファは、同じ置き場所のタブで共有する（別の置き場所とは共有しない。パスが別のものになる） */
@@ -92,7 +92,7 @@
   let known = $state.raw<Record<string, Bundle>>({});
   let places = $state.raw<FsPlace[]>([]);
   let failed = $state('');
-  let dialog = $state.raw<{ place?: DavPlace; cred?: CredInfo | null; credError?: string; focusPassword?: boolean; pin?: string | null } | null>(null);
+  let dialog = $state.raw<{ place?: DavPlace; cred?: CredSecret | null; credError?: string; focusPassword?: boolean; pin?: string | null } | null>(null);
   /** 証明書を確認できない・変わった置き場所。利用者に確かめてもらうまで、案内を出す */
   let certIssue = $state.raw<Record<string, 'tls' | 'cert_changed'>>({});
   /** 狭い画面（Android）の、左から出す場所の欄。開いているあいだは、「戻る」でも閉じる（ダイアログも同じく host.addBack で層を登録する） */
@@ -103,6 +103,10 @@
     if (activeSettings) navOpen = false;
   });
   $effect(() => (dialog ? untrack(() => host.addBack(() => (dialog = null))) : undefined));
+  // 確認が「完全に削除」など危険な操作のときは、実行ボタンにフォーカスを置く
+  $effect(() => {
+    if (host.shell.confirmReq?.danger) void tick().then(() => document.querySelector<HTMLElement>('.confirm-dialog-ok')?.focus());
+  });
   $effect(() => (certDialog ? untrack(() => host.addBack(() => (certDialog = null))) : undefined));
   let certDialog = $state.raw<{ place: DavPlace; previous: string | null } | null>(null);
   /** 認証が通らなかった置き場所（401）。入れ直してもらうまで、案内を出す */
@@ -148,8 +152,6 @@
   }
 
   const creds = createCreds();
-  /** 認証情報を変えた回数（設定の「ネットワークの場所」が、読み直す合図） */
-  let credsRev = $state(0);
   const pins = createPins();
   const smb = createSmb();
   /** SMB の置き場所を開いて分かった、この端末の中のパス（左の欄で、いま見ている場所を示すため。一時記憶するだけで、保存はしない） */
@@ -410,7 +412,6 @@
       creds.migrate(saved.list.map((p) => p.id)).then(
         (r) => {
           if (r.failed) host.toast(`以前のキーチェーンから、認証情報をすべては移せませんでした（次の起動でもう一度試します）: ${r.failed}`, 'error');
-          else if (r.moved > 0) credsRev += 1;
         },
         () => {},
       );
@@ -420,11 +421,15 @@
     window.addEventListener('focus', onFocus);
     // アプリの更新を、裏で確かめる（対応している環境だけ。新しい版はトーストで 1 度だけ知らせる）
     void updater.loadVersion();
-    const stopWatch = startUpdateWatch({ updater, notify: (text, action) => host.toast(text, 'info', action), openAbout: openSettings });
+    const stopWatch = startUpdateWatch({
+      updater,
+      keyPrefix: 'fixplor',
+      notify: (version) => host.toast(`新しいバージョン v${version} があります`, 'info', { label: '設定を開く', run: openSettings }),
+    });
     void (async () => {
       try {
         localFs = await createLocalFs({ showHidden: () => settings.showHidden, networkRoots: () => saved.list.flatMap((p) => (isSmb(p.url) ? (smbUnc(p.url) ?? []) : [])) });
-        // ディスク全体のフォルダの索引（デスクトップだけ）。入れないものを変えていれば、起動の少し後の作り直しに使うよう渡す
+        // ディスク全体のフォルダのインデックス（デスクトップだけ）。入れないものを変えていれば、起動時の作り直しに使うよう渡す
         if (!isAndroid()) {
           indexFs = localFs;
           if (indexIgnore.custom) void localFs.dirIndexConfigure(indexIgnore.custom, false).catch(() => {});
@@ -531,7 +536,7 @@
   function bookmarkName(place: string, dir: string): string {
     if (dir === '') return placeName(place);
     const drive = place === LOCAL ? places.find((p) => (p.kind === 'volume' || p.kind === 'root') && p.path === dir) : undefined;
-    return drive ? placeLabel(drive) : baseName(dir) || dir;
+    return drive ? placeLabel(drive) : leafName(dir) || dir;
   }
 
   const hereOf = (): { place: string; dir: string } | null => (!current || !explorer || activeSettings ? null : { place: current.id, dir: explorer.nav.dir });
@@ -661,14 +666,14 @@
     for (const p of places) if ((p.kind === 'volume' || p.kind === 'root') && p.path !== '') anchors.push({ place: LOCAL, dir: p.path, strength: STRENGTH.root });
     const cand = (e: NavEntry) => {
       const t = jumpTargetOf(e.key, bookmarkAt);
-      return { ...t, names: [e.label, baseName(t.dir)].filter((n) => n !== ''), freq: freq.get(`${t.place}\n${t.dir}`) ?? null };
+      return { ...t, names: [e.label, leafName(t.dir)].filter((n) => n !== ''), freq: freq.get(`${t.place}\n${t.dir}`) ?? null };
     };
     return (entries, words) => rankJump(entries, cand, words, anchors);
   }
   const jumpRank = (entries: NavEntry[], words: string[]): NavEntry[] => jumpRanker()(entries, words);
 
   /**
-   * 「フォルダへジャンプ」のいちばん優先度の低い候補: この端末のフォルダの索引（Rust。ファイルシステム全体）から。絞り込みの語があるときだけ探し、
+   * 「フォルダへジャンプ」のいちばん優先度の低い候補: この端末のフォルダのインデックス（Rust。ファイルシステム全体）から。絞り込みの語があるときだけ探し、
    * 履歴・ブックマーク・いま見ているフォルダと重なるものは除く
    */
   async function jumpMore(words: string[]): Promise<NavEntry[]> {
@@ -678,14 +683,14 @@
     const have = new Set<string>([...visits.list, ...bookmarks.list].filter((x) => x.place === LOCAL).map((x) => x.dir));
     const here = hereOf();
     if (here?.place === LOCAL) have.add(here.dir);
-    // 索引の順（名前に当たるもの・浅いもの・短いもの）を、他の候補と同じ基準で並べ直し、上から JUMP_INDEX_HITS 件（全体でもう一度並べる）
+    // インデックスの順（名前に当たるもの・浅いもの・短いもの）を、他の候補と同じ基準で並べ直し、上から JUMP_INDEX_HITS 件（全体でもう一度並べる）
     const found = dirs.filter((d) => !have.has(d)).map((d) => placeEntry(`index:${d}`, LOCAL, d));
     return jumpRank(found, words).slice(0, JUMP_INDEX_HITS);
   }
-  /** 索引から引く候補の数（並べ直すための、多い目の数）と、出す数 */
+  /** インデックスから引く候補の数（並べ直すための、多い目の数）と、出す数 */
   const JUMP_INDEX_CANDIDATES = 500;
   const JUMP_INDEX_HITS = 100;
-  /** 「フォルダへジャンプ」の下に出す、索引の案内（作成中・まだ無いときだけ） */
+  /** 「フォルダへジャンプ」の下に出す、インデックスの案内（作成中・まだ無いときだけ） */
   let jumpNote = $state('');
   $effect(() => {
     if (!jumpOpen) return;
@@ -694,7 +699,7 @@
       ?.dirIndexStatus()
       .then((s) => {
         if (!s) return;
-        jumpNote = s.building ? 'ディスク全体の索引を作成中です（できるまで、履歴とブックマークだけから探します）' : s.count === 0 ? 'ディスク全体の索引は、起動のしばらく後に作り始めます' : '';
+        jumpNote = s.building ? 'インデックスを作成中です' : s.count === 0 ? 'インデックスはまだありません' : '';
       })
       .catch(() => {});
   });
@@ -803,7 +808,7 @@
     certIssue = stillUntrusted;
   }
 
-  /** 追加・直すのダイアログを開く。直すときは、保管している資格情報（ユーザー名）を先に読む（読めなくても開く） */
+  /** ネットワークの場所のダイアログを開く。編集するときは、保管している資格情報（パスワード・秘密鍵を含む）を先に読む（読めなくても開く） */
   async function openDialog(place?: DavPlace, focusPassword = false): Promise<void> {
     if (!place) {
       dialog = {};
@@ -811,7 +816,7 @@
     }
     const pin = await pinOf(place);
     try {
-      dialog = { place, cred: await creds.info(place.id), focusPassword, pin };
+      dialog = { place, cred: (await creds.all([place.id]))[0] ?? null, focusPassword, pin };
     } catch (e) {
       dialog = { place, cred: null, credError: errorMessage(e), focusPassword, pin };
     }
@@ -881,7 +886,6 @@
       return errorMessage(e);
     }
     dialog = null;
-    credsRev += 1;
     if (editing) {
       const wasCurrent = current?.id === editing.id;
       forget(editing.id);
@@ -914,7 +918,6 @@
     // 保管した資格情報も消す（キーチェーンが使えなくても、外すこと自体は止めない）
     await creds.clear(p.id).catch(() => {});
     await pins.clear(p.id).catch(() => {});
-    credsRev += 1;
   }
 
   function broken(id: string): string | null {
@@ -1180,7 +1183,7 @@
 
     <div class="body">
       <!-- 設定の画面では、場所の欄（と、狭い画面の幕）は出さない（設定は、タブの 1 つ。場所を選ぶ必要がない）。
-           デスクトップでは、設定の「ビュー」で場所の欄を「出さない」にできる。Android は、右スワイプで引き出す画面（この欄）を選ぶ（いまはこれだけ） -->
+           デスクトップでは、設定の「ビュー」で場所の欄を「出さない」にできる。Android は、右スワイプで引き出す画面（この欄）を選ぶ -->
       {#if !activeSettings && (android ? settings.views.swipe === 'places' : viewShown(settings.views, 'places'))}
       <!-- 狭い画面: 場所の欄が開いているあいだ、残りを暗くする幕。押すと閉じる -->
       <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
@@ -1213,7 +1216,7 @@
         class:places-resizer-active={resizing}
         role="separator"
         aria-orientation="vertical"
-        aria-label="場所の欄の幅"
+        aria-label="ブックマークビューの幅"
         aria-valuemin={PLACES_MIN}
         aria-valuemax={PLACES_MAX}
         aria-valuenow={placesWidth}
@@ -1232,7 +1235,7 @@
         <!-- 設定のタブがあるあいだは、他のタブを見ていても作ったままにする（戻ったとき、ホットキーの画面・開いた節・検索の文字が続きから見える） -->
         {#if hasSettingsTab}
           <div class="settings-host" style:display={activeSettings ? 'flex' : 'none'}>
-            <SettingsView {updater} notify={(text) => host.toast(text)} active={activeSettings} addBack={(run) => host.addBack(run)} index={indexFs ? { fs: indexFs } : undefined} network={{ creds, rev: credsRev, onadd: () => void openDialog(), onedit: (p) => void openDialog(p), onremove: (p) => void removePlace(p), onopen: (p) => (isSmb(p.url) ? void openSmb(p, 'tab') : openAt(p.id, '', 'tab')) }} />
+            <SettingsView {updater} notify={(text) => host.toast(text)} active={activeSettings} addBack={(run) => host.addBack(run)} index={indexFs ? { fs: indexFs } : undefined} network={{ onadd: () => void openDialog(), onedit: (p) => void openDialog(p), onremove: (p) => void removePlace(p), onopen: (p) => (isSmb(p.url) ? void openSmb(p, 'tab') : openAt(p.id, '', 'tab')) }} />
           </div>
         {/if}
         {#if !activeSettings}

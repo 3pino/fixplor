@@ -30,7 +30,7 @@
   // 設定（タブの 1 つ）: 「操作」の「ホットキー」（押すと、操作ごとにキーを変えられる画面が開く）と、バージョン（いまの版と、アプリの更新の確認・入れ替え）。
   // 見た目は disnans の設定に合わせる（節 Section・行 SettingRow・スクロールの .scroll・サブページの戻る）。
   // 更新は、取得して入れ替えたあと、アプリを起動し直す。updater は土台の Updater（試験では偽物）。開いたときに版を読む。
-  // 確認は、押したときだけ（裏の確認は updateWatch が行う）。手で確認して最新だったときだけ、notify で「最新です」を知らせる。
+  // 確認は、押したときだけ（裏の確認は土台の startUpdateWatch が行う）。手で確認して最新だったときだけ、notify で「最新です」を知らせる。
   let {
     updater,
     addBack,
@@ -41,7 +41,7 @@
   }: {
     /** 手で確認して最新だったときの知らせ（トースト） */
     notify?: (text: string) => void;
-    /** 「フォルダの索引」の設定（この端末のドライブ全体の索引。デスクトップだけ）。無ければ、この項目は出さない */
+    /** 「フォルダのインデックス」の設定（この端末のドライブ全体のインデックス。デスクトップだけ）。無ければ、この項目は出さない */
     index?: ComponentProps<typeof IndexSettings>;
     /** 「ネットワークの場所」の設定（追加・直す・外すはアプリ本体のダイアログ）。無ければ、この項目は出さない */
     network?: ComponentProps<typeof NetworkSettings>;
@@ -75,7 +75,7 @@
     {#if sub}
       <IconButton label="設定へ戻る" title="戻る" onclick={() => (sub = null)}><ArrowLeft size={18} /></IconButton>
     {/if}
-    <span class="settings-title">{sub === 'hotkeys' ? 'ホットキー' : sub === 'menus' ? '上端の行・右クリックのメニュー' : sub === 'rules' ? '見た目のルール' : sub === 'network' ? 'ネットワークの場所' : sub === 'index' ? 'フォルダの索引' : sub === 'dependencies' ? '依存' : '設定'}</span>
+    <span class="settings-title">{sub === 'hotkeys' ? 'ホットキー' : sub === 'menus' ? 'メニュー' : sub === 'rules' ? '見た目のルール' : sub === 'network' ? 'ネットワークの場所' : sub === 'index' ? 'フォルダのインデックス' : sub === 'dependencies' ? '依存' : '設定'}</span>
   </PanelBar>
   <div class="scroll settings-body">
     <div class="settings-content">
@@ -98,25 +98,25 @@
               <span class="settings-operation-icon" aria-hidden="true"><Keyboard size={16} /><ChevronRight size={18} /></span>
             {/snippet}
           </SettingRow>
-          <SettingRow name="上端の行・右クリックのメニュー" description="出す部品・項目と、その順番" class="settings-operation-row settings-link-menus" onclick={() => (sub = 'menus')}>
+          <SettingRow name="メニュー" description="上端の行、右クリック、≡" class="settings-operation-row settings-link-menus" onclick={() => (sub = 'menus')}>
             {#snippet control()}
               <span class="settings-operation-icon" aria-hidden="true"><SquareMenu size={16} /><ChevronRight size={18} /></span>
             {/snippet}
           </SettingRow>
-          <SettingRow name="見た目のルール" description="条件に合うファイル・フォルダのアイコンと色" class="settings-operation-row settings-link-rules" onclick={() => (sub = 'rules')}>
+          <SettingRow name="見た目のルール" description="ファイルとフォルダのアイコンと色" class="settings-operation-row settings-link-rules" onclick={() => (sub = 'rules')}>
             {#snippet control()}
               <span class="settings-operation-icon" aria-hidden="true"><Palette size={16} /><ChevronRight size={18} /></span>
             {/snippet}
           </SettingRow>
           {#if network}
-            <SettingRow name="ネットワークの場所" description="並べ替え・追加・直すと、保管している認証情報" class="settings-operation-row settings-link-network" onclick={() => (sub = 'network')}>
+            <SettingRow name="ネットワークの場所" description="並べ替えと、追加・編集" class="settings-operation-row settings-link-network" onclick={() => (sub = 'network')}>
               {#snippet control()}
                 <span class="settings-operation-icon" aria-hidden="true"><Network size={16} /><ChevronRight size={18} /></span>
               {/snippet}
             </SettingRow>
           {/if}
           {#if index}
-            <SettingRow name="フォルダの索引" description="「フォルダへジャンプ」の、ディスク全体の索引に入れないもの" class="settings-operation-row settings-link-index" onclick={() => (sub = 'index')}>
+            <SettingRow name="フォルダのインデックス" description="入れないものと、作り直し" class="settings-operation-row settings-link-index" onclick={() => (sub = 'index')}>
               {#snippet control()}
                 <span class="settings-operation-icon" aria-hidden="true"><FolderSearch size={16} /><ChevronRight size={18} /></span>
               {/snippet}

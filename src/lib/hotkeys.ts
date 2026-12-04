@@ -90,12 +90,12 @@ export const COMMANDS: readonly Command[] = [
   { id: 'file.openNewTab', name: 'フォルダを新しいタブで開く', group: '移動', defaults: [] },
   { id: 'file.openNewWindow', name: 'フォルダを新しいウィンドウで開く', group: '移動', defaults: ['Ctrl+Shift+Enter'], desktopOnly: true },
   { id: 'search', name: '検索', group: '移動', defaults: EXPLORER_HOTKEYS.search },
-  { id: 'jump.search', name: 'フォルダへジャンプ（よく使うフォルダ・ブックマーク・ドライブから検索）', group: '移動', defaults: ['Ctrl+J'] },
+  { id: 'jump.search', name: 'フォルダへジャンプ', group: '移動', defaults: ['Ctrl+J'] },
 
   { id: 'bookmark.search', name: 'ブックマークから検索', group: 'ブックマーク', defaults: [] },
   ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map(gotoBookmark),
-  { id: 'bookmark.moveUp', name: 'ブックマークを上へ並べ替え（フォーカス中・開いているフォルダ）', group: 'ブックマーク', defaults: [] },
-  { id: 'bookmark.moveDown', name: 'ブックマークを下へ並べ替え（フォーカス中・開いているフォルダ）', group: 'ブックマーク', defaults: [] },
+  { id: 'bookmark.moveUp', name: 'ブックマークを上へ移動', group: 'ブックマーク', defaults: [] },
+  { id: 'bookmark.moveDown', name: 'ブックマークを下へ移動', group: 'ブックマーク', defaults: [] },
 
   { id: 'selectAll', name: 'すべて選ぶ', group: '選択', defaults: EXPLORER_HOTKEYS.selectAll },
   { id: 'clearSelection', name: '選択解除', group: '選択', defaults: EXPLORER_HOTKEYS.clearSelection },

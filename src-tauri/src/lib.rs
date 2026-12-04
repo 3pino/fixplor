@@ -53,6 +53,12 @@ async fn fs_link_dir(path: String) -> FsResult<Option<String>> {
     blocking("fs_link_dir", move || Ok(fs::link_dir(&fs::abs(&path)?).map(|p| p.to_string_lossy().into_owned()))).await
 }
 
+/// 項目へのショートカットを、同じフォルダに作る（Windows: .lnk、Linux: シンボリックリンク）。作った項目を返す
+#[tauri::command]
+async fn fs_create_shortcut(path: String) -> FsResult<Entry> {
+    blocking("fs_create_shortcut", move || fs::entry_of(&fs::create_shortcut(&fs::abs(&path)?)?)).await
+}
+
 #[tauri::command]
 async fn fs_mkdir(path: String) -> FsResult<Entry> {
     blocking("fs_mkdir", move || fs::mkdir(&fs::abs(&path)?)).await
@@ -176,20 +182,20 @@ fn fs_search_cancel(searches: tauri::State<'_, Searches>, job: String) -> bool {
     }
 }
 
-/// この端末のフォルダの索引（「フォルダへジャンプ」の、いちばん優先度の低い候補）から探す。全部の語を含むパスを、`limit` 件（1000 まで）。OS のパスで返す
+/// この端末のフォルダのインデックス（「フォルダへジャンプ」の、いちばん優先度の低い候補）から探す。全部の語を含むパスを、`limit` 件（1000 まで）。OS のパスで返す
 #[tauri::command]
 async fn fs_dir_index_search(index: tauri::State<'_, std::sync::Arc<fs::dirindex::DirIndex>>, words: Vec<String>, limit: usize) -> FsResult<Vec<String>> {
     let index = index.inner().clone();
     blocking("fs_dir_index_search", move || Ok(index.search(&words, limit.min(1000)))).await
 }
 
-/// フォルダの索引に入れないものの既定（設定の「初期値に戻す」）
+/// フォルダのインデックスに入れないものの既定（設定の「初期値に戻す」）
 #[tauri::command]
 fn fs_dir_index_defaults() -> Vec<String> {
     fs::dirindex::default_ignore()
 }
 
-/// 入れないものを決める。`rebuild` が真なら、すぐ裏で作り直す（設定で変えたとき）。偃なら、起動の少し後の作り直しに任せる（起動で保存の設定を渡すとき）
+/// 入れないものを決める。`rebuild` が真なら、すぐ裏で作り直す（設定で変えたとき）。偽なら、起動時の作り直しに任せる（起動で保存の設定を渡すとき）
 #[tauri::command]
 fn fs_dir_index_configure(index: tauri::State<'_, std::sync::Arc<fs::dirindex::DirIndex>>, ignore: Vec<String>, rebuild: bool) {
     index.configure(&ignore);
@@ -204,7 +210,7 @@ fn fs_dir_index_configure(index: tauri::State<'_, std::sync::Arc<fs::dirindex::D
     }
 }
 
-/// フォルダの索引の様子（作成中か・件数・最後に作った時刻）
+/// フォルダのインデックスの様子（作成中か・件数・最後に作った時刻）
 #[tauri::command]
 fn fs_dir_index_status(index: tauri::State<'_, std::sync::Arc<fs::dirindex::DirIndex>>) -> fs::dirindex::Status {
     index.status()
@@ -236,7 +242,7 @@ fn fs_open(app: tauri::AppHandle, path: String) -> FsResult<()> {
         .map_err(|e| FsError::new("io", format!("開けませんでした: {e}")))
 }
 
-/// コピー・切り取りしたファイルを、OS のクリップボードへ書く（ほかのアプリに貼り付けられる。文字は書かない）。
+/// コピー・切り取りしたファイルを、OS のクリップボードへ書く（ほかのアプリに貼り付けられる）。
 /// `op` は copy か move。`token` は、書いたものの印（貼り付けのとき、まだ自分が書いたままかを確かめる）。Windows・Linux だけ
 #[tauri::command]
 async fn clipboard_set_files(app: tauri::AppHandle, paths: Vec<String>, op: String, token: String) -> FsResult<()> {
@@ -247,6 +253,12 @@ async fn clipboard_set_files(app: tauri::AppHandle, paths: Vec<String>, op: Stri
 #[tauri::command]
 async fn clipboard_token(app: tauri::AppHandle) -> FsResult<Option<String>> {
     clipboard::token(&app).await
+}
+
+/// クリップボードに、貼り付けられる文字・画像があるか（中身は読まない）。Windows・Linux だけ
+#[tauri::command]
+async fn clipboard_peek(app: tauri::AppHandle) -> FsResult<clipboard::Peek> {
+    clipboard::peek(&app).await
 }
 
 /// アプリを終える（Android で、最後のタブを閉じたとき。デスクトップは、ウィンドウを閉じる）
@@ -275,7 +287,7 @@ pub fn run() {
             app.manage(jobs);
             app.manage(puts);
             app.manage(Searches::default());
-            // フォルダの索引: キャッシュのフォルダの dir-index.txt。起動の少し後に、保存が古ければ裏で作り直す
+            // フォルダのインデックス: キャッシュのフォルダの dir-index.txt。起動したらすぐ、保存が古ければ裏で作り直す
             let index = std::sync::Arc::new(fs::dirindex::DirIndex::load(app.path().app_cache_dir().ok().map(|d| d.join("dir-index.txt"))));
             app.manage(index.clone());
             fs::dirindex::spawn_background(index);
@@ -311,6 +323,7 @@ pub fn run() {
             fs_list,
             fs_stat,
             fs_link_dir,
+            fs_create_shortcut,
             fs_mkdir,
             fs_write,
             fs_move,
@@ -330,6 +343,7 @@ pub fn run() {
             fs_open,
             clipboard_set_files,
             clipboard_token,
+            clipboard_peek,
             exit_app,
             ftp::commands::ftp_list,
             fs_dir_index_search,

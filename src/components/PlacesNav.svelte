@@ -232,7 +232,8 @@
   function addOver(ev: DragEvent): void {
     if (!isDirDrag(ev)) return;
     ev.preventDefault();
-    if (ev.dataTransfer) ev.dataTransfer.dropEffect = 'link';
+    // ドラッグ元の effectAllowed は copyMove。許されない効果（link）を答えると、ブラウザは落とせないものとして断る
+    if (ev.dataTransfer) ev.dataTransfer.dropEffect = 'copy';
     addDropping = true;
   }
   function addLeave(ev: DragEvent): void {
@@ -278,7 +279,7 @@
       {#if sortable}<span class="place-icon" style:color={e.look?.color} style:opacity={e.look?.opacity} aria-hidden="true"><Icon icon={e.look?.icon && 'iconName' in e.look.icon ? e.look.icon.iconName : 'folder'} size={16} /></span>{/if}<span class="place-label" style:opacity={sortable ? e.look?.opacity : undefined}>{e.label}</span>{#if e.broken}<span class="place-broken" role="img" aria-label="つながりません">!</span>{/if}
     </button>
     {#if e.edit}
-      <IconButton label={`「${e.label}」を直す`} title="直す・外す" onclick={e.edit}><Pencil size={14} /></IconButton>
+      <IconButton label={`「${e.label}」を編集`} title="編集" onclick={e.edit}><Pencil size={14} /></IconButton>
     {/if}
   </div>
 {/snippet}
@@ -286,7 +287,7 @@
 <section class="places-section" aria-label="ブックマーク">
   <div class="places-head places-head-first">
     <span class="places-title">ブックマーク</span>
-    <IconButton class="places-add" label="いま開いているフォルダをブックマークに追加" title={canAddBookmark ? 'いま開いているフォルダを追加' : 'ここは追加できません（設定の画面・追加済み）'} iconSize={14} disabled={!canAddBookmark} onclick={onaddbookmark}><Plus size={14} /></IconButton>
+    <IconButton class="places-add" label="いま開いているフォルダをブックマークに追加" title={canAddBookmark ? 'ブックマークに追加' : '追加済み'} iconSize={14} disabled={!canAddBookmark} onclick={onaddbookmark}><Plus size={14} /></IconButton>
   </div>
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div class="places-list" class:places-list-settling={settling} bind:this={listEl} ondragover={listDragOver} ondrop={listDrop}>
@@ -323,7 +324,7 @@
         <MenuItem icon={ExternalLink} onclick={() => pick(entry.openWindow!)}>新しいウィンドウで開く</MenuItem>
       {/if}
       {#if entry.edit}
-        <MenuItem icon={Pencil} onclick={() => pick(entry.edit!)}>直す・外す</MenuItem>
+        <MenuItem icon={Pencil} onclick={() => pick(entry.edit!)}>編集</MenuItem>
       {/if}
       {#if entry.remove}
         <MenuItem icon={ArrowUp} disabled={indexOf(entry.key) <= 0} onclick={() => moveFromMenu(entry.key, -1)}>上へ移動</MenuItem>

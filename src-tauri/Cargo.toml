@@ -56,8 +56,8 @@ keyring = "4"
 [target.'cfg(target_os = "linux")'.dependencies]
 gtk = "0.18"
 [target.'cfg(windows)'.dependencies]
-# Win32_NetworkManagement_WNet は、SMB の共有へ資格情報つきでつなぐ（smb/）。Win32_Storage_FileSystem は、ドライブの種類（フォルダの索引の根）
-windows = { version = "0.62", features = ["Win32_Foundation", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_NetworkManagement_WNet", "Win32_Storage_FileSystem"] }
+# Win32_NetworkManagement_WNet は、SMB の共有へ資格情報つきでつなぐ（smb/）。Win32_Storage_FileSystem は、ドライブの種類（フォルダのインデックスの根）。Win32_System_Threading は、インデックスを作るスレッドの優先度。Win32_System_Com・Win32_UI_Shell は、ショートカット（.lnk）を作る
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_NetworkManagement_WNet", "Win32_Storage_FileSystem", "Win32_System_Threading", "Win32_System_Com", "Win32_UI_Shell"] }
 
 [dev-dependencies]
 tempfile = "3"

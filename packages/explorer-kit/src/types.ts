@@ -34,6 +34,8 @@ export type Entry = {
   trash?: TrashNode;
   /** 一覧のアイコンだけを、この種類で見せる（Windows のショートカット（.lnk）の、リンク先の種類）。押したときの動きは変わらない */
   iconKind?: EntryKind;
+  /** ショートカット（Windows の .lnk）。名前の拡張子は出さず、種類は「ショートカット」 */
+  shortcut?: boolean;
 };
 
 export type Size = { size: number; files: number; dirs: number };
@@ -65,6 +67,8 @@ export interface ExplorerApi {
    * 部品は確認を取って、`remove` で完全に削除する（元に戻せない）
    */
   trashable?(path: string): boolean;
+  /** 項目へのショートカットを、同じフォルダに作る（任意。無ければ、右クリックに「ショートカットを作成」を出さない）。作った項目を返す */
+  createShortcut?(path: string): Promise<Entry>;
   /**
    * ショートカット（`iconKind` が `dir` のファイル。Windows の .lnk）のリンク先のフォルダ（任意）。フォルダなら、そのパス。解けない・フォルダでなければ null。
    * 部品は、ショートカットを開くとき（Enter・ダブルクリック）、これが答えたフォルダへ入る。null や失敗のときは、ふつうのファイルとして開く
@@ -202,7 +206,7 @@ export interface ExplorerHost {
     readNativeImage(): Promise<File | null>;
     textName(): string;
     /**
-     * コピー・切り取りした項目を、OS のクリップボードにファイルとして書く（任意。省くと、アプリの中のバッファだけ。文字はどちらでも書かない）。
+     * コピー・切り取りした項目を、OS のクリップボードにファイルとして書く（任意。省くと、アプリの中のバッファだけ）。
      * OS のファイルとして渡せる項目（この端末のファイル）を扱う置き場所だけが持つ。
      */
     files?: {

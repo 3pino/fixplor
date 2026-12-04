@@ -66,6 +66,9 @@ describe('並べ替え・選び方・名前', () => {
     expect(tabLabel('自宅', '')).toBe('自宅');
     expect(tabLabel('自宅', 'docs')).toBe('docs');
     expect(tabLabel('コンピューター', '/home/me/写真')).toBe('写真');
+    // ネットワーク共有の根は、共有名だけ
+    expect(tabLabel('PC', '\\\\100.1.2.3\\share01')).toBe('share01');
+    expect(tabLabel('PC', '\\\\100.1.2.3\\share01/docs')).toBe('docs');
     expect(tabLabel('PC', '/')).toBe('PC');
   });
 });

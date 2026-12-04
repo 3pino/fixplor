@@ -4,7 +4,7 @@
   import { formatSize, formatStamp } from './format';
   import { highlightCode } from './highlight';
   import { isSvgName } from './kinds';
-  import { kindLabel, sortEntries } from './listing';
+  import { kindLabel, pathToText, sortEntries } from './listing';
   import { headOf, looksLikeText, readHead } from './preview';
   import { displayEntry, entryLabel } from './trashFolder';
   import type { Explorer } from './explorer';
@@ -18,15 +18,34 @@
   let { explorer, entry, entryStyle }: { explorer: Explorer; entry: Entry | null; entryStyle?: (e: Entry) => EntryStyle | null } = $props();
 
   // svelte-ignore state_referenced_locally
-  const { index, host, urls, view } = explorer;
+  const { api, index, host, urls, view } = explorer;
   const PdfThumb = host.PdfThumb;
 
   /** 中身を読まない拡張子（動画・音声・書庫・実行ファイルなど。読んでも文字ではない） */
   const OPAQUE = /\.(mp4|m4v|mkv|mov|avi|webm|wmv|mp3|m4a|flac|wav|ogg|opus|aac|zip|7z|rar|gz|bz2|xz|zst|tar|tgz|iso|dmg|exe|dll|so|dylib|bin|apk|jar|class|woff2?|ttf|otf|ico|psd|docx?|xlsx?|pptx?|odt|ods|odp)$/i;
 
+  // フォルダへのショートカット（.lnk）は、開いた先のフォルダを見せる
+  const isLink = $derived(entry !== null && entry.kind === 'file' && entry.iconKind === 'dir' && api.linkTarget !== undefined);
+  let linkDir = $state<string | null>(null);
+  $effect(() => {
+    const e = entry;
+    linkDir = null;
+    if (!e || !isLink) return;
+    let alive = true;
+    void api.linkTarget!(e.path).then(
+      (d) => alive && (linkDir = d),
+      () => {},
+    );
+    return () => {
+      alive = false;
+    };
+  });
+  /** 中身を一覧で見せるフォルダ。フォルダか、ショートカットのリンク先 */
+  const listPath = $derived(entry === null ? null : entry.kind === 'dir' ? entry.path : isLink ? linkDir : null);
+
   const isImage = $derived(entry !== null && entry.kind === 'file' && host.isImage(entry.name, entry.mime));
   const pdf = $derived(entry !== null && entry.kind === 'file' && !entry.trash && !isImage ? urls.pdfSource(entry) : null);
-  const textual = $derived(entry !== null && entry.kind === 'file' && !entry.trash && !isImage && pdf === null && !OPAQUE.test(entry.name));
+  const textual = $derived(entry !== null && entry.kind === 'file' && !entry.trash && !isImage && pdf === null && !isLink && !OPAQUE.test(entry.name));
 
   type Text = { text: string; html: string | null; truncated: boolean };
   let text = $state<Text | null>(null);
@@ -71,18 +90,18 @@
   });
 
   $effect(() => {
-    const e = entry;
-    if (e?.kind !== 'dir') return;
-    if (index.state(e.path) === undefined) untrack(() => index.ensure(e.path));
+    const p = listPath;
+    if (p === null) return;
+    if (index.state(p) === undefined) untrack(() => index.ensure(p));
   });
   const children = $derived.by((): Entry[] => {
-    if (entry?.kind !== 'dir') return [];
-    const st = index.state(entry.path);
+    if (listPath === null) return [];
+    const st = index.state(listPath);
     if (st?.kind !== 'ok') return [];
-    const v = view.of(entry.path);
+    const v = view.of(listPath);
     return sortEntries([...st.entries.values()].map(displayEntry), v.sortKey, v.sortOrder, (x) => kindLabel(x, host.isImage));
   });
-  const childState = $derived(entry?.kind === 'dir' ? index.state(entry.path) : undefined);
+  const childState = $derived(listPath === null ? undefined : index.state(listPath));
 
   const glyphKind = (e: Entry): string => (e.iconKind === 'dir' || e.kind === 'dir' ? 'enter' : host.isImage(e.name, e.mime) ? 'image' : 'file');
   const look = $derived(entry ? (entryStyle?.(entry) ?? null) : null);
@@ -92,10 +111,11 @@
   {#if entry}
     <header class="preview-head">
       <span class="preview-title" title={entry.name}>{entryLabel(entry)}</span>
-      <span class="preview-meta muted">{entry.kind === 'file' ? `${kindLabel(entry, host.isImage)}・${formatSize(entry.size)}` : 'フォルダ'}</span>
+      <span class="preview-meta muted">{entry.kind === 'file' && !listPath ? `${kindLabel(entry, host.isImage)} ${formatSize(entry.size)}` : 'フォルダ'}</span>
     </header>
     <div class="preview-body">
-      {#if entry.kind === 'dir'}
+      {#if listPath !== null}
+        {#if entry.kind === 'file'}<p class="preview-note preview-path">{pathToText(listPath)}</p>{/if}
         {#if childState?.kind === 'error'}
           <p class="preview-note muted">読み込めませんでした</p>
         {:else if childState?.kind === 'missing'}

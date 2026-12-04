@@ -225,7 +225,7 @@ const host: ExplorerHost = {
       return {
         write: async (paths: string[], op: 'copy' | 'move', token: string) => {
           if (!h.clip.writable) return false;
-          // 前の中身（文字・画像）は消える。文字は書かない
+          // 前の中身（文字・画像）は消える
           h.clip.files = { paths, op, token };
           h.clip.text = null;
           h.clip.image = null;

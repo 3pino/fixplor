@@ -1,11 +1,11 @@
-//! この端末のフォルダの索引（「フォルダへジャンプ」の、いちばん優先度の低い候補）。Tauri には依らない（`lib.rs` が、起動と、コマンドから使う）。
+//! この端末のフォルダのインデックス（「フォルダへジャンプ」の、いちばん優先度の低い候補）。Tauri には依らない（`lib.rs` が、起動と、コマンドから使う）。
 //!
 //! - フォルダの絶対パスだけを、メモリに持つ（ファイルは入れない）。保存は、アプリのキャッシュの `dir-index.txt`（1 行に 1 パス。先頭行は版と作った時刻）。起動したら、保存があれば、すぐ使える。
-//! - 作り直しは、起動の少し後（`START_DELAY`）に、裏のスレッドで 1 回。保存が `MAX_AGE` より古い・無いときだけ。作っている間も、前の索引で探せる。
+//! - 作り直しは、起動したらすぐ、裏のスレッドで 1 回。保存が `MAX_AGE` より古い・無いときだけ。作っている間も、前のインデックスで探せる。
 //! - **邪魔をしない**: 数フォルダ読むごとに少し眠る（`Throttle`）。根の中は 1 つのスレッドで、順に深さ優先で下りる。
 //! - 入れないもの（`Ignore`。利用者が設定で編集できる。既定は `default_ignore`）: 名前（`*`・`?` が使える。`.*` は `.` で始まるもの）か、パス（`/` か `\` を含む。その下も入れない）。
 //!   これとは別に、いつも入れないもの: OS が作る仮想・ネットワークのマウント先（`/proc/self/mounts` の種類で見分ける）・シンボリックリンク・ジャンクション。Windows は、固定ドライブと取り外せるドライブだけ。
-//! - 入れないものを変えたら、保存の索引は古い扱い（保存に、作ったときのリストの印を持つ）。設定から、すぐ作り直せる。
+//! - 入れないものを変えたら、保存のインデックスは古い扱い（保存に、作ったときのリストの印を持つ）。設定から、すぐ作り直せる。
 //! - 名前に改行を含むものは入れない。読めないフォルダは飛ばす。
 //! - 探すのは、大文字小文字を区別しない部分一致（全部の語を含むもの）。名前に当たるものを先に、浅いものを先に、短いものを先に並べる。
 
@@ -17,13 +17,11 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-/// 起動してから、作り始めるまでの待ち（起動の処理と取り合わない）
-pub const START_DELAY: Duration = Duration::from_secs(30);
-/// 保存した索引が、これより古ければ作り直す
+/// 保存したインデックスが、これより古ければ作り直す
 pub const MAX_AGE: Duration = Duration::from_secs(12 * 60 * 60);
 const HEADER: &str = "#fixplor-dirindex 2";
 
-/// 索引の様子（画面が「作成中」の案内を出すため）
+/// インデックスの様子（画面が「作成中」の案内を出すため）
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 pub struct Status {
     pub building: bool,
@@ -32,17 +30,28 @@ pub struct Status {
     pub updated: u64,
 }
 
-/// 読む間の眠り: `every` フォルダ読むごとに `nap` 眠る
+/// 読むときの使い方: 同時に読むスレッドの数と、優先度を下げるか
 #[derive(Debug, Clone, Copy)]
 pub struct Throttle {
-    pub every: u32,
-    pub nap: Duration,
+    pub workers: usize,
+    pub low_priority: bool,
 }
 
 impl Throttle {
-    pub const GENTLE: Throttle = Throttle { every: 16, nap: Duration::from_millis(1) };
+    /// 裏で作るとき: 複数のスレッドで、優先度を下げて読む
+    pub const GENTLE: Throttle = Throttle { workers: 4, low_priority: true };
     #[cfg(test)]
-    pub const NONE: Throttle = Throttle { every: u32::MAX, nap: Duration::ZERO };
+    pub const NONE: Throttle = Throttle { workers: 1, low_priority: false };
+}
+
+/// このスレッドの優先度を下げる（Windows だけ。ほかの OS では何もしない）
+fn lower_priority() {
+    #[cfg(windows)]
+    {
+        use windows::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL};
+        // SAFETY: 現在のスレッドの擬似ハンドルに、優先度を設定するだけ
+        let _ = unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL) };
+    }
 }
 
 pub struct DirIndex {
@@ -52,7 +61,7 @@ pub struct DirIndex {
     building: AtomicBool,
     /// 入れないもの（利用者の編集か、既定）
     ignore: RwLock<Vec<String>>,
-    /// 持っている索引を作ったときの、入れないものの印
+    /// 持っているインデックスを作ったときの、入れないものの印
     built_sig: AtomicU64,
     /// 保存の書き込みが重ならないように
     saving: Mutex<()>,
@@ -214,7 +223,7 @@ impl DirIndex {
         found.into_iter().take(limit).map(|(.., i)| dirs[i].clone()).collect()
     }
 
-    /// 根の下を調べて、索引を作り直す（呼んだスレッドで、終わるまで。ほかで作っている最中なら、何もしない）。作れたら保存する
+    /// 根の下を調べて、インデックスを作り直す（呼んだスレッドで、終わるまで。ほかで作っている最中なら、何もしない）。作れたら保存する
     pub fn rebuild(&self, roots: &[PathBuf], skip_mounts: &HashSet<PathBuf>, throttle: Throttle) -> bool {
         if self.building.swap(true, Ordering::SeqCst) {
             return false;
@@ -236,7 +245,7 @@ impl DirIndex {
         true
     }
 
-    /// 保存する（書けなくても、索引は使える）
+    /// 保存する（書けなくても、インデックスは使える）
     fn save(&self) {
         let Some(path) = &self.file else { return };
         let _guard = self.saving.lock().unwrap();
@@ -304,50 +313,86 @@ pub fn skipped_mounts(text: &str) -> HashSet<PathBuf> {
     out
 }
 
-/// 根の下のフォルダを、全部集める（根も含める）。深さ優先
+/// 根の下のフォルダを、全部集める（根も含める）。複数のスレッドで読む（共有のスタックから取る）。結果はパスの順に並べる
 pub fn scan(roots: &[PathBuf], skip_mounts: &HashSet<PathBuf>, ignore: &Ignore, throttle: Throttle) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut reads = 0u32;
+    let mut first = Vec::new();
+    let mut stack: Vec<PathBuf> = Vec::new();
     for root in roots {
-        let mut stack: Vec<PathBuf> = vec![root.clone()];
         if let Some(s) = root.to_str().filter(|s| !s.contains('\n')) {
-            out.push(s.to_string());
+            first.push(s.to_string());
         }
-        while let Some(dir) = stack.pop() {
-            reads = reads.wrapping_add(1);
-            if reads.is_multiple_of(throttle.every) {
-                std::thread::sleep(throttle.nap);
-            }
-            let Ok(read) = std::fs::read_dir(&dir) else { continue };
-            for entry in read.flatten() {
-                let Ok(ft) = entry.file_type() else { continue };
-                // シンボリックリンク・ジャンクションは、is_dir が偽になる（辿らない）
-                if !ft.is_dir() {
-                    continue;
-                }
-                let name = entry.file_name();
-                let Some(name) = name.to_str() else { continue };
-                if name.contains('\n') {
-                    continue;
-                }
-                let path = entry.path();
-                if ignore.skips(name, &path.to_string_lossy()) {
-                    continue;
-                }
-                if skip_mounts.contains(&path) {
-                    continue;
-                }
-                if let Some(s) = path.to_str() {
-                    out.push(s.to_string());
-                }
-                stack.push(path);
-            }
-        }
+        stack.push(root.clone());
     }
+    // これから読むフォルダ（スタック）と、読んでいる最中の数。どちらも空になったら終わり
+    let shared = Mutex::new(stack);
+    let busy = std::sync::atomic::AtomicUsize::new(0);
+    let workers = throttle.workers.max(1);
+    let mut parts: Vec<Vec<String>> = std::thread::scope(|scope| {
+        let handles: Vec<_> = (0..workers)
+            .map(|_| {
+                scope.spawn(|| {
+                    if throttle.low_priority {
+                        lower_priority();
+                    }
+                    let mut out = Vec::new();
+                    loop {
+                        let next = {
+                            let mut s = shared.lock().unwrap();
+                            let n = s.pop();
+                            if n.is_some() {
+                                busy.fetch_add(1, Ordering::SeqCst);
+                            }
+                            n
+                        };
+                        let Some(dir) = next else {
+                            if busy.load(Ordering::SeqCst) == 0 {
+                                break;
+                            }
+                            std::thread::sleep(Duration::from_millis(1));
+                            continue;
+                        };
+                        let mut found = Vec::new();
+                        if let Ok(read) = std::fs::read_dir(&dir) {
+                            for entry in read.flatten() {
+                                let Ok(ft) = entry.file_type() else { continue };
+                                // シンボリックリンク・ジャンクションは、is_dir が偽になる（辿らない）
+                                if !ft.is_dir() {
+                                    continue;
+                                }
+                                let name = entry.file_name();
+                                let Some(name) = name.to_str() else { continue };
+                                if name.contains('\n') {
+                                    continue;
+                                }
+                                let path = entry.path();
+                                if ignore.skips(name, &path.to_string_lossy()) || skip_mounts.contains(&path) {
+                                    continue;
+                                }
+                                if let Some(s) = path.to_str() {
+                                    out.push(s.to_string());
+                                }
+                                found.push(path);
+                            }
+                        }
+                        // 見つけたフォルダを積んでから、このフォルダを読み終えたことにする
+                        shared.lock().unwrap().extend(found);
+                        busy.fetch_sub(1, Ordering::SeqCst);
+                    }
+                    out
+                })
+            })
+            .collect();
+        handles.into_iter().map(|h| h.join().unwrap_or_default()).collect()
+    });
+    let mut out = first;
+    for p in &mut parts {
+        out.append(p);
+    }
+    out.sort_unstable();
     out
 }
 
-/// 索引を作る根: Windows は固定・取り外せるドライブ、Linux は `/`。Android などは、作らない
+/// インデックスを作る根: Windows は固定・取り外せるドライブ、Linux は `/`。Android などは、作らない
 pub fn default_roots() -> Vec<PathBuf> {
     #[cfg(windows)]
     {
@@ -387,14 +432,13 @@ pub fn default_skip_mounts() -> HashSet<PathBuf> {
     }
 }
 
-/// 起動の少し後に、保存が古ければ、裏で作り直す（優先度の低いスレッドで、`Throttle::GENTLE`）
+/// 起動したらすぐ、保存が古ければ、裏で作り直す（`Throttle::GENTLE`）
 pub fn spawn_background(index: Arc<DirIndex>) {
     let roots = default_roots();
     if roots.is_empty() {
         return;
     }
     let _ = std::thread::Builder::new().name("dir-index".into()).spawn(move || {
-        std::thread::sleep(START_DELAY);
         if index.stale(MAX_AGE) {
             index.rebuild(&roots, &default_skip_mounts(), Throttle::GENTLE);
         }

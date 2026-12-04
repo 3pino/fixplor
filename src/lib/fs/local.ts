@@ -44,15 +44,15 @@ export type LocalFs = {
   /** Android: 差した SD カード（/storage/<uuid>。path は OS のパス・name は表示名）。無ければ空 */
   volumes(): Promise<FsPlace[]>;
   open(path: string): Promise<void>;
-  /** この端末のフォルダの索引（Rust。フォルダへジャンプの、いちばん優先度の低い候補）から、全部の語を含むフォルダを探す。画面のパスで返す。Android は索引が無い（常に空） */
+  /** この端末のフォルダのインデックス（Rust。フォルダへジャンプの、いちばん優先度の低い候補）から、全部の語を含むフォルダを探す。画面のパスで返す。Android はインデックスが無い（常に空） */
   dirSearch(words: string[], limit: number): Promise<string[]>;
   /** このフォルダ（か、その上のフォルダ）のうち、`.git` があるいちばん近いもの（git リポジトリの根）。無ければ null（Android も null） */
   gitRoot(dir: string): Promise<string | null>;
-  /** 索引に入れないものの既定（Android は空） */
+  /** インデックスに入れないものの既定（Android は空） */
   dirIndexDefaults(): Promise<string[]>;
-  /** 索引に入れないものを決める。rebuild が真なら、すぐ裏で作り直す（Android は何もしない） */
+  /** インデックスに入れないものを決める。rebuild が真なら、すぐ裏で作り直す（Android は何もしない） */
   dirIndexConfigure(ignore: string[], rebuild: boolean): Promise<void>;
-  /** 索引の様子（Android は null） */
+  /** インデックスの状態（Android は null） */
   dirIndexStatus(): Promise<{ building: boolean; count: number; updated: number } | null>;
   /** 画面のパス → OS の絶対パス（場所の欄に出す）。Windows のいちばん上は空文字 */
   osPath(path: string): string;
@@ -119,6 +119,7 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
       mime: null,
       // ショートカットは、リンク先がフォルダなら、フォルダのアイコンで見せる（押したときの動きは、ふつうのファイルのまま）
       ...(raw.linkKind === 'dir' ? { iconKind: 'dir' as const } : {}),
+      ...(raw.linkKind ? { shortcut: true } : {}),
     };
   };
   const places = async (): Promise<FsPlace[]> =>
@@ -214,6 +215,8 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
       await run<void>('fs_remove', { path: os(path) });
     },
     home: () => (android ? '' : fromOs(startOs)),
+    // 項目へのショートカットを同じフォルダに作る（Windows: .lnk、Linux: シンボリックリンク。Android は無い）
+    ...(android ? {} : { createShortcut: async (path: string) => entry(await run<FsEntry>('fs_create_shortcut', { path: os(path) })) }),
     // フォルダへのショートカット（Windows の .lnk）のリンク先。フォルダでない・読めないときは null
     linkTarget: async (path) => {
       if (android) return null;

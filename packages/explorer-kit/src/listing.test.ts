@@ -45,6 +45,16 @@ describe('sortEntries（並べ方と向き）', () => {
   });
 });
 
+describe('フォルダへのショートカット', () => {
+  it('並べるときはフォルダと同じ位置（ファイルより前）。種類は「ショートカット」', () => {
+    const link = { ...e('b.lnk'), iconKind: 'dir' as const, shortcut: true };
+    const fileLink = { ...e('c.lnk'), shortcut: true };
+    const names = sortEntries([e('a.txt'), fileLink, link, e('zdir', 'dir')]).map((x) => x.name);
+    expect(names).toEqual(['b.lnk', 'zdir', 'a.txt', 'c.lnk']);
+    expect(kindLabel(link)).toBe('ショートカット');
+  });
+});
+
 describe('kindLabel（一覧の「種類」）', () => {
   it('フォルダ・画像・拡張子・ファイル', () => {
     expect(kindLabel(e('d', 'dir'))).toBe('フォルダ');

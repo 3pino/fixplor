@@ -113,6 +113,13 @@
     if (index >= hits.length) index = 0;
   });
 
+  // キーで選んだ候補が見える位置まで、一覧をスクロールする
+  $effect(() => {
+    void index;
+    void hits;
+    queueMicrotask(() => document.querySelector<HTMLElement>('.bookmark-search-list [aria-selected="true"]')?.scrollIntoView?.({ block: 'nearest' }));
+  });
+
   function pick(e: NavEntry, how: How = 'here'): void {
     onclose();
     if (how === 'tab') e.openTab();

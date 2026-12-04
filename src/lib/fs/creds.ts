@@ -1,7 +1,7 @@
 import { runner, tauriCall, type Call } from './call';
 
 // ネットワークの置き場所の資格情報（ユーザー名・パスワード・秘密鍵）。保管は Rust が fixplor 独自のファイル（設定フォルダの dav-creds.json。暗号化しない）へ行う。
-// 普段の `info` は、ユーザー名と「保存済みか」だけを返す（パスワードは返らない）。設定の「ネットワークの場所」だけが `all` で全部を受け取る。
+// `info` はユーザー名と「保存済みか」だけを返す（パスワードは返らない）。パスワード・秘密鍵を含めて受け取るのは、編集ダイアログが使う `all` だけ。
 
 export type CredInfo = { user: string; base: string; /** 秘密鍵を保管している（SFTP） */ has_key?: boolean };
 
@@ -19,7 +19,7 @@ export type Creds = {
    */
   set(place: string, base: string, user: string, password: string | null, key?: string | null): Promise<void>;
   clear(place: string): Promise<void>;
-  /** これらの置き場所の資格情報を、パスワード・鍵も含めて全部受け取る（あるものだけ。設定の「ネットワークの場所」用） */
+  /** これらの置き場所の資格情報を、パスワード・鍵も含めて全部受け取る（あるものだけ。編集ダイアログ用） */
   all(places: string[]): Promise<CredSecret[]>;
   /** OS のキーチェーンに保管していた資格情報を、fixplor 独自の保管先へ移す。済んでいれば何もしない */
   migrate(places: string[]): Promise<Migrated>;

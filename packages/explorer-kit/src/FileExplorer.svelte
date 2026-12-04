@@ -18,6 +18,7 @@
   import Trash from '@lucide/svelte/icons/trash';
   import Info from '@lucide/svelte/icons/info';
   import Pencil from '@lucide/svelte/icons/pencil';
+  import LinkIcon from '@lucide/svelte/icons/link';
   import IconButton from '@3pino/ui-kit-web/IconButton.svelte';
   import EntryGlyph from './EntryGlyph.svelte';
   import PanelBar from '@3pino/ui-kit-web/PanelBar.svelte';
@@ -36,7 +37,7 @@
   import { SEARCH_MAX_HITS } from './types';
   import Menu from '@3pino/ui-kit-web/Menu.svelte';
   import MenuItem from '@3pino/ui-kit-web/MenuItem.svelte';
-  import { applyMenuLayout, ENTRY_MENU_ITEMS, HEADER_ITEMS, headerLayout, SPACE_MENU_ITEMS, type MenuLayouts } from './menuLayout';
+  import { applyMenuLayout, ENTRY_MENU_ITEMS, HEADER_ITEMS, headerLayout, POPUP_MENU_ITEMS, SPACE_MENU_ITEMS, type MenuLayouts } from './menuLayout';
   import { breadcrumbs, entryAction, kindLabel, pathToText, resolveTypedPath, sortEntries, splitExt, type SortKey } from './listing';
   import type { ViewMode } from './stores/view.svelte';
   import { baseName, parentOf } from './path';
@@ -79,6 +80,7 @@
   const HEADER_IDS = HEADER_ITEMS.map((i) => i.id);
   const headerIds = $derived(applyMenuLayout(HEADER_IDS, headerLayout(props.menuLayout?.header)));
   const SPACE_IDS = SPACE_MENU_ITEMS.map((i) => i.id);
+  const popupIds = $derived(applyMenuLayout(POPUP_MENU_ITEMS.map((i) => i.id), props.menuLayout?.popup));
   const keysOf = (id: ExplorerHotkeyId): readonly string[] => props.keymap?.[id] ?? EXPLORER_HOTKEYS[id];
   /** 入力欄に文字を打っているところか（修飾キーのないホットキーは、働かせない） */
   const typingIn = (t: EventTarget | null): boolean => t instanceof Element && t.closest('input, textarea, select, [contenteditable="true"]') !== null;
@@ -834,10 +836,10 @@
   }
 
   // ---- OS のクリップボードとの同期 ----
-  // コピー・切り取りは、項目を OS のクリップボードにもファイルとして書く（置き場所ができるとき。文字は書かない）。
+  // コピー・切り取りは、項目を OS のクリップボードにもファイルとして書く（置き場所ができるとき）。
   // 貼り付けは、クリップボードにこちらが書いた印がまだあればバッファを、
   // ほかでコピーし直していれば（ファイル・画像・文字）そちらを、開いているフォルダへ送る（文字は .txt のファイルにする）。
-  // OS にファイルとして書けないとき（WebDAV・Android など）は、コピーした時点のクリップボードの中身を控えておき（文字は書かない）、
+  // OS にファイルとして書けないとき（WebDAV・Android など）は、コピーした時点のクリップボードの中身を控えておき、
   // 貼るときに今の中身と比べる。同じならバッファ、違えばクリップボード
 
   async function clipSignature(): Promise<string> {
@@ -1663,10 +1665,10 @@
         renameTimer = setTimeout(() => startRename(e), DOUBLE_CLICK_MS);
         return;
       }
-      // PC: Shift を押しながらなら、起点から押した項目までの範囲を選ぶ（Ctrl も押していれば、いまの選びに足す。起点は変えない）。起点がこの一覧に無いときは、下のふつうの選び
+      // PC: Shift を押しながらなら、起点から押した項目までの範囲を選ぶ（Ctrl も押していれば、いまの選びに足す。起点は変えない）。起点が無いときは、一覧の先頭から
       if (explorerSelection.desktop && ev.shiftKey) {
         const paths = shownEntries.map((x) => x.path);
-        const from = paths.indexOf(rangeAnchor ?? explorerSelection.paths().at(-1) ?? '');
+        const from = paths.indexOf(rangeAnchor ?? explorerSelection.paths().at(-1) ?? paths[0] ?? '');
         const to = paths.indexOf(e.path);
         if (from >= 0 && to >= 0) {
           const range = paths.slice(Math.min(from, to), Math.max(from, to) + 1);
@@ -2288,6 +2290,17 @@
     mkdirOpen = true;
   }
 
+  /** 項目へのショートカットを、同じフォルダに作る（元に戻せる置き場所は、元に戻すとゴミ箱へ入れる） */
+  async function makeShortcut(e: Entry): Promise<void> {
+    try {
+      const made = await api.createShortcut!(e.path);
+      if (explorer.caps.trash && explorer.caps.restore) explorerHistory.push(createEntry(api, made.path, 'file', (p) => dirIndex.invalidate(p)));
+      dirIndex.invalidate(made.path);
+    } catch (err) {
+      host.toast(host.errorText(err), 'error');
+    }
+  }
+
   async function submitMkdir(e: SubmitEvent): Promise<void> {
     e.preventDefault();
     if (mkdirBusy) return;
@@ -2309,7 +2322,7 @@
     // write は同名を黙って上書きするので、先に同名がないか確かめる（フォルダも、置き場所ごとの違いに頼らない）
     const st = dirIndex.state(dir);
     if (st?.kind === 'ok' && sameNameEntry(rules, st.entries, dir, name)) {
-      mkdirError = '同じ名前のファイル・フォルダがあります';
+      mkdirError = '同じ名前のファイルかフォルダがあります';
       return;
     }
     const path = childPath(dir, name);
@@ -2346,18 +2359,24 @@
       <IconButton label="メニュー" title="メニュー" active={menuOpen} onclick={() => (menuOpen = !menuOpen)}><MenuIcon size={18} /></IconButton>
       {#if menuOpen}
         <Menu class="file-explorer-popup-menu file-explorer-menu" label="{labels.root}の操作" onclose={() => (menuOpen = false)}>
-          {@render props.menu?.(() => (menuOpen = false))}
-          {#if canCreate}
-            <MenuItem icon={FilePlus} onclick={() => run(() => openMkdir())}>新しいファイル</MenuItem>
-            <MenuItem icon={FolderPlus} onclick={() => run(() => openMkdir(true))}>新しいフォルダ</MenuItem>
-          {/if}
           <!-- 表示・並び替えは、開いているフォルダの設定（各デバイスに保存。決めていない下のフォルダも従う） -->
-          <p class="file-explorer-menu-head muted">表示</p>
-          {#each ['details', 'grid'] as const as v (v)}
-            <MenuItem onclick={() => run(() => setView(v))}>{VIEW_LABEL[v]}{#if dirView.view === v}<Check size={14} />{/if}</MenuItem>
+          {#each popupIds as id (id)}
+            {#if id === 'app'}
+              {@render props.menu?.(() => (menuOpen = false))}
+            {:else if id === 'newFile'}
+              {#if canCreate}<MenuItem icon={FilePlus} onclick={() => run(() => openMkdir())}>新しいファイル</MenuItem>{/if}
+            {:else if id === 'newFolder'}
+              {#if canCreate}<MenuItem icon={FolderPlus} onclick={() => run(() => openMkdir(true))}>新しいフォルダ</MenuItem>{/if}
+            {:else if id === 'view'}
+              <p class="file-explorer-menu-head muted">表示</p>
+              {#each ['details', 'grid'] as const as v (v)}
+                <MenuItem onclick={() => run(() => setView(v))}>{VIEW_LABEL[v]}{#if dirView.view === v}<Check size={14} />{/if}</MenuItem>
+              {/each}
+            {:else if id === 'sort'}
+              <p class="file-explorer-menu-head muted">並び替え</p>
+              {@render sortItems(() => (menuOpen = false))}
+            {/if}
           {/each}
-          <p class="file-explorer-menu-head muted">並び替え</p>
-          {@render sortItems(() => (menuOpen = false))}
         </Menu>
       {/if}
     </span>
@@ -2548,7 +2567,7 @@
                 </span>
               {:else}
                 <!-- 名前の文字を押すと書き換える（文字の外の行は、押すと開く） -->
-                <span class="file-explorer-name"><span class="file-explorer-name-text">{#if e.kind === 'file' && splitExt(e.name)[1]}<span class="file-explorer-name-stem">{splitExt(e.name)[0]}</span><span class="file-explorer-name-ext">{splitExt(e.name)[1]}</span>{:else}{e.name}{/if}</span></span>
+                <span class="file-explorer-name"><span class="file-explorer-name-text">{#if e.shortcut}{e.name.replace(/\.lnk$/i, '')}{:else if e.kind === 'file' && splitExt(e.name)[1]}<span class="file-explorer-name-stem">{splitExt(e.name)[0]}</span><span class="file-explorer-name-ext">{splitExt(e.name)[1]}</span>{:else}{e.name}{/if}</span></span>
               {/if}
             {/snippet}
             {#snippet row()}
@@ -2663,7 +2682,7 @@
   {:else if id === 'paste'}
     <!-- 貼り付けは選ばなくても押せる（アプリ内でコピーしたもの、または OS のクリップボードの中身） -->
     <span class="file-explorer-paste" role="presentation" onpointerenter={showPastePreview} onpointerleave={hidePastePreview} onfocusin={showPastePreview} onfocusout={hidePastePreview}>
-      <IconButton label="貼り付け" title={canPaste ? undefined : 'コピー・切り取りすると貼り付けられます'} disabled={!canPaste || pasting} onclick={() => { hidePastePreview(); void pasteAny(); }}><ClipboardPaste size={18} /></IconButton>
+      <IconButton label="貼り付け" title={canPaste ? undefined : 'コピーか切り取りをすると貼り付けられます'} disabled={!canPaste || pasting} onclick={() => { hidePastePreview(); void pasteAny(); }}><ClipboardPaste size={18} /></IconButton>
       {#if pastePreview}
         <div class="file-explorer-paste-preview" role="tooltip">
           {#if pastePreview.kind === 'items'}
@@ -2774,6 +2793,10 @@
               <MenuItem icon={Trash} danger disabled={deleteBlocked !== null || actionBusy} onclick={() => runCtx(removeSelected)}>完全削除</MenuItem>
             {:else}
               <MenuItem icon={Trash} danger disabled={deleteBlocked !== null || actionBusy} onclick={() => runCtx(removeSelected)}>削除</MenuItem>
+            {/if}
+          {:else if id === 'shortcut'}
+            {#if only && !only.trash && api.createShortcut && writeBlock(fileExplorer.dir) === null}
+              <MenuItem icon={LinkIcon} onclick={() => runCtx(() => void makeShortcut(only))}>ショートカットを作成</MenuItem>
             {/if}
           {:else if id === 'properties'}
             {#if only}
@@ -3043,7 +3066,7 @@
     color: var(--text);
     font-weight: var(--fw-semibold);
   }
-  /* 画面の文字は、選んでコピーできなくてよい（入力欄の中は、これまでどおり） */
+  /* 画面の文字は、選んでコピーできなくてよい（入力欄の中は選べる） */
   .file-explorer {
     user-select: none;
     -webkit-user-select: none;

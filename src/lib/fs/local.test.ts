@@ -37,7 +37,7 @@ describe('この端末の置き場所（POSIX）', () => {
     ]);
   });
 
-  it('フォルダの索引: 語を渡して探し、OS のパスを画面のパスに戻す。様子はそのまま', async () => {
+  it('フォルダのインデックス: 語を渡して探し、OS のパスを画面のパスに戻す。様子はそのまま', async () => {
     const status = { building: true, count: 12, updated: 0 };
     const { call, calls } = fake({ fs_dir_index_search: ['/home/me/docs', '/srv/x'], fs_dir_index_status: status });
     const fs = await createLocalFs({ call });
@@ -74,7 +74,7 @@ describe('この端末の置き場所（POSIX）', () => {
     expect(stats).toEqual([]);
   });
 
-  it('フォルダの索引: 入れないものの既定を読み、一覧を渡す（すぐ作り直すかどうかも渡す）', async () => {
+  it('フォルダのインデックス: 入れないものの既定を読み、一覧を渡す（すぐ作り直すかどうかも渡す）', async () => {
     const { call, calls } = fake({ fs_dir_index_defaults: ['.*', 'node_modules'], fs_dir_index_configure: undefined });
     const fs = await createLocalFs({ call });
     expect(await fs.dirIndexDefaults()).toEqual(['.*', 'node_modules']);
@@ -185,6 +185,14 @@ describe('この端末の置き場所（Windows）', () => {
     expect(a.calls.at(-1)).toEqual(['fs_link_dir', { path: 'C:\\Users\\me\\proj.lnk' }]);
     const none = await createLocalFs({ call: fake({ fs_link_dir: null }, 'C:\\Users\\me').call });
     expect(await none.api.linkTarget?.('C:/Users/me/x.lnk')).toBeNull();
+  });
+
+  it('ショートカットを作成: OS のパスで Rust へ頼み、作った項目を画面の形で受け取る（.lnk はショートカットの印付き）', async () => {
+    const a = fake({ fs_create_shortcut: raw('C:\\Users\\me\\a.txt - ショートカット.lnk', { linkKind: 'file' }) }, 'C:\\Users\\me');
+    const fs = await createLocalFs({ call: a.call });
+    const made = await fs.api.createShortcut!('C:/Users/me/a.txt');
+    expect(a.calls.at(-1)).toEqual(['fs_create_shortcut', { path: 'C:\\Users\\me\\a.txt' }]);
+    expect([made.path, made.shortcut]).toEqual(['C:/Users/me/a.txt - ショートカット.lnk', true]);
   });
 
   it('いちばん上には、ドライブのあとに、登録した共有（\\\\ホスト\\共有）も並ぶ。共有の中も開ける', async () => {

@@ -7,7 +7,7 @@ export type MenuLayout = {
   hidden?: readonly string[];
 };
 
-export type MenuLayouts = { entry?: MenuLayout; space?: MenuLayout; header?: MenuLayout };
+export type MenuLayouts = { entry?: MenuLayout; space?: MenuLayout; header?: MenuLayout; popup?: MenuLayout };
 
 export type MenuItemDef = { id: string; label: string };
 
@@ -15,12 +15,22 @@ export type MenuItemDef = { id: string; label: string };
 export const ENTRY_MENU_ITEMS: readonly MenuItemDef[] = [
   { id: 'copy', label: 'コピー' },
   { id: 'cut', label: '切り取り' },
-  { id: 'pasteInto', label: 'ここへ貼り付け（フォルダ）' },
+  { id: 'pasteInto', label: 'フォルダへ貼り付け' },
   { id: 'rename', label: '名前の変更' },
-  { id: 'restore', label: '元へ戻す（ゴミ箱）' },
+  { id: 'restore', label: '元へ戻す' },
   { id: 'delete', label: '削除' },
+  { id: 'shortcut', label: 'ショートカットを作成' },
   { id: 'properties', label: 'プロパティ' },
-  { id: 'app', label: 'アプリの項目（ブックマークなど）' },
+  { id: 'app', label: 'ブックマークなど' },
+];
+
+/** 右端の ≡ のメニューにある項目（既定の順）。`app` は、本体が足す項目（`menu`）のまとまり */
+export const POPUP_MENU_ITEMS: readonly MenuItemDef[] = [
+  { id: 'app', label: 'アプリの項目' },
+  { id: 'newFile', label: '新しいファイル' },
+  { id: 'newFolder', label: '新しいフォルダ' },
+  { id: 'view', label: '表示' },
+  { id: 'sort', label: '並び替え' },
 ];
 
 export const SPACE_MENU_ITEMS: readonly MenuItemDef[] = [
@@ -92,7 +102,7 @@ export function parseMenuLayouts(raw: string | null): MenuLayouts {
       const o = x as Record<string, unknown>;
       return { order: strings(o.order), hidden: strings(o.hidden) };
     };
-    return { entry: one(v.entry), space: one(v.space), header: one(v.header) };
+    return { entry: one(v.entry), space: one(v.space), header: one(v.header), popup: one(v.popup) };
   } catch {
     return {};
   }

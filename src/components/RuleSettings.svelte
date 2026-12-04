@@ -124,7 +124,7 @@
 </script>
 
 <Section title="ルール" class="rules-list">
-  <p class="muted rules-hint">条件に合うファイル・フォルダに、アイコン・色・不透明度を与えます。上のルールほど優先です。</p>
+  <p class="muted rules-hint">条件に合うファイルとフォルダに、アイコン、色、不透明度を与えます。上のルールほど優先です。</p>
   {#if rules.length > 0}
     <SortableList items={rules} getId={(r) => r.id} getLabel={(r) => summary(r)} onmove={move} class="rules-sortable">
       {#snippet row(r)}

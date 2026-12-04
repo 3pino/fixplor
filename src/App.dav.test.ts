@@ -9,7 +9,7 @@ const fake = vi.hoisted(() => {
   const calls: [string, unknown, Record<string, string> | undefined][] = [];
   const state = { offline: false, auth: false, credFail: false, cert: null as { fingerprint: string; not_after: string | null } | null, probeFail: false, smbFail: false, migrated: 0, migrateFail: null as string | null };
   const pins = new Map<string, { base: string; fingerprint: string }>();
-  const creds = new Map<string, { user: string; base: string }>();
+  const creds = new Map<string, { user: string; base: string; password?: string; key?: string | null }>();
   const rawOf = (path: string) => ({
     name: path.slice(path.lastIndexOf('/') + 1), path, kind: dav.get(path)!.kind, size: dav.get(path)!.kind === 'dir' ? null : 4,
     modified: 1_700_000_000_000, hidden: false, mime: null, etag: dav.get(path)!.etag,
@@ -26,11 +26,16 @@ const fake = vi.hoisted(() => {
         return creds.get(args!.place) ?? null;
       case 'dav_cred_set':
         if (state.credFail) throw { code: 'keychain', message: 'キーチェーンが使えません: 試験' };
-        creds.set(args!.place, { user: args!.user, base: args!.base });
+        creds.set(args!.place, { user: args!.user, base: args!.base, password: args!.password, key: args!.key });
         return null;
       case 'dav_cred_clear': creds.delete(args!.place); return null;
       case 'dav_cred_migrate': return { moved: state.migrated, failed: state.migrateFail };
-      case 'dav_cred_all': return [];
+      case 'dav_cred_all':
+        if (state.credFail) throw { code: 'keychain', message: 'キーチェーンが使えません: 試験' };
+        return (args!.places as unknown as string[]).flatMap((id) => {
+          const c = creds.get(id);
+          return c ? [{ place: id, base: c.base, user: c.user, password: c.password ?? '', key: c.key ?? null }] : [];
+        });
       case 'dav_pin_info': return pins.get(args!.place) ?? null;
       case 'dav_pin_set': pins.set(args!.place, { base: args!.base, fingerprint: args!.fingerprint }); return null;
       case 'dav_pin_clear': pins.delete(args!.place); return null;
@@ -237,7 +242,7 @@ describe('ネットワークの場所（WebDAV）', () => {
     await settle();
     button('自宅').click();
     await settle();
-    button('「自宅」を直す').click();
+    button('「自宅」を編集').click();
     await settle();
     type('place-name', '実家');
     type('place-url', 'https://old.example/dav');
@@ -246,7 +251,7 @@ describe('ネットワークの場所（WebDAV）', () => {
     expect(sideNames()).toEqual(['me', '実家']);
     expect(called('dav_list').at(-1)).toEqual({ place: expect.any(String), base: 'https://old.example/dav/', path: '' });
 
-    button('「実家」を直す').click();
+    button('「実家」を編集').click();
     await settle();
     button('一覧から外す').click();
     await settle();
@@ -263,10 +268,12 @@ describe('ネットワークの場所（WebDAV）', () => {
     places.add('自宅', 'https://nas.example/dav/');
     app = mount(App, { target });
     await settle();
-    button('「自宅」を直す').click();
+    button('「自宅」を編集').click();
     await settle();
     button('一覧から外す').click();
     await settle();
+    // 危険な操作の確認は、実行ボタンにフォーカスがある
+    expect(document.activeElement).toBe(document.querySelector('.confirm-dialog-ok'));
     button('キャンセル').click();
     await settle();
     expect(places.list).toHaveLength(1);
@@ -338,10 +345,17 @@ describe('認証（Basic・認証情報は fixplor 独自の保管先）', () =>
     expect(localStorage.getItem('fixplor.places')).not.toMatch(/s3cret|taro/);
     expect(JSON.stringify(Object.fromEntries(Object.entries(localStorage)))).not.toContain('s3cret');
     expect(sideNames()).toEqual(['me', '自宅']);
-    // 入力欄は伏せ字
-    button('「自宅」を直す').click();
+    // 編集で開くと、保管したパスワードが入っていて、伏せ字。目のボタンで見える
+    button('「自宅」を編集').click();
     await settle();
-    expect(document.getElementById('place-password')).toBeNull();
+    const pw = document.getElementById('place-password') as HTMLInputElement;
+    expect([pw.value, pw.type]).toEqual(['s3cret', 'password']);
+    button('パスワードを表示').click();
+    await settle();
+    expect(pw.type).toBe('text');
+    button('パスワードを隠す').click();
+    await settle();
+    expect(pw.type).toBe('password');
   });
 
   it('ユーザー名があるのにパスワードが空なら、保存しない', async () => {
@@ -379,26 +393,22 @@ describe('認証（Basic・認証情報は fixplor 独自の保管先）', () =>
     expect(document.querySelector('.modal')).not.toBeNull();
   });
 
-  it('直す: 保存済みならパスワードは見せず、「パスワードを変更」で入れ直す。変えなければ null（保管済みを使い続ける）', async () => {
+  it('編集: 保管したユーザー名・パスワードが入って開く。名前だけ変えても、パスワードは消えない', async () => {
     const p = places.add('自宅', 'https://nas.example/dav/');
     if (!p.ok) throw new Error('x');
-    fake.creds.set(p.place.id, { user: 'taro', base: 'https://nas.example/dav/' });
+    fake.creds.set(p.place.id, { user: 'taro', base: 'https://nas.example/dav/', password: 'old-pass' });
     app = mount(App, { target });
     await settle();
-    button('「自宅」を直す').click();
+    button('「自宅」を編集').click();
     await settle();
     expect((document.getElementById('place-user') as HTMLInputElement).value).toBe('taro');
-    expect(document.getElementById('place-password')).toBeNull();
-    expect(document.querySelector('.place-saved')!.textContent).toContain('保存済み');
-    // 名前だけ変える → パスワードは触らない
+    expect((document.getElementById('place-password') as HTMLInputElement).value).toBe('old-pass');
     type('place-name', '実家');
     submit();
     await settle();
-    expect(credSets().at(-1)).toMatchObject({ user: 'taro', password: null });
-    // もう一度開いて「パスワードを変更」→ 新しい値を送る
-    button('「実家」を直す').click();
-    await settle();
-    button('パスワードを変更').click();
+    expect(credSets().at(-1)).toMatchObject({ user: 'taro', password: 'old-pass' });
+    // もう一度開いて、パスワードを変える
+    button('「実家」を編集').click();
     await settle();
     type('place-password', 'new-pass');
     await settle();
@@ -407,21 +417,22 @@ describe('認証（Basic・認証情報は fixplor 独自の保管先）', () =>
     expect(credSets().at(-1)).toMatchObject({ user: 'taro', password: 'new-pass' });
   });
 
-  it('接続先（URL）を変えるときは、保管したパスワードを引き継がず、入れ直しを求める', async () => {
-    const p = places.add('自宅', 'https://nas.example/dav/');
-    if (!p.ok) throw new Error('x');
-    fake.creds.set(p.place.id, { user: 'taro', base: 'https://nas.example/dav/' });
+  it('URL の頭（プロトコル）は選び。URL ごと貼り付けると、頭を選びに移す', async () => {
     app = mount(App, { target });
     await settle();
-    button('「自宅」を直す').click();
+    button('ネットワークの場所を追加').click();
     await settle();
-    type('place-url', 'https://other.example/dav/');
+    const scheme = document.getElementById('place-scheme') as HTMLSelectElement;
+    expect(scheme.value).toBe('https://');
+    type('place-url', 'sftp://nas.example/home/');
     await settle();
-    expect(document.getElementById('place-password')).not.toBeNull();
+    expect([scheme.value, (document.getElementById('place-url') as HTMLInputElement).value]).toEqual(['sftp://', 'nas.example/home/']);
+    scheme.value = 'ftp://';
+    scheme.dispatchEvent(new Event('change', { bubbles: true }));
+    await settle();
     submit();
     await settle();
-    expect(document.querySelector('.place-error')!.textContent).toContain('パスワード');
-    expect(credSets()).toEqual([]);
+    expect(places.list[0].url).toBe('ftp://nas.example/home/');
   });
 
   it('ユーザー名を空にして保存すると、保管した認証情報を消す。外すときも消す', async () => {
@@ -430,7 +441,7 @@ describe('認証（Basic・認証情報は fixplor 独自の保管先）', () =>
     fake.creds.set(p.place.id, { user: 'taro', base: 'https://nas.example/dav/' });
     app = mount(App, { target });
     await settle();
-    button('「自宅」を直す').click();
+    button('「自宅」を編集').click();
     await settle();
     type('place-user', '');
     submit();
@@ -439,7 +450,7 @@ describe('認証（Basic・認証情報は fixplor 独自の保管先）', () =>
     expect(fake.creds.size).toBe(0);
 
     fake.creds.set(p.place.id, { user: 'taro', base: 'https://nas.example/dav/' });
-    button('「自宅」を直す').click();
+    button('「自宅」を編集').click();
     await settle();
     button('一覧から外す').click();
     await settle();
@@ -591,19 +602,18 @@ describe('証明書の固定（自己署名・私的 CA の https）', () => {
     await settle();
     button('自宅').click();
     await settle();
-    button('「自宅」を直す').click();
+    button('「自宅」を編集').click();
     await settle();
     expect(document.querySelector('.place-pin-fp')!.textContent).toContain('DE:3C:FB:11');
     // URL を変えて保存 → 固定は外れる
     type('place-url', 'https://other.example/dav/');
     await settle();
-    expect(document.querySelector('.place-pin')!.textContent).toContain('URL を変えると、固定は外れます');
     submit();
     await settle();
     expect(fake.pins.has(p.place.id)).toBe(false);
     // 解除ボタン
     fake.pins.set(p.place.id, { base: 'https://other.example/dav/', fingerprint: FP_A });
-    button('「自宅」を直す').click();
+    button('「自宅」を編集').click();
     await settle();
     button('信頼を解除').click();
     await settle();
@@ -611,7 +621,7 @@ describe('証明書の固定（自己署名・私的 CA の https）', () => {
     expect(document.querySelector('.modal')).toBeNull();
     // 外す
     fake.pins.set(p.place.id, { base: 'https://other.example/dav/', fingerprint: FP_A });
-    button('「自宅」を直す').click();
+    button('「自宅」を編集').click();
     await settle();
     button('一覧から外す').click();
     await settle();
@@ -627,7 +637,7 @@ describe('証明書の固定（自己署名・私的 CA の https）', () => {
     fake.pins.set(p.place.id, { base: 'https://old.example/dav/', fingerprint: FP_A });
     app = mount(App, { target });
     await settle();
-    button('「自宅」を直す').click();
+    button('「自宅」を編集').click();
     await settle();
     expect(document.querySelector('.place-pin')).toBeNull();
   });

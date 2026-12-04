@@ -10,7 +10,9 @@ import type { DirState, Entry, TrashEntry } from './types';
 import { baseName, parentOf } from './path';
 
 export function entryLabel(e: Entry): string {
-  return e.trash?.kind === 'item' ? baseName(e.trash.entry.original_path) : e.name;
+  if (e.trash?.kind === 'item') return baseName(e.trash.entry.original_path);
+  // ショートカットは、拡張子（.lnk）を出さない
+  return e.shortcut ? e.name.replace(/\.lnk$/i, '') : e.name;
 }
 
 /**

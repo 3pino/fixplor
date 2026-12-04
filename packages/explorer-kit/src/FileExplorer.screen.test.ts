@@ -1589,20 +1589,21 @@ describe('PC の選択（0 件でも続く。ダブルクリック・Enter で�
   });
 
   it('フォルダへのショートカット（iconKind が dir）: Enter でリンク先のフォルダへ入る。解けないときはふつうのファイルとして開く', async () => {
-    h.current = [...listing, { ...entry('proj.lnk'), iconKind: 'dir' }];
+    h.current = [...listing, { ...entry('proj.lnk'), iconKind: 'dir', shortcut: true }];
     h.linkTarget.mockImplementation(async () => 'work/proj');
     const el = await render();
-    await vi.waitFor(() => expect(rowOf(el, 'proj.lnk')).toBeTruthy());
-    keyRow(el, 'proj.lnk', 'Enter');
+    // 名前に .lnk は出さない（行は表示名で探す）
+    await vi.waitFor(() => expect(rowOf(el, 'proj')).toBeTruthy());
+    keyRow(el, 'proj', 'Enter');
     await vi.waitFor(() => expect(fileExplorer.dir).toBe('work/proj'));
     expect(h.linkTarget).toHaveBeenCalledWith('proj.lnk');
     expect(downloadFile).not.toHaveBeenCalled();
     // 解けない（フォルダでない・先が無い）ときは、ふつうのファイル（OS に開かせる）
     fileExplorer.open('');
     flushSync();
-    await vi.waitFor(() => expect(rowOf(el, 'proj.lnk')).toBeTruthy());
+    await vi.waitFor(() => expect(rowOf(el, 'proj')).toBeTruthy());
     h.linkTarget.mockImplementation(async () => null);
-    keyRow(el, 'proj.lnk', 'Enter');
+    keyRow(el, 'proj', 'Enter');
     await vi.waitFor(() => expect(downloadFile).toHaveBeenCalledTimes(1));
     expect(fileExplorer.dir).toBe('');
     h.current = null;
@@ -2669,6 +2670,24 @@ describe('PC の操作（右クリックのメニュー・名前を押して書�
     rightClick(el, 'a.txt');
     expect(explorerSelection.paths()).toEqual(['a.txt']);
     expect(ctxItems()).toEqual(['コピー', '切り取り', '名前の変更', '削除', 'プロパティ']);
+  });
+
+  it('置き場所がショートカットを作れるときだけ、「ショートカットを作成」を出し、押すと、その項目を渡して作る（複数選んでいるときは出さない）', async () => {
+    const make = vi.fn(async (p: string) => ({ ...entry(`${p} へのリンク`), path: `${p} へのリンク` }));
+    explorer.api.createShortcut = make;
+    try {
+      const el = await render();
+      rightClick(el, 'a.txt');
+      expect(ctxItems()).toEqual(['コピー', '切り取り', '名前の変更', '削除', 'ショートカットを作成', 'プロパティ']);
+      ctxClick('ショートカットを作成');
+      await vi.waitFor(() => expect(make).toHaveBeenCalledWith('a.txt'));
+      explorerSelection.replace(['a.txt', 'pic.png']);
+      flushSync();
+      rightClick(el, 'a.txt');
+      expect(ctxItems()).not.toContain('ショートカットを作成');
+    } finally {
+      delete explorer.api.createShortcut;
+    }
   });
 
   it('選んでいる項目を右クリックすると、選びはそのまま（まとめて操作できる）。複数のときは、名前の変更・プロパティを出さない', async () => {

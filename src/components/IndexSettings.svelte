@@ -8,8 +8,8 @@
   import type { LocalFs } from '../lib/fs/local';
   import { cleanIgnore, indexIgnore } from '../lib/indexIgnore.svelte';
 
-  // 設定の「フォルダの索引」: 「フォルダへジャンプ」の、ディスク全体の索引に入れないもの（1 行に 1 つ）と、索引の様子。
-  // 保存すると、索引をすぐ裏で作り直す。「初期値に戻す」は、書き換えを破棄して、既定の一覧にする（保存は、押すまでしない）。
+  // 設定の「フォルダのインデックス」: 「フォルダへジャンプ」の、ディスク全体のインデックスに入れないもの（1 行に 1 つ）と、インデックスの状態。
+  // 保存すると、インデックスをすぐ裏で作り直す。「初期値に戻す」は、書き換えを破棄して、既定の一覧にする（保存は、押すまでしない）。
   let { fs }: { fs: Pick<LocalFs, 'dirIndexStatus' | 'dirIndexDefaults' | 'dirIndexConfigure'> } = $props();
 
   let defaults = $state.raw<string[]>([]);
@@ -49,7 +49,7 @@
     return () => clearTimeout(timer);
   });
 
-  /** 保存して、索引を作り直す（既定と同じなら、保存は「既定」に戻す） */
+  /** 保存して、インデックスを作り直す（既定と同じなら、保存は「既定」に戻す） */
   async function apply(): Promise<void> {
     const list = edited;
     indexIgnore.set(list.join('\n') === defaults.join('\n') ? null : list);
@@ -71,15 +71,15 @@
   const when = (ms: number): string => (ms > 0 ? new Date(ms).toLocaleString() : 'まだ作っていません');
 </script>
 
-<Section title="フォルダの索引" class="index-settings">
-  <p class="muted index-hint">「フォルダへジャンプ」（Ctrl+J）で、まだ開いたことのないフォルダも探せるように、この端末のドライブ全体のフォルダの名前を集めています（ファイルは集めません）。起動の少し後に裏で作り、そのあいだは動作を邪魔しないように、ゆっくり読みます。</p>
+<Section title="フォルダのインデックス" class="index-settings">
+  <p class="muted index-hint">「フォルダへジャンプ」が使う、この端末全体のフォルダ一覧です。</p>
   {#if status}
     <StatusLine kind={status.building ? 'accent' : 'ok'} class="index-status">
-      {#if status.building}作成中です（いまの索引は {status.count} 件）{:else}{status.count} 件（最後に作った時刻: {when(status.updated)}）{/if}
+      {#if status.building}作成中です（いまのインデックスは {status.count} 件）{:else}{status.count} 件（最後に作った時刻: {when(status.updated)}）{/if}
     </StatusLine>
   {/if}
   <label class="field-label" for="index-ignore">入れないもの（1 行に 1 つ）</label>
-  <p class="muted index-hint">名前（`*`・`?` が使えます。例: <code>node_modules</code>、<code>.*</code> は「.」で始まるもの、<code>build-*</code>）か、パス（<code>/</code> か <code>\</code> を含むもの。例: <code>/srv/cache</code>、<code>?:\Windows</code>）を書きます。パスは、そのフォルダとその下を入れません。# で始まる行は無視します。シンボリックリンクと、ネットワーク・仮想のマウント先は、ここに書かなくても入れません。</p>
+  <p class="muted index-hint">名前かパスを書きます。<code>*</code> と <code>?</code> が使えます。パスは、その下も入れません。# で始まる行は無視します。</p>
   <textarea id="index-ignore" class="index-ignore" bind:value={text} disabled={!loaded} rows="10" autocapitalize="off" spellcheck="false"></textarea>
   <div class="index-actions">
     <Button class="index-reset" icon={RotateCcw} disabled={!loaded || isDefault} onclick={reset}>初期値に戻す</Button>

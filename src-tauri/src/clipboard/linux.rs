@@ -65,6 +65,14 @@ pub async fn set_files(app: &tauri::AppHandle, paths: Vec<String>, mv: bool, tok
     }
 }
 
+pub async fn peek(app: &tauri::AppHandle) -> FsResult<super::Peek> {
+    on_main(app, || {
+        let clipboard = Clipboard::get(&SELECTION_CLIPBOARD);
+        super::Peek { text: clipboard.wait_is_text_available(), image: clipboard.wait_is_image_available() }
+    })
+    .await
+}
+
 pub async fn token(app: &tauri::AppHandle) -> FsResult<Option<String>> {
     on_main(app, read_token).await
 }

@@ -68,7 +68,7 @@ describe('この端末（Android）', () => {
   });
 });
 
-describe('フォルダの索引（Android には無い）', () => {
+describe('フォルダのインデックス（Android には無い）', () => {
   it('Rust を呼ばず、候補は空・様子は null', async () => {
     const { call, calls } = fake();
     const fs = await createLocalFs({ call });

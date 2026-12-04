@@ -8,7 +8,7 @@ import { errorText } from './labels';
 import { openHref, pathOfOpenHref } from './fs/local';
 import type { Sources } from './fs/sources';
 import { FsError } from './fs/types';
-import { canWriteFiles, fileClipboard } from './osClipboard';
+import { canWriteFiles, fileClipboard, peekClipboard } from './osClipboard';
 
 // 共有の部品（エクスプローラー）へ貸す、本体の機能: 通知・確認・「戻る」・ファイルを開く・クリップボード・この端末の種類。
 // 通知・確認・戻るの状態は、土台の Shell（@3pino/app-kit-web/shell）が持つ。
@@ -102,8 +102,8 @@ export function createHost(state: HostState, fs: OpenSource): ExplorerHost {
     },
     clipboard: {
       copyText,
-      // 中身は確かめない（読むと、OS が許可を尋ねることがある）。貼り付けは押せるままにする
-      peek: async () => 'unknown',
+      // 文字・画像があるかだけを OS に尋ねる（中身は読まない）。尋ねられない OS（Android）では、貼り付けは押せるままにする
+      peek: () => peekClipboard(osName()),
       async readText() {
         try {
           return (await navigator.clipboard.readText()) || null;
@@ -114,7 +114,7 @@ export function createHost(state: HostState, fs: OpenSource): ExplorerHost {
       readImage: async () => null,
       readNativeImage: async () => null,
       textName: () => `貼り付け ${new Date().toISOString().slice(0, 19).replace(/[T:]/g, '-')}.txt`,
-      // コピー・切り取りは、この端末のファイルならファイルとして OS に渡す（Windows・Linux）。文字は書かない。WebDAV・Android は、アプリの中のバッファだけ（コピーした時点のクリップボードの中身を控えて、貼るときに比べる）
+      // コピー・切り取りは、この端末のファイルならファイルとして OS に渡す（Windows・Linux）。WebDAV・Android は、アプリの中のバッファだけ（コピーした時点のクリップボードの中身を控えて、貼るときに比べる）
       files: fs.osPath && canWriteFiles(osName()) ? fileClipboard(fs.osPath) : undefined,
     },
     download: {
