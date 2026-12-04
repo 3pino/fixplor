@@ -12,7 +12,7 @@
   import PanelBar from '@3pino/ui-kit-web/PanelBar.svelte';
   import Section from '@3pino/ui-kit-web/Section.svelte';
   import SettingRow from '@3pino/ui-kit-web/SettingRow.svelte';
-  import type { UpdateState } from '@3pino/app-kit-web/updater';
+  import type { Updater } from '@3pino/app-kit-web/updater';
   import UpdateSettings from '@3pino/app-kit-web/updater/UpdateSettings.svelte';
   import Toggle from '@3pino/ui-kit-web/Toggle.svelte';
   import { isAndroid, isDesktopWindowsOrLinuxTauri, osName } from '@3pino/app-kit-web/core/platform';
@@ -49,15 +49,7 @@
     active?: boolean;
     /** 「戻る」の操作（Alt+←・マウスの戻る・Android の戻る）を受ける層を足す（外す関数を返す）。ホットキーの画面のあいだ、設定のいちばん上へ戻る */
     addBack?: (run: () => void) => () => void;
-    updater: {
-      supported: boolean;
-      version: string | null;
-      state: UpdateState;
-      loadVersion(): Promise<void>;
-      check(opts?: { quiet?: boolean }): Promise<void>;
-      install(): Promise<void>;
-      openReleasePage(): Promise<void>;
-    };
+    updater: Updater;
   } = $props();
 
   let sub = $state<'hotkeys' | 'menus' | 'rules' | 'network' | 'index' | 'dependencies' | null>(null);

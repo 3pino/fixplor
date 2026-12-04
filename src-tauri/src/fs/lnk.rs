@@ -27,7 +27,16 @@ fn ansi_at(b: &[u8], at: usize) -> Option<String> {
 /// 位置 `at` から始まる、ヌルで終わる UTF-16LE の文字列
 fn utf16_at(b: &[u8], at: usize) -> Option<String> {
     let rest = b.get(at..)?;
-    let units: Vec<u16> = rest.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|&u| u != 0).collect();
+    let mut units: Vec<u16> = Vec::new();
+    let mut i = 0;
+    while let Some(c) = rest.get(i..i + 2) {
+        let u = u16::from_le_bytes([c[0], c[1]]);
+        if u == 0 {
+            break;
+        }
+        units.push(u);
+        i += 2;
+    }
     String::from_utf16(&units).ok()
 }
 
