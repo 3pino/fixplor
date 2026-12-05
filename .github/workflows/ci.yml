@@ -85,9 +85,11 @@ jobs:
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK_VERSION" > /dev/null
           echo "NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
       - run: npm ci
+      - name: Fetch retry-transient.sh
+        run: curl -fsSL https://raw.githubusercontent.com/3pino/works/v0.6.0/scripts/retry-transient.sh -o "$RUNNER_TEMP/retry-transient.sh"
       - name: APK（デバッグ・x86_64）をビルドする（コンパイルの確認）
-        # Maven が 429（Too Many Requests）を返して落ちることがあるので、そのときだけ待ってやり直す（scripts/retry-on-429.sh）
-        run: scripts/retry-on-429.sh npx tauri android build --debug --apk --target x86_64
+        # Retries only on transient failures such as Maven's 429 (Too Many Requests)
+        run: bash "$RUNNER_TEMP/retry-transient.sh" npx tauri android build --debug --apk --target x86_64
       - name: プラグインの JVM 試験
         working-directory: src-tauri/gen/android
-        run: ../../../scripts/retry-on-429.sh ./gradlew --no-daemon :tauri-plugin-fixplor-storage:testDebugUnitTest :tauri-plugin-fixplor-updater:testDebugUnitTest
+        run: bash "$RUNNER_TEMP/retry-transient.sh" ./gradlew --no-daemon :tauri-plugin-fixplor-storage:testDebugUnitTest :tauri-plugin-fixplor-updater:testDebugUnitTest

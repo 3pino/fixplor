@@ -164,12 +164,14 @@ jobs:
           echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/android.jks"
           echo "FIXPLOR_KEYSTORE=$RUNNER_TEMP/android.jks" >> "$GITHUB_ENV"
       - run: npm ci
+      - name: Fetch retry-transient.sh
+        run: curl -fsSL https://raw.githubusercontent.com/3pino/works/v0.6.0/scripts/retry-transient.sh -o "$RUNNER_TEMP/retry-transient.sh"
       - name: APK をビルド（署名つき・aarch64）
         env:
           FIXPLOR_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           FIXPLOR_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-        # Maven が 429（Too Many Requests）を返して落ちることがあるので、そのときだけ待ってやり直す（scripts/retry-on-429.sh）
-        run: scripts/retry-on-429.sh npx tauri android build --apk --target aarch64
+        # Retries only on transient failures such as Maven's 429 (Too Many Requests)
+        run: bash "$RUNNER_TEMP/retry-transient.sh" npx tauri android build --apk --target aarch64
       - name: APK に版の名前をつける
         env:
           VERSION: ${{ needs.version.outputs.version }}
