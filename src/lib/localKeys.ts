@@ -1,10 +1,10 @@
-import { findRegisteredKey } from '@3pino/app-kit-web/core/localKeys';
+import { findRegisteredKey, type LocalKeyEntry } from '@3pino/app-kit-web/core/localKeys';
 
 // localStorage のキーの一覧（このアプリのコードが使うものすべて）。読み書きは土台のストレージ（@3pino/app-kit-web/core/storage）を通す。
 // ここに無いキーを使うと、試験（localKeys.test.ts）が止める。接頭辞は `fixplor.`。
 // kind: state = 利用者の状態（消すと困る）／ cache = 再構成できる写し
 
-export type LocalKey = { key: string; prefix?: true; owner: string; purpose: string; kind: 'state' | 'cache' };
+export type LocalKey = LocalKeyEntry<'state' | 'cache'>;
 
 export const LOCAL_KEYS: readonly LocalKey[] = [
   { key: 'fixplor.showHidden', owner: 'lib/settings.svelte.ts', purpose: '隠しファイルを出すか', kind: 'state' },
