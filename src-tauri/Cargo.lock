@@ -1505,6 +1505,7 @@ dependencies = [
  "suppaftp",
  "tauri",
  "tauri-build",
+ "tauri-kit",
  "tauri-plugin-apk-updater",
  "tauri-plugin-fixplor-storage",
  "tauri-plugin-opener",
@@ -5518,6 +5519,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "tauri-kit"
+version = "0.1.0"
+source = "git+https://github.com/3pino/tauri-kit?tag=v0.2.0#bbad974bd5471f528301204f347b3fde6dd3f6fc"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-plugin-process",
+ "tauri-plugin-single-instance",
+ "tauri-plugin-updater",
+]
+
+[[package]]
 name = "tauri-macros"
 version = "2.7.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5550,7 +5564,7 @@ dependencies = [
 [[package]]
 name = "tauri-plugin-apk-updater"
 version = "0.1.0"
-source = "git+https://github.com/3pino/tauri-kit?tag=v0.1.0#5e4a4f9a7e302d9e48d246eac2300a7215d24a7a"
+source = "git+https://github.com/3pino/tauri-kit?tag=v0.2.0#bbad974bd5471f528301204f347b3fde6dd3f6fc"
 dependencies = [
  "serde",
  "tauri",
@@ -5596,6 +5610,22 @@ checksum = "74ae3d8549ae564c0397377373e262f340908eb23a5b9fbe03f2a00007dc0038"
 dependencies = [
  "tauri",
  "tauri-plugin",
+]
+
+[[package]]
+name = "tauri-plugin-single-instance"
+version = "2.5.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "726b6da0dd5bd1344f84f4108a622c07d01923baacb5c803a605189672c5352f"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tauri",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "windows-sys 0.61.2",
+ "zbus",
 ]
 
 [[package]]

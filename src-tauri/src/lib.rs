@@ -1,13 +1,16 @@
 pub mod clipboard;
 pub mod fs;
 pub mod ftp;
-pub mod platform;
 pub mod sftp;
 pub mod smb;
 pub mod webdav;
 
 use fs::{Entry, FsError, FsResult, Place, Size};
+use tauri_kit::{platform::PlatformInfo, BuilderExt};
 use tauri_plugin_opener::OpenerExt;
+
+/// Rust が WebView に入れるデバイスの事実の、グローバルの名前（src/lib/platformGlobal.ts と同じ）
+const PLATFORM_GLOBAL: &str = "__FIXPLOR_PLATFORM__";
 
 // コマンドは、ファイルの読み書きで画面を止めないよう、別のスレッドで動かす。
 // パスは絶対パスだけを受ける（fs::abs）。
@@ -327,16 +330,16 @@ pub fn run() {
             });
         })
         .plugin(tauri_plugin_opener::init())
-        .plugin(platform::plugin());
+        // デバイスの事実（OS・デスクトップか・Android か）。fixplor はアプリごとの方針を持たないので capabilities は null
+        .with_platform(PLATFORM_GLOBAL, &PlatformInfo::detect());
     // Android の全ファイルへのアクセス（確認と設定画面）
     #[cfg(target_os = "android")]
     let builder = builder.plugin(tauri_plugin_fixplor_storage::init());
     #[cfg(target_os = "android")]
     let builder = builder.plugin(tauri_plugin_apk_updater::init());
     // アプリの更新（デスクトップだけ）: 公式の updater（latest.json の署名を、tauri.conf.json の公開鍵で確かめる）と、入れ替えたあとの再起動
-    #[cfg(desktop)]
-    let builder = builder.plugin(tauri_plugin_updater::Builder::new().build()).plugin(tauri_plugin_process::init());
     builder
+        .with_updater()
         .invoke_handler(tauri::generate_handler![
             fs_list,
             fs_stat,

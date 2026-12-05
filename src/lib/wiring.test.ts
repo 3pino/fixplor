@@ -19,7 +19,7 @@ describe('Rust が入れるデバイスの事実', () => {
     delete g[PLATFORM_GLOBAL];
   });
 
-  it('名前は __FIXPLOR_PLATFORM__（src-tauri/src/platform.rs と同じ）。入っていればそれを使い、UA は見ない', () => {
+  it('名前は __FIXPLOR_PLATFORM__（src-tauri/src/lib.rs の PLATFORM_GLOBAL と同じ）。入っていればそれを使い、UA は見ない', () => {
     expect(PLATFORM_GLOBAL).toBe('__FIXPLOR_PLATFORM__');
     expect(injectedPlatform()).toBeNull();
     g[PLATFORM_GLOBAL] = { os: 'windows', desktop: true, android: false, capabilities: null };
