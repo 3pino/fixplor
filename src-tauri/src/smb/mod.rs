@@ -65,7 +65,7 @@ use linux::resolve;
 
 #[cfg(not(any(windows, target_os = "linux")))]
 fn resolve(_share: &Share, _auth: Option<(String, String)>) -> FsResult<String> {
-    Err(FsError::new("unsupported", "SMB は、OS がつないだ共有を開く方式です。この端末では使えません"))
+    Err(FsError::new("unsupported", "SMB は、OS がつないだ共有を開く方式です。このデバイスでは使えません"))
 }
 
 /// 置き場所（`smb://…`）を、この端末のパスにして返す。必要なら、共有をつなぐ（マウントする）

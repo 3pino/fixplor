@@ -1247,7 +1247,7 @@
         {#if !activeSettings}
         {#if needAllFiles}
           <p class="status-line status-line-error auth-banner" role="alert">
-            <span>この端末のファイルを見るには、「すべてのファイルへのアクセス」の許可が要ります。</span>
+            <span>このデバイスのファイルを見るには、「すべてのファイルへのアクセス」の許可が要ります。</span>
             <Button onclick={() => void openAllFilesSettings().catch((e) => host.toast(failureText(e), 'error'))}>許可する</Button>
           </p>
         {/if}

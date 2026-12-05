@@ -73,7 +73,7 @@
 </script>
 
 <Section title="フォルダのインデックス" class="index-settings">
-  <p class="muted index-hint">「フォルダへジャンプ」が使う、この端末全体のフォルダ一覧です。</p>
+  <p class="muted index-hint">「フォルダへジャンプ」が使う、このデバイス全体のフォルダ一覧です。</p>
   {#if status}
     <StatusLine kind={status.building ? 'accent' : 'ok'} class="index-status">
       {#if status.building}作成中です（いまのインデックスは {status.count} 件）{:else}{status.count} 件（最後に作った時刻: {when(status.updated)}{#if status.tookMs > 0}、作成に {took(status.tookMs)}{/if}）{/if}

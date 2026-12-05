@@ -61,12 +61,12 @@ pub fn open_with(path: &Path, _app: Option<&str>) -> FsResult<()> {
 
 #[cfg(not(any(target_os = "linux", windows)))]
 pub fn open_with_apps(_path: &Path) -> FsResult<Option<Vec<OpenApp>>> {
-    Err(super::error::FsError::new("unsupported", "この端末では、アプリを選んで開けません"))
+    Err(super::error::FsError::new("unsupported", "このデバイスでは、アプリを選んで開けません"))
 }
 
 #[cfg(not(any(target_os = "linux", windows)))]
 pub fn open_with(_path: &Path, _app: Option<&str>) -> FsResult<()> {
-    Err(super::error::FsError::new("unsupported", "この端末では、アプリを選んで開けません"))
+    Err(super::error::FsError::new("unsupported", "このデバイスでは、アプリを選んで開けません"))
 }
 
 #[cfg(all(test, target_os = "linux"))]

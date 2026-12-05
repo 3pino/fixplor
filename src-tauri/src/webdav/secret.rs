@@ -89,7 +89,7 @@ pub fn may_send_credentials(url: &Url) -> bool {
     }
 }
 
-const NOT_SECURE: &str = "暗号化されていない http へは、パスワードを送れません。https の URL にしてください（この端末の中の http だけは使えます）";
+const NOT_SECURE: &str = "暗号化されていない http へは、パスワードを送れません。https の URL にしてください（このデバイスの中の http だけは使えます）";
 
 /// 設定の「ネットワークの場所」へ返す、保管している資格情報の全部（パスワード・鍵も。画面が「表示」を切り替えるため）
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

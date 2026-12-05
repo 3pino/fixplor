@@ -64,7 +64,7 @@ fn make(target: &Path, made: &Path) -> FsResult<()> {
 
 #[cfg(target_os = "android")]
 fn make(_target: &Path, _made: &Path) -> FsResult<()> {
-    Err(FsError::new("unsupported", "この端末では、ショートカットを作れません"))
+    Err(FsError::new("unsupported", "このデバイスでは、ショートカットを作れません"))
 }
 
 #[cfg(test)]
