@@ -10,6 +10,7 @@
   ],
   "permissions": [
     "fixplor-storage:default",
-    "apk-updater:default"
+    "apk-updater:default",
+    "haptics:default"
   ]
 }

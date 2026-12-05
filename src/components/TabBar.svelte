@@ -12,7 +12,7 @@
   import { baseName, EXPLORER_DRAG_DIR_TYPE, EXPLORER_DRAG_TYPE, explorerDragItems } from '@3pino/explorer-kit';
   import WindowControls from './WindowControls.svelte';
   import { endedOutside } from '../lib/tabs';
-  import { menuHaptic } from '../lib/haptics';
+  import { menuHaptic } from '../lib/haptics.svelte';
 
   // タブの欄。タブは「置き場所 + フォルダ」（中身の状態は App が持つ）。ここは見せて、押された・動かされたことを知らせるだけ。
   //  - 押す: 切り替え。× ボタン: 閉じる（最後の 1 つでも出す。閉じたあとの扱いは App）。右クリック: メニュー（複製・左右へ移す・閉じる・ほかを閉じる）。

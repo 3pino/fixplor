@@ -337,6 +337,9 @@ pub fn run() {
     let builder = builder.plugin(tauri_plugin_fixplor_storage::init());
     #[cfg(target_os = "android")]
     let builder = builder.plugin(tauri_plugin_apk_updater::init());
+    // 操作の合図の振動（長押しのメニューなど。Android だけ）
+    #[cfg(target_os = "android")]
+    let builder = builder.plugin(tauri_plugin_haptics::init());
     // アプリの更新（デスクトップだけ）: 公式の updater（latest.json の署名を、tauri.conf.json の公開鍵で確かめる）と、入れ替えたあとの再起動
     builder
         .with_updater()

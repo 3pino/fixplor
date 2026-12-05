@@ -27,7 +27,7 @@
   import ArrowDown from '@lucide/svelte/icons/arrow-down';
   import IconButton from '@3pino/ui-kit-web/IconButton.svelte';
   import { isAndroid } from '@3pino/app-kit-web/core/platform';
-  import { menuHaptic } from '../lib/haptics';
+  import { menuHaptic } from '../lib/haptics.svelte';
   import Icon from '@3pino/ui-kit-web/Icon.svelte';
   import Menu from '@3pino/ui-kit-web/Menu.svelte';
   import MenuItem from '@3pino/ui-kit-web/MenuItem.svelte';

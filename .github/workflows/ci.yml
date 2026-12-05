@@ -93,4 +93,4 @@ jobs:
         run: bash "$RUNNER_TEMP/retry-transient.sh" npx tauri android build --debug --apk --target x86_64
       - name: プラグインの JVM 試験
         working-directory: src-tauri/gen/android
-        run: bash "$RUNNER_TEMP/retry-transient.sh" ./gradlew --no-daemon :tauri-plugin-fixplor-storage:testDebugUnitTest :tauri-plugin-apk-updater:testDebugUnitTest
+        run: bash "$RUNNER_TEMP/retry-transient.sh" ./gradlew --no-daemon :tauri-plugin-fixplor-storage:testDebugUnitTest :tauri-plugin-apk-updater:testDebugUnitTest :tauri-plugin-haptics:testDebugUnitTest

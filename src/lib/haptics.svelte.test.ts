@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { vibrate } from '@3pino/ui-kit-web/haptics';
-import { menuHaptic } from './haptics';
+import { menuHaptic } from './haptics.svelte';
 import { settings } from './settings.svelte';
 
 afterEach(() => {
