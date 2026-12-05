@@ -26,7 +26,7 @@ git push origin vX.Y.Z  # ← これでリリースが始まる
 2. `create-release`: **下書き**のリリースを作る（自動のリリースノート付き）。
 3. `bundle`（Linux・Windows 並列）: `createUpdaterArtifacts` を一時的に有効にして、署名つきでビルドし、下書きへ載せる
    （`.deb`・`.AppImage`・`x64-setup.exe` と、それぞれの `.sig`）。署名の鍵は Secrets（下の「鍵」）。
-4. `publish`: 各 `.sig` から `latest.json` を作って添付し（`scripts/release-latest-json.sh`）、下書きを外して「最新（latest）」にする。
+4. `publish`: 各 `.sig` から `latest.json` を作って添付し（[3pino/works](https://github.com/3pino/works) の `scripts/release-latest-json.sh`）、下書きを外して「最新（latest）」にする。
 
 手動実行（Actions の Run workflow）は、作るだけ（リリースは作らず、署名もしない。成果物はアーティファクトに 14 日残る）。
 
