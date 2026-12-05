@@ -15,7 +15,7 @@
     "tauri": "tauri",
     "tauri:dev": "tauri dev",
     "tauri:build": "tauri build",
-    "tauri:icon": "tauri icon src-tauri/icons/icon-manifest.json",
+    "icons": "npx --yes github:3pino/works#v0.3.1 --hue 104 --icon icon.svg --out src-tauri/icons --favicon public/icon.svg && tauri icon src-tauri/icons/icon-manifest.json",
     "build:plugin": "vite build -c plugins/fixplor/vite.config.ts && node plugins/fixplor/scripts/pack.mjs",
     "check:plugin": "node plugins/fixplor/scripts/check-boundary.mjs",
     "check:host": "node plugins/fixplor/scripts/host-check.mjs"
