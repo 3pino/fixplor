@@ -1,7 +1,8 @@
 // アプリのアップデートの「仕組み」を、土台の UpdateBackend へつなぐ。
 // 土台（@3pino/app-kit-web/updater）は状態の機械だけ持つ。リポジトリ名はここで決める。
 //  - デスクトップ: Tauri の updater（latest.json の署名を、tauri.conf.json の公開鍵で確かめる）と、入れ替えたあとの再起動。
-//  - Android: GitHub の最新のリリースから APK を取り、Rust（download_apk）で取得 → インストーラーへ渡す（plugins/updater）。
+//  - Android: GitHub の最新のリリースから APK を取り、共通のプラグイン（3pino/tauri-kit の apk-updater）で取得 → インストーラーへ渡す。
+//    取ってよい場所は、tauri.conf.json の plugins.apk-updater.repo（このアプリのリリースだけ）。
 //    APK の署名は、インストーラーが「今の版と同じ署名か」で確かめる（同じ鍵で作った APK しか入らない）。
 import type { AndroidRelease, UpdateBackend } from '@3pino/app-kit-web/updater';
 import { isAndroid } from '@3pino/app-kit-web/core/platform';
@@ -46,21 +47,20 @@ export function tauriUpdateBackend(): UpdateBackend {
     async canInstallAndroid() {
       guard();
       const { invoke } = await import('@tauri-apps/api/core');
-      const { granted } = await invoke<{ granted: boolean }>('plugin:fixplor-updater|can_install');
+      const { granted } = await invoke<{ granted: boolean }>('plugin:apk-updater|can_install');
       return granted;
     },
     async openInstallSettings() {
       guard();
       const { invoke } = await import('@tauri-apps/api/core');
-      await invoke('plugin:fixplor-updater|open_install_settings');
+      await invoke('plugin:apk-updater|open_install_settings');
     },
     async downloadAndInstallAndroid(url: string, onProgress: (p: Progress) => void) {
       guard();
       const { invoke, Channel } = await import('@tauri-apps/api/core');
       const channel = new Channel<Progress>();
       channel.onmessage = (p) => onProgress(p);
-      const path = await invoke<string>('plugin:fixplor-updater|download_apk', { url, onProgress: channel });
-      await invoke('plugin:fixplor-updater|install_apk', { path });
+      await invoke('plugin:apk-updater|download_and_install', { url, onProgress: channel });
     },
     async openReleasePage() {
       const { openUrl } = await import('@tauri-apps/plugin-opener');

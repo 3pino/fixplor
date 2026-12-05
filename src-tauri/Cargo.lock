@@ -1505,8 +1505,8 @@ dependencies = [
  "suppaftp",
  "tauri",
  "tauri-build",
+ "tauri-plugin-apk-updater",
  "tauri-plugin-fixplor-storage",
- "tauri-plugin-fixplor-updater",
  "tauri-plugin-opener",
  "tauri-plugin-process",
  "tauri-plugin-updater",
@@ -5548,25 +5548,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "tauri-plugin-apk-updater"
+version = "0.1.0"
+source = "git+https://github.com/3pino/tauri-kit?tag=v0.1.0#5e4a4f9a7e302d9e48d246eac2300a7215d24a7a"
+dependencies = [
+ "serde",
+ "tauri",
+ "tauri-plugin",
+]
+
+[[package]]
 name = "tauri-plugin-fixplor-storage"
 version = "0.1.0"
 dependencies = [
  "serde_json",
  "tauri",
  "tauri-plugin",
-]
-
-[[package]]
-name = "tauri-plugin-fixplor-updater"
-version = "0.1.0"
-dependencies = [
- "futures-util",
- "reqwest 0.12.28",
- "serde",
- "serde_json",
- "tauri",
- "tauri-plugin",
- "tokio",
 ]
 
 [[package]]

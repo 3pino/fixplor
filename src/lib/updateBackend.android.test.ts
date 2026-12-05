@@ -53,23 +53,20 @@ describe('tauriUpdateBackend（Android）', () => {
   it('入れる許可・設定画面は、Kotlin のプラグインの名前で呼ぶ', async () => {
     core.invoke.mockResolvedValueOnce({ granted: false });
     expect(await tauriUpdateBackend().canInstallAndroid()).toBe(false);
-    expect(core.invoke).toHaveBeenLastCalledWith('plugin:fixplor-updater|can_install');
+    expect(core.invoke).toHaveBeenLastCalledWith('plugin:apk-updater|can_install');
     await tauriUpdateBackend().openInstallSettings();
-    expect(core.invoke).toHaveBeenLastCalledWith('plugin:fixplor-updater|open_install_settings');
+    expect(core.invoke).toHaveBeenLastCalledWith('plugin:apk-updater|open_install_settings');
   });
 
-  it('取得（Rust）→ インストーラーへ。進みは channel で受ける', async () => {
+  it('取得 → インストーラーへは 1 回の呼び出し。進みは channel で受ける', async () => {
     const seen: unknown[] = [];
     core.invoke.mockImplementation(async (cmd: string) => {
-      if (cmd === 'plugin:fixplor-updater|download_apk') {
-        core.channels[0].onmessage?.({ downloaded: 5, total: 10 });
-        return '/cache/update/fixplor.apk';
-      }
+      if (cmd === 'plugin:apk-updater|download_and_install') core.channels[0].onmessage?.({ downloaded: 5, total: 10 });
       return undefined;
     });
     await tauriUpdateBackend().downloadAndInstallAndroid('https://github.com/3pino/fixplor/releases/download/v1/a.apk', (p) => seen.push(p));
-    expect(core.invoke).toHaveBeenNthCalledWith(1, 'plugin:fixplor-updater|download_apk', expect.objectContaining({ url: 'https://github.com/3pino/fixplor/releases/download/v1/a.apk' }));
-    expect(core.invoke).toHaveBeenNthCalledWith(2, 'plugin:fixplor-updater|install_apk', { path: '/cache/update/fixplor.apk' });
+    expect(core.invoke).toHaveBeenCalledTimes(1);
+    expect(core.invoke).toHaveBeenCalledWith('plugin:apk-updater|download_and_install', expect.objectContaining({ url: 'https://github.com/3pino/fixplor/releases/download/v1/a.apk' }));
     expect(seen).toEqual([{ downloaded: 5, total: 10 }]);
   });
 });

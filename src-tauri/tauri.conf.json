@@ -44,6 +44,9 @@
     }
   },
   "plugins": {
+    "apk-updater": {
+      "repo": "3pino/fixplor"
+    },
     "updater": {
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDZCMjI1MkMxNUZENDQ5NzcKUldSM1NkUmZ3VklpYS81MFBHL3JFZGVRZStlYVJHMVFLS2dMNVpSNFIxTHdRTWpTSEhRd3FrbTMK",
       "endpoints": ["https://github.com/3pino/fixplor/releases/latest/download/latest.json"],

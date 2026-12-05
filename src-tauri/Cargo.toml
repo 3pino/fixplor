@@ -70,7 +70,7 @@ tokio-rustls = { version = "0.26", default-features = false, features = ["ring",
 # Android の全ファイルへのアクセス（確認と設定画面）。Android だけ
 [target.'cfg(target_os = "android")'.dependencies]
 tauri-plugin-fixplor-storage = { path = "plugins/storage" }
-tauri-plugin-fixplor-updater = { path = "plugins/updater" }
+tauri-plugin-apk-updater = { git = "https://github.com/3pino/tauri-kit", tag = "v0.1.0" }
 # Android には、rustls が読める OS の証明書の置き場所が無い（native-roots は何も見つけない）ので、同梱の証明書（Mozilla）も使う。これが無いと、公開の CA の https が、すべて証明書で失敗する
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-webpki-roots", "stream"] }
 # FTPS の通常の証明書の確かめにも、同じ同梱の証明書を使う

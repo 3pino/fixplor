@@ -10,6 +10,6 @@
   ],
   "permissions": [
     "fixplor-storage:default",
-    "fixplor-updater:default"
+    "apk-updater:default"
   ]
 }
