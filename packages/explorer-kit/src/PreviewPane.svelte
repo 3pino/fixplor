@@ -9,6 +9,7 @@
   import { displayEntry, entryLabel } from './trashFolder';
   import type { Explorer } from './explorer';
   import type { Entry, EntryStyle } from './types';
+  import { needsLoad } from './types';
 
   // プレビューのビュー: いまカーソルのある項目（entry）の中身を見せる。何も無ければ、何も出さない。
   //   フォルダ: 直下の項目を、通常の一覧と同じ並びで
@@ -92,7 +93,7 @@
   $effect(() => {
     const p = listPath;
     if (p === null) return;
-    if (index.state(p) === undefined) untrack(() => index.ensure(p));
+    if (needsLoad(index.state(p))) untrack(() => index.ensure(p));
   });
   const children = $derived.by((): Entry[] => {
     if (listPath === null) return [];

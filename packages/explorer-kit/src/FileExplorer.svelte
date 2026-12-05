@@ -36,7 +36,8 @@
   import SearchIcon from '@lucide/svelte/icons/search';
   import FolderSearch from '@lucide/svelte/icons/folder-search';
   import { matchesName } from './stores/search.svelte';
-  import { SEARCH_MAX_HITS } from './types';
+  import { needsLoad, SEARCH_MAX_HITS } from './types';
+  import { dropHint, dropName } from './stores/dropHint.svelte';
   import Menu from '@3pino/ui-kit-web/Menu.svelte';
   import MenuItem from '@3pino/ui-kit-web/MenuItem.svelte';
   import { applyMenuLayout, ENTRY_MENU_ITEMS, HEADER_ITEMS, headerLayout, POPUP_MENU_ITEMS, popupLayout, SPACE_MENU_ITEMS, type MenuLayouts } from './menuLayout';
@@ -77,6 +78,8 @@
     entryStyle?: (e: Entry) => EntryStyle | null;
     /** カーソル（PC のフォーカスのある項目）が変わったとき。無ければ null（タッチでは、いつも null）。プレビューなどの別のビューが見る */
     oncursor?: (e: Entry | null) => void;
+    /** 画面を開き直しても、戻る・進むの履歴を残す（タブのように、同じ explorer を何度も表示するとき）。省くと、開いたところから数える */
+    keepHistory?: boolean;
   } = $props();
   const ENTRY_IDS = ENTRY_MENU_ITEMS.map((i) => i.id);
   const HEADER_IDS = HEADER_ITEMS.map((i) => i.id);
@@ -166,14 +169,14 @@
   $effect(() => {
     const dir = fileExplorer.dir;
     if (!trashDir || (dir !== trashDir && !dir.startsWith(trashDir + '/'))) return;
-    if (dirIndex.state('') === undefined) untrack(() => dirIndex.ensure(''));
-    if (dir !== trashDir && dirIndex.state(trashDir) === undefined) untrack(() => dirIndex.ensure(trashDir));
+    if (needsLoad(dirIndex.state(''))) untrack(() => dirIndex.ensure(''));
+    if (dir !== trashDir && needsLoad(dirIndex.state(trashDir))) untrack(() => dirIndex.ensure(trashDir));
   });
   const now = Date.now();
 
   $effect(() => {
     const dir = fileExplorer.dir;
-    if (dirIndex.state(dir) === undefined) untrack(() => dirIndex.ensure(dir));
+    if (needsLoad(dirIndex.state(dir))) untrack(() => dirIndex.ensure(dir));
   });
 
   /** PC の Tauri（Windows・Linux）。選択の操作は常に効き、0 件でも終わらない（Android・ブラウザは、選択モードに入ってから選ぶ） */
@@ -192,6 +195,8 @@
       cursorPath = null;
       renamingPath = null;
       clearTimeout(renameTimer);
+      // 横にスクロールしていたところは、フォルダを移ったら左端へ戻す
+      if (bodyEl) bodyEl.scrollLeft = 0;
     });
   });
 
@@ -294,7 +299,7 @@
   let sizeReloads = fileExplorer.reloads;
   $effect(() => {
     const count = api.folderSize;
-    if (!count || dirView.view !== 'details' || listing?.kind !== 'ok') return;
+    if (!count || dirView.view !== 'details' || listing?.kind !== 'ok' || listing.stale) return;
     const dirs = shownEntries.filter((e) => e.kind === 'dir' && !e.trash);
     const reloads = fileExplorer.reloads;
     const gen = ++sizeGen;
@@ -512,6 +517,29 @@
   $effect(() => {
     const e = cursorEntry;
     untrack(() => props.oncursor?.(e));
+  });
+  // カーソルの項目が消えたとき（削除・移動）は、すぐ後ろ（無ければ前）の項目にカーソルを移す。一覧の先頭へ戻らない
+  let prevShown: string[] = [];
+  $effect(() => {
+    const paths = shownEntries.map((e) => e.path);
+    untrack(() => {
+      const old = prevShown;
+      prevShown = paths;
+      const cur = cursorPath;
+      if (!explorerSelection.desktop || cur === null || paths.includes(cur) || search.filtering || paths.length === 0) return;
+      const i = old.indexOf(cur);
+      if (i < 0) return;
+      const live = new Set(paths);
+      const next = old.slice(i + 1).find((p) => live.has(p)) ?? old.slice(0, i).reverse().find((p) => live.has(p));
+      if (next === undefined) return;
+      cursorPath = next;
+      void tick().then(() => {
+        const a = document.activeElement;
+        if (a && a !== document.body && bodyEl?.contains(a)) return;
+        const el = [...(bodyEl?.querySelectorAll<HTMLElement>('.file-explorer-item') ?? [])].find((x) => x.dataset.path === next);
+        el?.querySelector<HTMLElement>('.file-explorer-row')?.focus({ preventScroll: true });
+      });
+    });
   });
   /** 矢印で、項目を移る。動かしたら true（端で動かないときも、一覧の中なら true にして、画面のスクロールを止める） */
   function moveCursor(dir: 'up' | 'down' | 'left' | 'right', extend: boolean): boolean {
@@ -912,7 +940,7 @@
 
   onMount(() => {
     // 戻るの履歴は、パネルを開いたところから数える
-    fileExplorer.forgetHistory();
+    if (!props.keepHistory) fileExplorer.forgetHistory();
     // 置き場所が変わったら、進んでいる選びの操作の印を外す（古い操作の終わりは、新しい操作の印に触らない）
     const unsubServer = scopeSource.onChange(() => {
       action = null;
@@ -1673,7 +1701,8 @@
       // PC: Shift を押しながらなら、起点から押した項目までの範囲を選ぶ（Ctrl も押していれば、いまの選びに足す。起点は変えない）。起点が無いときは、一覧の先頭から
       if (explorerSelection.desktop && ev.shiftKey) {
         const paths = shownEntries.map((x) => x.path);
-        const from = paths.indexOf(rangeAnchor ?? explorerSelection.paths().at(-1) ?? paths[0] ?? '');
+        // 起点がこの一覧に無い（フォルダを移った・消えた）ときも、選んでいる最後の項目、無ければ一覧の先頭から
+        const from = [rangeAnchor, explorerSelection.paths().at(-1), paths[0]].map((p) => (p == null ? -1 : paths.indexOf(p))).find((i) => i >= 0) ?? -1;
         const to = paths.indexOf(e.path);
         if (from >= 0 && to >= 0) {
           const range = paths.slice(Math.min(from, to), Math.max(from, to) + 1);
@@ -1726,6 +1755,33 @@
     if (e.kind !== 'file' || e.trash || host.viewerKind(e.name, e.mime) === null) return false;
     openViewer(e);
     return true;
+  }
+
+  /** メニューをキーで選ばせる: 開いたときに最初の項目へフォーカス。↑↓で項目を移り、Home・End で端へ（Enter は、ボタンの押す動き） */
+  function menuKeys(node: HTMLElement): { destroy(): void } {
+    const items = (): HTMLElement[] => [...node.querySelectorAll<HTMLElement>('.menu-item:not([disabled])')];
+    const before = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    items()[0]?.focus({ preventScroll: true });
+    const onKey = (ev: KeyboardEvent): void => {
+      const key = ev.key;
+      if (key !== 'ArrowDown' && key !== 'ArrowUp' && key !== 'Home' && key !== 'End') return;
+      const list = items();
+      if (list.length === 0) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      const at = list.indexOf(document.activeElement as HTMLElement);
+      const to = key === 'Home' ? 0 : key === 'End' ? list.length - 1 : key === 'ArrowDown' ? (at + 1) % list.length : (at <= 0 ? list.length : at) - 1;
+      list[to].focus({ preventScroll: false });
+    };
+    node.addEventListener('keydown', onKey);
+    return {
+      destroy: () => {
+        node.removeEventListener('keydown', onKey);
+        // 閉じたとき、メニューの中にあったフォーカスは、開く前の要素へ戻す
+        const a = document.activeElement;
+        if (before?.isConnected && (a === null || a === document.body || node.contains(a))) before.focus({ preventScroll: true });
+      },
+    };
   }
 
   // ---- アプリを選んで開く（置き場所が openWith を持つときだけ） ----
@@ -1987,10 +2043,12 @@
     ev.stopPropagation();
     ev.dataTransfer!.dropEffect = external ? 'copy' : ev.ctrlKey ? 'copy' : 'move';
     dragTarget = folderPath;
+    dropHint.show(ev, dropHint.label(dropName(folderPath, labels.root), external || ev.ctrlKey ? 'copy' : 'move'));
   }
 
   function folderDragLeave(folderPath: string): void {
     if (dragTarget === folderPath) dragTarget = null;
+    dropHint.hide();
   }
 
   async function folderDrop(ev: DragEvent, folderPath: string): Promise<void> {
@@ -2023,10 +2081,12 @@
     ev.preventDefault();
     ev.dataTransfer!.dropEffect = external ? 'copy' : ev.ctrlKey ? 'copy' : 'move';
     dragTarget = '__crumb__' + dirPath;
+    dropHint.show(ev, dropHint.label(dropName(dirPath, labels.root), external || ev.ctrlKey ? 'copy' : 'move'));
   }
 
   function crumbDragLeave(dirPath: string): void {
     if (dragTarget === '__crumb__' + dirPath) dragTarget = null;
+    dropHint.hide();
   }
 
   async function crumbDrop(ev: DragEvent, dirPath: string): Promise<void> {
@@ -2302,16 +2362,19 @@
       ev.preventDefault();
       ev.dataTransfer!.dropEffect = ev.ctrlKey ? 'copy' : 'move';
       dragTarget = '';
+      dropHint.show(ev, dropHint.label(dropName(fileExplorer.dir, labels.root), ev.ctrlKey ? 'copy' : 'move'));
       return;
     }
     if (isExternalFileDrag(ev)) {
       ev.preventDefault();
       ev.dataTransfer!.dropEffect = 'copy';
+      dropHint.show(ev, dropHint.label(dropName(fileExplorer.dir, labels.root), 'copy'));
     }
   }
 
   function bodyDragLeave(ev: DragEvent): void {
     // body から出たとき（フォルダ項目経由の dragLeave は stopPropagation で届かない）
+    dropHint.hide();
     if (dragTarget === '') dragTarget = null;
   }
 
@@ -2831,7 +2894,7 @@
 
 <!-- 長押し・右クリックのメニュー（押したところに出す）。項目の上のマウスの右クリックは項目のメニュー、空きスペースはフォルダのメニュー -->
 {#if ctx}
-  <div class="file-explorer-context" style:left="{ctx.x}px" style:top="{ctx.y}px">
+  <div class="file-explorer-context" use:menuKeys style:left="{ctx.x}px" style:top="{ctx.y}px">
     {#if ctx.item}
       {@const only = selectedEntries.length === 1 ? selectedEntries[0] : null}
       {@const order = applyMenuLayout(ENTRY_IDS, props.menuLayout?.entry)}
@@ -2910,10 +2973,10 @@
 <!-- 「アプリを選んで開く」で選べるアプリの一覧 -->
 {#if openWithMenu}
   {@const m = openWithMenu}
-  <div class="file-explorer-context" style:left="{m.x}px" style:top="{m.y}px">
+  <div class="file-explorer-context" use:menuKeys style:left="{m.x}px" style:top="{m.y}px">
     <Menu class="file-explorer-context-menu file-explorer-menu" label="アプリを選んで開く" onclose={() => (openWithMenu = null)}>
       {#each m.apps as a (a.id)}
-        <MenuItem onclick={() => void openWithApp(m.path, a.id)}>{a.name}</MenuItem>
+        <MenuItem onclick={() => void openWithApp(m.path, a.id)}>{#if a.icon}<img class="file-explorer-app-icon" src={a.icon} alt="" width="16" height="16" />{/if}{a.name}</MenuItem>
       {/each}
     </Menu>
   </div>
@@ -2923,7 +2986,7 @@
 {#if crumbMenu}
   {@const st = dirIndex.state(crumbMenu.path)}
   {@const here = crumbNext(crumbMenu.path)}
-  <div class="file-explorer-context" style:left="{crumbMenu.x}px" style:top="{crumbMenu.y}px">
+  <div class="file-explorer-context" use:menuKeys style:left="{crumbMenu.x}px" style:top="{crumbMenu.y}px">
     <Menu class="file-explorer-context-menu file-explorer-menu file-explorer-crumb-menu" label="フォルダの一覧" onclose={() => (crumbMenu = null)}>
       {#if st?.kind === 'ok'}
         {@const dirs = sortEntries([...st.entries.values()].filter((x) => x.kind === 'dir'))}
@@ -3277,6 +3340,12 @@
   .file-explorer-paste {
     position: relative;
     display: inline-flex;
+  }
+  .file-explorer-app-icon {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    object-fit: contain;
   }
   .file-explorer-paste-preview {
     position: absolute;

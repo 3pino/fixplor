@@ -6,6 +6,8 @@
   import { displayEntry, entryLabel } from './trashFolder';
   import type { Explorer } from './explorer';
   import type { Entry, EntryStyle } from './types';
+  import { needsLoad } from './types';
+  import { dropHint, dropName } from './stores/dropHint.svelte';
   import { EXPLORER_DRAG_TYPE, explorerDragItems } from './ops';
 
   // 親フォルダのビュー: いま開いているフォルダの「親フォルダ」の中身を、全部並べる（通常の一覧と同じ並び順）。
@@ -22,7 +24,7 @@
   const listed = $derived(atTop ? undefined : index.state(parent));
   $effect(() => {
     if (atTop) return;
-    if (index.state(parent) === undefined) untrack(() => index.ensure(parent));
+    if (needsLoad(index.state(parent))) untrack(() => index.ensure(parent));
   });
 
   const rows = $derived.by((): Entry[] => {
@@ -62,9 +64,11 @@
     ev.stopPropagation();
     ev.dataTransfer!.dropEffect = ev.ctrlKey ? 'copy' : 'move';
     dropTarget = dest;
+    dropHint.show(ev, dropHint.label(dropName(dest, explorer.labels.root), ev.ctrlKey ? 'copy' : 'move'));
   }
   function dragLeave(dest: string): void {
     if (dropTarget === dest) dropTarget = null;
+    dropHint.hide();
   }
   function drop(ev: DragEvent, dest: string): void {
     dropTarget = null;

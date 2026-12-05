@@ -11,7 +11,7 @@
   import TabBar from './components/TabBar.svelte';
   import IconButton from '@3pino/ui-kit-web/IconButton.svelte';
   import MenuItem from '@3pino/ui-kit-web/MenuItem.svelte';
-  import { baseName, createExplorer, ExplorerBuffer, type Entry, type Explorer, type FolderSizeCache, type ExplorerApi, type EntryUrls, type Rules } from '@3pino/explorer-kit';
+  import { baseName, createExplorer, parentOf, ExplorerBuffer, type Entry, type Explorer, type FolderSizeCache, type ExplorerApi, type EntryUrls, type Rules } from '@3pino/explorer-kit';
   import Toasts from '@3pino/app-kit-web/shell/Toasts.svelte';
   import ConfirmDialog from '@3pino/app-kit-web/shell/ConfirmDialog.svelte';
   import { hotkeys } from './lib/hotkeys.svelte';
@@ -26,6 +26,7 @@
   import SettingsView from './components/SettingsView.svelte';
   import Settings from '@lucide/svelte/icons/settings';
   import { isAndroid } from '@3pino/app-kit-web/core/platform';
+  import { restoreAndTrackWindow } from './lib/windowState';
   import { detachedStart, exitApp, hasWindowControls, openTabInNewWindow, quitWindow } from './lib/windowControls';
   import { showUpdateBadge, UPDATE_BADGE_LABEL } from '@3pino/app-kit-web/updater';
   import { updater } from './lib/stores/updater.svelte';
@@ -48,6 +49,7 @@
   import SidePane from './components/SidePane.svelte';
   import ParentView from '@3pino/explorer-kit/ParentView.svelte';
   import PreviewPane from '@3pino/explorer-kit/PreviewPane.svelte';
+  import DropHint from '@3pino/explorer-kit/DropHint.svelte';
   import { allFilesGranted, openAllFilesSettings } from './lib/allFiles';
   import { startBackNav, type BackNav } from '@3pino/app-kit-web/core/backNav';
   import { places as saved, isSmb, type DavPlace } from './lib/places.svelte';
@@ -427,6 +429,7 @@
       keyPrefix: 'fixplor',
       notify: (version) => host.toast(`新しいバージョン v${version} があります`, 'info', { label: '設定を開く', run: openSettings }),
     });
+    let stopWindowState: (() => void) | null = null;
     void (async () => {
       try {
         localFs = await createLocalFs({ showHidden: () => settings.showHidden, networkRoots: () => saved.list.flatMap((p) => (isSmb(p.url) ? (smbUnc(p.url) ?? []) : [])) });
@@ -449,7 +452,13 @@
         const exists = (id: string): boolean => id === LOCAL || id === SETTINGS_PLACE || saved.get(id) !== undefined;
         // 別のウィンドウで開いたタブ（?place=…&dir=…）は、そのタブ 1 つで始める。保存は、元のウィンドウのもの（上書きしない）
         const detached = detachedStart(location.search);
-        const own = detached && exists(detached.place) ? detached : null;
+        // ファイルマネージャーとして「開く」で起動されたフォルダ
+        const launched = detached ? null : await localFs.launchDir();
+        // すでに別の fixplor が動いているときの起動も、前回のタブは戻さず、ホーム（渡されたフォルダがあればそこ）を開いたタブ 1 つで始める。保存は、先に動いているもの（上書きしない）
+        const secondary = !detached && (await localFs.isSecondary());
+        const own = detached && exists(detached.place) ? detached : secondary ? { place: LOCAL, dir: launched ?? localFs.start } : null;
+        // 最初のウィンドウだけ、位置と大きさを保存・復元する
+        if (!detached && !secondary && hasWindowControls()) void restoreAndTrackWindow().then((stop) => (stopWindowState = stop)).catch(() => {});
         const restored = own ? { tabs: [own], active: 0 } : parseSavedTabs(read(TABS_KEY), exists);
         const first = restored ?? { tabs: [{ place: LOCAL, dir: localFs.start }], active: 0 };
         const made: Tab[] = [];
@@ -468,10 +477,7 @@
         activate(made[Math.min(first.active, made.length - 1)].id);
         if (!own) tabsReady = true;
         // ファイルマネージャーとして「開く」で起動されたら、そのフォルダを新しいタブで開く
-        if (!own) {
-          const launched = await localFs.launchDir();
-          if (launched !== null) addTab({ place: LOCAL, dir: launched });
-        }
+        if (!own && launched !== null) addTab({ place: LOCAL, dir: launched });
       } catch (e) {
         failed = failureText(e);
       }
@@ -481,6 +487,7 @@
       backNav?.stop();
       backNav = null;
       stopWatch();
+      stopWindowState?.();
     };
   });
 
@@ -934,7 +941,12 @@
   function toggleHidden(): void {
     settings.showHidden = !settings.showHidden;
     // 一覧の写しは、隠しファイルを除いたもの。読み直す（フォルダのサイズは、数え直さない）
-    explorer?.nav.reload(true);
+    if (!explorer) return;
+    // 見ているフォルダ・親・カーソルのフォルダは、一覧を見せたまま読み直す（ちらつかせない。これで読み直すので、他の写しは捨てる）
+    const dir = explorer.nav.dir;
+    const keep = [dir, parentOf(dir), ...(cursorEntry?.kind === 'dir' ? [cursorEntry.path] : [])];
+    explorer.index.invalidateAll?.(keep);
+    explorer.nav.reload(true);
   }
 
   /** 選んでいる項目のうち、フォルダのパス（このフォルダの一覧で見つかるものだけ） */
@@ -1271,7 +1283,7 @@
           </p>
         {/if}
         {#key current}
-          <FileExplorer {explorer} keymap={hotkeys.keymap} columnWidths={settings.columns} oncolumnwidths={(w) => (settings.columns = w)} menuLayout={settings.menus} entryStyle={(e) => entryStyleOf(e, settings.rules)} oncursor={(e) => (cursorEntry = e)}>
+          <FileExplorer {explorer} keepHistory keymap={hotkeys.keymap} columnWidths={settings.columns} oncolumnwidths={(w) => (settings.columns = w)} menuLayout={settings.menus} entryStyle={(e) => entryStyleOf(e, settings.rules)} oncursor={(e) => (cursorEntry = e)}>
             {#snippet headerItem(id)}
               {#if id === 'back'}
                 <IconButton label="戻る" title="戻る" disabled={!host.canBack} onclick={() => host.back()}><ArrowLeft size={16} /></IconButton>
@@ -1318,6 +1330,7 @@
   {/if}
 </div>
 
+<DropHint />
 <Toasts toasts={host.shell.toasts} dismiss={(id) => host.dismiss(id)} />
 <ConfirmDialog request={host.shell.confirmReq} />
 <Lightbox {host} open={(req) => current?.open(req) ?? Promise.resolve()} />

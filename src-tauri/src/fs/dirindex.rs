@@ -69,7 +69,14 @@ pub struct DirIndex {
     built_sig: AtomicU64,
     /// 保存の書き込みが重ならないように
     saving: Mutex<()>,
+    /// 入れないマウント先（`observe` が使う）
+    skip: Mutex<HashSet<PathBuf>>,
+    /// 最後に保存した時刻（ms）。`observe` の保存を間引く
+    saved_at: AtomicU64,
 }
+
+/// `observe` が保存を書き直す間隔
+const OBSERVE_SAVE_MS: u64 = 30_000;
 
 /// 入れないものの一覧の印（FNV-1a。一覧が変わったかを見分けるだけ）
 fn signature(list: &[String]) -> u64 {
@@ -178,7 +185,12 @@ fn now_ms() -> u64 {
 impl DirIndex {
     /// 保存から読む。無い・読めない・形が違うときは、空から始める
     pub fn load(file: Option<PathBuf>) -> Self {
-        let (dirs, updated, sig, took) = file.as_deref().and_then(read_saved).unwrap_or_default();
+        Self::load_from(file, None)
+    }
+
+    /// `file` から読む。無ければ `other`（キャッシュのフォルダに置いていたころの保存）から読む。保存は、いつも `file` へ
+    pub fn load_from(file: Option<PathBuf>, other: Option<PathBuf>) -> Self {
+        let (dirs, updated, sig, took) = file.as_deref().and_then(read_saved).or_else(|| other.as_deref().and_then(read_saved)).unwrap_or_default();
         Self {
             file,
             dirs: RwLock::new(Arc::new(dirs)),
@@ -188,6 +200,69 @@ impl DirIndex {
             ignore: RwLock::new(default_ignore()),
             built_sig: AtomicU64::new(sig),
             saving: Mutex::new(()),
+            skip: Mutex::new(HashSet::new()),
+            saved_at: AtomicU64::new(now_ms()),
+        }
+    }
+
+    /// 入れないマウント先を決める
+    pub fn set_skip(&self, mounts: HashSet<PathBuf>) {
+        *self.skip.lock().unwrap() = mounts;
+    }
+
+    /// 見たフォルダ `dir` の直下のフォルダ（`listed`。シンボリックリンクを除く）で、インデックスを合わせる。
+    /// 新しくできたフォルダを足し、無くなったフォルダ（とその下）を消す。`dir` 自身がインデックスに無いとき（入れないもの・根の外）や、作っている最中は何もしない。
+    /// フォルダを開くときに呼ぶ（開いたところが、いつも最新になる）
+    pub fn observe(&self, dir: &Path, listed: &[PathBuf]) {
+        let Some(dir_s) = dir.to_str() else { return };
+        if self.building.load(Ordering::Relaxed) {
+            return;
+        }
+        let sep = std::path::MAIN_SEPARATOR;
+        let prefix = if dir_s.ends_with(sep) { dir_s.to_string() } else { format!("{dir_s}{sep}") };
+        let current = self.dirs.read().unwrap().clone();
+        if current.binary_search_by(|p| p.as_str().cmp(dir_s)).is_err() {
+            return;
+        }
+        // 直下のフォルダ（`dir/` で始まるものは、並びの中で連続する）
+        let start = current.partition_point(|p| p.as_str() < prefix.as_str());
+        let have: Vec<&str> = current[start..]
+            .iter()
+            .take_while(|p| p.starts_with(&prefix))
+            .filter(|p| !p[prefix.len()..].contains(sep))
+            .map(String::as_str)
+            .collect();
+        let ignore = Ignore::new(&self.ignore.read().unwrap());
+        let mut want: Vec<String> = {
+            let skip = self.skip.lock().unwrap();
+            listed
+                .iter()
+                .filter_map(|p| {
+                    let name = p.file_name()?.to_str()?;
+                    let s = p.to_str()?;
+                    (!name.contains('\n') && !ignore.skips(name, s) && !skip.contains(p)).then(|| s.to_string())
+                })
+                .collect()
+        };
+        want.sort_unstable();
+        want.dedup();
+        if want.iter().map(String::as_str).eq(have.iter().copied()) {
+            return;
+        }
+        let gone: Vec<String> = have.iter().filter(|h| want.binary_search_by(|w| w.as_str().cmp(h)).is_err()).map(|h| (*h).to_string()).collect();
+        let added: Vec<String> = want.iter().filter(|w| have.binary_search(&w.as_str()).is_err()).cloned().collect();
+        let gone_prefixes: Vec<String> = gone.iter().map(|g| format!("{g}{sep}")).collect();
+        let mut next: Vec<String> = current
+            .iter()
+            .filter(|p| !(gone.binary_search(p).is_ok() || gone_prefixes.iter().any(|g| p.starts_with(g.as_str()))))
+            .cloned()
+            .collect();
+        next.extend(added);
+        next.sort_unstable();
+        *self.dirs.write().unwrap() = Arc::new(next);
+        // 保存は間引く（大きいファイルなので、毎回は書かない）
+        if now_ms().saturating_sub(self.saved_at.load(Ordering::Relaxed)) > OBSERVE_SAVE_MS {
+            self.save();
         }
     }
 
@@ -238,6 +313,10 @@ impl DirIndex {
             let sig = signature(&list);
             let started = Instant::now();
             let dirs = scan(roots, skip_mounts, &Ignore::new(&list), throttle);
+            // 根の中が一つも見つからなかったとき（ディスクが読めないときなど）は、いまあるインデックスを捨てない
+            if dirs.len() <= roots.len() && self.dirs.read().unwrap().len() > roots.len() {
+                break;
+            }
             *self.dirs.write().unwrap() = Arc::new(dirs);
             self.took_ms.store(started.elapsed().as_millis() as u64, Ordering::Relaxed);
             self.updated.store(now_ms(), Ordering::Relaxed);
@@ -256,6 +335,7 @@ impl DirIndex {
     fn save(&self) {
         let Some(path) = &self.file else { return };
         let _guard = self.saving.lock().unwrap();
+        self.saved_at.store(now_ms(), Ordering::Relaxed);
         let dirs = self.dirs.read().unwrap().clone();
         let at = self.updated.load(Ordering::Relaxed);
         let write = || -> std::io::Result<()> {
@@ -576,6 +656,45 @@ mod tests {
         // 壊れた保存は、空から
         std::fs::write(&file, "not an index\nx").unwrap();
         assert_eq!(DirIndex::load(Some(file)).status().count, 0);
+    }
+
+    #[test]
+    fn 見たフォルダの中身で_増えたものを足し_無くなったものとその下を消す() {
+        let (t, idx) = built(&["a/b/c", "a/x", "z"]);
+        let a = t.path().join("a");
+        let count = |idx: &DirIndex| idx.status().count;
+        // 根・a・a/b・a/b/c・a/x・z
+        assert_eq!(count(&idx), 6);
+        // 取り除く: b（と、その下の c）が無くなり、new ができた
+        idx.observe(&a, &[a.join("x"), a.join("new")]);
+        assert_eq!(count(&idx), 5);
+        let sep = std::path::MAIN_SEPARATOR;
+        assert_eq!(idx.search(&q(&[&format!("{sep}a{sep}new")]), 5).len(), 1);
+        assert!(idx.search(&q(&[&format!("{sep}a{sep}b")]), 5).is_empty());
+        // 同じ中身では何も変わらない（重複もしない）
+        idx.observe(&a, &[a.join("x"), a.join("new")]);
+        assert_eq!(count(&idx), 5);
+        // 隠しフォルダは足さない。インデックスに無いフォルダを見ても何もしない
+        idx.observe(&a, &[a.join("x"), a.join("new"), a.join(".hid")]);
+        assert_eq!(count(&idx), 5);
+        idx.observe(&t.path().join("outside"), &[t.path().join("outside").join("k")]);
+        assert_eq!(count(&idx), 5);
+    }
+
+    #[test]
+    fn 保存は_もう一つの場所からも読める・何も見つからない作り直しでは_捨てない() {
+        let t = tempfile::tempdir().unwrap();
+        tree(t.path(), &["one/two"]);
+        let old = t.path().join("cache").join("dir-index.txt");
+        let new = t.path().join("data").join("dir-index.txt");
+        let first = DirIndex::load(Some(old.clone()));
+        first.rebuild(&[t.path().join("one")], &HashSet::new(), Throttle::NONE);
+        let moved = DirIndex::load_from(Some(new.clone()), Some(old));
+        assert_eq!(moved.status().count, 2);
+        // 読めない根（何も見つからない）: 今あるものを残す
+        moved.rebuild(&[t.path().join("no-such-root")], &HashSet::new(), Throttle::NONE);
+        assert_eq!(moved.status().count, 2);
+        assert!(!moved.status().building);
     }
 
     #[test]

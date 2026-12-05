@@ -1649,7 +1649,12 @@ describe('PC の選択（0 件でも続く。ダブルクリック・Enter で�
       press('a.txt');
       await vi.waitFor(() => expect(document.querySelector('.file-explorer-context .menu-item')?.textContent?.trim()).toBe('エディター'));
       expect(list).toHaveBeenCalledWith('a.txt');
-      document.querySelector<HTMLElement>('.file-explorer-context .menu-item')!.click();
+      // 開いたときに最初の項目へフォーカス。↑↓で移れる
+      const first = document.querySelector<HTMLElement>('.file-explorer-context .menu-item')!;
+      expect(document.activeElement).toBe(first);
+      first.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true }));
+      expect(document.activeElement).toBe(first);
+      first.click();
       await vi.waitFor(() => expect(run).toHaveBeenCalledWith('a.txt', 'ed.desktop'));
       // フォルダでは出さない
       list.mockClear();
@@ -3122,6 +3127,24 @@ describe('キーボードの操作（PC）: 矢印で項目を移る・ホット
     press('x', { ctrlKey: true });
     expect(explorerBuffer.mode).toBe('move');
     expect(explorerBuffer.items.map((i) => i.path)).toEqual(['pic.png']);
+  });
+
+  it('一覧が変わって読み直すとき、「読み込み中」に戻さない。カーソルの項目が消えたら、すぐ後ろの項目へカーソルを移す', async () => {
+    const el = await render();
+    explorerSelection.clear();
+    press('ArrowDown');
+    press('ArrowDown');
+    expect(selected()).toEqual(['a.txt']);
+    expect(el.querySelector('.file-explorer-item-cursor')?.getAttribute('data-path')).toBe('a.txt');
+    // a.txt が無くなった一覧を、見せたまま読み直す
+    h.current = listing.filter((x) => x.name !== 'a.txt');
+    dirIndex.invalidate('a.txt');
+    flushSync();
+    expect(el.querySelector('.file-explorer-loading, .file-explorer-status')?.textContent ?? '').not.toMatch(/読み込んで/);
+    expect(el.querySelectorAll('.file-explorer-item').length).toBe(3);
+    await vi.waitFor(() => expect(el.querySelectorAll('.file-explorer-item').length).toBe(2));
+    await vi.waitFor(() => expect(el.querySelector('.file-explorer-item-cursor')?.getAttribute('data-path')).toBe('pic.png'));
+    h.current = null;
   });
 
   it('何も選んでいないときの Ctrl+C・Delete は、何もしない（ブラウザの動きも止めない）', async () => {

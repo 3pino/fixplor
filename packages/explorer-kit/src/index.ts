@@ -20,3 +20,4 @@ export { ExplorerSelection } from './stores/selection.svelte';
 export { ExplorerView } from './stores/view.svelte';
 export { ExplorerSearch, matchesName } from './stores/search.svelte';
 export * from './menuLayout';
+export { dropHint, dropName } from './stores/dropHint.svelte';

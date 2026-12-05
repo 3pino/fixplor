@@ -41,7 +41,7 @@ export type Entry = {
 };
 
 /** 「アプリを選んで開く」で選べるアプリ（id は、開くときに渡す） */
-export type OpenApp = { id: string; name: string };
+export type OpenApp = { id: string; name: string; /** アイコンの URL（無ければ出さない） */ icon?: string };
 
 export type Size = { size: number; files: number; dirs: number };
 
@@ -252,7 +252,8 @@ export interface ExplorerHost {
 
 export type DirState =
   | { kind: 'loading' }
-  | { kind: 'ok'; entries: Map<string, Entry> }
+  /** stale: 変わったので、読み直す必要がある（見せるのは古い一覧のまま。読み終えると入れ替わる） */
+  | { kind: 'ok'; entries: Map<string, Entry>; stale?: true }
   | { kind: 'missing' }
   | { kind: 'error'; message: string; at: number };
 
@@ -261,6 +262,8 @@ export interface DirIndexLike {
   state(dir: string): DirState | undefined;
   ensure(dir: string): void;
   invalidate(changed: string): void;
+  /** すべての写しを古いものにする。keep のフォルダだけは、一覧を見せたまま読み直す（省ける実装もある） */
+  invalidateAll?(keep: readonly string[]): void;
 }
 
 /** 項目のアイコン。アイコンの部品か、共通の登録簿（@3pino/ui-kit-web/icons）の名前（lucide・アプリのロゴなど）か、画像の URL */
@@ -283,3 +286,8 @@ export type ViewStore = {
   read(): unknown;
   write(map: Record<string, unknown>): void;
 };
+
+/** この一覧の状態は、（読み直しのために）読み始める必要があるか。まだ無いか、変わって古くなったもの */
+export function needsLoad(st: DirState | undefined): boolean {
+  return st === undefined || (st.kind === 'ok' && st.stale === true);
+}

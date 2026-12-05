@@ -16,8 +16,7 @@
   import UpdateSettings from '@3pino/app-kit-web/updater/UpdateSettings.svelte';
   import Toggle from '@3pino/ui-kit-web/Toggle.svelte';
   import { isAndroid, isDesktopWindowsOrLinuxTauri, osName } from '@3pino/app-kit-web/core/platform';
-  import { settings, SORT_KEYS } from '../lib/settings.svelte';
-  const SORT_LABEL = { name: '名前', kind: '種類', modified: '更新日時', created: '作成日時', size: 'サイズ' } as const;
+  import { settings } from '../lib/settings.svelte';
   import { viewShown, VIEWS } from '../lib/views';
   import { desktopOs } from '../lib/dependencies';
   import DependencySettings from './DependencySettings.svelte';
@@ -26,6 +25,8 @@
   import HotkeySettings from './HotkeySettings.svelte';
   import NetworkSettings from './NetworkSettings.svelte';
   import IndexSettings from './IndexSettings.svelte';
+  import SortSettings from './SortSettings.svelte';
+  import ArrowDownUp from '@lucide/svelte/icons/arrow-down-up';
   import type { ComponentProps } from 'svelte';
 
   // 設定（タブの 1 つ）: 「操作」の「ホットキー」（押すと、操作ごとにキーを変えられる画面が開く）と、バージョン（いまの版と、アプリの更新の確認・入れ替え）。
@@ -53,7 +54,7 @@
     updater: Updater;
   } = $props();
 
-  let sub = $state<'hotkeys' | 'menus' | 'rules' | 'network' | 'index' | 'dependencies' | null>(null);
+  let sub = $state<'hotkeys' | 'menus' | 'rules' | 'folders' | 'network' | 'index' | 'dependencies' | null>(null);
   /** 外部のコマンドの「依存」は、デスクトップだけ（Android・ブラウザーでは、出さない） */
   const depOs = isDesktopWindowsOrLinuxTauri() ? desktopOs(osName()) : null;
   /** Android は、ビューを「出す・出さない」ではなく、右スワイプで引き出す画面を選ぶ */
@@ -76,7 +77,7 @@
     {#if sub}
       <IconButton label="設定へ戻る" title="戻る" onclick={() => (sub = null)}><ArrowLeft size={18} /></IconButton>
     {/if}
-    <span class="settings-title">{sub === 'hotkeys' ? 'ホットキー' : sub === 'menus' ? 'メニュー' : sub === 'rules' ? '見た目のルール' : sub === 'network' ? 'ネットワークの場所' : sub === 'index' ? 'フォルダのインデックス' : sub === 'dependencies' ? '依存' : '設定'}</span>
+    <span class="settings-title">{sub === 'hotkeys' ? 'ホットキー' : sub === 'menus' ? 'メニュー' : sub === 'rules' ? '見た目のルール' : sub === 'folders' ? 'フォルダを先に並べる' : sub === 'network' ? 'ネットワークの場所' : sub === 'index' ? 'フォルダのインデックス' : sub === 'dependencies' ? '依存' : '設定'}</span>
   </PanelBar>
   <div class="scroll settings-body">
     <div class="settings-content">
@@ -86,6 +87,8 @@
         <MenuSettings />
       {:else if sub === 'rules'}
         <RuleSettings />
+      {:else if sub === 'folders'}
+        <SortSettings />
       {:else if sub === 'network' && network}
         <NetworkSettings {...network} />
       {:else if sub === 'index' && index}
@@ -107,6 +110,11 @@
           <SettingRow name="見た目のルール" description="ファイルとフォルダのアイコンと色" class="settings-operation-row settings-link-rules" onclick={() => (sub = 'rules')}>
             {#snippet control()}
               <span class="settings-operation-icon" aria-hidden="true"><Palette size={16} /><ChevronRight size={18} /></span>
+            {/snippet}
+          </SettingRow>
+          <SettingRow name="フォルダを先に並べる" description="並び替えの項目ごと" class="settings-operation-row settings-link-folders" onclick={() => (sub = 'folders')}>
+            {#snippet control()}
+              <span class="settings-operation-icon" aria-hidden="true"><ArrowDownUp size={16} /><ChevronRight size={18} /></span>
             {/snippet}
           </SettingRow>
           {#if network}
@@ -141,16 +149,6 @@
             </SettingRow>
           </Section>
         {/if}
-
-        <Section title="フォルダを先に並べる" class="settings-folders-first">
-          {#each SORT_KEYS as k (k)}
-            <SettingRow name={SORT_LABEL[k]} class="settings-folders-first-row">
-              {#snippet control()}
-                <Toggle checked={settings.foldersFirst(k)} label={`${SORT_LABEL[k]}で並べるとき、フォルダを先に並べる`} onchange={(on) => settings.setFoldersFirst(k, on)} />
-              {/snippet}
-            </SettingRow>
-          {/each}
-        </Section>
 
         <Section title="ビュー" class="settings-views">
           {#if android}

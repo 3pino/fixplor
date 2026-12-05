@@ -20,6 +20,7 @@
 
 <script lang="ts">
   import Plus from '@lucide/svelte/icons/plus';
+  import ArrowUpDown from '@lucide/svelte/icons/arrow-up-down';
   import Pencil from '@lucide/svelte/icons/pencil';
   import ExternalLink from '@lucide/svelte/icons/external-link';
   import Trash from '@lucide/svelte/icons/trash-2';
@@ -31,7 +32,7 @@
   import Icon from '@3pino/ui-kit-web/Icon.svelte';
   import Menu from '@3pino/ui-kit-web/Menu.svelte';
   import MenuItem from '@3pino/ui-kit-web/MenuItem.svelte';
-  import { EXPLORER_DRAG_DIR_TYPE, EXPLORER_DRAG_TYPE, explorerDragItems, type EntryStyle } from '@3pino/explorer-kit';
+  import { dropHint, EXPLORER_DRAG_DIR_TYPE, EXPLORER_DRAG_TYPE, explorerDragItems, type EntryStyle } from '@3pino/explorer-kit';
 
 
   let {
@@ -134,6 +135,7 @@
       ev.stopPropagation();
       if (ev.dataTransfer) ev.dataTransfer.dropEffect = ev.ctrlKey ? 'copy' : 'move';
       moveInto = e.key;
+      dropHint.show(ev, dropHint.label(e.label, ev.ctrlKey ? 'copy' : 'move'));
     }
   }
   function listDragOver(ev: DragEvent): void {
@@ -143,6 +145,7 @@
   }
   function bookmarkDragLeave(e: NavEntry): void {
     if (moveInto === e.key) moveInto = null;
+    dropHint.hide();
   }
   function bookmarkDrop(ev: DragEvent, e: NavEntry): void {
     if (isBookmarkDrag(ev)) {
@@ -221,10 +224,18 @@
     const to = indexOf(key) + step;
     if (to >= 0 && to < bookmarks.length) onmovebookmark(key, to);
   }
-  /** Android は、長押しがドラッグの開始になってしまうので、並べ替えはメニュー（上へ・下へ）だけ */
+  /** Android は、長押しがドラッグの開始になってしまうので、ふだんはドラッグしない。並び替えモードのあいだだけドラッグできる */
   const touchOnly = isAndroid();
+  /** 並び替えモード（Android）。並び替えボタンを押すと入り、ほかのところを押すと終わる */
+  let sortMode = $state(false);
+  function pointerDown(ev: PointerEvent): void {
+    if (!sortMode) return;
+    if (ev.target instanceof Element && ev.target.closest('.places-list, .places-sort')) return;
+    sortMode = false;
+  }
   function openMenu(ev: MouseEvent, entry: NavEntry): void {
     ev.preventDefault();
+    if (touchOnly && sortMode) return;
     menuHaptic();
     menu = { entry, x: ev.clientX, y: ev.clientY };
   }
@@ -240,10 +251,12 @@
     // ドラッグ元の effectAllowed は copyMove。許されない効果（link）を答えると、ブラウザは落とせないものとして断る
     if (ev.dataTransfer) ev.dataTransfer.dropEffect = 'copy';
     addDropping = true;
+    dropHint.show(ev, 'ブックマークに追加');
   }
   function addLeave(ev: DragEvent): void {
     if (ev.relatedTarget instanceof Node && (ev.currentTarget as HTMLElement).contains(ev.relatedTarget)) return;
     addDropping = false;
+    dropHint.hide();
   }
   function addDrop(ev: DragEvent): void {
     if (!isDirDrag(ev)) return;
@@ -254,7 +267,7 @@
   }
 </script>
 
-<svelte:window ondragover={windowDragOver} ondragend={windowDragEnd} ondrop={windowDragEnd} ondragleave={(ev) => { if (ev.relatedTarget === null) dirOverNav = false; }} />
+<svelte:window onpointerdown={pointerDown} ondragover={windowDragOver} ondragend={windowDragEnd} ondrop={windowDragEnd} ondragleave={(ev) => { if (ev.relatedTarget === null) dirOverNav = false; }} />
 
 {#snippet row(e: NavEntry, sortable = false, k = -1)}
   <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -264,7 +277,7 @@
     class:place-row-drop={sortable && moveInto === e.key}
     data-row-key={sortable ? e.key : undefined}
     style:transform={sortable && shiftOf(k) !== 0 ? `translateY(${shiftOf(k)}px)` : undefined}
-    draggable={sortable && !touchOnly}
+    draggable={sortable && (!touchOnly || sortMode)}
     ondragstart={sortable ? (ev) => bookmarkDragStart(ev, e) : undefined}
     ondragover={sortable ? (ev) => bookmarkDragOver(ev, e) : undefined}
     ondragleave={sortable ? () => bookmarkDragLeave(e) : undefined}
@@ -277,7 +290,10 @@
       data-bookmark={sortable ? e.key : undefined}
       aria-current={e.current ? 'page' : undefined}
       title={e.broken ? `つながりません: ${e.broken}` : e.title}
-      onclick={e.open}
+      onclick={() => {
+        sortMode = false;
+        e.open();
+      }}
       oncontextmenu={(ev) => openMenu(ev, e)}
     >
       <!-- ブックマークのアイコン: 見た目のルールどおり（一覧のフォルダと同じ。ルールが無ければ、folder） -->
@@ -292,6 +308,9 @@
 <section class="places-section" aria-label="ブックマーク">
   <div class="places-head places-head-first">
     <span class="places-title">ブックマーク</span>
+    {#if touchOnly}
+      <IconButton class={sortMode ? 'places-sort places-sort-on' : 'places-sort'} label="ブックマークを並び替え" title={sortMode ? '並び替えを終える' : '並び替え'} iconSize={14} onclick={() => (sortMode = !sortMode)}><ArrowUpDown size={14} /></IconButton>
+    {/if}
     <IconButton class="places-add" label="いま開いているフォルダをブックマークに追加" title={canAddBookmark ? 'ブックマークに追加' : '追加済み'} iconSize={14} disabled={!canAddBookmark} onclick={onaddbookmark}><Plus size={14} /></IconButton>
   </div>
   <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -396,10 +415,20 @@
     font-size: var(--fs-sm, 0.85em);
   }
   /* 追加のボタンは小さく（押す範囲は、見出しの高さに収める） */
-  .places-head :global(.places-add) {
+  .places-head :global(.places-add),
+  .places-head :global(.places-sort) {
     width: 22px;
     height: 22px;
     padding: 0;
+  }
+  /* 並び替えボタンは追加のすぐ左。モード中は色を付ける */
+  .places-head :global(.places-sort) {
+    margin-left: auto;
+    margin-right: var(--space-1);
+  }
+  .places-head :global(.places-sort-on) {
+    background: var(--accent-soft);
+    color: var(--accent);
   }
   .places-section :global(.menu-item) {
     width: 100%;

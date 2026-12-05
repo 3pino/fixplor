@@ -41,8 +41,17 @@ where
 }
 
 #[tauri::command]
-async fn fs_list(path: String) -> FsResult<Vec<Entry>> {
-    blocking("fs_list", move || fs::list(&fs::abs(&path)?)).await
+async fn fs_list(index: tauri::State<'_, std::sync::Arc<fs::dirindex::DirIndex>>, path: String) -> FsResult<Vec<Entry>> {
+    let index = index.inner().clone();
+    blocking("fs_list", move || {
+        let dir = fs::abs(&path)?;
+        let entries = fs::list(&dir)?;
+        // 開いたフォルダの中身で、フォルダのインデックスを最新にする
+        let subdirs: Vec<std::path::PathBuf> = entries.iter().filter(|e| e.kind == fs::Kind::Dir && !e.symlink).map(|e| std::path::PathBuf::from(&e.path)).collect();
+        index.observe(&dir, &subdirs);
+        Ok(entries)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -235,6 +244,32 @@ fn fs_start_dir() -> String {
     fs::start_dir()
 }
 
+/// このプロセスが、先に動いている fixplor のあとに起動したものか
+#[tauri::command]
+fn app_is_secondary() -> bool {
+    SECONDARY.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// プライマリであるあいだ、ロックを持ち続けるファイル（プロセスが終わると OS が解く）
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+static INSTANCE_LOCK: std::sync::OnceLock<std::fs::File> = std::sync::OnceLock::new();
+/// 先に動いている fixplor があるときの起動
+static SECONDARY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// データのフォルダのロックファイルを排他で開けるかで、先に動いている fixplor があるかを決める
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+fn claim_instance(dir: &std::path::Path) {
+    let _ = std::fs::create_dir_all(dir);
+    let Ok(file) = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(dir.join("instance.lock")) else { return };
+    match file.try_lock() {
+        Ok(()) => {
+            let _ = INSTANCE_LOCK.set(file);
+        }
+        Err(std::fs::TryLockError::WouldBlock) => SECONDARY.store(true, std::sync::atomic::Ordering::Relaxed),
+        Err(_) => {}
+    }
+}
+
 /// 起動のときに渡されたフォルダ（ファイルマネージャーとして「開く」で起動されたとき）。無ければ None
 #[tauri::command]
 fn fs_launch_dir() -> Option<String> {
@@ -298,6 +333,10 @@ pub fn run() {
     let builder = tauri::Builder::default()
         .setup(|app| {
             use tauri::Manager;
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            if let Ok(dir) = app.path().app_data_dir() {
+                claim_instance(&dir);
+            }
             // 証明書の固定の保存先: アプリの設定フォルダ（デスクトップは OS の設定の場所、Android はアプリ専用の領域）
             let pins = app.path().app_config_dir().ok().map(|d| d.join("dav-pins.json"));
             // 資格情報の保管先: 同じ設定フォルダの dav-creds.json（暗号化しない）。以前の OS のキーチェーンに残っているものは、読むときと起動時に移す
@@ -308,8 +347,12 @@ pub fn run() {
             app.manage(jobs);
             app.manage(puts);
             app.manage(Searches::default());
-            // フォルダのインデックス: キャッシュのフォルダの dir-index.txt。起動したらすぐ、保存が古ければ裏で作り直す
-            let index = std::sync::Arc::new(fs::dirindex::DirIndex::load(app.path().app_cache_dir().ok().map(|d| d.join("dir-index.txt"))));
+            // フォルダのインデックス: データのフォルダ（OS の掃除で消えないところ）の dir-index.txt。キャッシュのフォルダにあるものも読む。起動したらすぐ、保存が古ければ裏で作り直す
+            let index = std::sync::Arc::new(fs::dirindex::DirIndex::load_from(
+                app.path().app_data_dir().ok().map(|d| d.join("dir-index.txt")),
+                app.path().app_cache_dir().ok().map(|d| d.join("dir-index.txt")),
+            ));
+            index.set_skip(fs::dirindex::default_skip_mounts());
             app.manage(index.clone());
             fs::dirindex::spawn_background(index);
             Ok(())
@@ -365,6 +408,7 @@ pub fn run() {
             fs_places,
             fs_start_dir,
             fs_launch_dir,
+            app_is_secondary,
             fs_open_with_list,
             fs_open_with,
             fs_open,

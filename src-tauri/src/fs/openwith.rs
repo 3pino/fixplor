@@ -12,6 +12,50 @@ use std::path::Path;
 pub struct OpenApp {
     pub id: String,
     pub name: String,
+    /// アイコンのファイルのパス（見つからなければ省く）
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
+}
+
+/// テーマのアイコン名から、アイコンのファイルを探す（`hicolor` と、よくあるテーマ。小さめの大きさから）。`/` を含む名前はパスとしてそのまま
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub fn find_icon(name: &str, data_dirs: &[std::path::PathBuf]) -> Option<std::path::PathBuf> {
+    if name.contains('/') {
+        let p = std::path::PathBuf::from(name);
+        return p.is_file().then_some(p);
+    }
+    const THEMES: &[&str] = &["hicolor", "breeze", "Adwaita", "Papirus", "gnome", "elementary"];
+    const SIZES: &[&str] = &["32x32", "48x48", "64x64", "24x24", "22x22", "16x16", "128x128", "256x256", "32", "48", "64", "24", "22", "16", "scalable"];
+    const EXTS: &[&str] = &["png", "svg"];
+    for base in data_dirs {
+        for theme in THEMES {
+            for size in SIZES {
+                for ext in EXTS {
+                    for p in [base.join("icons").join(theme).join(size).join("apps").join(format!("{name}.{ext}")), base.join("icons").join(theme).join("apps").join(size).join(format!("{name}.{ext}"))] {
+                        if p.is_file() {
+                            return Some(p);
+                        }
+                    }
+                }
+            }
+        }
+        for ext in ["png", "svg", "xpm"] {
+            let p = base.join("pixmaps").join(format!("{name}.{ext}"));
+            if p.is_file() {
+                return Some(p);
+            }
+        }
+    }
+    None
+}
+
+/// アイコンを探すフォルダ（`XDG_DATA_HOME`・`XDG_DATA_DIRS`。無ければ既定）
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub fn data_dirs() -> Vec<std::path::PathBuf> {
+    let home = std::env::var_os("XDG_DATA_HOME").map(std::path::PathBuf::from).or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".local/share")));
+    let dirs = std::env::var("XDG_DATA_DIRS").unwrap_or_default();
+    let dirs = if dirs.is_empty() { "/usr/local/share:/usr/share".to_string() } else { dirs };
+    home.into_iter().chain(dirs.split(':').filter(|d| !d.is_empty()).map(std::path::PathBuf::from)).collect()
 }
 
 /// 選べるアプリの一覧。OS が選ぶ画面を出す環境（Windows）は None
@@ -20,14 +64,27 @@ pub fn open_with_apps(path: &Path) -> FsResult<Option<Vec<OpenApp>>> {
     use gtk::gio::{self, prelude::*};
     let (kind, _) = gio::content_type_guess(Some(path), &[]);
     let mut out: Vec<OpenApp> = Vec::new();
+    let dirs = data_dirs();
     for app in gio::AppInfo::all_for_type(&kind) {
         let Some(id) = app.id() else { continue };
         if !app.should_show() || out.iter().any(|a| a.id == id.as_str()) {
             continue;
         }
-        out.push(OpenApp { id: id.to_string(), name: app.display_name().to_string() });
+        let icon = app.icon().and_then(|icon| icon_file(&icon, &dirs)).map(|p| p.to_string_lossy().into_owned());
+        out.push(OpenApp { id: id.to_string(), name: app.display_name().to_string(), icon });
     }
     Ok(Some(out))
+}
+
+/// GIO のアイコン（テーマの名前か、ファイル）から、ファイルのパス
+#[cfg(target_os = "linux")]
+fn icon_file(icon: &gtk::gio::Icon, dirs: &[std::path::PathBuf]) -> Option<std::path::PathBuf> {
+    use gtk::gio::prelude::*;
+    if let Some(file) = icon.downcast_ref::<gtk::gio::FileIcon>() {
+        return file.file().path();
+    }
+    let themed = icon.downcast_ref::<gtk::gio::ThemedIcon>()?;
+    themed.names().iter().find_map(|n| find_icon(n.as_str(), dirs))
 }
 
 /// アプリで開く。`app` が None のときは、OS が選ぶ画面を出す（Windows）
@@ -72,6 +129,22 @@ pub fn open_with(_path: &Path, _app: Option<&str>) -> FsResult<()> {
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn アイコンは_名前から_テーマのフォルダを探して見つける() {
+        let t = tempfile::tempdir().unwrap();
+        let base = t.path().to_path_buf();
+        let dir = base.join("icons/hicolor/48x48/apps");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("editor.png"), b"x").unwrap();
+        std::fs::create_dir_all(base.join("pixmaps")).unwrap();
+        std::fs::write(base.join("pixmaps").join("old.xpm"), b"x").unwrap();
+        let dirs = vec![base.clone()];
+        assert_eq!(find_icon("editor", &dirs), Some(dir.join("editor.png")));
+        assert_eq!(find_icon("old", &dirs), Some(base.join("pixmaps").join("old.xpm")));
+        assert_eq!(find_icon("none", &dirs), None);
+        assert_eq!(find_icon(dir.join("editor.png").to_str().unwrap(), &[]), Some(dir.join("editor.png")));
+    }
 
     #[test]
     fn 一覧は_重ならない() {

@@ -18,12 +18,18 @@ describe('一覧の手元の写し', () => {
     expect(list).toHaveBeenCalledTimes(1);
   });
 
-  it('変わった項目に関わる写しだけ捨てる（項目そのもの・親・中身）', async () => {
+  it('変わった項目に関わる写しだけ古いものにする（項目のフォルダと親は見せたまま読み直す。中身は捨てる）', async () => {
     const index = new DirIndex({ list: async () => [] });
     for (const d of ['', 'docs', 'docs/sub', 'other']) index.ensure(d);
     await tick();
     index.invalidate('docs/sub');
-    expect(index.state('docs')).toBeUndefined();
+    expect(index.state('docs')).toMatchObject({ kind: 'ok', stale: true });
+    expect(index.state('docs/sub')).toMatchObject({ kind: 'ok', stale: true });
+    index.ensure('docs');
+    expect(index.state('docs')).toMatchObject({ kind: 'ok', stale: true });
+    await tick();
+    expect(index.state('docs')).toEqual({ kind: 'ok', entries: new Map() });
+    index.invalidate('docs');
     expect(index.state('docs/sub')).toBeUndefined();
     expect(index.state('')?.kind).toBe('ok');
     expect(index.state('other')?.kind).toBe('ok');

@@ -48,6 +48,8 @@ export type LocalFs = {
   dirSearch(words: string[], limit: number): Promise<string[]>;
   /** 起動のときに渡されたフォルダ（ファイルマネージャーとして「開く」で起動されたとき）を画面のパスで。無ければ null（Android も null） */
   launchDir(): Promise<string | null>;
+  /** すでに別の fixplor が動いているときの起動か（Android はいつも false） */
+  isSecondary(): Promise<boolean>;
   /** このフォルダ（か、その上のフォルダ）のうち、`.git` があるいちばん近いもの（git リポジトリの根）。無ければ null（Android も null） */
   gitRoot(dir: string): Promise<string | null>;
   /** インデックスに入れないものの既定（Android は空） */
@@ -223,7 +225,10 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
       ? {}
       : {
           openWith: {
-            list: (path: string) => run<{ id: string; name: string }[] | null>('fs_open_with_list', { path: os(path) }),
+            list: async (path: string) => {
+              const apps = await run<{ id: string; name: string; icon?: string }[] | null>('fs_open_with_list', { path: os(path) });
+              return apps && apps.map((a) => ({ id: a.id, name: a.name, ...(a.icon ? { icon: convertFileSrc(a.icon) } : {}) }));
+            },
             run: (path: string, app: string | null) => run<void>('fs_open_with', { path: os(path), app }),
           },
         }),
@@ -313,6 +318,7 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
       const abs = await run<string | null>('fs_launch_dir').catch(() => null);
       return abs ? relOf(abs) : null;
     },
+    isSecondary: async () => (android ? false : await run<boolean>('app_is_secondary').catch(() => false)),
     open: (path) => run<void>('fs_open', { path: os(path) }),
     dirSearch: async (words, limit) => (android ? [] : (await run<string[]>('fs_dir_index_search', { words, limit })).flatMap((abs) => relOf(abs) ?? [])),
     gitRoot: async (dir) => {

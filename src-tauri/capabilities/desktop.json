@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "desktop",
-  "description": "デスクトップだけの権限。アプリの更新（updater）と、入れ替えたあとの再起動（process）、自前のタイトルバー（最小化・最大化・閉じる・ウィンドウを動かす）、タブを別のウィンドウで開く",
+  "description": "デスクトップだけの権限。アプリの更新（updater）と、入れ替えたあとの再起動（process）、自前のタイトルバー（最小化・最大化・閉じる・ウィンドウを動かす）、タブを別のウィンドウで開く、位置と大きさの保存・復元",
   "windows": [
     "main",
     "win-*"
@@ -18,6 +18,13 @@
     "core:window:allow-close",
     "core:window:allow-start-dragging",
     "core:window:allow-is-maximized",
+    "core:window:allow-is-minimized",
+    "core:window:allow-maximize",
+    "core:window:allow-outer-position",
+    "core:window:allow-inner-size",
+    "core:window:allow-set-size",
+    "core:window:allow-set-position",
+    "core:window:allow-available-monitors",
     "core:webview:allow-create-webview-window"
   ]
 }
