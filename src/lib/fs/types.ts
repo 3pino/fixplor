@@ -1,4 +1,4 @@
-// この端末のファイルシステム（Rust の src-tauri/src/fs）とやりとりする値。パスは OS の絶対パス。
+// このデバイスのファイルシステム（Rust の src-tauri/src/fs）とやりとりする値。パスは OS の絶対パス。
 // 画面（共有の部品 @3pino/explorer-kit）が見る形へは local.ts が直す。
 
 export type FsKind = 'file' | 'dir';

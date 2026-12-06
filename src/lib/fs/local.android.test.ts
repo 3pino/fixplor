@@ -19,7 +19,7 @@ function fake(answers: Answers = {}) {
   return { call, calls };
 }
 
-describe('この端末（Android）', () => {
+describe('このデバイス（Android）', () => {
   it('画面のいちばん上は内部ストレージ。OS のパスはその中の相対', async () => {
     const { call, calls } = fake({ fs_list: [] });
     const fs = await createLocalFs({ call });

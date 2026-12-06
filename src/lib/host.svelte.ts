@@ -10,7 +10,7 @@ import type { Sources } from './fs/sources';
 import { FsError } from './fs/types';
 import { canWriteFiles, fileClipboard, peekClipboard } from './osClipboard';
 
-// 共有の部品（エクスプローラー）へ貸す、本体の機能: 通知・確認・「戻る」・ファイルを開く・クリップボード・この端末の種類。
+// 共有の部品（エクスプローラー）へ貸す、本体の機能: 通知・確認・「戻る」・ファイルを開く・クリップボード・このデバイスの種類。
 // 通知・確認・戻るの状態は、土台の Shell（@3pino/app-kit-web/shell）が持つ。
 
 /**
@@ -60,7 +60,7 @@ export function failureText(e: unknown): string {
 export type OpenSource = {
   open: (path: string) => Promise<void>;
   sources: Sources;
-  /** 画面のパス → OS の絶対パス（この端末のファイルだけが持つ。あれば、コピーを OS のクリップボードへファイルとして書く） */
+  /** 画面のパス → OS の絶対パス（このデバイスのファイルだけが持つ。あれば、コピーを OS のクリップボードへファイルとして書く） */
   osPath?: (path: string) => string;
 };
 
@@ -114,7 +114,7 @@ export function createHost(state: HostState, fs: OpenSource): ExplorerHost {
       readImage: async () => null,
       readNativeImage: async () => null,
       textName: () => `貼り付け ${new Date().toISOString().slice(0, 19).replace(/[T:]/g, '-')}.txt`,
-      // コピー・切り取りは、この端末のファイルならファイルとして OS に渡す（Windows・Linux）。WebDAV・Android は、アプリの中のバッファだけ（コピーした時点のクリップボードの中身を控えて、貼るときに比べる）
+      // コピー・切り取りは、このデバイスのファイルならファイルとして OS に渡す（Windows・Linux）。WebDAV・Android は、アプリの中のバッファだけ（コピーした時点のクリップボードの中身を控えて、貼るときに比べる）
       files: fs.osPath && canWriteFiles(osName()) ? fileClipboard(fs.osPath) : undefined,
     },
     download: {

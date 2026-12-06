@@ -1,6 +1,6 @@
 # @3pino/explorer-kit
 
-ファイルエクスプローラーの共有の部品（Svelte 5）。特定のアプリの言葉は持たず、使うアプリが「置き場所」と「本体から借りる機能」を渡して、自分の画面を作ります（例: [fixplor](https://github.com/3pino/fixplor) は「この端末」を、サーバーのアプリは「サーバーのフォルダ」を渡す）。
+ファイルエクスプローラーの共有の部品（Svelte 5）。特定のアプリの言葉は持たず、使うアプリが「置き場所」と「本体から借りる機能」を渡して、自分の画面を作ります（例: [fixplor](https://github.com/3pino/fixplor) は「このデバイス」を、サーバーのアプリは「サーバーのフォルダ」を渡す）。
 
 - **画面**: `FileExplorer.svelte`（一覧・アイコン表示・選択・コピー／切り取り／貼り付け・ドラッグ・名前の変更・ゴミ箱・外からの取り込み）、`FileProperties.svelte`、`EntryActions.svelte`。ボタン・メニュー・ダイアログなどの小さな部品は [@3pino/ui-kit-web](https://github.com/3pino/ui-kit-web) のもの
 - **決まり**（見た目を持たない）: 名前・同名の扱い（`ops`）、移動とコピーの進め方（`transfer`）、ゴミ箱の仮想フォルダ（`trashFolder`）、並び順（`listing`）、フォルダごとの表示（`dirs`）
@@ -13,10 +13,10 @@
 
 部品は、次の 2 つだけを通して外とやりとりします（`src/types.ts`）。
 
-| 口 | 中身 | 例: サーバーのフォルダ | 例: この端末（fixplor） |
+| 口 | 中身 | 例: サーバーのフォルダ | 例: このデバイス（fixplor） |
 | --- | --- | --- | --- |
 | 置き場所 `ExplorerApi`（＋`EntryUrls`・`Rules`・`ScopeSource`） | 一覧・書き込み・移動・コピー・ゴミ箱・大きさ。パスは、いちばん上からの相対（区切り `/`） | サーバーの API | Rust のコマンド |
-| 本体から借りる機能 `ExplorerHost` | 通知・確認・「戻る」・拡大表示・クリップボード・保存・OS からのドロップ・この端末の種類 | アプリの既存の機能 | 自分の実装 |
+| 本体から借りる機能 `ExplorerHost` | 通知・確認・「戻る」・拡大表示・クリップボード・保存・OS からのドロップ・このデバイスの種類 | アプリの既存の機能 | 自分の実装 |
 
 `Rules` は置き場所ごとの決まり（特別なフォルダ・名前・文）。
 - **特別なフォルダ** `specialDir`: そのフォルダそのものは動かせない・消せない／中にはファイルだけ（フォルダは作れない）／中と外の間は移動できない（コピーはできる）／中では、大文字・小文字だけが違う名前を同じ名前として扱う。無い置き場所は `null`。
@@ -42,7 +42,7 @@ optimizeDeps: { exclude: ['@3pino/explorer-kit', '@3pino/ui-kit-web'] },
 ```ts
 import { createExplorer } from '@3pino/explorer-kit';
 
-export const explorer = createExplorer({ api, urls, rules, host, viewStore, labels: { root: 'この端末', upload: 'アップロード' } });
+export const explorer = createExplorer({ api, urls, rules, host, viewStore, labels: { root: 'このデバイス', upload: 'アップロード' } });
 ```
 
 ```svelte

@@ -15,7 +15,7 @@ import { createSources, type Sources } from './sources';
 import { FsError, type FsEntry, type FsPlace, type FsSize } from './types';
 import type { SearchOutcome } from '@3pino/explorer-kit';
 
-// この端末のファイルシステムを、共有の部品（@3pino/explorer-kit）の置き場所（ExplorerApi）として見せる。
+// このデバイスのファイルシステムを、共有の部品（@3pino/explorer-kit）の置き場所（ExplorerApi）として見せる。
 // 実体は Rust（src-tauri/src/fs）。画面のパス（相対・区切り `/`）と OS の絶対パスの対応は mapping.ts。
 
 export { toFsError, type Call };
@@ -44,7 +44,7 @@ export type LocalFs = {
   /** Android: 差した SD カード（/storage/<uuid>。path は OS のパス・name は表示名）。無ければ空 */
   volumes(): Promise<FsPlace[]>;
   open(path: string): Promise<void>;
-  /** この端末のフォルダのインデックス（Rust。フォルダへジャンプの、いちばん優先度の低い候補）から、全部の語を含むフォルダを探す。画面のパスで返す。Android はインデックスが無い（常に空） */
+  /** このデバイスのフォルダのインデックス（Rust。フォルダへジャンプの、いちばん優先度の低い候補）から、全部の語を含むフォルダを探す。画面のパスで返す。Android はインデックスが無い（常に空） */
   dirSearch(words: string[], limit: number): Promise<string[]>;
   /** 起動のときに渡されたフォルダ（ファイルマネージャーとして「開く」で起動されたとき）を画面のパスで。無ければ null（Android も null） */
   launchDir(): Promise<string | null>;
@@ -271,7 +271,7 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
     move: async (from, to, overwrite) => entry(await run<FsEntry>('fs_move', { from: os(from), to: os(to), overwrite: overwrite === true })),
     copy: async (from, to, overwrite) => entry(await run<FsEntry>('fs_copy', { from: os(from), to: os(to), overwrite: overwrite === true })),
     upload(path, file, onProgress) {
-      // 端末の中の書き込みなので、途中の進み具合は出さない（終わったら 1）。途中では止められない
+      // デバイスの中の書き込みなので、途中の進み具合は出さない（終わったら 1）。途中では止められない
       const promise = api.write(path, file).then((e) => {
         onProgress?.(1);
         return e;

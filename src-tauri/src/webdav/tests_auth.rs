@@ -71,7 +71,7 @@ fn bad_user_names_and_insecure_http_are_refused() {
     assert_eq!(e.code, "invalid");
     assert!(e.message.contains("https"));
     assert!(m.map.lock().unwrap().is_empty(), "断ったものは保管しない");
-    // この端末の中の http は使える
+    // このデバイスの中の http は使える
     for u in ["http://localhost:8080/dav/", "http://127.0.0.1:1/", "http://[::1]:1/"] {
         c.set("p", u, "user", Some("x")).unwrap_or_else(|e| panic!("{u}: {e}"));
     }

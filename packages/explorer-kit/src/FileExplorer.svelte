@@ -1741,7 +1741,7 @@
       return;
     }
     if (action === 'enter') fileExplorer.open(e.path);
-    // この端末の PC: 画像・PDF も OS のアプリで開く（拡大表示は、プレビューの操作）。タッチ・ネットワークの場所は、拡大表示
+    // このデバイスが PC のとき: 画像・PDF も OS のアプリで開く（拡大表示は、プレビューの操作）。タッチ・ネットワークの場所は、拡大表示
     else if (action === 'file' || (explorerSelection.desktop && api.openWith)) downloadEntry(e);
     else openViewer(e);
   }

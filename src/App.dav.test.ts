@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushSync, mount, unmount } from 'svelte';
 
 // アプリ全体に、ネットワークの置き場所（WebDAV）を足して動かす。Rust の代わりの偽物の上で、
-// この端末の置き場所（ホームだけ）と、追加した WebDAV（メモリの中の木）を同時に持つ。
+// このデバイスの置き場所（ホームだけ）と、追加した WebDAV（メモリの中の木）を同時に持つ。
 const fake = vi.hoisted(() => {
   const dav = new Map<string, { kind: 'file' | 'dir'; etag: string }>();
   const calls: [string, unknown, Record<string, string> | undefined][] = [];
@@ -176,7 +176,7 @@ describe('ネットワークの場所（WebDAV）', () => {
     expect(called('dav_list')).toEqual([{ place: places.list[0].id, base: 'https://work.example/webdav/', path: '' }]);
   });
 
-  it('フォルダを開く・この端末へ戻っても、それぞれ開いていた場所のまま', async () => {
+  it('フォルダを開く・このデバイスへ戻っても、それぞれ開いていた場所のまま', async () => {
     places.add('自宅', 'https://nas.example/dav/');
     app = mount(App, { target });
     await settle();
@@ -281,8 +281,8 @@ describe('ネットワークの場所（WebDAV）', () => {
   });
 });
 
-describe('ネットワークの場所（SMB：OS がつないだ共有を、この端末のフォルダとして開く）', () => {
-  it('追加すると、Rust にこの端末のパスへ直してもらい、そのフォルダを開く（WebDAV の一覧は呼ばない）', async () => {
+describe('ネットワークの場所（SMB：OS がつないだ共有を、このデバイスのフォルダとして開く）', () => {
+  it('追加すると、Rust にこのデバイスのパスへ直してもらい、そのフォルダを開く（WebDAV の一覧は呼ばない）', async () => {
     app = mount(App, { target });
     await settle();
     await addPlace('共有', 'smb://nas/public');
@@ -302,7 +302,7 @@ describe('ネットワークの場所（SMB：OS がつないだ共有を、こ�
     expect(names()).toEqual(['public']);
   });
 
-  it('つなげなければ、理由を出して、この端末のフォルダのまま', async () => {
+  it('つなげなければ、理由を出して、このデバイスのフォルダのまま', async () => {
     fake.state.smbFail = true;
     app = mount(App, { target });
     await settle();

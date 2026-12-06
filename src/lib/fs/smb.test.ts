@@ -13,7 +13,7 @@ describe('共有の Windows 上のパス', () => {
 });
 
 describe('SMB（OS がつないだ共有を開く）', () => {
-  it('置き場所の id と接続先を Rust へ渡し、この端末のパスを受け取る', async () => {
+  it('置き場所の id と接続先を Rust へ渡し、このデバイスのパスを受け取る', async () => {
     const calls: [string, unknown][] = [];
     const call: Call = async <T>(cmd: string, args?: Record<string, unknown> | Uint8Array) => {
       calls.push([cmd, args]);

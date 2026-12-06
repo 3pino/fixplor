@@ -1,11 +1,11 @@
 //! SMB（Windows の共有・Samba）の置き場所のうち、パソコンで共有名のあるもの。**OS がつないだ共有を開く**（Android と共有名の無いものは、`crate::smbnet` がアプリの中で話す）。
-//! 置き場所の接続先は `smb://host/share/sub/`。`smb_resolve` が、これを、この端末のパスに直して返す（画面は、そのパスを、この端末のフォルダとして開く）。
+//! 置き場所の接続先は `smb://host/share/sub/`。`smb_resolve` が、これを、このデバイスのパスに直して返す（画面は、そのパスを、このデバイスのフォルダとして開く）。
 //!  - Windows: `\\host\share\sub`（UNC）。資格情報が保管してあれば、先に `WNetAddConnection2` でその共有へつなぐ（このセッションだけ）。
 //!  - Linux: GVFS（`$XDG_RUNTIME_DIR/gvfs/smb-share:server=host,share=share`）か、`mount.cifs` でマウント済みのフォルダ。
 //!    まだなら `gio mount smb://host/share` でマウントする（資格情報が無ければ、匿名で）。`gio`（GLib・gvfs）が要る。
 //!  - Android: 使わない（`crate::smbnet`）。
 //!
-//! 開いたあとの操作（一覧・コピー・削除・ごみ箱など）は、この端末のフォルダと同じ。ネットワークの置き場所ではなく、この端末のパスとして扱う。
+//! 開いたあとの操作（一覧・コピー・削除・ごみ箱など）は、このデバイスのフォルダと同じ。ネットワークの置き場所ではなく、このデバイスのパスとして扱う。
 
 use crate::fs::{FsError, FsResult};
 use crate::webdav::commands::Conns;
@@ -68,7 +68,7 @@ fn resolve(_share: &Share, _auth: Option<(String, String)>) -> FsResult<String> 
     Err(FsError::new("unsupported", "SMB は、OS がつないだ共有を開く方式です。このデバイスでは使えません"))
 }
 
-/// 置き場所（`smb://…`）を、この端末のパスにして返す。必要なら、共有をつなぐ（マウントする）
+/// 置き場所（`smb://…`）を、このデバイスのパスにして返す。必要なら、共有をつなぐ（マウントする）
 #[tauri::command]
 pub async fn smb_resolve(conns: State<'_, Conns>, place: String, base: String) -> FsResult<String> {
     let share = parse(&base)?;

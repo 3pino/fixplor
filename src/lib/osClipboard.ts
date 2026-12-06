@@ -3,7 +3,7 @@ import { tauriCall, type Call } from './fs/call';
 
 export type FileClipboard = NonNullable<ExplorerHost['clipboard']['files']>;
 
-/** この端末のファイルを、OS のクリップボードへ書ける OS（Rust の clipboard/ がある）。Android は、アプリの中のバッファだけ */
+/** このデバイスのファイルを、OS のクリップボードへ書ける OS（Rust の clipboard/ がある）。Android は、アプリの中のバッファだけ */
 export function canWriteFiles(os: string): boolean {
   return os === 'windows' || os === 'linux';
 }

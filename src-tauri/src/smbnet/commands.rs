@@ -107,7 +107,7 @@ pub async fn smbnet_size(conns: State<'_, Conns>, place: String, base: String, p
     Ok(SmbSize { size, files, dirs, partial })
 }
 
-/// ファイルを、この端末の一時のフォルダへ受け取って、その絶対パスを返す（開くため）
+/// ファイルを、このデバイスの一時のフォルダへ受け取って、その絶対パスを返す（開くため）
 #[tauri::command]
 pub async fn smbnet_download(app: tauri::AppHandle, conns: State<'_, Conns>, jobs: State<'_, Jobs>, place: String, base: String, path: String, job: Option<String>) -> FsResult<String> {
     let conn = session(&conns, &place, &base).await?;

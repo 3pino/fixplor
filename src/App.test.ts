@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushSync, mount, unmount } from 'svelte';
 import type { FsEntry } from './lib/fs/types';
 
-// アプリ全体（外枠 + 共有の部品 + この端末の置き場所）を、Rust の代わりの偽物の上で動かす。
+// アプリ全体（外枠 + 共有の部品 + このデバイスの置き場所）を、Rust の代わりの偽物の上で動かす。
 // 偽物は、OS のパスをキーにしたメモリの中の木。呼ばれたコマンドを記録する。
 const fake = vi.hoisted(() => {
   const tree = new Map<string, 'file' | 'dir'>();
@@ -87,7 +87,7 @@ const row = (name: string): HTMLElement => {
   return el;
 };
 
-describe('fixplor の画面（この端末のファイル）', () => {
+describe('fixplor の画面（このデバイスのファイル）', () => {
   it('ホームを開いて並べる。隠しファイルは出さない。パスは、いちばん上からのフォルダの名前', async () => {
     app = mount(App, { target });
     await settle();
@@ -314,7 +314,7 @@ describe('fixplor の画面（この端末のファイル）', () => {
   });
 });
 
-describe('検索（この端末）', () => {
+describe('検索（このデバイス）', () => {
   it('虫めがねから、サブフォルダも探せる。見つかった項目の「場所を開く」で、そのフォルダへ移って項目を選ぶ', async () => {
     app = mount(App, { target });
     await settle();
@@ -458,7 +458,7 @@ describe('場所の欄（Android の狭い画面のドロワー）', () => {
     await settle();
     expect(isOpen()).toBe(false);
     await open();
-    nav().querySelector<HTMLElement>('.places-title')!.click(); // 場所の欄の中を押す（この試験の端末には、場所の項目が無い）
+    nav().querySelector<HTMLElement>('.places-title')!.click(); // 場所の欄の中を押す（この試験のデバイスには、場所の項目が無い）
     await settle();
     expect(isOpen()).toBe(false);
     await open();

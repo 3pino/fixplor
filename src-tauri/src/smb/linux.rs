@@ -1,4 +1,4 @@
-//! Linux で、SMB の共有を、この端末のパスにする（GVFS・マウント済みの CIFS を探し、無ければ `gio mount` する）。
+//! Linux で、SMB の共有を、このデバイスのパスにする（GVFS・マウント済みの CIFS を探し、無ければ `gio mount` する）。
 
 use super::Share;
 use crate::fs::{FsError, FsResult};
@@ -191,7 +191,7 @@ fn gio_mount(share: &Share, auth: Option<&(String, String)>) -> FsResult<()> {
     Err(FsError::new(failure_code(&err), format!("共有につなげませんでした: {first}")))
 }
 
-/// 共有を、この端末のパスにして返す（マウント済みならそれ。まだなら、マウントする）
+/// 共有を、このデバイスのパスにして返す（マウント済みならそれ。まだなら、マウントする）
 pub fn resolve(share: &Share, auth: Option<(String, String)>) -> FsResult<String> {
     let root = match mounted(share) {
         Some(r) => r,

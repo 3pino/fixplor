@@ -14,7 +14,7 @@ export type FakeFiles = HostFiles & {
   /** 呼ばれた口と引数 */
   calls: [string, ...unknown[]][];
   tree: Map<string, Node>;
-  /** サーバーの側の変更（ほかの端末）を知らせる */
+  /** サーバーの側の変更（ほかのデバイス）を知らせる */
   external(path: string, change: () => void): void;
   listeners: number;
   /** upload を、解くまで止めておく */

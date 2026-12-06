@@ -21,7 +21,7 @@ function fake(answers: Record<string, unknown>, start = '/home/me') {
   return { call, calls };
 }
 
-describe('この端末の置き場所（POSIX）', () => {
+describe('このデバイスの置き場所（POSIX）', () => {
   it('画面のパスを OS のパスに直して呼び、答えを画面のパスに直す', async () => {
     const { call, calls } = fake({ fs_list: [raw('/home/me/a.txt'), raw('/home/me/sub', { kind: 'dir', size: null, modified: null })], fs_move: raw('/home/me/b.txt') });
     const fs = await createLocalFs({ call });
@@ -174,7 +174,7 @@ describe('この端末の置き場所（POSIX）', () => {
   });
 });
 
-describe('この端末の置き場所（Windows）', () => {
+describe('このデバイスの置き場所（Windows）', () => {
   it('いちばん上はドライブの一覧。そこへは書けない', async () => {
     const { call, calls } = fake({ fs_places: [{ kind: 'home', path: 'C:\\Users\\me', name: '' }, { kind: 'volume', path: 'C:\\', name: 'C:' }, { kind: 'volume', path: 'D:\\', name: 'D:' }], fs_list: [raw('C:\\Users')] }, 'C:\\Users\\me');
     const fs = await createLocalFs({ call });

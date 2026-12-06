@@ -8,7 +8,7 @@ import { hotkeys } from './lib/hotkeys.svelte';
 const win = vi.hoisted(() => ({ quit: vi.fn(async () => {}), exit: vi.fn(async () => {}), controls: vi.fn(() => false), open: vi.fn(async (_tab: { place: string; dir: string }, _at?: { x: number; y: number }) => {}) }));
 vi.mock('./lib/windowControls', async (orig) => ({ ...(await orig<typeof import('./lib/windowControls')>()), hasWindowControls: win.controls, quitWindow: win.quit, exitApp: win.exit, openTabInNewWindow: win.open }));
 
-// タブ: この端末（メモリの中の木）と、追加したネットワークの場所（WebDAV の偽物）を、複数のタブで開く。
+// タブ: このデバイス（メモリの中の木）と、追加したネットワークの場所（WebDAV の偽物）を、複数のタブで開く。
 const fake = vi.hoisted(() => {
   const tree = new Map<string, 'file' | 'dir'>();
   const dav = new Map<string, 'file' | 'dir'>();
@@ -151,14 +151,14 @@ function drag(type: string, types: string[], data: Record<string, string> = {}):
 }
 
 describe('タブ', () => {
-  it('起動は 1 つのタブ（この端末のホーム）。1 つだけでも閉じるボタンを出す', async () => {
+  it('起動は 1 つのタブ（このデバイスのホーム）。1 つだけでも閉じるボタンを出す', async () => {
     await start();
     expect(tabLabels()).toEqual(['me']);
     expect(target.querySelectorAll('.tab-close')).toHaveLength(1);
     expect(names()).toEqual(['docs', 'pics', 'a.txt']);
   });
 
-  it('＋と Ctrl+T で、新しいタブ（いま見ている置き場所のいちばん上。この端末はホーム）を右隣に作って見る', async () => {
+  it('＋と Ctrl+T で、新しいタブ（いま見ている置き場所のいちばん上。このデバイスはホーム）を右隣に作って見る', async () => {
     await start();
     await goTo('/home/me/docs');
     expect(activeLabel()).toBe('docs');
@@ -419,7 +419,7 @@ describe('タブ', () => {
     expect(names()).toEqual(['movies', 'b.txt']);
     await key('t'); // 自宅のいちばん上
     expect(tabLabels()).toEqual(['自宅', '自宅']);
-    await click(target.querySelector('.places .menu-item')!); // この端末（ホーム）へ戻る: このタブだけ
+    await click(target.querySelector('.places .menu-item')!); // このデバイス（ホーム）へ戻る: このタブだけ
     expect(tabLabels()).toEqual(['自宅', 'me']);
     await click(tabEls()[0].querySelector('.tab-main')!);
     expect(names()).toEqual(['movies', 'b.txt']);
@@ -442,7 +442,7 @@ describe('タブ', () => {
     expect(dav[0]).not.toBe(local[0]);
   });
 
-  it('置き場所を外すと、その置き場所を見ていたタブは、この端末へ戻る', async () => {
+  it('置き場所を外すと、その置き場所を見ていたタブは、このデバイスへ戻る', async () => {
     const p = places.add('自宅', 'https://nas.example/dav/');
     if (!p.ok) throw new Error('x');
     await start();
@@ -711,7 +711,7 @@ describe('左の欄: ブックマークとドライブ・戻る／進む', () =>
     await click([...document.querySelectorAll(`${sel} .menu-item`)].find((b) => b.textContent?.includes(text))!);
   };
 
-  it('上から「ブックマーク」「ドライブ」の順。初めは、この端末のよく使うフォルダがブックマークに入っている。ネットワークの場所はドライブの節', async () => {
+  it('上から「ブックマーク」「ドライブ」の順。初めは、このデバイスのよく使うフォルダがブックマークに入っている。ネットワークの場所はドライブの節', async () => {
     places.add('自宅', 'https://nas.example/dav/');
     await start();
     expect([...target.querySelectorAll('.places-title')].map((t) => t.textContent)).toEqual(['ブックマーク', 'ドライブ']);
@@ -1173,7 +1173,7 @@ describe('左の欄: ブックマークとドライブ・戻る／進む', () =>
     await goTo('/movies');
     await click(target.querySelector<HTMLButtonElement>('button[aria-label="いま開いているフォルダをブックマークに追加"]')!);
     expect(marks()).toEqual(['me', 'movies']);
-    // 別の置き場所（この端末）にいても、押すと、その場所のフォルダを開く
+    // 別の置き場所（このデバイス）にいても、押すと、その場所のフォルダを開く
     await click(target.querySelector('section[aria-label="ブックマーク"] .place-open')!);
     expect(activeLabel()).toBe('me');
     await click([...target.querySelectorAll('section[aria-label="ブックマーク"] .place-open')][1]);

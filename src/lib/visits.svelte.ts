@@ -1,7 +1,7 @@
 import { read, write } from './settings.svelte';
 
 // 訪れたフォルダの履歴（「フォルダへジャンプ」の候補）。zoxide と同じ考えで、訪れた回数と最後に訪れた時刻から「よく使う順（frecency）」を付ける。
-// 置き場所（この端末・ネットワークの場所・SD カード）をまたいで 1 つ。各デバイスに保存する。
+// 置き場所（このデバイス・ネットワークの場所・SD カード）をまたいで 1 つ。各デバイスに保存する。
 
 export type Visit = { place: string; dir: string; /** 訪れた回数（古い履歴を薄めるため、小数になる） */ count: number; /** 最後に訪れた時刻（ミリ秒） */ last: number };
 

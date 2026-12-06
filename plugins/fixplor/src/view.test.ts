@@ -216,7 +216,7 @@ describe('URL・拡大表示・PDF', () => {
 });
 
 describe('変更の知らせ・接続先の切り替え', () => {
-  it('ほかの端末の変更（files.onChange）で、開いているフォルダを読み直す', async () => {
+  it('ほかのデバイスの変更（files.onChange）で、開いているフォルダを読み直す', async () => {
     const files = fakeFiles(tree);
     const { names } = await boot(fakeDisnans(files));
     expect(names()).not.toContain('new.txt');

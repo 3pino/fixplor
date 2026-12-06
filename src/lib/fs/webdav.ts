@@ -40,7 +40,7 @@ export type DavFs = {
   base: string;
   /** 表示の URL → 項目のパス（拡大表示の「保存」で、既定のアプリで開くため） */
   sources: Sources;
-  /** ファイルを、この端末の一時のフォルダへ受け取ってから、既定のアプリで開く */
+  /** ファイルを、このデバイスの一時のフォルダへ受け取ってから、既定のアプリで開く */
   open(path: string): Promise<void>;
   isMissing(e: unknown): boolean;
 };

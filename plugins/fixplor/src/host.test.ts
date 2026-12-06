@@ -90,7 +90,7 @@ describe('クリップボード・保存', () => {
   });
 });
 
-describe('この端末の種類', () => {
+describe('このデバイスの種類', () => {
   it('本体が教える値（app.platform）をそのまま返す', () => {
     const ui = fakeUi();
     const pc = createHost({ ui }, { platform: { tauri: true, os: 'linux', linuxDesktop: true } });

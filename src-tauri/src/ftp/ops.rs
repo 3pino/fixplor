@@ -6,7 +6,7 @@
 //! FTP 固有のこと:
 //!  - 一覧は `MLSD`（無ければ `LIST` の文面を読む）。リンクは、先がフォルダなら、フォルダとして出す（消す・数えるときは辿らない）。
 //!  - 上書きの付け替えは、`RNTO` が既存の名前を上書きできないので、先に消してから付け替える（間に止まると、元のものが無い）。
-//!  - サーバー側のコピーが無いので、コピーは、この端末の一時ファイルへ受け取ってから書き直す。
+//!  - サーバー側のコピーが無いので、コピーは、このデバイスの一時ファイルへ受け取ってから書き直す。
 
 use super::pool::{with, Conn, Lease};
 use crate::fs::{FsError, FsResult, Kind};
@@ -427,7 +427,7 @@ pub async fn download(c: &Conn, rel: &str, dest: &Path, progress: Option<Progres
     res
 }
 
-/// この端末のファイルを、一時の名前へ書いてから付け替える（コピーの書き込み側）
+/// このデバイスのファイルを、一時の名前へ書いてから付け替える（コピーの書き込み側）
 async fn upload(c: &Conn, rel: &str, local: &Path) -> FsResult<()> {
     let tmp_rel = part_rel(rel);
     let tmp = remote(&c.root, &tmp_rel)?;
@@ -478,7 +478,7 @@ pub async fn mv(c: &Conn, from: &str, to: &str, overwrite: bool) -> FsResult<Dav
     stat(c, to).await
 }
 
-/// コピー（ファイルは、この端末の一時ファイルを経由する。フォルダは、中身を 1 つずつ。接続は、その都度借りる）
+/// コピー（ファイルは、このデバイスの一時ファイルを経由する。フォルダは、中身を 1 つずつ。接続は、その都度借りる）
 pub async fn copy(conns: &Conns, place: &str, base: &str, from: &str, to: &str, overwrite: bool) -> FsResult<DavEntry> {
     if from.is_empty() || to.is_empty() {
         return Err(FsError::new("invalid", "いちばん上はコピーできません"));

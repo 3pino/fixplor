@@ -85,7 +85,7 @@ class StoragePlugin(private val activity: Activity) : Plugin(activity) {
     }
   }
 
-  /** Android Keystore の鍵（無ければ作る）。鍵は端末の外へ出ない（エクスポートできない） */
+  /** Android Keystore の鍵（無ければ作る）。鍵はデバイスの外へ出ない（エクスポートできない） */
   private fun boxKey(): SecretKey {
     val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
     (ks.getKey(KEY_ALIAS, null) as? SecretKey)?.let { return it }

@@ -195,7 +195,7 @@ fn fs_search_cancel(searches: tauri::State<'_, Searches>, job: String) -> bool {
     }
 }
 
-/// この端末のフォルダのインデックス（「フォルダへジャンプ」の、いちばん優先度の低い候補）から探す。全部の語を含むパスを、`limit` 件（1000 まで）。OS のパスで返す
+/// このデバイスのフォルダのインデックス（「フォルダへジャンプ」の、いちばん優先度の低い候補）から探す。全部の語を含むパスを、`limit` 件（1000 まで）。OS のパスで返す
 #[tauri::command]
 async fn fs_dir_index_search(index: tauri::State<'_, std::sync::Arc<fs::dirindex::DirIndex>>, words: Vec<String>, limit: usize) -> FsResult<Vec<String>> {
     let index = index.inner().clone();

@@ -58,7 +58,7 @@
   import { MAX_TABS, SETTINGS_PLACE, cycleIndex, indexAfterClose, moveItem, parseSavedTabs, serializeTabs, tabLabel, leafName } from './lib/tabs';
 
   // 外枠（上のバー・左の場所の一覧）と、エクスプローラーの本体。
-  // 本体は共有の部品（@3pino/explorer-kit）に、置き場所（この端末、または追加したネットワークの場所）を渡したもの。
+  // 本体は共有の部品（@3pino/explorer-kit）に、置き場所（このデバイス、または追加したネットワークの場所）を渡したもの。
   const host = new HostState();
   /** Android の戻るボタン: 層（ライトボックス・パネルの戻る）の深さを WebView の履歴に合わせる（onMount で始める） */
   let backNav: BackNav | null = null;
@@ -81,9 +81,9 @@
   let tabsReady = $state(false);
   /** いま見ているタブの、いま見ている置き場所 */
   let current = $state.raw<Bundle | null>(null);
-  /** この端末の置き場所（タブで共有）。ネットワークの置き場所は置き場所ごとに 1 つ（読んだ ETag を、タブのあいだで共有する） */
+  /** このデバイスの置き場所（タブで共有）。ネットワークの置き場所は置き場所ごとに 1 つ（読んだ ETag を、タブのあいだで共有する） */
   let localFs: LocalFs | null = null;
-  /** フォルダのインデックスを持つこの端末の置き場所（デスクトップ。設定に「フォルダのインデックス」を出す） */
+  /** フォルダのインデックスを持つこのデバイスの置き場所（デスクトップ。設定に「フォルダのインデックス」を出す） */
   let indexFs = $state.raw<LocalFs | null>(null);
   const davFsOf = new Map<string, ReturnType<typeof createDavFs>>();
   /** 切り取り・コピーのバッファは、同じ置き場所のタブで共有する（別の置き場所とは共有しない。パスが別のものになる） */
@@ -156,7 +156,7 @@
   const creds = createCreds();
   const pins = createPins();
   const smb = createSmb();
-  /** SMB の置き場所を開いて分かった、この端末の中のパス（左の欄で、いま見ている場所を示すため。一時記憶するだけで、保存はしない） */
+  /** SMB の置き場所を開いて分かった、このデバイスの中のパス（左の欄で、いま見ている場所を示すため。一時記憶するだけで、保存はしない） */
   let smbRoots = $state.raw<Record<string, string>>({});
 
   const explorer = $derived(current?.explorer ?? null);
@@ -191,7 +191,7 @@
 
   const activeTab = (): Tab => tabs.find((t) => t.id === activeId)!;
 
-  /** タブの中に、置き場所のエクスプローラーを作る（この端末・ネットワークの場所。無ければ null） */
+  /** タブの中に、置き場所のエクスプローラーを作る（このデバイス・ネットワークの場所。無ければ null） */
   function createBundle(tab: Tab, id: string): Bundle | null {
     let b: Bundle;
     if (id.startsWith(SD)) {
@@ -254,7 +254,7 @@
 
   const startDir = (placeId: string): string => (placeId === LOCAL ? (localFs?.start ?? '') : '');
 
-  /** 新しいタブ（見ているタブの右隣）。place・dir を省くと、いま見ている置き場所の、いちばん上（この端末は、ホーム） */
+  /** 新しいタブ（見ているタブの右隣）。place・dir を省くと、いま見ている置き場所の、いちばん上（このデバイスは、ホーム） */
   function addTab(opts: { place?: string; dir?: string; afterId?: number; at?: number; focus?: boolean } = {}): void {
     if (tabs.length >= MAX_TABS) {
       host.toast(`タブは ${MAX_TABS} 個までです`, 'error');
@@ -384,7 +384,7 @@
     seenDir.set(explorer, dir);
     if (before !== undefined && before !== dir) untrack(() => recordVisit(place, dir));
   });
-  /** 開いたフォルダを履歴に記録する（この端末の一番上＝ドライブの一覧は、ドライブの項目があるので記録しない） */
+  /** 開いたフォルダを履歴に記録する（このデバイスの一番上＝ドライブの一覧は、ドライブの項目があるので記録しない） */
   function recordVisit(place: string, dir: string): void {
     if (place === LOCAL && dir === '') return;
     visits.record(place, dir);
@@ -448,7 +448,7 @@
           sdFsOf.set(SD + uuid, await createLocalFs({ showHidden: () => settings.showHidden, volume: v.path }));
           sdList = [...sdList, { id: uuid, name: v.name }];
         }
-        // 前回のタブを戻す（外した置き場所のタブは捨てる）。無ければ、この端末のホームで 1 つ
+        // 前回のタブを戻す（外した置き場所のタブは捨てる）。無ければ、このデバイスのホームで 1 つ
         const exists = (id: string): boolean => id === LOCAL || id === SETTINGS_PLACE || saved.get(id) !== undefined;
         // 別のウィンドウで開いたタブ（?place=…&dir=…）は、そのタブ 1 つで始める。保存は、元のウィンドウのもの（上書きしない）
         const detached = detachedStart(location.search);
@@ -464,7 +464,7 @@
         const made: Tab[] = [];
         for (const s of first.tabs) {
           const isSettings = s.place === SETTINGS_PLACE;
-          // 設定のタブは 1 つだけ。見ていた置き場所は、この端末（裏に持つ）
+          // 設定のタブは 1 つだけ。見ていた置き場所は、このデバイス（裏に持つ）
           if (isSettings && made.some((t) => t.settings)) continue;
           const place = isSettings ? LOCAL : s.place;
           const tab: Tab = { id: ++tabSeq, bundles: new Map(), currentId: place, ...(isSettings ? { settings: true } : {}) };
@@ -492,8 +492,8 @@
   });
 
   /**
-   * SMB の置き場所を開く。OS がつなぐ共有なので、Rust にこの端末のパスへ直してもらい（まだつながっていなければ、つなぐ）、
-   * そのパスを、この端末のフォルダとして開く。つなぐのに時間が掛かることがあるので、先に知らせる
+   * SMB の置き場所を開く。OS がつなぐ共有なので、Rust にこのデバイスのパスへ直してもらい（まだつながっていなければ、つなぐ）、
+   * そのパスを、このデバイスのフォルダとして開く。つなぐのに時間が掛かることがあるので、先に知らせる
    */
   async function openSmb(p: DavPlace, how: 'here' | 'tab' | 'window' = 'here'): Promise<void> {
     // すぐに開けるときは知らせない（つなぎ直し・マウントに時間が掛かるときだけ）
@@ -543,7 +543,7 @@
   /** 置き場所が、いま使えるか（外した置き場所・抜いた SD カードのブックマークは、出さない） */
   const placeExists = (place: string): boolean => place === LOCAL || (place.startsWith(SD) ? sdList.some((s) => SD + s.id === place) : saved.get(place) !== undefined);
 
-  // ---- 左の欄: ブックマーク（追加・削除できる）と、ドライブ（この端末のドライブ・SD カード・WSL・ネットワークの場所） ----
+  // ---- 左の欄: ブックマーク（追加・削除できる）と、ドライブ（このデバイスのドライブ・SD カード・WSL・ネットワークの場所） ----
 
   /** ブックマークの名前: フォルダの名前。いちばん上は置き場所の名前、ドライブはその名前 */
   function bookmarkName(place: string, dir: string): string {
@@ -637,7 +637,7 @@
     return b === undefined ? { place: key, dir: '' } : split(b);
   }
 
-  /** いま見ているフォルダがある git リポジトリの根（ジャンプを開いたときに調べる。この端末だけ） */
+  /** いま見ているフォルダがある git リポジトリの根（ジャンプを開いたときに調べる。このデバイスだけ） */
   let jumpGit = $state<string | null>(null);
   $effect(() => {
     if (!jumpOpen) return;
@@ -686,7 +686,7 @@
   const jumpRank = (entries: NavEntry[], words: string[]): NavEntry[] => jumpRanker()(entries, words);
 
   /**
-   * 「フォルダへジャンプ」のいちばん優先度の低い候補: この端末のフォルダのインデックス（Rust。ファイルシステム全体）から。絞り込みの語があるときだけ探し、
+   * 「フォルダへジャンプ」のいちばん優先度の低い候補: このデバイスのフォルダのインデックス（Rust。ファイルシステム全体）から。絞り込みの語があるときだけ探し、
    * 履歴・ブックマーク・いま見ているフォルダと重なるものは除く
    */
   async function jumpMore(words: string[]): Promise<NavEntry[]> {
@@ -760,7 +760,7 @@
             key: `net:${p.id}`,
             label: p.name,
             title: p.url,
-            // SMB は、この端末のフォルダとして開く。開いた共有の中を見ているあいだ、この項目を示す
+            // SMB は、このデバイスのフォルダとして開く。開いた共有の中を見ているあいだ、この項目を示す
             current: !activeSettings && current?.id === LOCAL && explorer !== null && smbRoots[p.id] !== undefined && (explorer.nav.dir === smbRoots[p.id] || explorer.nav.dir.startsWith(`${smbRoots[p.id]}/`)),
             open: () => void openSmb(p),
             openTab: () => void openSmb(p, 'tab'),
@@ -781,7 +781,7 @@
     ),
   ]);
 
-  /** ドライブ（この端末のドライブ・SD カード・ネットワークの場所）の、検索の候補としての写し。同じフォルダのブックマークがあれば、そちらだけ出す。この端末のドライブには、パスを添える */
+  /** ドライブ（このデバイスのドライブ・SD カード・ネットワークの場所）の、検索の候補としての写し。同じフォルダのブックマークがあれば、そちらだけ出す。このデバイスのドライブには、パスを添える */
   const searchDrives = $derived<NavEntry[]>(
     driveEntries
       .filter((e) => !(e.key.startsWith('drive:') && bookmarks.find(LOCAL, e.key.slice('drive:'.length))))
@@ -790,7 +790,7 @@
   /** 「ブックマークから検索」の候補: ブックマークと、ドライブ */
   const bookmarkSearchEntries = $derived<NavEntry[]>([...bookmarkEntries, ...searchDrives]);
 
-  /** 初めて開いたときだけ、この端末のよく使うフォルダ（ホーム・ダウンロードなど）をブックマークに入れる */
+  /** 初めて開いたときだけ、このデバイスのよく使うフォルダ（ホーム・ダウンロードなど）をブックマークに入れる */
   function seedBookmarks(): void {
     const initial = places.filter((p) => p.kind !== 'volume' && p.kind !== 'root').map((p) => ({ place: LOCAL, dir: p.path, name: placeLabel(p) }));
     if (initial.length > 0) bookmarks.seed(initial);
@@ -801,7 +801,7 @@
     davFsOf.delete(id);
     bufferOf.delete(id);
     sizeCacheOf.delete(id);
-    // どのタブでも、その置き場所を捨てる。見ていたタブは、この端末へ戻す
+    // どのタブでも、その置き場所を捨てる。見ていたタブは、このデバイスへ戻す
     for (const t of tabs) {
       t.bundles.delete(id);
       if (t.currentId === id) {

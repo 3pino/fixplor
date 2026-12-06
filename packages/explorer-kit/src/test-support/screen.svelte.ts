@@ -44,7 +44,7 @@ export const h = {
   clip: { text: null as string | null, image: null as File | null, files: null as { paths: string[]; op: 'copy' | 'move'; token: string } | null, writable: true, supportsFiles: true },
 };
 
-/** この端末の種類。true のときだけ、選択の操作が 0 件でも続く（PC 向けの動き。試験ごとに戻す） */
+/** このデバイスの種類。true のときだけ、選択の操作が 0 件でも続く（PC 向けの動き。試験ごとに戻す） */
 export const dsk = { desktop: false, linux: false };
 
 /** 置き場所の見分け。key を替えると、置き場所が変わったことになる */

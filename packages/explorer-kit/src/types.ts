@@ -49,7 +49,7 @@ export type Size = { size: number; files: number; dirs: number };
 export type UploadHandle = { promise: Promise<unknown>; abort: () => void };
 
 /**
- * 置き場所（この端末・ネットワークドライブ・サーバーのフォルダなど）。パスは、いちばん上からの相対（`docs/a.txt`）。
+ * 置き場所（このデバイス・ネットワークドライブ・サーバーのフォルダなど）。パスは、いちばん上からの相対（`docs/a.txt`）。
  * 同名の決まり: write は黙って上書きする（呼ぶ側が先に確かめる）。move・copy は overwrite が真のときだけ、ファイルを置き換える。
  */
 export interface ExplorerApi {
@@ -192,7 +192,7 @@ export type NativeDropEvent = { type: 'enter' | 'over' | 'drop' | 'leave'; paths
 export type OsDropEvent = { id: number | null; error?: string | null; position: { x: number; y: number } | null };
 
 /**
- * 本体（この部品を使うアプリ）から借りる機能。部品は、通知や確認の出し方・クリップボードの読み方・この端末の種類を自分では決めない。
+ * 本体（この部品を使うアプリ）から借りる機能。部品は、通知や確認の出し方・クリップボードの読み方・このデバイスの種類を自分では決めない。
  */
 export interface ExplorerHost {
   toast(text: string, kind?: ToastKind, action?: ToastAction): unknown;
@@ -221,7 +221,7 @@ export interface ExplorerHost {
     textName(): string;
     /**
      * コピー・切り取りした項目を、OS のクリップボードにファイルとして書く（任意。省くと、アプリの中のバッファだけ）。
-     * OS のファイルとして渡せる項目（この端末のファイル）を扱う置き場所だけが持つ。
+     * OS のファイルとして渡せる項目（このデバイスのファイル）を扱う置き場所だけが持つ。
      */
     files?: {
       /** 書く。token は、書いたものの印（貼り付けのとき、まだ自分が書いたままかを確かめる）。書けたら true（書けなかったら false） */

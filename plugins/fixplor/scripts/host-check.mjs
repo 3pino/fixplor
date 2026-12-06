@@ -308,7 +308,7 @@ try {
     assert(['img', 'icon'].includes(state), state);
   });
 
-  await check('ほかの端末の変更（files.changed）で、開いているフォルダを読み直す', async () => {
+  await check('ほかのデバイスの変更（files.changed）で、開いているフォルダを読み直す', async () => {
     fs.set('new.txt', entry('new.txt', 'file', 1, 'text/plain'));
     changed('new.txt');
     await waitFor(`${rowOf('new.txt')}`, 5000, 'new.txt が出る');
