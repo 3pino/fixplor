@@ -48,4 +48,3 @@ Windows のインストーラー自体はコード署名していません（Sma
 
 - 基本の内容（動かす・確かめる・リリースの要点）は、この `CONTRIBUTING.md`
 - 詳細は `docs/` の各 `.md`（[design.md](docs/design.md)・[structure.md](docs/structure.md)・[release.md](docs/release.md)）
-- ユーザーからの指摘は `FEEDBACKS.md`、AI への指示は `AGENTS.md` に書く（どちらも git に入れない）
