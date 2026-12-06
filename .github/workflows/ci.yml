@@ -20,6 +20,7 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      - run: npx --yes -p github:3pino/works#v0.10.0 check-docs
       - run: npx --yes -p github:3pino/works#v0.10.0 check-typos
       # 型と試験は、アプリと共有の部品（packages/explorer-kit。ワークスペース）の両方
       - run: npm run check

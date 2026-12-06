@@ -1,5 +1,7 @@
 # リリースの手順（fixplor v X.Y.Z）
 
+3 アプリ共通の形（流れ・名前・鍵・「最新」の決まり）は [3pino/works の docs/release.md](https://github.com/3pino/works/blob/main/docs/release.md)。ここには fixplor の手順を書く。
+
 アプリ（デスクトップ）のリリースは、タグ `vX.Y.Z` を push すると `.github/workflows/release.yml` が行う。
 Disnans のプラグイン（`plugin-fixplor-vX.Y.Z`）は別のタグ・別の流れ（`plugin.yml`。`plugins/fixplor/README.md`）。
 

@@ -4,7 +4,7 @@
 画面の本体（一覧・アイコン表示・選択・コピー／切り取り／貼り付け・ドラッグでの移動・名前の変更・ゴミ箱・プロパティ）は、
 共有の部品 `@3pino/explorer-kit`（このリポジトリの `packages/explorer-kit`。npm のワークスペース）です。
 部品を使うアプリは、置き場所（一覧・書き込み・移動・ゴミ箱など）と、本体から借りる機能（通知・確認・クリップボードなど）を渡します。
-fixplor は「この端末」を置き場所として渡しています（ほかのアプリも、同じ部品に自分の置き場所を渡せます）。全体の設計と進め方は [docs/design.md](docs/design.md)。
+fixplor は「この端末」を置き場所として渡しています（ほかのアプリも、同じ部品に自分の置き場所を渡せます）。全体の設計と進め方は [design.md](design.md)。
 
 ### 動かす
 
@@ -59,5 +59,5 @@ GitHub Actions: `CI`（型・試験・ビルド。Rust は Linux と Windows。A
 ### リリース
 
 版は `package.json`・`src-tauri/tauri.conf.json`・`src-tauri/Cargo.toml` の 3 か所を同じ値にして、同じ版のタグを打ちます（違うと `Release` が止まります）。
-署名（Tauri の更新用）・`latest.json`・確認の仕方まで含めた手順は [docs/release.md](docs/release.md)。
+署名（Tauri の更新用）・`latest.json`・確認の仕方まで含めた手順は [release.md](release.md)。
 Windows のインストーラー自体はコード署名していません（SmartScreen の警告が出ます）。
