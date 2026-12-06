@@ -22,11 +22,14 @@ describe('URL の確かめ', () => {
     expect(checkUrl('ftp://me@nas.example/').ok).toBe(false);
   });
 
-  it('smb:// も受ける。共有名が無ければ断る', () => {
+  it('smb:// も受ける。共有名は無くてよい。OS がつなぐのは、共有名のあるものだけ', () => {
     expect(checkUrl('smb://nas/public')).toEqual({ ok: true, url: 'smb://nas/public/' });
     expect(checkUrl('smb://nas.local/public/docs')).toEqual({ ok: true, url: 'smb://nas.local/public/docs/' });
-    for (const bad of ['smb://nas', 'smb://nas/', 'smb://me@nas/public/']) expect(checkUrl(bad).ok, bad).toBe(false);
+    expect(checkUrl('smb://nas')).toEqual({ ok: true, url: 'smb://nas/' });
+    expect(checkUrl('smb://nas/')).toEqual({ ok: true, url: 'smb://nas/' });
+    expect(checkUrl('smb://me@nas/public/').ok).toBe(false);
     expect(isSmb('smb://nas/public/')).toBe(true);
+    expect(isSmb('smb://nas/')).toBe(false);
     expect(isSmb('sftp://nas/')).toBe(false);
   });
 

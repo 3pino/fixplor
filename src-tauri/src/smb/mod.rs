@@ -1,9 +1,9 @@
-//! SMB（Windows の共有・Samba）の置き場所。fixplor は SMB を自分では話さず、**OS がつないだ共有を開く**。
+//! SMB（Windows の共有・Samba）の置き場所のうち、パソコンで共有名のあるもの。**OS がつないだ共有を開く**（Android と共有名の無いものは、`crate::smbnet` がアプリの中で話す）。
 //! 置き場所の接続先は `smb://host/share/sub/`。`smb_resolve` が、これを、この端末のパスに直して返す（画面は、そのパスを、この端末のフォルダとして開く）。
 //!  - Windows: `\\host\share\sub`（UNC）。資格情報が保管してあれば、先に `WNetAddConnection2` でその共有へつなぐ（このセッションだけ）。
 //!  - Linux: GVFS（`$XDG_RUNTIME_DIR/gvfs/smb-share:server=host,share=share`）か、`mount.cifs` でマウント済みのフォルダ。
 //!    まだなら `gio mount smb://host/share` でマウントする（資格情報が無ければ、匿名で）。`gio`（GLib・gvfs）が要る。
-//!  - Android: 使えない（OS がつなぐ共有が無い）。
+//!  - Android: 使わない（`crate::smbnet`）。
 //!
 //! 開いたあとの操作（一覧・コピー・削除・ごみ箱など）は、この端末のフォルダと同じ。ネットワークの置き場所ではなく、この端末のパスとして扱う。
 

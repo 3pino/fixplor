@@ -1,6 +1,6 @@
 import { runner, tauriCall, type Call } from './call';
 
-// SMB（smb://ホスト/共有名/）の置き場所。fixplor は SMB を自分では話さず、OS がつないだ共有を開く。
+// SMB（smb://ホスト/共有名/）の置き場所のうち、パソコンで OS がつないだ共有を開くもの（`isSmb`）。Android と共有名の無いものは、アプリの中で話す（`createDavFs`）。
 // Rust が、共有を OS のパス（Windows は \\ホスト\共有名\…、Linux は GVFS のマウント先など）にして返す（まだなら、つなぐ・マウントする）。
 // 画面は、そのパスを「この端末のフォルダ」として開く。
 

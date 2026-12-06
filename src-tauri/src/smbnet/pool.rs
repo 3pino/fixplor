@@ -1,0 +1,152 @@
+//! SMB の接続（つなぐ・共有へつなぐ・使い回し）。
+
+use crate::fs::{FsError, FsResult};
+use crate::webdav::commands::Conns;
+use crate::webdav::url::parse_any;
+use percent_encoding::percent_decode_str;
+use smbrs::{Client, ClientConfig, UncPath};
+use std::collections::{HashMap, HashSet};
+use std::future::Future;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+/// 共有へつなぐ（認証まで）の上限
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
+
+/// つないだ 1 つの置き場所
+pub struct Conn {
+    /// 接続先（正規の形）。置き場所の接続先が変わったら、使い回さない
+    base: String,
+    pub host: String,
+    /// 接続先が指す場所（段ごと。`[共有名, フォルダ…]`。共有名が無ければ空）
+    pub root: Vec<String>,
+    pub client: Client,
+    user: String,
+    pass: String,
+    /// つないだ共有（小文字）
+    shares: tokio::sync::Mutex<HashSet<String>>,
+    /// 共有の一覧のための接続（IPC$）をしたか
+    ipc: tokio::sync::Mutex<bool>,
+}
+
+/// 認証の資格情報が無いときの名前
+const GUEST: &str = "Guest";
+
+impl Conn {
+    /// 共有へつなぐ（つないでいれば何もしない）。`share` は共有名
+    pub async fn connect_share(&self, share: &str) -> FsResult<UncPath> {
+        let unc = UncPath::new(&self.host).and_then(|u| u.with_share(share)).map_err(super::ops::err)?;
+        let key = share.to_lowercase();
+        let mut shares = self.shares.lock().await;
+        if !shares.contains(&key) {
+            match tokio::time::timeout(CONNECT_TIMEOUT, self.client.share_connect(&unc, &self.user, self.pass.clone())).await {
+                Err(_) => return Err(FsError::new("offline", "接続がタイムアウトしました")),
+                Ok(Err(e)) => return Err(super::ops::err(e)),
+                Ok(Ok(())) => {}
+            }
+            shares.insert(key);
+        }
+        Ok(unc)
+    }
+
+    /// 共有の一覧を読む前に、IPC$ へつなぐ
+    pub async fn connect_ipc(&self) -> FsResult<()> {
+        let mut done = self.ipc.lock().await;
+        if !*done {
+            match tokio::time::timeout(CONNECT_TIMEOUT, self.client.ipc_connect(&self.host, &self.user, self.pass.clone())).await {
+                Err(_) => return Err(FsError::new("offline", "接続がタイムアウトしました")),
+                Ok(Err(e)) => return Err(super::ops::err(e)),
+                Ok(Ok(())) => {}
+            }
+            *done = true;
+        }
+        Ok(())
+    }
+}
+
+/// 置き場所ごとの、つないだままの接続
+#[derive(Default)]
+pub struct Pool {
+    conns: Mutex<HashMap<String, Arc<Conn>>>,
+    /// つなぐ処理は 1 つずつ
+    connecting: tokio::sync::Mutex<()>,
+}
+
+impl Pool {
+    fn cached(&self, place: &str, base: &str) -> Option<Arc<Conn>> {
+        self.conns.lock().unwrap().get(place).filter(|c| c.base == base).cloned()
+    }
+
+    fn put(&self, place: &str, conn: Arc<Conn>) {
+        self.conns.lock().unwrap().insert(place.to_string(), conn);
+    }
+
+    /// 使えなくなった接続を外す（別の接続に替わっていたら外さない）
+    fn forget(&self, place: &str, conn: &Arc<Conn>) {
+        let mut map = self.conns.lock().unwrap();
+        if map.get(place).is_some_and(|c| Arc::ptr_eq(c, conn)) {
+            map.remove(place);
+        }
+    }
+}
+
+/// 接続先の URL から、ホストと、指している場所（段ごと）を取り出す
+pub fn parse_base(base: &str) -> FsResult<(String, Vec<String>)> {
+    let url = parse_any(base)?;
+    if url.scheme() != "smb" {
+        return Err(FsError::new("invalid", "smb:// の接続先ではありません"));
+    }
+    let host = url.host_str().filter(|h| !h.is_empty()).ok_or_else(|| FsError::new("invalid", "URL にホスト名がありません"))?.trim_start_matches('[').trim_end_matches(']').to_string();
+    let segs: Vec<String> = url.path_segments().into_iter().flatten().filter(|s| !s.is_empty()).map(|s| percent_decode_str(s).decode_utf8_lossy().into_owned()).collect();
+    if segs.iter().any(|s| s == ".." || s == "." || s.contains(['/', '\\', '\0'])) {
+        return Err(FsError::new("invalid", "パスが正しくありません"));
+    }
+    Ok((host, segs))
+}
+
+/// 置き場所の接続（つないだものがあれば、それ。無ければ作る。共有へは、使うときにつなぐ）
+pub async fn session(conns: &Conns, place: &str, base: &str) -> FsResult<Arc<Conn>> {
+    let url = parse_any(base)?;
+    if let Some(c) = conns.smbnet.cached(place, url.as_str()) {
+        return Ok(c);
+    }
+    let _one = conns.smbnet.connecting.lock().await;
+    if let Some(c) = conns.smbnet.cached(place, url.as_str()) {
+        return Ok(c);
+    }
+    let (host, root) = parse_base(base)?;
+    let creds = conns.creds.clone();
+    let (p, u) = (place.to_string(), url.clone());
+    // キーチェーンへの問い合わせは待つことがあるので、別のスレッドで行う
+    let auth = tokio::task::spawn_blocking(move || creds.for_base(&p, &u)).await.map_err(|e| FsError::new("io", e.to_string()))??;
+    let (user, pass) = auth.unwrap_or_else(|| (GUEST.to_string(), String::new()));
+    let conn = Arc::new(Conn {
+        base: url.as_str().to_string(),
+        host,
+        root,
+        client: Client::new(ClientConfig::default()),
+        user,
+        pass,
+        shares: Default::default(),
+        ipc: Default::default(),
+    });
+    conns.smbnet.put(place, conn.clone());
+    Ok(conn)
+}
+
+/// 接続を使って操作する。接続が切れていた（`offline`）ら、つなぎ直して 1 回だけやり直す
+pub async fn with<T, F, Fut>(conns: &Conns, place: &str, base: &str, f: F) -> FsResult<T>
+where
+    F: Fn(Arc<Conn>) -> Fut,
+    Fut: Future<Output = FsResult<T>>,
+{
+    let conn = session(conns, place, base).await?;
+    match f(conn.clone()).await {
+        Err(e) if e.code == "offline" => {
+            conns.smbnet.forget(place, &conn);
+            let again = session(conns, place, base).await?;
+            f(again).await
+        }
+        other => other,
+    }
+}

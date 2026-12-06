@@ -67,6 +67,8 @@ pub struct Conns {
     pub sftp: Arc<crate::sftp::Pool>,
     /// FTP の接続（置き場所ごとに、使い終えたものを置いておく）
     pub ftp: Arc<crate::ftp::Pool>,
+    /// SMB（アプリの中で話すもの）の接続（置き場所ごとにつないでおく）
+    pub smbnet: Arc<crate::smbnet::Pool>,
 }
 
 impl Conns {
@@ -79,7 +81,7 @@ impl Conns {
     }
 
     pub fn with_creds(creds: Creds, pins: Pins) -> Self {
-        Self { http: build_client(), creds: Arc::new(creds), pins: Arc::new(pins), pinned: Arc::default(), sftp: Arc::default(), ftp: Arc::default() }
+        Self { http: build_client(), creds: Arc::new(creds), pins: Arc::new(pins), pinned: Arc::default(), sftp: Arc::default(), ftp: Arc::default(), smbnet: Arc::default() }
     }
 
     /// 置き場所の入れ物。固定があれば、その証明書だけを受け入れるもの。無ければ共通のもの

@@ -106,7 +106,7 @@
       <select id="place-scheme" class="select place-scheme" aria-label="プロトコル" bind:value={scheme}>
         {#each SCHEMES as s (s)}<option value={s}>{s} ({SCHEME_NOTE[s]})</option>{/each}
       </select>
-      <TextInput id="place-url" class="place-rest" bind:value={rest} placeholder={scheme === 'smb://' ? 'host/share/' : 'host/path/'} inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false" required />
+      <TextInput id="place-url" class="place-rest" bind:value={rest} placeholder={scheme === 'smb://' ? 'host/' : 'host/path/'} inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false" required />
     </div>
     {#if plainFtp}
       <p class="place-warn" role="note">ftp:// は暗号化されません。ftps:// を使ってください。</p>

@@ -3,6 +3,7 @@ pub mod fs;
 pub mod ftp;
 pub mod sftp;
 pub mod smb;
+pub mod smbnet;
 pub mod webdav;
 
 use fs::{Entry, FsError, FsResult, Place, Size};
@@ -430,6 +431,15 @@ pub fn run() {
             ftp::commands::ftp_size,
             ftp::commands::ftp_download,
             smb::smb_resolve,
+            smbnet::commands::smbnet_list,
+            smbnet::commands::smbnet_stat,
+            smbnet::commands::smbnet_mkdir,
+            smbnet::commands::smbnet_put_open,
+            smbnet::commands::smbnet_move,
+            smbnet::commands::smbnet_copy,
+            smbnet::commands::smbnet_remove,
+            smbnet::commands::smbnet_size,
+            smbnet::commands::smbnet_download,
             sftp::commands::sftp_list,
             sftp::commands::sftp_stat,
             sftp::commands::sftp_mkdir,

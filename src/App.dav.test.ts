@@ -56,6 +56,7 @@ const fake = vi.hoisted(() => {
       case 'smb_resolve':
         if (state.smbFail) throw { code: 'auth', message: '共有にログインできませんでした' };
         return '/mnt/nas/public';
+      case 'smbnet_list': return args!.path === '' ? [{ name: 'public', path: 'public', kind: 'dir', size: null, modified: 0, hidden: false, mime: null, etag: null }] : [];
       case 'dav_remove': dav.delete(args!.path); return null;
       case 'dav_cancel': return false;
       default: throw { code: 'unsupported', message: cmd };
@@ -290,6 +291,15 @@ describe('ネットワークの場所（SMB：OS がつないだ共有を、こ�
     expect(called('fs_list').some((c) => (c as { path: string }).path === '/mnt/nas/public')).toBe(true);
     expect(names()).toEqual(['local.txt']);
     expect(sideNames()).toEqual(['me', '共有']);
+  });
+
+  it('共有名が無いときは、OS に頭らず、アプリの中でつないで共有の一覧を出す', async () => {
+    app = mount(App, { target });
+    await settle();
+    await addPlace('ホスト', 'smb://nas');
+    expect(called('smb_resolve')).toEqual([]);
+    expect(called('smbnet_list')).toEqual([{ place: places.list[0].id, base: 'smb://nas/', path: '' }]);
+    expect(names()).toEqual(['public']);
   });
 
   it('つなげなければ、理由を出して、この端末のフォルダのまま', async () => {

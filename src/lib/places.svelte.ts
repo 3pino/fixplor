@@ -1,3 +1,4 @@
+import { isAndroid } from '@3pino/app-kit-web/core/platform';
 import { read, write } from './settings.svelte';
 
 // 追加したネットワークの置き場所（WebDAV・SFTP・FTP・SMB）。名前と URL だけを、各デバイスに保存する（資格情報は、まだ持たない）。
@@ -9,8 +10,15 @@ const KEY = 'fixplor.places';
 
 const PROTOCOLS = ['http:', 'https:', 'sftp:', 'ftp:', 'ftps:', 'smb:'];
 
-/** OS がつないだ共有を開く置き場所（SMB）か。ほかは、Rust が直接つなぐ（このアプリの中で開く） */
-export const isSmb = (url: string): boolean => url.startsWith('smb:');
+/** OS がつないだ共有を開く置き場所か。パソコンで、共有名のある SMB だけ。ほか（Android、共有名の無い SMB、WebDAV・SFTP・FTP）は、Rust が直接つなぐ（このアプリの中で開く） */
+export function isSmb(url: string): boolean {
+  if (!url.startsWith('smb:') || isAndroid()) return false;
+  try {
+    return new URL(url).pathname.split('/').some((s) => s !== '');
+  } catch {
+    return false;
+  }
+}
 
 export type UrlCheck = { ok: true; url: string } | { ok: false; reason: string };
 
@@ -25,8 +33,6 @@ export function checkUrl(raw: string): UrlCheck {
     return { ok: false, reason: 'URL を読めません（https://…、sftp://…、ftp://…、smb://… の形で入力してください）' };
   }
   if (!PROTOCOLS.includes(u.protocol)) return { ok: false, reason: 'URL は http://・https://・sftp://・ftp://・ftps://・smb:// で始めてください' };
-  // SMB は、共有名（smb://ホスト/共有名/）が要る
-  if (u.protocol === 'smb:' && u.pathname.split('/').every((s) => s === '')) return { ok: false, reason: '共有名がありません（smb://ホスト/共有名/ の形で入力してください）' };
   if (u.username !== '' || u.password !== '') return { ok: false, reason: 'URL にユーザー名・パスワードは書けません' };
   u.search = '';
   u.hash = '';

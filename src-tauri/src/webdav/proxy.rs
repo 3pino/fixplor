@@ -64,6 +64,7 @@ pub fn parse_path(uri_path: &str) -> Option<(String, String, String)> {
 enum Remote {
     Sftp,
     Ftp,
+    Smb,
 }
 
 impl Remote {
@@ -73,6 +74,8 @@ impl Remote {
             Some(Self::Sftp)
         } else if b.starts_with("ftp:") || b.starts_with("ftps:") {
             Some(Self::Ftp)
+        } else if b.starts_with("smb:") {
+            Some(Self::Smb)
         } else {
             None
         }
@@ -94,6 +97,13 @@ impl Remote {
                 })
                 .await
             }
+            Self::Smb => {
+                crate::smbnet::pool::with(conns, place, base, |c| {
+                    let rel = rel.to_string();
+                    async move { crate::smbnet::ops::file_size(&c, &rel).await }
+                })
+                .await
+            }
         }
     }
 
@@ -110,6 +120,13 @@ impl Remote {
                 crate::ftp::pool::with(conns, place, base, |c| {
                     let rel = rel.to_string();
                     async move { crate::ftp::ops::read_range(&c, &rel, r, total).await }
+                })
+                .await
+            }
+            Self::Smb => {
+                crate::smbnet::pool::with(conns, place, base, |c| {
+                    let rel = rel.to_string();
+                    async move { crate::smbnet::ops::read_range(&c, &rel, r).await }
                 })
                 .await
             }

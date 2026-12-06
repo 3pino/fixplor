@@ -95,6 +95,16 @@ describe('SFTP（接続先が sftp:// なら、sftp_* のコマンド。書き�
     expect(calls.map((c) => c.cmd)).toEqual(['sftp_download', 'fs_open']);
   });
 
+  it('SMB（smb://。共有名の無い接続先も）は smbnet_*。書き込みの続き・中止は共通', async () => {
+    for (const base of ['smb://nas.local/', 'smb://nas.local/public/docs/']) {
+      const { fs, calls } = make((cmd) => (cmd === 'dav_put_finish' ? raw('n.txt', { path: 'n.txt' }) : [raw('a.txt')]), { base });
+      await fs.api.list('');
+      await fs.api.write('n.txt', 'abc');
+      expect(calls.map((c) => c.cmd), base).toEqual(['smbnet_list', 'smbnet_put_open', 'dav_put_chunk', 'dav_put_finish']);
+      expect(calls[0]).toMatchObject({ args: { place: ID, base, path: '' } });
+    }
+  });
+
   it('FTP（ftp://・ftps://）は ftp_*。書き込みの続き・中止は共通', async () => {
     for (const base of ['ftp://nas.example/pub/', 'ftps://nas.example/']) {
       const { fs, calls } = make((cmd) => (cmd === 'dav_put_finish' ? raw('n.txt', { path: 'n.txt' }) : [raw('a.txt')]), { base });

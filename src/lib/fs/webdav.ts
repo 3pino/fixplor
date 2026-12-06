@@ -27,8 +27,8 @@ export type DavOptions = {
   proxySrc?: (path: string) => string;
   call?: Call;
   showHidden?: () => boolean;
-  /** Rust のコマンドの種類（`dav_*`・`sftp_*`・`ftp_*`）。省くと、接続先の URL（`sftp://` なら sftp、`ftp://`・`ftps://` なら ftp、ほかは dav）から決める */
-  proto?: 'dav' | 'sftp' | 'ftp';
+  /** Rust のコマンドの種類（`dav_*`・`sftp_*`・`ftp_*`・`smbnet_*`）。省くと、接続先の URL（`sftp://` なら sftp、`ftp://`・`ftps://` なら ftp、`smb://` なら smbnet、ほかは dav）から決める */
+  proto?: 'dav' | 'sftp' | 'ftp' | 'smbnet';
   /** 進み具合の知らせを受ける（試験で差し替える） */
   onProgress?: (handler: (p: DavProgress) => void) => Promise<() => void>;
 };
@@ -63,8 +63,8 @@ export function davProxyUrl(place: string, base: string, path: string, version: 
 export function createDavFs(options: DavOptions): DavFs {
   const base = options.base;
   const id = options.id;
-  // SFTP・FTP も、WebDAV と同じ引数・答えのコマンド（sftp_*・ftp_*）で使う。書き込みの続き・中止（dav_put_chunk・dav_put_finish・dav_cancel）は共通
-  const proto = options.proto ?? (base.startsWith('sftp:') ? 'sftp' : /^ftps?:/.test(base) ? 'ftp' : 'dav');
+  // SFTP・FTP・SMB も、WebDAV と同じ引数・答えのコマンド（sftp_*・ftp_*・smbnet_*）で使う。書き込みの続き・中止（dav_put_chunk・dav_put_finish・dav_cancel）は共通
+  const proto = options.proto ?? (base.startsWith('sftp:') ? 'sftp' : /^ftps?:/.test(base) ? 'ftp' : base.startsWith('smb:') ? 'smbnet' : 'dav');
   const baseRun = runner(options.call ?? tauriCall);
   const sources = createSources();
   const proxySrc = options.proxySrc ?? ((p: string) => convertFileSrc(p, PROXY_SCHEME));

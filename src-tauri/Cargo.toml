@@ -42,6 +42,9 @@ russh-sftp = "4"
 # FTP・FTPS（明示的な TLS）。純 Rust（TLS は rustls の ring。aws-lc・openssl は入れない。Android でもビルドできる）。TLS の部品は suppaftp に渡す
 suppaftp = { version = "13", default-features = false, features = ["tokio-rustls-ring"] }
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+# SMB（Android で共有を開く。共有名なしのホストの一覧にも使う）。純 Rust
+smbrs = { package = "smb", version = "0.12", default-features = false, features = ["async", "sign", "encrypt", "compress", "std-fs-impls"] }
+smb-rpc = "0.12"
 
 # OS のゴミ箱（Linux: freedesktop の Trash、Windows: ごみ箱）。Android には無い
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
