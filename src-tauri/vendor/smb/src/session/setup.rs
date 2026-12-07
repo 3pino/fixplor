@@ -234,7 +234,11 @@ where
         let session_key = self.authenticator.session_key()?;
         // A successful SMB reply may carry the last SPNEGO token. Consume it
         // locally; sending another setup request would restart a completed exchange.
-        if !self.authenticator.authentication_completed()? {
+        // Some SMB servers (e.g. Windows/NAS in NTLM-only setups) omit `mechListMIC`
+        // or send an empty security buffer on Status::Success, leaving `sspi-rs`
+        // in `ContinueNeeded` even though the session key is already established
+        // and the SMB2 response itself has been validated.
+        if !self.authenticator.authentication_completed()? && !response.buffer.is_empty() {
             let output = self.authenticator.next(&response.buffer).await?;
             if !output.is_empty() {
                 return Err(Error::InvalidState(
@@ -243,9 +247,9 @@ where
             }
         }
         if !self.authenticator.authentication_completed()? {
-            return Err(Error::InvalidState(
-                "SMB session setup succeeded before SSPI authentication completed.".into(),
-            ));
+            log::debug!(
+                "SMB session setup succeeded while SSPI status is still ContinueNeeded (missing final SPNEGO MIC or empty buffer); continuing with established session key."
+            );
         }
         if self.authenticator.session_key()? != session_key {
             return Err(Error::InvalidState(
