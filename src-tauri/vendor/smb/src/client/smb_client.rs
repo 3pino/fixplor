@@ -201,23 +201,39 @@ impl Client {
         user_name: &str,
         password: String,
     ) -> crate::Result<()> {
+        self.share_connect_staged(target, user_name, password)
+            .await
+            .map_err(|(_, e)| e)
+    }
+
+    pub async fn share_connect_staged(
+        &self,
+        target: &UncPath,
+        user_name: &str,
+        password: String,
+    ) -> std::result::Result<(), (&'static str, crate::Error)> {
         let identity = AuthIdentity {
-            username: sspi::Username::parse(user_name).map_err(|e| Error::SspiError(e.into()))?,
+            username: sspi::Username::parse(user_name)
+                .map_err(|e| ("username", Error::SspiError(e.into())))?,
             password: Secret::from(password),
         };
 
-        self._share_connect(target, &identity).await?;
+        self._share_connect_staged(target, &identity).await?;
 
         // Establish an additional channel if multi-channel is enabled.
         let mchannel_map = self._setup_multi_channel(target, &identity).await;
         if let Ok(mchannel_map) = mchannel_map {
-            let session = self.get_session(target).await?;
+            let session = self
+                .get_session(target)
+                .await
+                .map_err(|e| ("multichannel", e))?;
             log::debug!(
                 "Established {} multi-channel connections",
                 mchannel_map.as_ref().map(|m| m.len()).unwrap_or(0)
             );
 
-            let address = TransportUtils::parse_socket_address(target.server())?;
+            let address = TransportUtils::parse_socket_address(target.server())
+                .map_err(|e| ("multichannel", e.into()))?;
             self._with_connection(address.ip(), |f| {
                 let session_info = f
                     .sessions
@@ -231,7 +247,8 @@ impl Client {
                 }
                 Ok(())
             })
-            .await?;
+            .await
+            .map_err(|e| ("multichannel", e))?;
         } else {
             log::warn!(
                 "Failed to establish multi-channel connections: {}",
@@ -247,9 +264,22 @@ impl Client {
     /// Performs the actual share connection logic,
     /// without setting up multi-channel.
     async fn _share_connect(&self, target: &UncPath, identity: &AuthIdentity) -> crate::Result<()> {
+        self._share_connect_staged(target, identity)
+            .await
+            .map_err(|(_, e)| e)
+    }
+
+    async fn _share_connect_staged(
+        &self,
+        target: &UncPath,
+        identity: &AuthIdentity,
+    ) -> std::result::Result<(), (&'static str, crate::Error)> {
         if target.share().is_none() {
-            return Err(crate::Error::InvalidArgument(
-                "UNC path does not contain a share name.".to_string(),
+            return Err((
+                "unc",
+                crate::Error::InvalidArgument(
+                    "UNC path does not contain a share name.".to_string(),
+                ),
             ));
         }
 
@@ -264,10 +294,16 @@ impl Client {
             return Ok(());
         }
 
-        let connection = self.connect(target.server()).await?;
+        let connection = self
+            .connect(target.server())
+            .await
+            .map_err(|e| ("connect", e))?;
 
         let session = {
-            let session = connection.authenticate(identity.clone()).await?;
+            let session = connection
+                .authenticate(identity.clone())
+                .await
+                .map_err(|e| ("authenticate", e))?;
             log::debug!(
                 "Successfully authenticated to {} as {}",
                 target.server(),
@@ -275,7 +311,8 @@ impl Client {
             );
             let session = Arc::new(session);
 
-            let address = TransportUtils::parse_socket_address(target.server())?;
+            let address = TransportUtils::parse_socket_address(target.server())
+                .map_err(|e| ("session_reg", e.into()))?;
             self._with_connection(address.ip(), |f| {
                 f.sessions.insert(
                     session.session_id(),
@@ -286,14 +323,18 @@ impl Client {
                 );
                 Ok(())
             })
-            .await?;
+            .await
+            .map_err(|e| ("session_reg", e))?;
 
             session
         };
 
-        let tree = session.tree_connect(&target).await?;
+        let tree = session
+            .tree_connect(&target)
+            .await
+            .map_err(|e| ("tree_connect", e))?;
 
-        let credentials = if tree.is_dfs_root()? {
+        let credentials = if tree.is_dfs_root().map_err(|e| ("dfs_check", e))? {
             Some(identity.to_owned())
         } else {
             None
@@ -307,7 +348,8 @@ impl Client {
 
         self.share_connects
             .lock()
-            .await?
+            .await
+            .map_err(|e| ("lock", e.into()))?
             .insert(target.clone(), connect_share_info);
 
         log::debug!(
@@ -593,12 +635,24 @@ impl Client {
         username: &str,
         password: String,
     ) -> crate::Result<()> {
-        let ipc_share = UncPath::ipc_share(server)?;
+        self.ipc_connect_staged(server, username, password)
+            .await
+            .map_err(|(_, e)| e)
+    }
+
+    pub async fn ipc_connect_staged(
+        &self,
+        server: &str,
+        username: &str,
+        password: String,
+    ) -> std::result::Result<(), (&'static str, crate::Error)> {
+        let ipc_share = UncPath::ipc_share(server).map_err(|e| ("unc", e))?;
         let identity = AuthIdentity {
-            username: sspi::Username::parse(username).map_err(|e| Error::SspiError(e.into()))?,
+            username: sspi::Username::parse(username)
+                .map_err(|e| ("username", Error::SspiError(e.into())))?,
             password: Secret::from(password),
         };
-        self._share_connect(&ipc_share, &identity).await
+        self._share_connect_staged(&ipc_share, &identity).await
     }
 
     pub async fn _ipc_connect(&self, server: &str, identity: &AuthIdentity) -> crate::Result<()> {

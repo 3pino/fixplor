@@ -183,7 +183,7 @@ pub(super) fn stage(name: &str, mut e: FsError) -> FsError {
 async fn list_shares(conn: &Conn) -> FsResult<Vec<DavEntry>> {
     use smb_rpc::interface::SrvSvc;
 
-    conn.connect_ipc().await.map_err(|e| stage("ipc_connect", e))?;
+    conn.connect_ipc().await?;
     let pipe = conn.client.open_pipe(&conn.host, "srvsvc").await.map_err(|e| stage("open_pipe", err(e)))?;
     let items: Vec<super::srvsvc::ShareItem> = match pipe.bind::<SrvSvc<_>>().await {
         Ok(mut srvsvc) => srvsvc

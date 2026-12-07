@@ -23,6 +23,7 @@ pub struct Conn {
     pub client: Client,
     user: String,
     pass: String,
+    guest: bool,
     /// つないだ共有（小文字）
     shares: tokio::sync::Mutex<HashSet<String>>,
     /// 共有の一覧のための接続（IPC$）をしたか
@@ -33,15 +34,19 @@ pub struct Conn {
 const GUEST: &str = "Guest";
 
 impl Conn {
+    fn auth_kind(&self) -> &'static str {
+        if self.guest { "guest" } else { "user" }
+    }
+
     /// 共有へつなぐ（つないでいれば何もしない）。`share` は共有名
     pub async fn connect_share(&self, share: &str) -> FsResult<UncPath> {
         let unc = UncPath::new(&self.host).and_then(|u| u.with_share(share)).map_err(super::ops::err)?;
         let key = share.to_lowercase();
         let mut shares = self.shares.lock().await;
         if !shares.contains(&key) {
-            match tokio::time::timeout(CONNECT_TIMEOUT, self.client.share_connect(&unc, &self.user, self.pass.clone())).await {
-                Err(_) => return Err(FsError::new("offline", "接続がタイムアウトしました")),
-                Ok(Err(e)) => return Err(super::ops::err(e)),
+            match tokio::time::timeout(CONNECT_TIMEOUT, self.client.share_connect_staged(&unc, &self.user, self.pass.clone())).await {
+                Err(_) => return Err(super::ops::stage(&format!("share_connect:timeout:{}", self.auth_kind()), FsError::new("offline", "接続がタイムアウトしました"))),
+                Ok(Err((st, e))) => return Err(super::ops::stage(&format!("share_connect:{st}:{}", self.auth_kind()), super::ops::err(e))),
                 Ok(Ok(())) => {}
             }
             shares.insert(key);
@@ -53,9 +58,9 @@ impl Conn {
     pub async fn connect_ipc(&self) -> FsResult<()> {
         let mut done = self.ipc.lock().await;
         if !*done {
-            match tokio::time::timeout(CONNECT_TIMEOUT, self.client.ipc_connect(&self.host, &self.user, self.pass.clone())).await {
-                Err(_) => return Err(FsError::new("offline", "接続がタイムアウトしました")),
-                Ok(Err(e)) => return Err(super::ops::err(e)),
+            match tokio::time::timeout(CONNECT_TIMEOUT, self.client.ipc_connect_staged(&self.host, &self.user, self.pass.clone())).await {
+                Err(_) => return Err(super::ops::stage(&format!("ipc_connect:timeout:{}", self.auth_kind()), FsError::new("offline", "接続がタイムアウトしました"))),
+                Ok(Err((st, e))) => return Err(super::ops::stage(&format!("ipc_connect:{st}:{}", self.auth_kind()), super::ops::err(e))),
                 Ok(Ok(())) => {}
             }
             *done = true;
@@ -157,6 +162,7 @@ pub async fn session(conns: &Conns, place: &str, base: &str) -> FsResult<Arc<Con
         client: Client::new(cfg),
         user,
         pass,
+        guest,
         shares: Default::default(),
         ipc: Default::default(),
     });
