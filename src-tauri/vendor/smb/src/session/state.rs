@@ -318,7 +318,9 @@ impl SessionInfo {
         let algos = SessionAlgosFactory::new_session(session_key, preauth_hash, info)?;
         log::trace!("Session algos set up: {algos:?}");
 
-        let info_allows_unsigned = info.config.allow_unsigned_guest_access;
+        let info_allows_unsigned = info.config.allow_unsigned_guest_access
+            || (info.config.allow_unsigned_if_not_required
+                && !info.negotiation.server_signing_required);
 
         self.state = Some(SessionInfoState::SettingUp {
             algos,
@@ -508,5 +510,79 @@ mod tests {
         let d = KeyDeriver::new(&SESSION_KEY);
         let k = d.derive(b"SMBSigningKey\x00", &PREAUTH_HASH).unwrap();
         assert_eq!(k, SIGNING_KEY);
+    }
+
+    fn make_test_conn_info(
+        allow_unsigned_guest_access: bool,
+        allow_unsigned_if_not_required: bool,
+        server_signing_required: bool,
+    ) -> crate::connection::connection_info::ConnectionInfo {
+        use crate::connection::connection_info::{ConnectionInfo, NegotiatedProperties};
+        use crate::connection::preauth_hash::PreauthHashState;
+        use crate::connection::ConnectionConfig;
+        use crate::dialects::DialectImpl;
+        use smb_dtyp::Guid;
+        use smb_msg::{Dialect, GlobalCapabilities, SigningAlgorithmId};
+
+        let mut config = ConnectionConfig::default();
+        config.allow_unsigned_guest_access = allow_unsigned_guest_access;
+        config.allow_unsigned_if_not_required = allow_unsigned_if_not_required;
+
+        let dialect_rev = Dialect::Smb0311;
+        ConnectionInfo {
+            server_name: "test".to_string(),
+            server_address: "127.0.0.1:445".parse().unwrap(),
+            negotiation: NegotiatedProperties {
+                server_guid: Guid::default(),
+                caps: GlobalCapabilities::new(),
+                max_transact_size: 65536,
+                max_read_size: 65536,
+                max_write_size: 65536,
+                auth_buffer: vec![],
+                signing_algo: Some(SigningAlgorithmId::AesGmac),
+                encryption_cipher: None,
+                compression: None,
+                dialect_rev,
+                server_signing_required,
+            },
+            dialect: DialectImpl::new(dialect_rev),
+            config,
+            preauth_hash: PreauthHashState::Finished(PREAUTH_HASH),
+            client_guid: Guid::default(),
+        }
+    }
+
+    #[test]
+    pub fn test_allow_unsigned_during_setup_and_ready() {
+        use super::SessionInfo;
+        use smb_msg::SessionFlags;
+
+        let preauth = Some(PREAUTH_HASH);
+        let auth_flags = SessionFlags::new();
+
+        // When signing is not required and allow_unsigned_if_not_required is true,
+        // both SettingUp and Ready should allow unsigned messages even for non-guest sessions.
+        let info = make_test_conn_info(false, true, false);
+        let mut s = SessionInfo::new(1);
+        s.setup(&SESSION_KEY, &preauth, &info).unwrap();
+        assert!(s.allow_unsigned().unwrap());
+        s.ready(auth_flags, &info).unwrap();
+        assert!(s.allow_unsigned().unwrap());
+
+        // When server requires signing, unsigned messages must remain disallowed.
+        let info_req = make_test_conn_info(false, true, true);
+        let mut s_req = SessionInfo::new(2);
+        s_req.setup(&SESSION_KEY, &preauth, &info_req).unwrap();
+        assert!(!s_req.allow_unsigned().unwrap());
+        s_req.ready(auth_flags, &info_req).unwrap();
+        assert!(!s_req.allow_unsigned().unwrap());
+
+        // When allow_unsigned_if_not_required is false (default), unsigned messages are disallowed.
+        let info_strict = make_test_conn_info(false, false, false);
+        let mut s_strict = SessionInfo::new(3);
+        s_strict.setup(&SESSION_KEY, &preauth, &info_strict).unwrap();
+        assert!(!s_strict.allow_unsigned().unwrap());
+        s_strict.ready(auth_flags, &info_strict).unwrap();
+        assert!(!s_strict.allow_unsigned().unwrap());
     }
 }
