@@ -2,7 +2,6 @@ pub mod clipboard;
 pub mod fs;
 pub mod ftp;
 pub mod sftp;
-pub mod smb;
 pub mod smbnet;
 pub mod webdav;
 
@@ -430,7 +429,6 @@ pub fn run() {
             ftp::commands::ftp_remove,
             ftp::commands::ftp_size,
             ftp::commands::ftp_download,
-            smb::smb_resolve,
             smbnet::commands::smbnet_list,
             smbnet::commands::smbnet_stat,
             smbnet::commands::smbnet_mkdir,

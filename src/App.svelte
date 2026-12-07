@@ -33,12 +33,9 @@
   import { startUpdateWatch } from '@3pino/app-kit-web/updater';
   import Lightbox from './components/Lightbox.svelte';
   import { createLocalFs, type LocalFs } from './lib/fs/local';
-  import { smbUnc } from './lib/fs/smb';
   import { createDavFs } from './lib/fs/webdav';
   import { createCreds, type CredSecret } from './lib/fs/creds';
   import { createPins } from './lib/fs/pins';
-  import { createSmb } from './lib/fs/smb';
-  import { fromOs } from './lib/fs/mapping';
   import Button from '@3pino/ui-kit-web/Button.svelte';
   import { FsError, type FsPlace } from './lib/fs/types';
   import type { Sources } from './lib/fs/sources';
@@ -52,7 +49,7 @@
   import DropHint from '@3pino/explorer-kit/DropHint.svelte';
   import { allFilesGranted, openAllFilesSettings } from './lib/allFiles';
   import { startBackNav, type BackNav } from '@3pino/app-kit-web/core/backNav';
-  import { places as saved, isSmb, type DavPlace } from './lib/places.svelte';
+  import { places as saved, type DavPlace } from './lib/places.svelte';
   import { read, settings, write } from './lib/settings.svelte';
   import { APP_COMMANDS, type CommandId } from './lib/hotkeys';
   import { MAX_TABS, SETTINGS_PLACE, cycleIndex, indexAfterClose, moveItem, parseSavedTabs, serializeTabs, tabLabel, leafName } from './lib/tabs';
@@ -155,9 +152,6 @@
 
   const creds = createCreds();
   const pins = createPins();
-  const smb = createSmb();
-  /** SMB の置き場所を開いて分かった、このデバイスの中のパス（左の欄で、いま見ている場所を示すため。一時記憶するだけで、保存はしない） */
-  let smbRoots = $state.raw<Record<string, string>>({});
 
   const explorer = $derived(current?.explorer ?? null);
   /** 一覧のカーソルのある項目（プレビューのビューが見せる） */
@@ -432,7 +426,7 @@
     let stopWindowState: (() => void) | null = null;
     void (async () => {
       try {
-        localFs = await createLocalFs({ showHidden: () => settings.showHidden, networkRoots: () => saved.list.flatMap((p) => (isSmb(p.url) ? (smbUnc(p.url) ?? []) : [])) });
+        localFs = await createLocalFs({ showHidden: () => settings.showHidden });
         // ディスク全体のフォルダのインデックス（デスクトップだけ）。入れないものを変えていれば、起動時の作り直しに使うよう渡す
         if (!isAndroid()) {
           indexFs = localFs;
@@ -491,26 +485,7 @@
     };
   });
 
-  /**
-   * SMB の置き場所を開く。OS がつなぐ共有なので、Rust にこのデバイスのパスへ直してもらい（まだつながっていなければ、つなぐ）、
-   * そのパスを、このデバイスのフォルダとして開く。つなぐのに時間が掛かることがあるので、先に知らせる
-   */
-  async function openSmb(p: DavPlace, how: 'here' | 'tab' | 'window' = 'here'): Promise<void> {
-    // すぐに開けるときは知らせない（つなぎ直し・マウントに時間が掛かるときだけ）
-    const slow = setTimeout(() => host.toast(`「${p.name}」を開いています…`), 700);
-    try {
-      const path = fromOs(await smb.resolve(p.id, p.url));
-      smbRoots = { ...smbRoots, [p.id]: path };
-      openAt(LOCAL, path, how);
-    } catch (e) {
-      host.toast(`「${p.name}」を開けませんでした: ${failureText(e)}`, 'error');
-    } finally {
-      clearTimeout(slow);
-    }
-  }
-
   function openDav(p: DavPlace): void {
-    if (isSmb(p.url)) return void openSmb(p);
     // 設定のタブを見ているときは、新しいタブで開く（設定は、そのまま残す）
     if (activeTab().settings) return addTab({ place: p.id, dir: '' });
     const b = bundleIn(activeTab(), p.id);
@@ -754,31 +729,17 @@
       openTab: () => openAt(SD + v.id, '', 'tab'),
       openWindow: () => openAt(SD + v.id, '', 'window'),
     })),
-    ...saved.list.map((p): NavEntry =>
-      isSmb(p.url)
-        ? {
-            key: `net:${p.id}`,
-            label: p.name,
-            title: p.url,
-            // SMB は、このデバイスのフォルダとして開く。開いた共有の中を見ているあいだ、この項目を示す
-            current: !activeSettings && current?.id === LOCAL && explorer !== null && smbRoots[p.id] !== undefined && (explorer.nav.dir === smbRoots[p.id] || explorer.nav.dir.startsWith(`${smbRoots[p.id]}/`)),
-            open: () => void openSmb(p),
-            openTab: () => void openSmb(p, 'tab'),
-            openWindow: () => void openSmb(p, 'window'),
-            edit: () => void openDialog(p),
-          }
-        : {
-            key: `net:${p.id}`,
-            label: p.name,
-            title: p.url,
-            current: !activeSettings && current?.id === p.id,
-            broken: broken(p.id),
-            open: () => openAt(p.id),
-            openTab: () => openAt(p.id, '', 'tab'),
-            openWindow: () => openAt(p.id, '', 'window'),
-            edit: () => void openDialog(p),
-          },
-    ),
+    ...saved.list.map((p): NavEntry => ({
+      key: `net:${p.id}`,
+      label: p.name,
+      title: p.url,
+      current: !activeSettings && current?.id === p.id,
+      broken: broken(p.id),
+      open: () => openAt(p.id),
+      openTab: () => openAt(p.id, '', 'tab'),
+      openWindow: () => openAt(p.id, '', 'window'),
+      edit: () => void openDialog(p),
+    })),
   ]);
 
   /** ドライブ（このデバイスのドライブ・SD カード・ネットワークの場所）の、検索の候補としての写し。同じフォルダのブックマークがあれば、そちらだけ出す。このデバイスのドライブには、パスを添える */
@@ -1253,7 +1214,7 @@
         <!-- 設定のタブがあるあいだは、他のタブを見ていても作ったままにする（戻ったとき、ホットキーの画面・開いた節・検索の文字が続きから見える） -->
         {#if hasSettingsTab}
           <div class="settings-host" style:display={activeSettings ? 'flex' : 'none'}>
-            <SettingsView {updater} notify={(text) => host.toast(text)} active={activeSettings} addBack={(run) => host.addBack(run)} index={indexFs ? { fs: indexFs } : undefined} network={{ onadd: () => void openDialog(), onedit: (p) => void openDialog(p), onremove: (p) => void removePlace(p), onopen: (p) => (isSmb(p.url) ? void openSmb(p, 'tab') : openAt(p.id, '', 'tab')) }} />
+            <SettingsView {updater} notify={(text) => host.toast(text)} active={activeSettings} addBack={(run) => host.addBack(run)} index={indexFs ? { fs: indexFs } : undefined} network={{ onadd: () => void openDialog(), onedit: (p) => void openDialog(p), onremove: (p) => void removePlace(p), onopen: (p) => openAt(p.id, '', 'tab') }} />
           </div>
         {/if}
         {#if !activeSettings}

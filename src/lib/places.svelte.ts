@@ -1,4 +1,3 @@
-import { isAndroid } from '@3pino/app-kit-web/core/platform';
 import { read, write } from './settings.svelte';
 
 // 追加したネットワークの置き場所（WebDAV・SFTP・FTP・SMB）。名前と URL だけを、各デバイスに保存する（資格情報は、まだ持たない）。
@@ -9,16 +8,6 @@ export type DavPlace = { id: string; name: string; url: string };
 const KEY = 'fixplor.places';
 
 const PROTOCOLS = ['http:', 'https:', 'sftp:', 'ftp:', 'ftps:', 'smb:'];
-
-/** OS がつないだ共有を開く置き場所か。パソコンで、共有名のある SMB だけ。ほか（Android、共有名の無い SMB、WebDAV・SFTP・FTP）は、Rust が直接つなぐ（このアプリの中で開く） */
-export function isSmb(url: string): boolean {
-  if (!url.startsWith('smb:') || isAndroid()) return false;
-  try {
-    return new URL(url).pathname.split('/').some((s) => s !== '');
-  } catch {
-    return false;
-  }
-}
 
 export type UrlCheck = { ok: true; url: string } | { ok: false; reason: string };
 

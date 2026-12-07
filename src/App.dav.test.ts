@@ -53,10 +53,9 @@ const fake = vi.hoisted(() => {
         if (state.offline) throw { code: 'offline', message: '接続できません: connection refused' };
         return [...dav.keys()].filter((p) => parent(p) === args!.path && p !== '').map(rawOf);
       }
-      case 'smb_resolve':
+      case 'smbnet_list':
         if (state.smbFail) throw { code: 'auth', message: '共有にログインできませんでした' };
-        return '/mnt/nas/public';
-      case 'smbnet_list': return args!.path === '' ? [{ name: 'public', path: 'public', kind: 'dir', size: null, modified: 0, hidden: false, mime: null, etag: null }] : [];
+        return args!.path === '' ? [{ name: 'public', path: 'public', kind: 'dir', size: null, modified: 0, hidden: false, mime: null, etag: null }] : [];
       case 'dav_remove': dav.delete(args!.path); return null;
       case 'dav_cancel': return false;
       default: throw { code: 'unsupported', message: cmd };
@@ -281,34 +280,31 @@ describe('ネットワークの場所（WebDAV）', () => {
   });
 });
 
-describe('ネットワークの場所（SMB：OS がつないだ共有を、このデバイスのフォルダとして開く）', () => {
-  it('追加すると、Rust にこのデバイスのパスへ直してもらい、そのフォルダを開く（WebDAV の一覧は呼ばない）', async () => {
+describe('ネットワークの場所（SMB：アプリの中でつないで開く）', () => {
+  it('共有名があっても無くても、アプリの中でつないで一覧を出す（dav_list は呼ばない）', async () => {
     app = mount(App, { target });
     await settle();
     await addPlace('共有', 'smb://nas/public');
-    expect(called('smb_resolve')).toEqual([{ place: places.list[0].id, base: 'smb://nas/public/' }]);
+    expect(called('smbnet_list')).toEqual([{ place: places.list[0].id, base: 'smb://nas/public/', path: '' }]);
     expect(called('dav_list')).toEqual([]);
-    expect(called('fs_list').some((c) => (c as { path: string }).path === '/mnt/nas/public')).toBe(true);
-    expect(names()).toEqual(['local.txt']);
+    expect(names()).toEqual(['public']);
     expect(sideNames()).toEqual(['me', '共有']);
   });
 
-  it('共有名が無いときは、OS に頭らず、アプリの中でつないで共有の一覧を出す', async () => {
+  it('共有名が無いときも、アプリの中でつないで共有の一覧を出す', async () => {
     app = mount(App, { target });
     await settle();
     await addPlace('ホスト', 'smb://nas');
-    expect(called('smb_resolve')).toEqual([]);
     expect(called('smbnet_list')).toEqual([{ place: places.list[0].id, base: 'smb://nas/', path: '' }]);
     expect(names()).toEqual(['public']);
   });
 
-  it('つなげなければ、理由を出して、このデバイスのフォルダのまま', async () => {
+  it('つなげなければ、理由を出して、開いたままにする', async () => {
     fake.state.smbFail = true;
     app = mount(App, { target });
     await settle();
     await addPlace('共有', 'smb://nas/public');
-    expect(document.body.textContent).toContain('「共有」を開けませんでした');
-    expect(called('fs_list').some((c) => (c as { path: string }).path === '/mnt/nas/public')).toBe(false);
+    expect(document.body.textContent).toContain('共有にログインできませんでした');
   });
 });
 

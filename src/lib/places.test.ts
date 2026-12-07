@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it } from 'vitest';
-import { checkUrl, isSmb, places } from './places.svelte';
+import { checkUrl, places } from './places.svelte';
 
 describe('URL の確かめ', () => {
   it('http・https だけ。末尾の / を補い、検索語と # は除く', () => {
@@ -22,15 +22,12 @@ describe('URL の確かめ', () => {
     expect(checkUrl('ftp://me@nas.example/').ok).toBe(false);
   });
 
-  it('smb:// も受ける。共有名は無くてよい。OS がつなぐのは、共有名のあるものだけ', () => {
+  it('smb:// も受ける。共有名は無くてよい', () => {
     expect(checkUrl('smb://nas/public')).toEqual({ ok: true, url: 'smb://nas/public/' });
     expect(checkUrl('smb://nas.local/public/docs')).toEqual({ ok: true, url: 'smb://nas.local/public/docs/' });
     expect(checkUrl('smb://nas')).toEqual({ ok: true, url: 'smb://nas/' });
     expect(checkUrl('smb://nas/')).toEqual({ ok: true, url: 'smb://nas/' });
     expect(checkUrl('smb://me@nas/public/').ok).toBe(false);
-    expect(isSmb('smb://nas/public/')).toBe(true);
-    expect(isSmb('smb://nas/')).toBe(false);
-    expect(isSmb('sftp://nas/')).toBe(false);
   });
 
   it('空・読めない・別の種類・ホスト名なし・ユーザー名つきは理由つきで断る', () => {
