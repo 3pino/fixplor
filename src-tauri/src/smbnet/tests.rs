@@ -1,4 +1,4 @@
-use super::ops::{err, list_shares_err, locate, status_code, At};
+use super::ops::{err, locate, stage, status_code, At};
 use super::pool::{parse_base, should_forget};
 use smb_rpc::SmbRpcError;
 use smbrs::Error as SmbError;
@@ -122,13 +122,10 @@ fn ndr32の_netr_share_enum_の要求と応答を組み立てて解析できる(
 }
 
 #[test]
-fn 共有の一覧取得での_access_denied_は_auth_になる() {
+fn 失敗した段階名がエラーの先頭に付く() {
     let denied = err(SmbError::UnexpectedMessageStatus(0xC0000022));
     assert_eq!(denied.code, "denied");
-    let mapped = list_shares_err(denied);
-    assert_eq!(mapped.code, "auth");
-    assert!(should_forget(&mapped));
-
-    let offline = err(SmbError::ConnectionStopped);
-    assert_eq!(list_shares_err(offline).code, "offline");
+    let staged = stage("open_pipe", denied);
+    assert_eq!(staged.code, "denied");
+    assert!(staged.message.starts_with("SMB [open_pipe]: "), "{}", staged.message);
 }

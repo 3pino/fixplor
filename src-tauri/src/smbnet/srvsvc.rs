@@ -182,7 +182,7 @@ pub fn decode_netr_share_enum_out(stub: &[u8]) -> FsResult<Vec<ShareItem>> {
 
 /// NDR32 で `\PIPE\srvsvc` へ接続し、共有の一覧を取得する
 pub async fn list_shares_ndr32(client: &Client, server: &str) -> FsResult<Vec<ShareItem>> {
-    let mut pipe = client.open_pipe(server, "srvsvc").await.map_err(super::ops::err)?;
+    let mut pipe = client.open_pipe(server, "srvsvc").await.map_err(|e| super::ops::stage("ndr32_open_pipe", super::ops::err(e)))?;
     let ndr32 = ndr32_syntax();
     let bind_req = DceRpcCoRequestPkt::new(
         DcRpcCoPktBind {
@@ -201,7 +201,7 @@ pub async fn list_shares_ndr32(client: &Client, server: &str) -> FsResult<Vec<Sh
         PACKED_DREP,
     );
     let bind_bytes: Vec<u8> = bind_req.try_into().map_err(|e| FsError::new("io", format!("SMB: {e}")))?;
-    let bind_raw = pipe.write_and_read(bind_bytes, MAX_BIND_READ).await.map_err(super::ops::err)?;
+    let bind_raw = pipe.write_and_read(bind_bytes, MAX_BIND_READ).await.map_err(|e| super::ops::stage("ndr32_bind", super::ops::err(e)))?;
     let bind_pkt = DceRpcCoResponsePkt::try_from(bind_raw.as_slice()).map_err(|e| FsError::new("io", format!("SMB: {e}")))?;
     let max_xmit = match bind_pkt.content() {
         DcRpcCoPktResponseContent::BindAck(ack) => {
@@ -229,7 +229,7 @@ pub async fn list_shares_ndr32(client: &Client, server: &str) -> FsResult<Vec<Sh
         PACKED_DREP,
     );
     let req_bytes: Vec<u8> = req.try_into().map_err(|e| FsError::new("io", format!("SMB: {e}")))?;
-    let mut raw = pipe.transceive(req_bytes, max_xmit).await.map_err(super::ops::err)?;
+    let mut raw = pipe.transceive(req_bytes, max_xmit).await.map_err(|e| super::ops::stage("ndr32_transceive", super::ops::err(e)))?;
     let mut stub = Vec::new();
     loop {
         let pkt = DceRpcCoResponsePkt::try_from(raw.as_slice()).map_err(|e| FsError::new("io", format!("SMB: {e}")))?;
@@ -241,7 +241,7 @@ pub async fn list_shares_ndr32(client: &Client, server: &str) -> FsResult<Vec<Sh
         if last {
             break;
         }
-        raw = pipe.read(max_xmit).await.map_err(super::ops::err)?;
+        raw = pipe.read(max_xmit).await.map_err(|e| super::ops::stage("ndr32_read", super::ops::err(e)))?;
     }
     decode_netr_share_enum_out(&stub)
 }

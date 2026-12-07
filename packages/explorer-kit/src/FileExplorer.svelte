@@ -66,6 +66,8 @@
     entryMenu?: Snippet<[Entry, () => void]>;
     /** 上端の行に足す部品（本体の操作。引数は部品の ID: `back`・`forward`・`up`・`hidden`。並びと出す／出さないは menuLayout.header） */
     headerItem?: Snippet<[string]>;
+    /** 一覧の本文（`.file-explorer-body`）の先頭に差し込む案内（認証・証明書・権限の案内など） */
+    statusBanner?: Snippet;
     /** 一覧の操作のホットキー（`search`・`open`・`rename`・`clearSelection`）。省いたものは、既定（EXPLORER_HOTKEYS） */
     keymap?: Keymap;
     /** 詳細の列の幅（px）。見出しの境目をつまんで変えられる（省いた列は既定） */
@@ -2588,6 +2590,7 @@
     ondragleave={bodyDragLeave}
     ondrop={(ev) => void bodyDrop(ev)}
   >
+    {@render props.statusBanner?.()}
     {#if search.showingResults}
       {#if search.hits.length === 0}
         <p class="file-explorer-status muted">{search.running ? '検索しています…' : search.error ? '' : search.outcome?.partial ? '見つかる前に、止めました。' : '見つかりません。'}</p>

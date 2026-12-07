@@ -1257,33 +1257,36 @@
           </div>
         {/if}
         {#if !activeSettings}
-        {#if needAllFiles}
-          <p class="status-line status-line-error auth-banner" role="alert">
-            <span>このデバイスのファイルを見るには、「すべてのファイルへのアクセス」の許可が要ります。</span>
-            <Button onclick={() => void openAllFilesSettings().catch((e) => host.toast(failureText(e), 'error'))}>許可する</Button>
-          </p>
-        {/if}
-        {#if certIssue[current.id] && saved.get(current.id)}
-          {@const place = saved.get(current.id)!}
-          <!-- SFTP は証明書ではなく、サーバーのホスト鍵を確かめる -->
-          {@const subject = place.url.startsWith('sftp:') ? 'ホスト鍵' : '証明書'}
-          <p class="status-line status-line-error auth-banner cert-banner" role="alert">
-            <span>{certIssue[current.id] === 'cert_changed' ? `${subject}が、前に信頼したものと変わりました。` : `このサーバーの${subject}を確認できません。`}</span>
-            <span class="banner-actions">
-              {#if certIssue[current.id] === 'cert_changed'}<Button onclick={() => void unpin(place)}>信頼を解除</Button>{/if}
-              <Button onclick={() => void openCert(place)}>{certIssue[current.id] === 'cert_changed' ? `新しい${subject}を確認する` : `${subject}を確認する`}</Button>
-            </span>
-          </p>
-        {/if}
-        {#if authFailed[current.id] && saved.get(current.id)}
-          {@const place = saved.get(current.id)!}
-          <p class="status-line status-line-error auth-banner" role="alert">
-            <span>認証できませんでした。ユーザー名とパスワードを確かめてください。</span>
-            <Button onclick={() => void openDialog(place, true)}>認証情報を入れ直す</Button>
-          </p>
-        {/if}
         {#key current}
           <FileExplorer {explorer} keepHistory keymap={hotkeys.keymap} columnWidths={settings.columns} oncolumnwidths={(w) => (settings.columns = w)} menuLayout={settings.menus} entryStyle={(e) => entryStyleOf(e, settings.rules)} oncursor={(e) => (cursorEntry = e)}>
+            {#snippet statusBanner()}
+              {#if needAllFiles}
+                <div class="file-explorer-status file-explorer-error auth-banner" role="alert">
+                  <p class="auth-banner-text">このデバイスのファイルを見るには、「すべてのファイルへのアクセス」の許可が要ります。</p>
+                  <div class="banner-actions"><Button onclick={() => void openAllFilesSettings().catch((e) => host.toast(failureText(e), 'error'))}>許可する</Button></div>
+                </div>
+              {/if}
+              {#if current && certIssue[current.id] && saved.get(current.id)}
+                {@const issue = certIssue[current.id]}
+                {@const place = saved.get(current.id)!}
+                <!-- SFTP は証明書ではなく、サーバーのホスト鍵を確かめる -->
+                {@const subject = place.url.startsWith('sftp:') ? 'ホスト鍵' : '証明書'}
+                <div class="file-explorer-status file-explorer-error auth-banner cert-banner" role="alert">
+                  <p class="auth-banner-text">{issue === 'cert_changed' ? `${subject}が、前に信頼したものと変わりました。` : `このサーバーの${subject}を確認できません。`}</p>
+                  <div class="banner-actions">
+                    {#if issue === 'cert_changed'}<Button onclick={() => void unpin(place)}>信頼を解除</Button>{/if}
+                    <Button onclick={() => void openCert(place)}>{issue === 'cert_changed' ? `新しい${subject}を確認する` : `${subject}を確認する`}</Button>
+                  </div>
+                </div>
+              {/if}
+              {#if current && authFailed[current.id] && saved.get(current.id)}
+                {@const place = saved.get(current.id)!}
+                <div class="file-explorer-status file-explorer-error auth-banner" role="alert">
+                  <p class="auth-banner-text">認証できませんでした。ユーザー名とパスワードを確かめてください。</p>
+                  <div class="banner-actions"><Button onclick={() => void openDialog(place, true)}>認証情報を入れ直す</Button></div>
+                </div>
+              {/if}
+            {/snippet}
             {#snippet headerItem(id)}
               {#if id === 'back'}
                 <IconButton label="戻る" title="戻る" disabled={!host.canBack} onclick={() => host.back()}><ArrowLeft size={16} /></IconButton>
@@ -1408,15 +1411,17 @@
   }
   .auth-banner {
     display: flex;
-    flex-wrap: wrap;
+    flex-direction: column;
     align-items: center;
-    justify-content: space-between;
     gap: var(--space-3);
+  }
+  .auth-banner-text {
     margin: 0;
-    padding: var(--space-3) var(--space-4);
   }
   .banner-actions {
     display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
     gap: var(--space-2);
   }
   .main {

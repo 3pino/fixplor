@@ -169,16 +169,27 @@ fn delete_access(dir: bool) -> FileCreateArgs {
     a
 }
 
-/// 共有の一覧取得（`IPC$` / `srvsvc`）で `Access Denied` が返ったときは、認証やり直し（`auth`）として扱う
-pub(super) fn list_shares_err(e: FsError) -> FsError {
-    if e.code == "denied" { FsError::new("auth", e.message) } else { e }
+/// 失敗した処理の段階名をエラーメッセージへ添える
+pub(super) fn stage(name: &str, mut e: FsError) -> FsError {
+    e.message = if let Some(rest) = e.message.strip_prefix("SMB: ") {
+        format!("SMB [{name}]: {rest}")
+    } else {
+        format!("SMB [{name}]: {}", e.message)
+    };
+    e
 }
 
 /// 共有の一覧（ディスクの共有だけ。`C$` などの管理用は出さない）
 async fn list_shares(conn: &Conn) -> FsResult<Vec<DavEntry>> {
-    conn.connect_ipc().await.map_err(list_shares_err)?;
-    let items: Vec<super::srvsvc::ShareItem> = match conn.client.list_shares(&conn.host).await {
-        Ok(shares) => shares
+    use smb_rpc::interface::SrvSvc;
+
+    conn.connect_ipc().await.map_err(|e| stage("ipc_connect", e))?;
+    let pipe = conn.client.open_pipe(&conn.host, "srvsvc").await.map_err(|e| stage("open_pipe", err(e)))?;
+    let items: Vec<super::srvsvc::ShareItem> = match pipe.bind::<SrvSvc<_>>().await {
+        Ok(mut srvsvc) => srvsvc
+            .netr_share_enum(&conn.host)
+            .await
+            .map_err(|e| stage("netr_share_enum", err(SmbError::RpcError(e))))?
             .into_iter()
             .filter_map(|s| {
                 let name = s.netname.as_ref()?.to_string();
@@ -189,9 +200,9 @@ async fn list_shares(conn: &Conn) -> FsResult<Vec<DavEntry>> {
             })
             .collect(),
         Err(SmbError::InvalidMessage(msg)) if msg.contains("ProposedTransferSyntaxesNotSupported") => {
-            super::srvsvc::list_shares_ndr32(&conn.client, &conn.host).await.map_err(list_shares_err)?
+            super::srvsvc::list_shares_ndr32(&conn.client, &conn.host).await?
         }
-        Err(e) => return Err(list_shares_err(err(e))),
+        Err(e) => return Err(stage("srvsvc_bind", err(e))),
     };
     let mut out = Vec::new();
     for s in items {
