@@ -344,6 +344,7 @@ pub async fn dav_cred_info(conns: State<'_, Conns>, place: String) -> FsResult<O
 /// 資格情報を保管する（fixplor 独自の保管先。暗号化しない）。`password` が無ければ、保管済みのパスワードを使い続ける
 #[tauri::command]
 pub async fn dav_cred_set(conns: State<'_, Conns>, place: String, base: String, user: String, password: Option<String>, key: Option<String>) -> FsResult<()> {
+    conns.smbnet.forget_place(&place);
     let creds = conns.creds.clone();
     tokio::task::spawn_blocking(move || creds.set_with_key(&place, &base, &user, password.as_deref(), key.as_deref())).await.map_err(|e| FsError::new("io", e.to_string()))?
 }
@@ -365,6 +366,7 @@ pub async fn dav_cred_migrate(conns: State<'_, Conns>, places: Vec<String>) -> F
 /// 保管している資格情報を消す
 #[tauri::command]
 pub async fn dav_cred_clear(conns: State<'_, Conns>, place: String) -> FsResult<()> {
+    conns.smbnet.forget_place(&place);
     let creds = conns.creds.clone();
     tokio::task::spawn_blocking(move || creds.clear(&place)).await.map_err(|e| FsError::new("io", e.to_string()))?
 }

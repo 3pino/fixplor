@@ -33,6 +33,7 @@ export function checkUrl(raw: string): UrlCheck {
     return { ok: false, reason: 'URL を読めません（https://…、sftp://…、ftp://…、smb://… の形で入力してください）' };
   }
   if (!PROTOCOLS.includes(u.protocol)) return { ok: false, reason: 'URL は http://・https://・sftp://・ftp://・ftps://・smb:// で始めてください' };
+  if (u.hostname === '') return { ok: false, reason: 'URL にホスト名がありません' };
   if (u.username !== '' || u.password !== '') return { ok: false, reason: 'URL にユーザー名・パスワードは書けません' };
   u.search = '';
   u.hash = '';

@@ -35,13 +35,28 @@ const FILETIME_EPOCH_MS: i64 = 11_644_473_600_000;
 pub fn err(e: SmbError) -> FsError {
     let code = match &e {
         SmbError::UnexpectedMessageStatus(s) | SmbError::ReceivedErrorMessage(s, _) => status_code(*s),
-        SmbError::ConnectionStopped | SmbError::TransportError(_) | SmbError::IoError(_) | SmbError::OperationTimeout(..) | SmbError::NegotiationError(_) => "offline",
+        SmbError::ConnectionStopped
+        | SmbError::TransportError(_)
+        | SmbError::IoError(_)
+        | SmbError::OperationTimeout(..)
+        | SmbError::NegotiationError(_)
+        | SmbError::MessageProcessingError(_) => "offline",
+        // smb-0.12 は名前付きパイプの FSCTL 失敗（切断など）を SendReceiveError の文字列へ包む
+        SmbError::RpcError(smb_rpc::SmbRpcError::SendReceiveError(msg)) if is_disconnect_msg(msg) => "offline",
         SmbError::MissingPermissions(_) => "denied",
         SmbError::SspiError(_) => "auth",
         SmbError::NotFound(_) => "not_found",
         _ => "io",
     };
     FsError::new(code, format!("SMB: {e}"))
+}
+
+fn is_disconnect_msg(msg: &str) -> bool {
+    msg.contains("Client connection is stopped")
+        || msg.contains("Failed to send message to worker")
+        || msg.contains("Failed to receive message")
+        || msg.contains("Transport")
+        || msg.contains("timed out")
 }
 
 /// NT のステータスを、`FsError.code` にする

@@ -54,7 +54,16 @@ pub async fn smbnet_put_open(
     let conn = session(&conns, &place, &base).await?;
     let progress = reporter(app, Some(job.clone()));
     let (tx, rx) = tokio::sync::mpsc::channel::<bytes::Bytes>(2);
-    let (fut, handle) = abortable(async move { ops::put_stream(&conn, &path, size, if_match, rx, progress).await });
+    let smbnet = conns.smbnet.clone();
+    let (fut, handle) = abortable(async move {
+        let res = ops::put_stream(&conn, &path, size, if_match, rx, progress).await;
+        if let Err(ref e) = res {
+            if super::pool::should_forget(e) {
+                smbnet.forget(&place, &conn);
+            }
+        }
+        res
+    });
     jobs.add(&job, handle);
     let task = tokio::spawn(async move { fut.await.unwrap_or_else(|_| Err(FsError::new("aborted", "中止しました"))) });
     puts.insert(&job, tx, task);
@@ -110,11 +119,14 @@ pub async fn smbnet_size(conns: State<'_, Conns>, place: String, base: String, p
 /// ファイルを、このデバイスの一時のフォルダへ受け取って、その絶対パスを返す（開くため）
 #[tauri::command]
 pub async fn smbnet_download(app: tauri::AppHandle, conns: State<'_, Conns>, jobs: State<'_, Jobs>, place: String, base: String, path: String, job: Option<String>) -> FsResult<String> {
-    let conn = session(&conns, &place, &base).await?;
     let name = path.rsplit('/').next().filter(|n| !n.is_empty()).ok_or_else(|| FsError::new("invalid", "ファイルを指していません"))?.to_string();
     let dest = temp_dest(&name)?;
     let progress = reporter(app, job.clone());
     let out = dest.clone();
-    run_job(&jobs, job.as_deref(), async move { ops::download(&conn, &path, &out, progress).await }).await?;
+    run_job(&jobs, job.as_deref(), with(&conns, &place, &base, |c| {
+        let (path, out, progress) = (path.clone(), out.clone(), progress.clone());
+        async move { ops::download(&c, &path, &out, progress).await }
+    }))
+    .await?;
     Ok(dest.to_string_lossy().into_owned())
 }

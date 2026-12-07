@@ -82,11 +82,34 @@ impl Pool {
     }
 
     /// 使えなくなった接続を外す（別の接続に替わっていたら外さない）
-    fn forget(&self, place: &str, conn: &Arc<Conn>) {
-        let mut map = self.conns.lock().unwrap();
-        if map.get(place).is_some_and(|c| Arc::ptr_eq(c, conn)) {
-            map.remove(place);
+    pub fn forget(&self, place: &str, conn: &Arc<Conn>) {
+        let removed = {
+            let mut map = self.conns.lock().unwrap();
+            if map.get(place).is_some_and(|c| Arc::ptr_eq(c, conn)) {
+                map.remove(place)
+            } else {
+                None
+            }
+        };
+        if let Some(c) = removed {
+            close_in_bg(c);
         }
+    }
+
+    /// 置き場所の接続を外す（資格情報が変わったとき）
+    pub fn forget_place(&self, place: &str) {
+        let removed = self.conns.lock().unwrap().remove(place);
+        if let Some(c) = removed {
+            close_in_bg(c);
+        }
+    }
+}
+
+fn close_in_bg(conn: Arc<Conn>) {
+    if let Ok(rt) = tokio::runtime::Handle::try_current() {
+        rt.spawn(async move {
+            let _ = conn.client.close().await;
+        });
     }
 }
 
@@ -119,12 +142,17 @@ pub async fn session(conns: &Conns, place: &str, base: &str) -> FsResult<Arc<Con
     let (p, u) = (place.to_string(), url.clone());
     // キーチェーンへの問い合わせは待つことがあるので、別のスレッドで行う
     let auth = tokio::task::spawn_blocking(move || creds.for_base(&p, &u)).await.map_err(|e| FsError::new("io", e.to_string()))??;
+    let guest = auth.is_none();
     let (user, pass) = auth.unwrap_or_else(|| (GUEST.to_string(), String::new()));
+    let mut cfg = ClientConfig::default();
+    cfg.connection.port = url.port();
+    // 資格情報なしのゲスト接続は、サーバーが署名を付けられないので許可する
+    cfg.connection.allow_unsigned_guest_access = guest;
     let conn = Arc::new(Conn {
         base: url.as_str().to_string(),
         host,
         root,
-        client: Client::new(ClientConfig::default()),
+        client: Client::new(cfg),
         user,
         pass,
         shares: Default::default(),
@@ -132,6 +160,11 @@ pub async fn session(conns: &Conns, place: &str, base: &str) -> FsResult<Arc<Con
     });
     conns.smbnet.put(place, conn.clone());
     Ok(conn)
+}
+
+/// 接続をやり直すべき失敗（切断・認証失敗・入出力異常）は、壊れた接続をプールから外す
+pub(super) fn should_forget(e: &FsError) -> bool {
+    matches!(e.code, "offline" | "auth" | "io")
 }
 
 /// 接続を使って操作する。接続が切れていた（`offline`）ら、つなぎ直して 1 回だけやり直す
@@ -145,8 +178,20 @@ where
         Err(e) if e.code == "offline" => {
             conns.smbnet.forget(place, &conn);
             let again = session(conns, place, base).await?;
-            f(again).await
+            let res = f(again.clone()).await;
+            if let Err(ref e2) = res {
+                if should_forget(e2) {
+                    conns.smbnet.forget(place, &again);
+                }
+            }
+            res
         }
-        other => other,
+        Err(e) => {
+            if should_forget(&e) {
+                conns.smbnet.forget(place, &conn);
+            }
+            Err(e)
+        }
+        ok => ok,
     }
 }

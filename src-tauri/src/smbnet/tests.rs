@@ -1,5 +1,7 @@
-use super::ops::{locate, status_code, At};
-use super::pool::parse_base;
+use super::ops::{err, locate, status_code, At};
+use super::pool::{parse_base, should_forget};
+use smb_rpc::SmbRpcError;
+use smbrs::Error as SmbError;
 
 fn root(s: &str) -> Vec<String> {
     parse_base(s).unwrap().1
@@ -41,4 +43,21 @@ fn ステータスは_画面が分岐に使う名前になる() {
     assert_eq!(status_code(0xC0000035), "exists");
     assert_eq!(status_code(0xC0000101), "not_empty");
     assert_eq!(status_code(0x12345), "io");
+}
+
+#[test]
+fn ワーカーの切断や送信失敗は_offline_として再接続対象になる() {
+    let e = err(SmbError::MessageProcessingError("Failed to send message to worker!".into()));
+    assert_eq!(e.code, "offline");
+    assert!(should_forget(&e));
+
+    let rpc = err(SmbError::RpcError(SmbRpcError::SendReceiveError(
+        "Failed to send RPC request via FSCTL: Message processing failed. Failed to send message to worker!".into(),
+    )));
+    assert_eq!(rpc.code, "offline");
+    assert!(should_forget(&rpc));
+
+    let other_rpc = err(SmbError::RpcError(SmbRpcError::InvalidResponseData("bad")));
+    assert_eq!(other_rpc.code, "io");
+    assert!(should_forget(&other_rpc));
 }

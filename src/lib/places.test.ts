@@ -33,8 +33,8 @@ describe('URL の確かめ', () => {
     expect(isSmb('sftp://nas/')).toBe(false);
   });
 
-  it('空・読めない・別の種類・ユーザー名つきは理由つきで断る', () => {
-    for (const bad of ['', '   ', 'not a url', 'gopher://h/', 'file:///etc', 'javascript:alert(1)', 'https://u:p@h/', 'https://u@h/']) {
+  it('空・読めない・別の種類・ホスト名なし・ユーザー名つきは理由つきで断る', () => {
+    for (const bad of ['', '   ', 'not a url', 'gopher://h/', 'file:///etc', 'javascript:alert(1)', 'smb:///share/', 'https:///', 'https://u:p@h/', 'https://u@h/']) {
       const r = checkUrl(bad);
       expect(r.ok, bad).toBe(false);
       if (!r.ok) expect(r.reason.length).toBeGreaterThan(0);
