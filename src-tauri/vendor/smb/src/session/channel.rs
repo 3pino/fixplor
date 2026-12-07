@@ -222,7 +222,7 @@ impl MessageHandler for ChannelMessageHandler {
                     msg.encrypt = true;
                 }
                 // Sign
-                else if !session.allow_unsigned()? {
+                else if session.should_sign_outgoing()? {
                     msg.message.header.flags.set_signed(true);
                 }
             }

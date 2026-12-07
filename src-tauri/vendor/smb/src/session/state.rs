@@ -433,6 +433,19 @@ impl SessionInfo {
         }
     }
 
+    /// Returns whether outgoing requests on this session should be signed.
+    /// Once ready, any non-guest/non-null session signs outgoing requests even if
+    /// `allow_unsigned_if_not_required` relaxes incoming signature verification.
+    pub fn should_sign_outgoing(&self) -> crate::Result<bool> {
+        match &self.state {
+            Some(SessionInfoState::Ready { flags, .. }) => Ok(!flags.is_guest_or_null_session()),
+            Some(SessionInfoState::SettingUp { allow_unsigned, .. }) => Ok(!*allow_unsigned),
+            _ => Err(crate::Error::InvalidState(
+                "Session is not setting up or ready!".to_string(),
+            )),
+        }
+    }
+
     /// Returns whether the session is a guest or anonymous session.
     /// If the session is not setting up or ready, it will return an error.
     pub fn allow_unsigned(&self) -> crate::Result<bool> {
@@ -561,13 +574,24 @@ mod tests {
         let auth_flags = SessionFlags::new();
 
         // When signing is not required and allow_unsigned_if_not_required is true,
-        // both SettingUp and Ready should allow unsigned messages even for non-guest sessions.
+        // both SettingUp and Ready should allow unsigned messages even for non-guest sessions,
+        // while Ready non-guest sessions still sign outgoing requests.
         let info = make_test_conn_info(false, true, false);
         let mut s = SessionInfo::new(1);
         s.setup(&SESSION_KEY, &preauth, &info).unwrap();
         assert!(s.allow_unsigned().unwrap());
         s.ready(auth_flags, &info).unwrap();
         assert!(s.allow_unsigned().unwrap());
+        assert!(s.should_sign_outgoing().unwrap());
+
+        let mut guest_flags = SessionFlags::new();
+        guest_flags.set_is_guest(true);
+        let info_guest = make_test_conn_info(true, true, false);
+        let mut s_guest = SessionInfo::new(4);
+        s_guest.setup(&SESSION_KEY, &preauth, &info_guest).unwrap();
+        s_guest.ready(guest_flags, &info_guest).unwrap();
+        assert!(s_guest.allow_unsigned().unwrap());
+        assert!(!s_guest.should_sign_outgoing().unwrap());
 
         // When server requires signing, unsigned messages must remain disallowed.
         let info_req = make_test_conn_info(false, true, true);
