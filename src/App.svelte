@@ -1243,7 +1243,11 @@
               {#if current && authFailed[current.id] && saved.get(current.id)}
                 {@const place = saved.get(current.id)!}
                 <div class="file-explorer-status file-explorer-error auth-banner" role="alert">
-                  <p class="auth-banner-text">認証できませんでした。ユーザー名とパスワードを確かめてください。</p>
+                  <p class="auth-banner-text">
+                    {place.url.startsWith('smb://')
+                      ? '認証できませんでした。ユーザー名とパスワードを確かめるか、ゲストで開く場合はユーザー名を削除してください。'
+                      : '認証できませんでした。ユーザー名とパスワードを確かめてください。'}
+                  </p>
                   <div class="banner-actions"><Button onclick={() => void openDialog(place, true)}>認証情報を入れ直す</Button></div>
                 </div>
               {/if}

@@ -60,6 +60,10 @@ fn ワーカーの切断や送信失敗は_offline_として再接続対象に�
     let other_rpc = err(SmbError::RpcError(SmbRpcError::InvalidResponseData("bad")));
     assert_eq!(other_rpc.code, "io");
     assert!(should_forget(&other_rpc));
+
+    let guest_fallback = err(SmbError::InvalidMessage("Signing may be disabled to allow guest or anonymous logins.".into()));
+    assert_eq!(guest_fallback.code, "auth");
+    assert!(guest_fallback.message.contains("ユーザー名を空"));
 }
 
 #[test]

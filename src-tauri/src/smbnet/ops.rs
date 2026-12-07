@@ -33,6 +33,14 @@ const FILETIME_EPOCH_MS: i64 = 11_644_473_600_000;
 
 /// SMB の失敗を、`FsError` にする
 pub fn err(e: SmbError) -> FsError {
+    if let SmbError::InvalidMessage(msg) = &e {
+        if msg.contains("Signing may be disabled to allow guest or anonymous logins.") {
+            return FsError::new(
+                "auth",
+                "SMB: サーバーにゲストとして扱われました。ユーザー名とパスワードを確かめるか、ゲストで接続する場合はユーザー名を空にしてください",
+            );
+        }
+    }
     let code = match &e {
         SmbError::UnexpectedMessageStatus(s) | SmbError::ReceivedErrorMessage(s, _) => status_code(*s),
         SmbError::ConnectionStopped

@@ -114,7 +114,7 @@
     <label class="field-label" for="place-name">名前</label>
     <TextInput id="place-name" bind:value={name} autocomplete="off" />
     <label class="field-label" for="place-user">ユーザー名</label>
-    <TextInput id="place-user" bind:value={user} autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" />
+    <TextInput id="place-user" bind:value={user} placeholder={scheme === 'smb://' ? 'ゲストの場合は空' : undefined} autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" />
     {#if user.trim() !== ''}
       <label class="field-label" for="place-password">{useKey ? 'パスフレーズ' : 'パスワード'}</label>
       <div class="place-row">
