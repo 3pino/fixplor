@@ -10,6 +10,7 @@
 pub mod commands;
 pub mod ops;
 pub mod pool;
+pub mod srvsvc;
 
 pub use pool::Pool;
 

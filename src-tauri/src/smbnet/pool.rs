@@ -148,6 +148,8 @@ pub async fn session(conns: &Conns, place: &str, base: &str) -> FsResult<Arc<Con
     cfg.connection.port = url.port();
     // 資格情報なしのゲスト接続は、サーバーが署名を付けられないので許可する
     cfg.connection.allow_unsigned_guest_access = guest;
+    // サーバーが署名を必須としていない場合、非署名の応答も許可する（署名があれば検証する）
+    cfg.connection.allow_unsigned_if_not_required = true;
     let conn = Arc::new(Conn {
         base: url.as_str().to_string(),
         host,

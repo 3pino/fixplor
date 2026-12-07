@@ -172,12 +172,26 @@ fn delete_access(dir: bool) -> FileCreateArgs {
 /// 共有の一覧（ディスクの共有だけ。`C$` などの管理用は出さない）
 async fn list_shares(conn: &Conn) -> FsResult<Vec<DavEntry>> {
     conn.connect_ipc().await?;
-    let shares = conn.client.list_shares(&conn.host).await.map_err(err)?;
+    let items: Vec<super::srvsvc::ShareItem> = match conn.client.list_shares(&conn.host).await {
+        Ok(shares) => shares
+            .into_iter()
+            .filter_map(|s| {
+                let name = s.netname.as_ref()?.to_string();
+                Some(super::srvsvc::ShareItem {
+                    name,
+                    is_disk: s.share_type.kind() == smb_rpc::interface::ShareKind::Disk,
+                })
+            })
+            .collect(),
+        Err(SmbError::InvalidMessage(msg)) if msg.contains("ProposedTransferSyntaxesNotSupported") => {
+            super::srvsvc::list_shares_ndr32(&conn.client, &conn.host).await?
+        }
+        Err(e) => return Err(err(e)),
+    };
     let mut out = Vec::new();
-    for s in shares {
-        let Some(name) = s.netname.as_ref().map(|n| n.to_string()) else { continue };
-        let name = name.trim_end_matches('\0').to_string();
-        if name.is_empty() || name.ends_with('$') || s.share_type.kind() != smb_rpc::interface::ShareKind::Disk {
+    for s in items {
+        let name = s.name.trim_end_matches('\0').to_string();
+        if name.is_empty() || name.ends_with('$') || !s.is_disk {
             continue;
         }
         out.push(entry(&name, &name, true, 0, 0, false));

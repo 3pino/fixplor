@@ -83,3 +83,7 @@ tauri-plugin-haptics = { git = "https://github.com/3pino/tauri-kit", tag = "v0.3
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-webpki-roots", "stream"] }
 # FTPS の通常の証明書の確かめにも、同じ同梱の証明書を使う
 webpki-roots = "1"
+
+# smb: サーバーが署名を必須としない場合の非署名応答の許可と、NDR32 共有列挙用のパイプ送受信
+[patch.crates-io]
+smb = { path = "vendor/smb" }
