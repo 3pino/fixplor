@@ -621,9 +621,13 @@ impl Client {
     /// that connects to the IPC$ share on the server, which then allows for communication with the named pipe.
     pub async fn open_pipe(&self, server: &str, pipe_name: &str) -> crate::Result<Pipe> {
         let path = UncPath::ipc_share(server)?.with_path(pipe_name);
-        let pipe = self
-            ._create_file(&path, &FileCreateArgs::make_pipe())
-            .await?;
+        let pipe = match self._create_file(&path, &FileCreateArgs::make_pipe()).await {
+            Ok(p) => p,
+            Err(Error::ReceivedErrorMessage(Status::U32_ACCESS_DENIED, _)) => {
+                self._create_file(&path, &FileCreateArgs::make_pipe_rw()).await?
+            }
+            Err(e) => return Err(e),
+        };
         match pipe {
             Resource::Pipe(file) => {
                 log::info!("Successfully opened pipe: {pipe_name}",);

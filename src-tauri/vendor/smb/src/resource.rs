@@ -83,6 +83,19 @@ impl FileCreateArgs {
                 .with_generic_write(true),
         }
     }
+
+    /// Returns minimal read/write arguments for opening a pipe when generic flags are denied.
+    pub fn make_pipe_rw() -> FileCreateArgs {
+        FileCreateArgs {
+            disposition: CreateDisposition::Open,
+            attributes: Default::default(),
+            options: Default::default(),
+            desired_access: FileAccessMask::new()
+                .with_file_read_data(true)
+                .with_file_write_data(true)
+                .with_synchronize(true),
+        }
+    }
 }
 
 /// A resource opened by a create request.
@@ -102,13 +115,15 @@ impl Resource {
         share_type: ShareType,
         is_dfs: bool,
     ) -> crate::Result<Resource> {
-        let share_access = if share_type == ShareType::Disk {
-            ShareAccessFlags::new()
+        let share_access = match share_type {
+            ShareType::Disk => ShareAccessFlags::new()
                 .with_read(true)
                 .with_write(true)
-                .with_delete(true)
-        } else {
-            ShareAccessFlags::new()
+                .with_delete(true),
+            ShareType::Pipe => ShareAccessFlags::new()
+                .with_read(true)
+                .with_write(true),
+            ShareType::Print => ShareAccessFlags::new(),
         };
 
         if share_type == ShareType::Print && create_args.disposition != CreateDisposition::Create {

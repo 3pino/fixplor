@@ -169,9 +169,14 @@ fn delete_access(dir: bool) -> FileCreateArgs {
     a
 }
 
+/// 共有の一覧取得（`IPC$` / `srvsvc`）で `Access Denied` が返ったときは、認証やり直し（`auth`）として扱う
+pub(super) fn list_shares_err(e: FsError) -> FsError {
+    if e.code == "denied" { FsError::new("auth", e.message) } else { e }
+}
+
 /// 共有の一覧（ディスクの共有だけ。`C$` などの管理用は出さない）
 async fn list_shares(conn: &Conn) -> FsResult<Vec<DavEntry>> {
-    conn.connect_ipc().await?;
+    conn.connect_ipc().await.map_err(list_shares_err)?;
     let items: Vec<super::srvsvc::ShareItem> = match conn.client.list_shares(&conn.host).await {
         Ok(shares) => shares
             .into_iter()
@@ -184,9 +189,9 @@ async fn list_shares(conn: &Conn) -> FsResult<Vec<DavEntry>> {
             })
             .collect(),
         Err(SmbError::InvalidMessage(msg)) if msg.contains("ProposedTransferSyntaxesNotSupported") => {
-            super::srvsvc::list_shares_ndr32(&conn.client, &conn.host).await?
+            super::srvsvc::list_shares_ndr32(&conn.client, &conn.host).await.map_err(list_shares_err)?
         }
-        Err(e) => return Err(err(e)),
+        Err(e) => return Err(list_shares_err(err(e))),
     };
     let mut out = Vec::new();
     for s in items {
