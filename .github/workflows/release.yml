@@ -1,8 +1,9 @@
 name: Release
 
 # v で始まるタグを打つと、Linux（deb・AppImage）と Windows（インストーラー）を作って、署名して、GitHub のリリースに載せる。
-# 流れ（Disnans と同じ）: 版の照合 → 下書きのリリースを作る → OS ごとにビルド（Tauri の署名つき）→ latest.json を作って添付 → 下書きを外して「最新」にする。
+# 流れ（3 アプリ共通。3pino/works の docs/release.md）: 版の照合 → 下書きのリリースを作る → OS ごとにビルド（Tauri の署名つき）→ latest.json を作って添付 → 下書きを外して「最新」にする。
 #   公開は最後の 1 回だけ。latest.json の無いリリースを、利用者が見ることはない。
+#   版を持つファイルは scripts/version-files.txt（版の照合と、版の上げ方が同じ一覧を使う）。
 # アプリの更新は、https://github.com/3pino/fixplor/releases/latest/download/latest.json を読む（tauri.conf.json の plugins.updater）。
 #   「最新のリリース」は、アプリのリリース（v*）だけにする。プラグインのリリース（plugin-fixplor-v*）は plugin.yml が --latest=false で作る。
 # 署名の鍵（minisign）は、リポジトリの Secrets: TAURI_SIGNING_PRIVATE_KEY・TAURI_SIGNING_PRIVATE_KEY_PASSWORD。公開鍵は tauri.conf.json。手順は docs/release.md。
@@ -20,56 +21,28 @@ env:
   TAG: ${{ github.ref_name }}
 
 jobs:
-  version:
+  # タグのとき: 版の照合と、下書きのリリース。手動のとき: 版を読むだけ
+  create-release:
     runs-on: ubuntu-latest
     outputs:
-      version: ${{ steps.version.outputs.version }}
+      release_id: ${{ steps.create.outputs.release-id }}
+      version: ${{ steps.create.outputs.version }}
     steps:
       - uses: actions/checkout@v7
-      # タグ・tauri.conf.json・Cargo.toml・package.json の版が、そろっていること
-      - id: version
-        name: 版がそろっているか確かめる
-        run: |
-          set -euo pipefail
-          CONF=$(jq -r .version src-tauri/tauri.conf.json)
-          echo "version=$CONF" >> "$GITHUB_OUTPUT"
-          if [ "${GITHUB_REF_TYPE}" != "tag" ]; then exit 0; fi
-          TAGV="${TAG#v}"
-          PKG=$(jq -r .version package.json)
-          CARGO=$(sed -n 's/^version = "\(.*\)"/\1/p' src-tauri/Cargo.toml | head -1)
-          for v in "$CONF" "$PKG" "$CARGO"; do
-            if [ "$v" != "$TAGV" ]; then
-              echo "::error::タグ ($TAGV) と、設定ファイルの版 (tauri.conf.json=$CONF, package.json=$PKG, Cargo.toml=$CARGO) が違います"; exit 1
-            fi
-          done
-
-  create-release:
-    needs: version
-    if: startsWith(github.ref, 'refs/tags/v')
-    runs-on: ubuntu-latest
-    outputs:
-      release_id: ${{ steps.create.outputs.release_id }}
-    steps:
       - id: create
-        name: 下書きのリリースを作る
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          # 下書きはタグで検索できないことがあるので、作成時のレスポンスから ID を受け取る
-          ID=$(gh api -X POST repos/${{ github.repository }}/releases \
-            -f tag_name="$TAG" -f name="fixplor $TAG" \
-            -f body=$'配布物:\n- Windows: `fixplor_*_x64-setup.exe`（署名していないので、SmartScreen の警告が出ます）\n- Linux: `.deb`（Debian・Ubuntu）、`.AppImage`\n\nインストール済みのアプリは、自分で新しい版を見つけて入れ替えます（左下の「fixplor v…」→「バージョン情報」）。' \
-            -F draft=true -F generate_release_notes=true --jq .id)
-          if [ -z "$ID" ]; then
-            echo "::error::リリースの作成に失敗しました"
-            exit 1
-          fi
-          echo "release_id=$ID" >> "$GITHUB_OUTPUT"
+        uses: 3pino/works/.github/actions/release-create@main
+        with:
+          app: fixplor
+          body: |-
+            配布物:
+            - Windows: `fixplor_*_x64-setup.exe`（署名していないので、SmartScreen の警告が出ます）
+            - Linux: `.deb`（Debian・Ubuntu）、`.AppImage`
+            - Android: `fixplor_*_android-arm64.apk`
+
+            インストール済みのアプリは、自分で新しい版を見つけて入れ替えます（左下の「fixplor v…」→「バージョン情報」）。
 
   bundle:
-    needs: [version, create-release]
-    # 手動（create-release を飛ばしたとき）でも動かす
-    if: ${{ !failure() && !cancelled() }}
+    needs: create-release
     strategy:
       fail-fast: false
       matrix:
@@ -128,13 +101,10 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  # Android（Disnans と同じ形）: 署名つきの APK（aarch64）を作り、下書きのリリースへ載せる。鍵は Secrets（docs/release.md の「Android」）
+  # Android: 署名つきの APK（aarch64）を作り、下書きのリリースへ載せる（3pino/works の android-apk）。鍵は Secrets（docs/release.md の「Android」）
   android:
-    needs: [version, create-release]
-    if: ${{ !failure() && !cancelled() }}
+    needs: create-release
     runs-on: ubuntu-latest
-    env:
-      NDK_VERSION: 29.0.14206865
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -153,64 +123,22 @@ jobs:
           workspaces: src-tauri -> target
           shared-key: release-android
           save-if: ${{ !startsWith(github.ref, 'refs/tags/') }}
-      - name: NDK をインストール
-        run: |
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK_VERSION" > /dev/null
-          echo "NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
-      - name: 署名の鍵を復元
-        env:
-          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-        run: |
-          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/android.jks"
-          echo "FIXPLOR_KEYSTORE=$RUNNER_TEMP/android.jks" >> "$GITHUB_ENV"
       - run: npm ci
-      - name: Fetch retry-transient.sh
-        run: curl -fsSL https://raw.githubusercontent.com/3pino/works/v0.10.0/scripts/retry-transient.sh -o "$RUNNER_TEMP/retry-transient.sh"
-      - name: APK をビルド（署名つき・aarch64）
-        env:
-          FIXPLOR_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          FIXPLOR_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-        # Retries only on transient failures such as Maven's 429 (Too Many Requests)
-        run: bash "$RUNNER_TEMP/retry-transient.sh" npx tauri android build --apk --target aarch64
-      - name: APK に版の名前をつける
-        env:
-          VERSION: ${{ needs.version.outputs.version }}
-        run: |
-          set -euo pipefail
-          SRC=$(find src-tauri/gen/android/app/build/outputs/apk -name "*release*.apk" | head -1)
-          test -n "$SRC"
-          cp "$SRC" "fixplor_${VERSION}_android-arm64.apk"
-      - name: リリースに追加（タグのとき）
-        if: startsWith(github.ref, 'refs/tags/v')
-        env:
-          GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ needs.version.outputs.version }}
-        run: gh release upload "$TAG" "fixplor_${VERSION}_android-arm64.apk" --repo ${{ github.repository }}
-      - uses: actions/upload-artifact@v7
-        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+      - uses: 3pino/works/.github/actions/android-apk@main
         with:
-          name: fixplor-android
-          path: fixplor_*_android-arm64.apk
-          if-no-files-found: error
-          retention-days: 14
+          app: fixplor
+          version: ${{ needs.create-release.outputs.version }}
+          keystore-base64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          keystore-password: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          key-alias: ${{ secrets.ANDROID_KEY_ALIAS }}
+          upload-artifact: 'true'
 
   publish:
-    needs: [version, create-release, bundle, android]
+    needs: [create-release, bundle, android]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - name: latest.json を作って添付する（各ビルドの .sig から）
-        env:
-          GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ needs.version.outputs.version }}
-        run: |
-          set -euo pipefail
-          curl -fsSL https://raw.githubusercontent.com/3pino/works/v0.10.0/scripts/release-latest-json.sh -o "$RUNNER_TEMP/release-latest-json.sh"
-          bash "$RUNNER_TEMP/release-latest-json.sh" "$TAG" "$VERSION" "${{ github.repository }}" fixplor
-          jq -e --arg v "$VERSION" '.version == $v and (.platforms | length) == 5' latest.json
-          gh release upload "$TAG" latest.json --clobber --repo ${{ github.repository }}
-      - name: リリースを公開（下書きを外して、最新にする）
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release edit "$TAG" --repo ${{ github.repository }} --draft=false --latest
+      - uses: 3pino/works/.github/actions/release-publish@main
+        with:
+          app: fixplor
+          version: ${{ needs.create-release.outputs.version }}
