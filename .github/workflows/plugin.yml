@@ -16,7 +16,7 @@ jobs:
   plugin:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       # タグと manifest.json の版が、そろっていること
       - name: 版がそろっているか確かめる
         if: startsWith(github.ref, 'refs/tags/plugin-fixplor-v')
@@ -27,7 +27,7 @@ jobs:
           if [ "$VER" != "$TAG" ]; then
             echo "::error::タグ ($TAG) と manifest.json の版 ($VER) が違います"; exit 1
           fi
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
@@ -41,7 +41,7 @@ jobs:
       - run: npx vitest run plugins/fixplor/src/bundle.test.ts
         env:
           REQUIRE_PLUGIN_BUNDLE: '1'
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: fixplor-plugin
           path: dist-plugin/fixplor-*/

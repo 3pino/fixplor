@@ -1,0 +1,12 @@
+/home/sanpino/repos/fixplor/src-tauri/vendor/smb/target/debug/deps/des-21499dc95b4c35b1.d: /home/sanpino/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/des-0.9.0/src/lib.rs /home/sanpino/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/des-0.9.0/src/consts.rs /home/sanpino/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/des-0.9.0/src/des.rs /home/sanpino/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/des-0.9.0/src/tdes.rs /home/sanpino/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/des-0.9.0/src/utils.rs /home/sanpino/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/des-0.9.0/src/weak_key.rs
+
+/home/sanpino/repos/fixplor/src-tauri/vendor/smb/target/debug/deps/libdes-21499dc95b4c35b1.rlib: /home/sanpino/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/des-0.9.0/src/lib.rs /home/sanpino/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/des-0.9.0/src/consts.rs /home/sanpino/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/des-0.9.0/src/des.rs /home/sanpino/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/des-0.9.0/src/tdes.rs /home/sanpino/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/des-0.9.0/src/utils.rs /home/sanpino/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/des-0.9.0/src/weak_key.rs
+
+/home/sanpino/repos/fixplor/src-tauri/vendor/smb/target/debug/deps/libdes-21499dc95b4c35b1.rmeta: /home/sanpino/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/des-0.9.0/src/lib.rs /home/sanpino/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/des-0.9.0/src/consts.rs /home/sanpino/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/des-0.9.0/src/des.rs /home/sanpino/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/des-0.9.0/src/tdes.rs /home/sanpino/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/des-0.9.0/src/utils.rs /home/sanpino/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/des-0.9.0/src/weak_key.rs
+
+/home/sanpino/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/des-0.9.0/src/lib.rs:
+/home/sanpino/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/des-0.9.0/src/consts.rs:
+/home/sanpino/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/des-0.9.0/src/des.rs:
+/home/sanpino/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/des-0.9.0/src/tdes.rs:
+/home/sanpino/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/des-0.9.0/src/utils.rs:
+/home/sanpino/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/des-0.9.0/src/weak_key.rs:
