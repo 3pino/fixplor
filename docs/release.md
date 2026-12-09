@@ -8,10 +8,10 @@ Disnans のプラグイン（`plugin-fixplor-vX.Y.Z`）は別のタグ・別の�
 ## 1. 出す前に
 
 1. 変更が `main` に入り、CI（`.github/workflows/ci.yml`）が通っている。
-2. 版を上げる。**3 か所を同じ値に**する（タグと違うと、ワークフローが止める）:
-   - `package.json` の `version`
-   - `src-tauri/Cargo.toml` の `version`（上げたら、`cd src-tauri && cargo check` で `Cargo.lock` の fixplor の版も直して、いっしょにコミットする。CI は `--locked`）
+2. 版を上げる。`npx --yes -p github:3pino/works#v0.11.0 release-version bump X.Y.Z` で、`scripts/version-files.txt` の 3 つを同じ値にする（タグと違うと、ワークフローが止める）:
    - `src-tauri/tauri.conf.json` の `version`
+   - `package.json` の `version`
+   - `src-tauri/Cargo.toml` の `version`（`Cargo.lock` も更新されるので、いっしょにコミットする。CI は `--locked`）
 3. 手元で（できれば）: `npm run check && npm test && npm run build`、`cd src-tauri && cargo test --locked && cargo clippy --all-targets --locked -- -D warnings`。
 4. 版を上げたコミットを `main` に push し、CI が通るのを待つ。
 
@@ -22,13 +22,15 @@ git tag vX.Y.Z          # 上げた版と同じ（先頭に v）
 git push origin vX.Y.Z  # ← これでリリースが始まる
 ```
 
-ワークフローがやること（Disnans と同じ形。公開は最後の 1 回だけ）:
+ワークフローがやること（3 アプリ共通。公開は最後の 1 回だけ）:
 
-1. `version`: タグ・`package.json`・`Cargo.toml`・`tauri.conf.json` の版がそろっているか確かめる。
-2. `create-release`: **下書き**のリリースを作る（自動のリリースノート付き）。
+1. `create-release`: タグと `scripts/version-files.txt` の各ファイルの版がそろっているか確かめ、**下書き**のリリースを作る（自動のリリースノート付き）。
 3. `bundle`（Linux・Windows 並列）: `createUpdaterArtifacts` を一時的に有効にして、署名つきでビルドし、下書きへ載せる
    （`.deb`・`.AppImage`・`x64-setup.exe` と、それぞれの `.sig`）。署名の鍵は Secrets（下の「鍵」）。
-4. `publish`: 各 `.sig` から `latest.json` を作って添付し（[3pino/works](https://github.com/3pino/works) の `scripts/release-latest-json.sh`）、下書きを外して「最新（latest）」にする。
+4. `android`: 署名つきの APK を作り、下書きへ載せる。
+5. `publish`: 各 `.sig` から `latest.json` を作って添付し、下書きを外して「最新（latest）」にする。
+
+`create-release`・`android`・`publish` は、[3pino/works](https://github.com/3pino/works) のアクション（`release-create`・`android-apk`・`release-publish`）を呼ぶ。
 
 手動実行（Actions の Run workflow）は、作るだけ（リリースは作らず、署名もしない。成果物はアーティファクトに 14 日残る）。
 

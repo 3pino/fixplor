@@ -30,7 +30,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - id: create
-        uses: 3pino/works/.github/actions/release-create@main
+        uses: 3pino/works/.github/actions/release-create@v0.11.0
         with:
           app: fixplor
           body: |-
@@ -124,7 +124,7 @@ jobs:
           shared-key: release-android
           save-if: ${{ !startsWith(github.ref, 'refs/tags/') }}
       - run: npm ci
-      - uses: 3pino/works/.github/actions/android-apk@main
+      - uses: 3pino/works/.github/actions/android-apk@v0.11.0
         with:
           app: fixplor
           version: ${{ needs.create-release.outputs.version }}
@@ -138,7 +138,7 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
-      - uses: 3pino/works/.github/actions/release-publish@main
+      - uses: 3pino/works/.github/actions/release-publish@v0.11.0
         with:
           app: fixplor
           version: ${{ needs.create-release.outputs.version }}
