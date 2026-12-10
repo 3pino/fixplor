@@ -12,7 +12,7 @@ env:
 
 jobs:
   app:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -20,8 +20,8 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - run: npx --yes -p github:3pino/works#v0.12.0 check-docs
-      - run: npx --yes -p github:3pino/works#v0.12.0 check-typos
+      - run: npx --yes -p github:3pino/works#v0.13.2 check-docs
+      - run: npx --yes -p github:3pino/works#v0.13.2 check-typos
       # 型と試験は、アプリと共有の部品（packages/explorer-kit。ワークスペース）の両方
       - run: npm run check
       - run: npm test
@@ -38,7 +38,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: [ubuntu-26.04, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -62,7 +62,7 @@ jobs:
   # Android（PoC から）: APK（デバッグ・x86_64）がコンパイルできること、プラグインの JVM 試験（資格情報の箱・更新の受け口）。
   # APK は配らない（配布は release.yml の署名つきだけ）。実機・エミュレーターでは動かさない。
   android:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     env:
       NDK_VERSION: 29.0.14206865
     steps:
@@ -88,7 +88,7 @@ jobs:
           echo "NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
       - run: npm ci
       - name: Fetch retry-transient.sh
-        run: curl -fsSL https://raw.githubusercontent.com/3pino/works/v0.12.0/scripts/retry-transient.sh -o "$RUNNER_TEMP/retry-transient.sh"
+        run: curl -fsSL https://raw.githubusercontent.com/3pino/works/v0.13.2/scripts/retry-transient.sh -o "$RUNNER_TEMP/retry-transient.sh"
       - name: APK（デバッグ・x86_64）をビルドする（コンパイルの確認）
         # Retries only on transient failures such as Maven's 429 (Too Many Requests)
         run: bash "$RUNNER_TEMP/retry-transient.sh" npx tauri android build --debug --apk --target x86_64

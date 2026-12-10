@@ -23,14 +23,14 @@ env:
 jobs:
   # タグのとき: 版の照合と、下書きのリリース。手動のとき: 版を読むだけ
   create-release:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     outputs:
       release_id: ${{ steps.create.outputs.release-id }}
       version: ${{ steps.create.outputs.version }}
     steps:
       - uses: actions/checkout@v7
       - id: create
-        uses: 3pino/works/.github/actions/release-create@v0.12.0
+        uses: 3pino/works/.github/actions/release-create@v0.13.2
         with:
           app: fixplor
           body: |-
@@ -46,8 +46,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # AppImage を古い glibc の環境でも動かすため、Linux は古めの Ubuntu でビルドする
-        os: [ubuntu-22.04, windows-latest]
+        # Ubuntu は 3pino Works 共通の 26.04（Linux の配布物は 26.04 以降向け）
+        os: [ubuntu-26.04, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -104,7 +104,7 @@ jobs:
   # Android: 署名つきの APK（aarch64）を作り、下書きのリリースへ載せる（3pino/works の android-apk）。鍵は Secrets（docs/release.md の「Android」）
   android:
     needs: create-release
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -124,7 +124,7 @@ jobs:
           shared-key: release-android
           save-if: ${{ !startsWith(github.ref, 'refs/tags/') }}
       - run: npm ci
-      - uses: 3pino/works/.github/actions/android-apk@v0.12.0
+      - uses: 3pino/works/.github/actions/android-apk@v0.13.2
         with:
           app: fixplor
           version: ${{ needs.create-release.outputs.version }}
@@ -136,9 +136,9 @@ jobs:
   publish:
     needs: [create-release, bundle, android]
     if: startsWith(github.ref, 'refs/tags/v')
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     steps:
-      - uses: 3pino/works/.github/actions/release-publish@v0.12.0
+      - uses: 3pino/works/.github/actions/release-publish@v0.13.2
         with:
           app: fixplor
           version: ${{ needs.create-release.outputs.version }}
