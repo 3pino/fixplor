@@ -1167,9 +1167,9 @@
       <!-- 狭い画面: 場所の欄が開いているあいだ、残りを暗くする幕。押すと閉じる -->
       <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
       <div class="nav-scrim" class:nav-scrim-open={navOpen} onclick={() => (navOpen = false)}></div>
-      <!-- 場所や「バージョン情報」を押したら、狭い画面では場所の欄を閉じる（押しは、各ボタンの処理のあとでここへ届く） -->
+      <!-- 場所や「バージョン情報」を押したら、狭い画面では場所の欄を閉じる（押しは、各ボタンの処理のあとでここへ届く）。並び替えボタンは閉じない -->
       <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-      <nav class="places scroll" class:places-open={navOpen} aria-label="場所" style:width="{placesWidth}px" onclick={() => (navOpen = false)}>
+      <nav class="places scroll" class:places-open={navOpen} aria-label="場所" style:width="{placesWidth}px" onclick={(ev) => { if (!(ev.target instanceof Element && ev.target.closest('.places-sort'))) navOpen = false; }}>
         <PlacesNav
           bookmarks={bookmarkEntries}
           drives={driveEntries}
@@ -1318,7 +1318,8 @@
     box-sizing: border-box;
   }
   /* 共有の部品の上端のバーは、単独で使うときのために、自分で安全域を取る。ここでは外枠が取っているので、足さない */
-  .app :global(.file-explorer-bar.top-bar) {
+  .app :global(.file-explorer-bar.top-bar),
+  .app :global(.settings-bar.top-bar) {
     padding-top: var(--space-4);
   }
   .start-error {
@@ -1455,6 +1456,12 @@
       opacity: 1;
       pointer-events: auto;
     }
+  }
+  /* Android: 画面の角が丸いと、下端の行（件数）が角に隠れる。下の安全域と、左右に角の分の余白を取る */
+  .app-android :global(.file-explorer-footer) {
+    padding-bottom: max(env(safe-area-inset-bottom), var(--space-3));
+    padding-left: max(env(safe-area-inset-left), 1.75rem);
+    padding-right: max(env(safe-area-inset-right), 1.75rem);
   }
   @media (max-width: 767px) and (prefers-reduced-motion: reduce) {
     .app-android .places,

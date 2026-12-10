@@ -184,7 +184,7 @@ describe('置き場所の書き込み', () => {
     expect(labelsIn(el).indexOf('パス')).toBeLessThan(labelsIn(el).indexOf('コピー'));
     await unmount(instance!);
     target!.remove();
-    el = await render({ menuLayout: { header: { order: ['search', 'path'], hidden: ['copy', 'cut', 'paste'] } } });
+    el = await render({ menuLayout: { header: { order: ['search', 'path'], hidden: ['copy', 'cut', 'paste', 'reload'] } } });
     const labels = labelsIn(el);
     expect(labels.slice(0, 3)).toEqual(['検索', 'パス', '削除']);
     for (const gone of ['コピー', '切り取り', '貼り付け']) expect(labels).not.toContain(gone);
@@ -1638,7 +1638,7 @@ describe('PC の選択（0 件でも続く。ダブルクリック・Enter で�
   });
 
   it('Shift+Enterで、アプリを選んで開く。一覧から選ぶとそのアプリで開く。OS が選ぶ環境（一覧が null）は、その画面を出す', async () => {
-    const list = vi.fn(async (_p: string): Promise<{ id: string; name: string }[] | null> => [{ id: 'ed.desktop', name: 'エディター' }]);
+    const list = vi.fn(async (_p: string): Promise<{ id: string; name: string }[] | null> => [{ id: 'ed.desktop', name: 'エディター' }, { id: 'vi.desktop', name: 'ビューアー' }]);
     const run = vi.fn(async (_p: string, _a: string | null) => {});
     explorer.api.openWith = { list, run };
     try {
@@ -1652,7 +1652,12 @@ describe('PC の選択（0 件でも続く。ダブルクリック・Enter で�
       // 開いたときに最初の項目へフォーカス。↑↓で移れる
       const first = document.querySelector<HTMLElement>('.file-explorer-context .menu-item')!;
       expect(document.activeElement).toBe(first);
-      first.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true }));
+      first.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
+      const second = document.querySelectorAll<HTMLElement>('.file-explorer-context .menu-item')[1];
+      expect(document.activeElement).toBe(second);
+      // キーで動かしたあとは、マウスの下の項目を塗らない印が付く
+      expect(document.querySelector('.file-explorer-context')!.classList.contains('file-explorer-context-keys')).toBe(true);
+      second.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true }));
       expect(document.activeElement).toBe(first);
       first.click();
       await vi.waitFor(() => expect(run).toHaveBeenCalledWith('a.txt', 'ed.desktop'));
@@ -1667,15 +1672,6 @@ describe('PC の選択（0 件でも続く。ダブルクリック・Enter で�
     } finally {
       delete explorer.api.openWith;
     }
-  });
-
-  it('シンボリックリンクには、名前の横に印を出す', async () => {
-    h.current = [...listing, { ...entry('ln.txt'), symlink: true }];
-    const el = await render();
-    await vi.waitFor(() => expect(rowOf(el, 'ln.txt')).toBeTruthy());
-    expect(rowOf(el, 'ln.txt').querySelector('.file-explorer-symlink')).not.toBeNull();
-    expect(rowOf(el, 'a.txt').querySelector('.file-explorer-symlink')).toBeNull();
-    h.current = null;
   });
 
   it('ダブルクリックで画像を開く（拡大表示）', async () => {

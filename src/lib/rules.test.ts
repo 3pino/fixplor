@@ -206,6 +206,43 @@ describe('ショートカット（.lnk）のアイコン', () => {
   });
 });
 
+describe('シンボリックリンクと Android のフォルダ名', () => {
+  it('フォルダへのリンクは folder-symlink、ファイルへのリンクは種類のルールのあとの file-symlink、切れたリンクは link-2-off', () => {
+    const d = defaultRules();
+    expect(fieldValue({ ...e('x'), symlink: true }, 'link')).toBe('symlink');
+    expect(fieldValue({ ...e('x'), symlink: true, broken: true }, 'link')).toBe('broken');
+    expect(fieldValue(e('x'), 'link')).toBe('');
+    expect(lookOf({ ...e('proj', 'dir'), symlink: true }, d)).toEqual({ icon: 'folder-symlink', hue: 104 });
+    expect(lookOf({ ...e('a.txt'), symlink: true }, d)).toEqual({ icon: 'file-symlink' });
+    // 種類で決まるファイルは、そのアイコンのまま
+    expect(lookOf({ ...e('a.json'), symlink: true }, d)).toEqual({ icon: 'braces', hue: 109 });
+    expect(lookOf({ ...e('gone.json'), symlink: true, broken: true }, d)).toEqual({ icon: 'link-2-off', hue: 109 });
+    expect(d.findIndex((r) => r.id === 'default-link-file')).toBe(d.findIndex((r) => r.id === 'default-file') - 1);
+  });
+
+  it('Download と Movies にも、Downloads と Videos と同じアイコン', () => {
+    const d = defaultRules();
+    expect(lookOf(e('Download', 'dir'), d)).toEqual({ icon: 'download', hue: 104 });
+    expect(lookOf(e('Movies', 'dir'), d)).toEqual({ icon: 'video', hue: 104 });
+    expect(lookOf(e('Downloadss', 'dir'), d)).toEqual({ icon: 'folder', hue: 104 });
+  });
+
+  it('保存済みのルールにも、リンクのルールを入れ、初めのままの Downloads と Videos の条件を広げる（利用者が編集した条件は変えない）', () => {
+    const ids = ['default-link-broken', 'default-link-dir', 'default-link-file'];
+    const old = defaultRules()
+      .filter((r) => !ids.includes(r.id))
+      .map((r) => (r.id === 'default-downloads' ? { ...r, conditions: [{ field: 'kind' as const, op: 'is' as const, value: 'dir' }, { field: 'stem' as const, op: 'is' as const, value: 'downloads' }] } : r.id === 'default-videos' ? { ...r, conditions: [{ field: 'stem' as const, op: 'is' as const, value: 'videos' }] } : r));
+    const next = withAddedDefaults(old);
+    const order = next.map((r) => r.id);
+    expect(order.indexOf('default-link-broken')).toBeLessThan(order.indexOf('default-folder'));
+    expect(order.indexOf('default-link-dir')).toBeLessThan(order.indexOf('default-folder'));
+    expect(order.indexOf('default-link-file')).toBe(order.indexOf('default-file') - 1);
+    expect(lookOf(e('Download', 'dir'), next)!.icon).toBe('download');
+    expect(lookOf(e('Movies', 'dir'), next)!.icon).toBe('folder');
+    expect(withAddedDefaults(next)).toBe(next);
+  });
+});
+
 describe('保存した値を読む', () => {
   it('壊れた項目・条件は捨て、値は範囲に収める。新しいルールは、フォルダの条件だけ', () => {
     expect(parseRules(null)).toEqual([]);

@@ -33,6 +33,13 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
         .build()
 }
 
+/// ファイルを、ほかのアプリで開く（Kotlin の openFile。APK はインストーラーを選ぶ画面）
+#[cfg(target_os = "android")]
+pub fn open_file(path: &str) -> Result<(), String> {
+    let call = CALL.get().ok_or_else(|| "プラグインが登録されていません".to_string())?;
+    call("openFile", serde_json::json!({ "path": path })).map(|_| ())
+}
+
 /// 資格情報の箱（Kotlin）を呼ぶ。Android 以外・登録の前は失敗する（呼び出し側は「使えない」にする）
 #[cfg(target_os = "android")]
 pub fn call_secret(command: &str, payload: serde_json::Value) -> Result<serde_json::Value, String> {

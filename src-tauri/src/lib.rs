@@ -7,6 +7,7 @@ pub mod webdav;
 
 use fs::{Entry, FsError, FsResult, Place, Size};
 use tauri_kit::{platform::PlatformInfo, BuilderExt};
+#[cfg(not(target_os = "android"))]
 use tauri_plugin_opener::OpenerExt;
 
 /// Rust が WebView に入れるデバイスの事実の、グローバルの名前（src/lib/platformGlobal.ts と同じ）
@@ -288,11 +289,17 @@ async fn fs_open_with(path: String, app: Option<String>) -> FsResult<()> {
     blocking("fs_open_with", move || fs::open_with(&fs::abs(&path)?, app.as_deref())).await
 }
 
-/// ファイルを、OS の既定のアプリで開く
+/// ファイルを、OS の既定のアプリで開く（Android は、ほかのアプリへ content:// で渡す。APK はインストーラーを選ぶ画面）
 #[tauri::command]
 fn fs_open(app: tauri::AppHandle, path: String) -> FsResult<()> {
     let p = fs::abs(&path)?;
     std::fs::symlink_metadata(&p).map_err(|e| FsError::io(&e, &p))?;
+    #[cfg(target_os = "android")]
+    {
+        let _ = app;
+        tauri_plugin_fixplor_storage::open_file(&path).map_err(|e| FsError::new("io", e))
+    }
+    #[cfg(not(target_os = "android"))]
     app.opener()
         .open_path(path, None::<&str>)
         .map_err(|e| FsError::new("io", format!("開けませんでした: {e}")))

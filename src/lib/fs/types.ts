@@ -16,6 +16,8 @@ export type FsEntry = {
   hidden: boolean;
   readonly: boolean;
   symlink: boolean;
+  /** シンボリックリンクの先が無い（切れているときだけ） */
+  broken?: boolean;
   /** Windows のショートカット（.lnk）の、リンク先の種類（ショートカットだけ） */
   linkKind?: FsKind;
 };

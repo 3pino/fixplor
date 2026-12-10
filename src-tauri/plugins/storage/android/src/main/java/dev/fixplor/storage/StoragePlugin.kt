@@ -9,8 +9,10 @@ import android.os.Environment
 import android.provider.Settings
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import android.webkit.MimeTypeMap
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import app.tauri.annotation.Command
 import app.tauri.annotation.InvokeArg
 import app.tauri.annotation.TauriPlugin
@@ -21,6 +23,11 @@ import java.io.File
 import java.security.KeyStore
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
+
+@InvokeArg
+class OpenFileArgs {
+  lateinit var path: String
+}
 
 @InvokeArg
 class SecretArgs {
@@ -82,6 +89,27 @@ class StoragePlugin(private val activity: Activity) : Plugin(activity) {
       invoke.resolve()
     } catch (e: Exception) {
       invoke.reject("設定画面を開けませんでした: ${e.message}")
+    }
+  }
+
+  /**
+   * ファイルを、ほかのアプリで開く（FileProvider の content:// で渡す）。種類は拡張子から決める。
+   * APK は、インストーラーを選ぶ画面を出す。Rust（fs_open）からだけ呼ぶ
+   */
+  @Command
+  fun openFile(invoke: Invoke) {
+    try {
+      val args = invoke.parseArgs(OpenFileArgs::class.java)
+      val file = File(args.path)
+      val uri = FileProvider.getUriForFile(activity, "${activity.packageName}.fileprovider", file)
+      val ext = file.extension.lowercase()
+      val apk = ext == "apk"
+      val mime = if (apk) "application/vnd.android.package-archive" else MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "*/*"
+      val view = Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+      activity.startActivity(if (apk) Intent.createChooser(view, null) else view)
+      invoke.resolve()
+    } catch (e: Exception) {
+      invoke.reject("開けませんでした: ${e.message}")
     }
   }
 

@@ -33,6 +33,7 @@
   import Check from '@lucide/svelte/icons/check';
   import MenuIcon from '@lucide/svelte/icons/menu';
   import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
+  import RotateCw from '@lucide/svelte/icons/rotate-cw';
   import SearchIcon from '@lucide/svelte/icons/search';
   import FolderSearch from '@lucide/svelte/icons/folder-search';
   import { matchesName } from './stores/search.svelte';
@@ -40,7 +41,7 @@
   import { dropHint, dropName } from './stores/dropHint.svelte';
   import Menu from '@3pino/ui-kit-web/Menu.svelte';
   import MenuItem from '@3pino/ui-kit-web/MenuItem.svelte';
-  import { applyMenuLayout, ENTRY_MENU_ITEMS, HEADER_ITEMS, headerLayout, POPUP_MENU_ITEMS, popupLayout, SPACE_MENU_ITEMS, type MenuLayouts } from './menuLayout';
+  import { applyMenuLayout, ENTRY_MENU_ITEMS, HEADER_ITEMS, headerLayout, headerShown, POPUP_MENU_ITEMS, popupLayout, SPACE_MENU_ITEMS, type MenuLayouts } from './menuLayout';
   import { breadcrumbs, entryAction, kindLabel, pathToText, resolveTypedPath, sortEntries, splitExt, type SortKey } from './listing';
   import type { ViewMode } from './stores/view.svelte';
   import { baseName, parentOf } from './path';
@@ -85,7 +86,6 @@
   } = $props();
   const ENTRY_IDS = ENTRY_MENU_ITEMS.map((i) => i.id);
   const HEADER_IDS = HEADER_ITEMS.map((i) => i.id);
-  const headerIds = $derived(applyMenuLayout(HEADER_IDS, headerLayout(props.menuLayout?.header)));
   const SPACE_IDS = SPACE_MENU_ITEMS.map((i) => i.id);
   const popupIds = $derived(applyMenuLayout(POPUP_MENU_ITEMS.map((i) => i.id), popupLayout(props.menuLayout?.popup)));
   const keysOf = (id: ExplorerHotkeyId): readonly string[] => props.keymap?.[id] ?? EXPLORER_HOTKEYS[id];
@@ -97,6 +97,9 @@
   const explorer = pick();
   const { api, urls, rules, host, nav: fileExplorer, index: dirIndex, buffer: explorerBuffer, selection: explorerSelection, view: explorerView, search } = explorer;
   const trashDir = rules.trashDir ?? null;
+  // Android は、選んでいるかどうかで出し分ける既定（headerLayout）
+  const touchDefaults = host.platform.osName() === 'android';
+  const headerIds = $derived(headerShown(HEADER_IDS, headerLayout(props.menuLayout?.header, touchDefaults), explorerSelection.showing));
   const scopeSource = explorer.scope;
   const labels = explorer.labels;
   const PdfThumb = host.PdfThumb;
@@ -1447,8 +1450,15 @@
     touchPointer = ev.pointerType !== 'mouse';
     pressFrom = { x: ev.clientX, y: ev.clientY };
     pressLog = ev.pointerType === 'mouse' ? null : { t: Date.now(), type: ev.pointerType };
+    const scrollAt = bodyEl?.scrollTop ?? 0;
     clearTimeout(pressTimer);
     pressTimer = setTimeout(() => {
+      // 押しているあいだに一覧がスクロールした（指の下の項目が変わった）ら、スクロールの操作。選択モードに入らない
+      if (Math.abs((bodyEl?.scrollTop ?? 0) - scrollAt) > 2) {
+        pressFrom = null;
+        logPress('スクロールしたので入らない');
+        return;
+      }
       longPressed = true;
       pressFrom = null;
       vibrate(15);
@@ -1771,14 +1781,18 @@
       if (list.length === 0) return;
       ev.preventDefault();
       ev.stopPropagation();
+      node.classList.add('file-explorer-context-keys');
       const at = list.indexOf(document.activeElement as HTMLElement);
       const to = key === 'Home' ? 0 : key === 'End' ? list.length - 1 : key === 'ArrowDown' ? (at + 1) % list.length : (at <= 0 ? list.length : at) - 1;
       list[to].focus({ preventScroll: false });
     };
+    const onMouse = (): void => node.classList.remove('file-explorer-context-keys');
     node.addEventListener('keydown', onKey);
+    node.addEventListener('mousemove', onMouse);
     return {
       destroy: () => {
         node.removeEventListener('keydown', onKey);
+        node.removeEventListener('mousemove', onMouse);
         // 閉じたとき、メニューの中にあったフォーカスは、開く前の要素へ戻す
         const a = document.activeElement;
         if (before?.isConnected && (a === null || a === document.body || node.contains(a))) before.focus({ preventScroll: true });
@@ -2477,6 +2491,8 @@
           {#each popupIds as id (id)}
             {#if id === 'back' || id === 'forward' || id === 'up' || id === 'hidden'}
               {@render props.menu?.(id, () => (menuOpen = false))}
+            {:else if id === 'reload'}
+              <MenuItem icon={RotateCw} onclick={() => run(() => fileExplorer.reload())}>再読み込み</MenuItem>
             {:else if id === 'selectAll'}
               {#if listing?.kind === 'ok' && explorerSelection.showing}
                 <MenuItem icon={SquareCheck} onclick={() => run(() => explorerSelection.selectAll([...listing.entries.values()].map((e) => e.path)))}>すべて選ぶ</MenuItem>
@@ -2701,7 +2717,7 @@
                 </span>
               {:else}
                 <!-- 名前の文字を押すと書き換える（文字の外の行は、押すと開く） -->
-                <span class="file-explorer-name"><span class="file-explorer-name-text">{#if e.shortcut}{e.name.replace(/\.lnk$/i, '')}{:else if e.kind === 'file' && splitExt(e.name)[1]}<span class="file-explorer-name-stem">{splitExt(e.name)[0]}</span><span class="file-explorer-name-ext">{splitExt(e.name)[1]}</span>{:else}{e.name}{/if}</span>{#if e.symlink}<span class="file-explorer-symlink" title="シンボリックリンク" role="img" aria-label="シンボリックリンク"><LinkIcon size={12} /></span>{/if}</span>
+                <span class="file-explorer-name"><span class="file-explorer-name-text">{#if e.shortcut}{e.name.replace(/\.lnk$/i, '')}{:else if e.kind === 'file' && splitExt(e.name)[1]}<span class="file-explorer-name-stem">{splitExt(e.name)[0]}</span><span class="file-explorer-name-ext">{splitExt(e.name)[1]}</span>{:else}{e.name}{/if}</span></span>
               {/if}
             {/snippet}
             {#snippet row()}
@@ -2777,6 +2793,8 @@
 {#snippet headerPart(id: string)}
   {#if id === 'back' || id === 'forward' || id === 'up' || id === 'hidden'}
     {@render props.headerItem?.(id)}
+  {:else if id === 'reload'}
+    <IconButton label="再読み込み" title="再読み込み" onclick={() => fileExplorer.reload()}><RotateCw size={16} /></IconButton>
   {:else if id === 'path'}
     <!-- パス欄。パンくずのボタンは、押すとその場所へ（ドロップ先でもある）。▸ を押すと、その中のフォルダの一覧。
          ボタンでないところ（右の空き）を押すか Ctrl+L で、パスの文字を書き換えられる -->
@@ -3424,6 +3442,13 @@
     height: 0;
     z-index: var(--z-menu);
   }
+  /* キーで動かしたあとは、フォーカスのある項目を塗り、マウスの下の項目は塗らない（マウスを動かすと戻る） */
+  .file-explorer-context :global(.menu-item:focus) {
+    background: var(--surface-2);
+  }
+  .file-explorer-context:global(.file-explorer-context-keys) :global(.menu-item:hover:not(:focus)) {
+    background: transparent;
+  }
   .file-explorer-context > :global(.file-explorer-context-menu) {
     position: absolute;
     top: 0;
@@ -3705,13 +3730,6 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-  }
-  .file-explorer-symlink {
-    display: inline-flex;
-    flex: none;
-    margin-left: var(--space-1);
-    color: var(--text-muted);
-    vertical-align: middle;
   }
   .file-explorer-name-text {
     display: inline-flex;

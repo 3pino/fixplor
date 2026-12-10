@@ -36,8 +36,10 @@ export type Entry = {
   iconKind?: EntryKind;
   /** ショートカット（Windows の .lnk）。名前の拡張子は出さず、種類はリンク先に合わせて「フォルダ」か「ファイル」 */
   shortcut?: boolean;
-  /** シンボリックリンク（Linux）。名前の横に印を出す。開くときはリンク先の種類として扱う */
+  /** シンボリックリンク（Linux）。開くときはリンク先の種類として扱う。見た目は、本体のルール（entryStyle）が決める */
   symlink?: boolean;
+  /** シンボリックリンクの先が無い（切れている） */
+  broken?: boolean;
 };
 
 /** 「アプリを選んで開く」で選べるアプリ（id は、開くときに渡す） */

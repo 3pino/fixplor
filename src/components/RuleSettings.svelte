@@ -15,7 +15,7 @@
   import Toggle from '@3pino/ui-kit-web/Toggle.svelte';
   import IconPicker from './IconPicker.svelte';
   import { settings } from '../lib/settings.svelte';
-  import { defaultRules, FIELD_LABEL, hueColor, KIND_LABEL, newRule, OP_LABEL, type AppearanceRule, type RuleCondition, type RuleField, type RuleLook, type RuleOp } from '../lib/rules';
+  import { CHOICES, defaultRules, FIELD_LABEL, hueColor, newRule, OP_LABEL, type AppearanceRule, type RuleCondition, type RuleField, type RuleLook, type RuleOp } from '../lib/rules';
   import Icon from '@3pino/ui-kit-web/Icon.svelte';
   import { iconOf } from '../lib/ruleIcons';
 
@@ -86,10 +86,11 @@
     draft.conditions = draft.conditions.map((c, k) => {
       if (k !== i) return c;
       const next = { ...c, ...patch };
-      if (next.field === 'kind') {
+      const choices = CHOICES[next.field];
+      if (choices) {
         next.op = 'is';
-        if (next.value !== 'dir' && next.value !== 'file') next.value = 'dir';
-      } else if (c.field === 'kind' && patch.field !== undefined) {
+        if (!(next.value in choices)) next.value = Object.keys(choices)[0];
+      } else if (CHOICES[c.field] && patch.field !== undefined) {
         next.value = '';
       }
       return next;
@@ -104,7 +105,7 @@
   function summary(r: AppearanceRule): string {
     if (r.name.trim() !== '') return r.name;
     if (r.conditions.length === 0) return '（条件なし）';
-    return r.conditions.map((c) => `${FIELD_LABEL[c.field]}${c.not ? ' が' : ''}${c.field === 'kind' ? ` ${KIND_LABEL[c.value as 'dir' | 'file'] ?? c.value}` : ` ${c.value}`}`).join(' かつ ');
+    return r.conditions.map((c) => `${FIELD_LABEL[c.field]}${c.not ? ' が' : ''} ${CHOICES[c.field]?.[c.value] ?? c.value}`).join(' かつ ');
   }
 
   const colorOn = $derived(draft !== null && (draft.look.color !== undefined || draft.look.hue !== undefined));
@@ -175,13 +176,12 @@
           <select class="select rule-field" aria-label="調べるもの" value={c.field} onchange={(ev) => setCondition(i, { field: ev.currentTarget.value as RuleField })}>
             {#each FIELDS as f (f)}<option value={f}>{FIELD_LABEL[f]}</option>{/each}
           </select>
-          <select class="select rule-op" aria-label="比べ方" value={c.op} disabled={c.field === 'kind'} onchange={(ev) => setCondition(i, { op: ev.currentTarget.value as RuleOp })}>
+          <select class="select rule-op" aria-label="比べ方" value={c.op} disabled={CHOICES[c.field] !== undefined} onchange={(ev) => setCondition(i, { op: ev.currentTarget.value as RuleOp })}>
             {#each OPS as o (o)}<option value={o}>{OP_LABEL[o]}</option>{/each}
           </select>
-          {#if c.field === 'kind'}
-            <select class="select rule-value" aria-label="種類" value={c.value} onchange={(ev) => setCondition(i, { value: ev.currentTarget.value })}>
-              <option value="dir">{KIND_LABEL.dir}</option>
-              <option value="file">{KIND_LABEL.file}</option>
+          {#if CHOICES[c.field]}
+            <select class="select rule-value" aria-label={FIELD_LABEL[c.field]} value={c.value} onchange={(ev) => setCondition(i, { value: ev.currentTarget.value })}>
+              {#each Object.entries(CHOICES[c.field]!) as [v, label] (v)}<option value={v}>{label}</option>{/each}
             </select>
           {:else}
             <TextInput class="rule-value" value={c.value} aria-label="値" placeholder={c.field === 'ext' ? '例: md（ドットなし）' : c.op === 'regex' ? '例: ^IMG_\\d+' : ''} spellcheck={false} oninput={(ev) => setCondition(i, { value: ev.currentTarget.value })} />

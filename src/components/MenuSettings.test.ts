@@ -34,28 +34,33 @@ describe('設定の「右クリックのメニュー」', () => {
     expect(document.querySelector('.menu-settings-space')!.textContent).toContain('新しいファイル');
   });
 
-  it('上端の行: 初めは、隠しファイル・新しいファイル・新しいフォルダ以外を出す。切り替えると、決めたとおり保存する（全部出さなくても、≡ は出るので警告は出さない）', async () => {
-    expect(toggle('header', 'コピー').getAttribute('aria-checked')).toBe('true');
-    expect(toggle('header', '新しいフォルダ').getAttribute('aria-checked')).toBe('false');
-    expect(toggle('header', '隠しファイルの表示').getAttribute('aria-checked')).toBe('false');
-    toggle('header', '新しいフォルダ').click();
+  it('上端の行: 非表示・通常時表示・選択時表示・表示から選ぶ。初めは、隠しファイル・新しいファイル・新しいフォルダ以外を表示。選んだとおり保存する', async () => {
+    const mode = (name: string): string | null => document.querySelector(`.menu-settings-header [role="radiogroup"][aria-label="${name}を出すとき"] [aria-checked="true"]`)?.textContent?.trim() ?? null;
+    const pick = (name: string, label: string): void => [...document.querySelectorAll<HTMLElement>(`.menu-settings-header [role="radiogroup"][aria-label="${name}を出すとき"] [role="radio"]`)].find((b) => b.textContent?.trim() === label)!.click();
+    expect(mode('コピー')).toBe('表示');
+    expect(mode('再読み込み')).toBe('表示');
+    expect(mode('新しいフォルダ')).toBe('非表示');
+    expect(mode('隠しファイルの表示')).toBe('非表示');
+    pick('新しいフォルダ', '表示');
     await settle();
-    expect(toggle('header', '新しいフォルダ').getAttribute('aria-checked')).toBe('true');
+    expect(mode('新しいフォルダ')).toBe('表示');
     // 一度決めたら、既定で出さないもの（隠しファイル・新しいファイル）はそのまま、あとは決めたとおり
     expect(settings.menus.header?.hidden).toEqual(expect.arrayContaining(['hidden', 'newFile']));
     expect(settings.menus.header?.hidden).not.toContain('newFolder');
-    toggle('header', 'コピー').click();
+    pick('コピー', '選択時表示');
+    pick('パス', '通常時表示');
+    await settle();
+    expect(settings.menus.header?.when).toEqual({ copy: 'selected', path: 'normal' });
+    expect(JSON.parse(localStorage.getItem('fixplor.menus')!).header.when).toEqual({ copy: 'selected', path: 'normal' });
+    pick('コピー', '非表示');
     await settle();
     expect(settings.menus.header?.hidden).toContain('copy');
-    expect(JSON.parse(localStorage.getItem('fixplor.menus')!).header.hidden).toContain('copy');
-    for (const item of ['戻る', '進む', '上のフォルダへ', 'パス', 'すべて選ぶ', '切り取り', '貼り付け', '削除', '検索', '隠しファイルの表示', '新しいファイル']) toggle('header', item).click();
-    await settle();
-    expect(document.querySelector('.menu-settings-header')!.textContent).not.toContain('メニューは出ません');
+    expect(settings.menus.header?.when).toEqual({ path: 'normal' });
     (document.querySelector('.menu-settings-header .menu-settings-reset') as HTMLElement).click();
     await settle();
     expect(settings.menus.header).toBeUndefined();
-    expect(toggle('header', 'コピー').getAttribute('aria-checked')).toBe('true');
-    expect(toggle('header', '新しいフォルダ').getAttribute('aria-checked')).toBe('false');
+    expect(mode('コピー')).toBe('表示');
+    expect(mode('新しいフォルダ')).toBe('非表示');
   });
 
   it('≡ メニュー: 初めは、上端の行と同じ項目のうち、隠しファイル・新しいファイル・新しいフォルダ・表示・並び替えだけ出す。出さないものを選ぶと保存され、全部出さなくても警告は出さない', async () => {

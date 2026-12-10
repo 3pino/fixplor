@@ -5,8 +5,10 @@
   import SettingRow from '@3pino/ui-kit-web/SettingRow.svelte';
   import SortableList from '@3pino/ui-kit-web/SortableList.svelte';
   import StatusLine from '@3pino/ui-kit-web/StatusLine.svelte';
+  import SegmentedButton from '@3pino/ui-kit-web/SegmentedButton.svelte';
   import Toggle from '@3pino/ui-kit-web/Toggle.svelte';
-  import { ENTRY_MENU_ITEMS, HEADER_ITEMS, headerLayout, menuOrder, POPUP_MENU_ITEMS, popupLayout, reorderMenu, setMenuHidden, SPACE_MENU_ITEMS, type MenuItemDef, type MenuLayout, type MenuLayouts } from '@3pino/explorer-kit';
+  import { isAndroid } from '@3pino/app-kit-web/core/platform';
+  import { ENTRY_MENU_ITEMS, HEADER_ITEMS, headerLayout, menuOrder, POPUP_MENU_ITEMS, popupLayout, reorderMenu, setMenuHidden, setShowMode, showModeOf, SPACE_MENU_ITEMS, type MenuItemDef, type MenuLayout, type MenuLayouts, type ShowWhen } from '@3pino/explorer-kit';
   import { settings } from '../lib/settings.svelte';
 
   // 設定の「メニュー」: 上端の行の部品と、項目の右クリック・空きの右クリックに出す項目を、並べ替え・出す／出さないの切り替えで決める。
@@ -21,7 +23,7 @@
   ];
 
   /** 上端の行と ≡ は、決めていなければ、既定（出さない項目がある）。右クリックのメニューは、全部出す */
-  const layoutOf = (which: Which): MenuLayout | undefined => (which === 'header' ? headerLayout(settings.menus.header) : which === 'popup' ? popupLayout(settings.menus.popup) : settings.menus[which]);
+  const layoutOf = (which: Which): MenuLayout | undefined => (which === 'header' ? headerLayout(settings.menus.header, isAndroid()) : which === 'popup' ? popupLayout(settings.menus.popup) : settings.menus[which]);
   const defaultsOf = (items: readonly MenuItemDef[]): string[] => items.map((i) => i.id);
   function rows(which: Which, items: readonly MenuItemDef[]): { id: string; label: string; shown: boolean }[] {
     const hidden = new Set(layoutOf(which)?.hidden ?? []);
@@ -33,6 +35,15 @@
   };
   const move = (which: Which, items: readonly MenuItemDef[], id: string, to: number): void => save(which, reorderMenu(defaultsOf(items), layoutOf(which), id, to));
   const show = (which: Which, id: string, on: boolean): void => save(which, setMenuHidden(layoutOf(which), id, !on));
+  /** 上端の行の部品は、選んでいるかどうかで出し分けられる */
+  type Mode = 'hidden' | ShowWhen | 'always';
+  const MODES: { value: Mode; label: string }[] = [
+    { value: 'hidden', label: '非表示' },
+    { value: 'normal', label: '通常時表示' },
+    { value: 'selected', label: '選択時表示' },
+    { value: 'always', label: '表示' },
+  ];
+  const setMode = (id: string, mode: Mode): void => save('header', setShowMode(layoutOf('header'), id, mode));
   const reset = (which: Which): void => {
     const { [which]: _gone, ...rest } = settings.menus;
     settings.menus = rest;
@@ -48,7 +59,11 @@
       {#snippet row(r)}
         <SettingRow name={r.label}>
           {#snippet control()}
-            <Toggle checked={r.shown} label={`${r.label}を出す`} onchange={(on) => show(m.which, r.id, on)} />
+            {#if m.which === 'header'}
+              <SegmentedButton class="menu-settings-mode" options={MODES} value={showModeOf(layoutOf('header'), r.id)} label={`${r.label}を出すとき`} onchange={(v) => setMode(r.id, v)} />
+            {:else}
+              <Toggle checked={r.shown} label={`${r.label}を出す`} onchange={(on) => show(m.which, r.id, on)} />
+            {/if}
           {/snippet}
         </SettingRow>
       {/snippet}
@@ -65,6 +80,11 @@
 <style>
   .menu-settings-hint {
     margin: 0 0 var(--space-2);
+    font-size: var(--fs-sm);
+  }
+  /* 出し方の 4 つの選択肢。狭い画面では折り返す */
+  :global(.menu-settings-mode) {
+    flex-wrap: wrap;
     font-size: var(--fs-sm);
   }
   .menu-settings-actions {

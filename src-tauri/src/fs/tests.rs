@@ -63,9 +63,9 @@ fn symlinks_show_the_target_kind_and_broken_ones_are_files() {
     std::os::unix::fs::symlink(d.path().join("real"), d.path().join("to-dir")).unwrap();
     std::os::unix::fs::symlink(d.path().join("gone"), d.path().join("broken")).unwrap();
     let dir = entry_of(&d.path().join("to-dir")).unwrap();
-    assert_eq!((dir.kind, dir.symlink), (Kind::Dir, true));
+    assert_eq!((dir.kind, dir.symlink, dir.broken), (Kind::Dir, true, false));
     let broken = entry_of(&d.path().join("broken")).unwrap();
-    assert_eq!((broken.kind, broken.symlink), (Kind::File, true));
+    assert_eq!((broken.kind, broken.symlink, broken.broken), (Kind::File, true, true));
     // 切れたリンクがあっても、一覧は出る
     assert_eq!(list(d.path()).unwrap().len(), 3);
 }

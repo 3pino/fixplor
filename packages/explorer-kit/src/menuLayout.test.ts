@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyMenuLayout, ENTRY_MENU_ITEMS, HEADER_DEFAULT_HIDDEN, HEADER_ITEMS, headerLayout, menuOrder, parseMenuLayouts, reorderMenu, setMenuHidden, SPACE_MENU_ITEMS } from './menuLayout';
+import { applyMenuLayout, ENTRY_MENU_ITEMS, HEADER_DEFAULT_HIDDEN, HEADER_ITEMS, headerLayout, headerShown, menuOrder, parseMenuLayouts, reorderMenu, setMenuHidden, setShowMode, showModeOf, SPACE_MENU_ITEMS } from './menuLayout';
 
 const D = ['a', 'b', 'c', 'd'];
 
@@ -37,7 +37,7 @@ describe('上端の行の部品の並びと表示', () => {
   it('決めていなければ、既定の部品だけ出す（隠しファイル・新しいファイル・新しいフォルダは、足したいときだけ）', () => {
     const shown = applyMenuLayout(ids, headerLayout());
     expect(shown).toEqual(ids.filter((id) => !HEADER_DEFAULT_HIDDEN.includes(id)));
-    expect(shown.slice(0, 4)).toEqual(['back', 'forward', 'up', 'path']);
+    expect(shown.slice(0, 5)).toEqual(['back', 'forward', 'up', 'reload', 'path']);
     expect(HEADER_DEFAULT_HIDDEN.every((id) => ids.includes(id))).toBe(true);
   });
   it('決めたら、その決めたとおり（出す・出さないは、既定に引きずられない）。並べ替えもできる', () => {
@@ -48,5 +48,30 @@ describe('上端の行の部品の並びと表示', () => {
   });
   it('保存した文字から、header も読む', () => {
     expect(parseMenuLayouts('{"header":{"order":["path"],"hidden":["cut"]}}').header).toEqual({ order: ['path'], hidden: ['cut'] });
+    expect(parseMenuLayouts('{"header":{"order":[],"hidden":[],"when":{"copy":"selected","up":"normal","x":"zzz"}}}').header).toEqual({ order: [], hidden: [], when: { copy: 'selected', up: 'normal' } });
+  });
+});
+
+describe('上端の行の出し分け（選んでいるとき・いないとき）', () => {
+  const ids = HEADER_ITEMS.map((i) => i.id);
+  it('タッチの画面の既定: 選んでいないときは移動とパス、選んでいるときは選んだ項目の操作。それ以外はいつも', () => {
+    const touch = headerLayout(undefined, true);
+    expect(headerShown(ids, touch, false)).toEqual(['back', 'forward', 'up', 'reload', 'path', 'search', 'sort']);
+    expect(headerShown(ids, touch, true)).toEqual(['selectAll', 'copy', 'cut', 'paste', 'delete', 'search', 'sort']);
+    // デスクトップの既定は、いつも同じ
+    expect(headerShown(ids, headerLayout(), true)).toEqual(headerShown(ids, headerLayout(), false));
+  });
+  it('出し方を変える。非表示は hidden、通常時・選択時は when、表示はどちらからも外す', () => {
+    let l = setShowMode(undefined, 'copy', 'selected');
+    expect(showModeOf(l, 'copy')).toBe('selected');
+    l = setShowMode(l, 'copy', 'hidden');
+    expect(showModeOf(l, 'copy')).toBe('hidden');
+    expect(l.when).toBeUndefined();
+    l = setShowMode(l, 'copy', 'always');
+    expect(showModeOf(l, 'copy')).toBe('always');
+    expect(l.hidden).not.toContain('copy');
+    // 並べ替えても、出し方は残る
+    l = reorderMenu(ids, setShowMode(l, 'up', 'normal'), 'up', 0);
+    expect(l.when).toEqual({ up: 'normal' });
   });
 });

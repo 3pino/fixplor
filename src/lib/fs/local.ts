@@ -125,6 +125,7 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
       ...(raw.linkKind === 'dir' ? { iconKind: 'dir' as const } : {}),
       ...(raw.linkKind ? { shortcut: true } : {}),
       ...(raw.symlink ? { symlink: true } : {}),
+      ...(raw.broken ? { broken: true } : {}),
     };
   };
   const places = async (): Promise<FsPlace[]> =>

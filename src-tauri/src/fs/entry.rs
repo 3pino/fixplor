@@ -29,6 +29,9 @@ pub struct Entry {
     pub hidden: bool,
     pub readonly: bool,
     pub symlink: bool,
+    /// シンボリックリンクの先が無い（切れている）。切れていなければ省く
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub broken: bool,
     /// Windows のショートカット（.lnk）の、リンク先の種類（一覧のアイコンを、その先の種類で出すため）。ショートカットでなければ省く
     #[serde(skip_serializing_if = "Option::is_none")]
     pub link_kind: Option<Kind>,
@@ -50,7 +53,9 @@ pub fn entry_of(path: &Path) -> FsResult<Entry> {
     let link = fs::symlink_metadata(path).map_err(|e| FsError::io(&e, path))?;
     let symlink = link.file_type().is_symlink();
     // リンクは先を見る。切れていたらリンクそのもの
-    let meta = if symlink { fs::metadata(path).unwrap_or_else(|_| link.clone()) } else { link };
+    let target = if symlink { fs::metadata(path).ok() } else { None };
+    let broken = symlink && target.is_none();
+    let meta = target.unwrap_or(link);
     let name = match path.file_name() {
         Some(n) => n.to_string_lossy().into_owned(),
         // ルート（/ や C:\）は名前が無いので、パスをそのまま名前にする
@@ -67,6 +72,7 @@ pub fn entry_of(path: &Path) -> FsResult<Entry> {
         created: created_ms(&meta),
         readonly: meta.permissions().readonly(),
         symlink,
+        broken,
         link_kind: if dir { None } else { shortcut_kind(path) },
     })
 }
@@ -147,6 +153,7 @@ fn unreadable_entry(path: &Path) -> Entry {
         created: None,
         readonly: false,
         symlink: false,
+        broken: false,
         link_kind: None,
     }
 }

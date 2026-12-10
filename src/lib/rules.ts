@@ -3,7 +3,10 @@ import type { Entry } from '@3pino/explorer-kit';
 // 見た目のルール: 条件に合うファイル・フォルダに、アイコン・色・不透明度を与える（設定の「見た目のルール」）。画面に依らない。
 // 条件は、すべてに合うとき（AND）に、そのルールが当たる。ルールは上のものほど優先（見た目の項目ごとに、最初に当たったルールの値を使う）。
 
-export type RuleField = 'kind' | 'basename' | 'stem' | 'ext' | 'path';
+export type RuleField = 'kind' | 'link' | 'basename' | 'stem' | 'ext' | 'path';
+
+/** 見た目のルールを当てる項目（一覧の項目のうち、条件で比べるもの） */
+export type RuleTarget = Pick<Entry, 'name' | 'path' | 'kind'> & Partial<Pick<Entry, 'symlink' | 'broken'>>;
 export type RuleOp = 'is' | 'contains' | 'startsWith' | 'endsWith' | 'regex';
 
 export type RuleCondition = {
@@ -30,15 +33,20 @@ export type AppearanceRule = {
   look: RuleLook;
 };
 
-export const FIELD_LABEL: Record<RuleField, string> = { kind: '種類', basename: '名前（拡張子を含む）', stem: '名前（拡張子を除く）', ext: '拡張子', path: 'パス' };
+export const FIELD_LABEL: Record<RuleField, string> = { kind: '種類', link: 'リンク', basename: '名前（拡張子を含む）', stem: '名前（拡張子を除く）', ext: '拡張子', path: 'パス' };
 export const OP_LABEL: Record<RuleOp, string> = { is: 'と等しい', contains: 'を含む', startsWith: 'で始まる', endsWith: 'で終わる', regex: '正規表現に合う' };
 export const KIND_LABEL = { dir: 'フォルダ', file: 'ファイル' } as const;
+export const LINK_LABEL = { symlink: 'シンボリックリンク', broken: '切れたシンボリックリンク' } as const;
+/** 値を選ぶ条件（比べ方は「と等しい」だけ）の、選べる値 */
+export const CHOICES: Partial<Record<RuleField, Record<string, string>>> = { kind: KIND_LABEL, link: LINK_LABEL };
 
 /** 項目から、条件で比べる値を取り出す（拡張子は、ドットなし。ドットで始まるだけの名前（.env）は、拡張子なし） */
-export function fieldValue(e: Pick<Entry, 'name' | 'path' | 'kind'>, field: RuleField): string {
+export function fieldValue(e: RuleTarget, field: RuleField): string {
   switch (field) {
     case 'kind':
       return e.kind === 'dir' ? 'dir' : 'file';
+    case 'link':
+      return e.broken ? 'broken' : e.symlink ? 'symlink' : '';
     case 'basename':
       return e.name;
     case 'path':
@@ -68,7 +76,7 @@ function regexOf(source: string): RegExp | null {
 }
 
 /** 条件 1 つが、項目に合うか（正規表現が壊れていれば、合わない。「でない」を付けても、壊れていれば合わない） */
-export function matchesCondition(e: Pick<Entry, 'name' | 'path' | 'kind'>, c: RuleCondition): boolean {
+export function matchesCondition(e: RuleTarget, c: RuleCondition): boolean {
   const v = fieldValue(e, c.field);
   let hit: boolean;
   if (c.op === 'regex') {
@@ -84,12 +92,12 @@ export function matchesCondition(e: Pick<Entry, 'name' | 'path' | 'kind'>, c: Ru
 }
 
 /** ルールが、項目に当たるか（使っていない・条件が空のルールは、当たらない） */
-export function matchesRule(e: Pick<Entry, 'name' | 'path' | 'kind'>, rule: AppearanceRule): boolean {
+export function matchesRule(e: RuleTarget, rule: AppearanceRule): boolean {
   return rule.enabled && rule.conditions.length > 0 && rule.conditions.every((c) => matchesCondition(e, c));
 }
 
 /** 項目に当たるルールの見た目を、上から重ねる（見た目の項目ごとに、最初に決まったものを使う）。何も当たらなければ null */
-export function lookOf(e: Pick<Entry, 'name' | 'path' | 'kind'>, rules: readonly AppearanceRule[]): RuleLook | null {
+export function lookOf(e: RuleTarget, rules: readonly AppearanceRule[]): RuleLook | null {
   let out: RuleLook | null = null;
   for (const r of rules) {
     if (!matchesRule(e, r)) continue;
@@ -110,7 +118,7 @@ export const hueColor = (hue: number): string => `oklch(var(--rule-l, 0.6) 0.13 
 
 // ---- 保存した値を読む（壊れた項目は捨てる） ----
 
-const FIELDS: readonly RuleField[] = ['kind', 'basename', 'stem', 'ext', 'path'];
+const FIELDS: readonly RuleField[] = ['kind', 'link', 'basename', 'stem', 'ext', 'path'];
 const OPS: readonly RuleOp[] = ['is', 'contains', 'startsWith', 'endsWith', 'regex'];
 
 function readCondition(x: unknown): RuleCondition | null {
@@ -155,7 +163,11 @@ export function defaultRules(): AppearanceRule[] {
     { field: 'kind', op: 'is', value: 'dir' },
     { field: 'stem', op: 'is', value: stem },
   ];
-  const named = (name: string, stem: string, icon: string): AppearanceRule => ({ id: `default-${stem}`, name, enabled: true, conditions: dir(stem), look: { icon } });
+  const dirAny = (stems: string[]): RuleCondition[] => [
+    { field: 'kind', op: 'is', value: 'dir' },
+    { field: 'stem', op: 'regex', value: `^(${stems.join('|')})$` },
+  ];
+  const named = (name: string, stem: string, icon: string, also: string[] = []): AppearanceRule => ({ id: `default-${stem}`, name, enabled: true, conditions: also.length === 0 ? dir(stem) : dirAny([stem, ...also]), look: { icon } });
   /** 名前（拡張子を含む）が、一覧のどれかで終わる（`.bashrc`・`foo.yml`。ドットは文字のドットとして扱う） */
   const endsWith = (list: string[]): RuleCondition[] => [{ field: 'basename', op: 'regex', value: `(^|\\.)(${list.map((s) => s.replace(/\./g, '\\.')).join('|')})$` }];
   const ext = (list: string[]): RuleCondition[] => [{ field: 'ext', op: 'regex', value: `^(${list.join('|')})$` }];
@@ -163,15 +175,18 @@ export function defaultRules(): AppearanceRule[] {
   const kind = (id: string, name: string, conditions: RuleCondition[], look: RuleLook): AppearanceRule => ({ id: `default-${id}`, name, enabled: true, conditions, look });
   return [
     named('Desktop', 'desktop', 'monitor'),
-    named('Downloads', 'downloads', 'download'),
+    named('Downloads', 'downloads', 'download', ['download']),
     named('Documents', 'documents', 'file-text'),
     named('Pictures', 'pictures', 'image'),
     named('Music', 'music', 'headphones'),
-    named('Videos', 'videos', 'video'),
+    named('Videos', 'videos', 'video', ['movies']),
     named('Library', 'library', 'book'),
     named('Public', 'public', 'building'),
     kind('git-dir', '.git', dir('.git'), { icon: 'brand-git' }),
     kind('github-dir', '.github', dir('.github'), { icon: 'brand-github' }),
+    // シンボリックリンク。フォルダへのリンクと切れたリンクは、フォルダやファイルの種類より優先する
+    kind('link-broken', '切れたシンボリックリンク', [{ field: 'link', op: 'is', value: 'broken' }], { icon: 'link-2-off' }),
+    kind('link-dir', 'フォルダへのシンボリックリンク', [{ field: 'kind', op: 'is', value: 'dir' }, { field: 'link', op: 'is', value: 'symlink' }], { icon: 'folder-symlink' }),
     { id: 'default-hidden', name: '隠しファイル', enabled: true, conditions: [{ field: 'basename', op: 'startsWith', value: '.' }], look: { opacity: 0.55 } },
     // フォルダ全般（色相 104 は、アプリの色）。下のファイルのルールより前にあるので、フォルダはどれも folder になる
     kind('folder', 'フォルダ', [{ field: 'kind', op: 'is', value: 'dir' }], { icon: 'folder', hue: 104 }),
@@ -201,19 +216,37 @@ export function defaultRules(): AppearanceRule[] {
     kind('shortcut', 'ショートカット', ext(['lnk']), { icon: 'square-arrow-up-right-exit' }),
     { id: 'default-image', name: '画像', enabled: true, conditions: ext(['png', 'jpe?g', 'gif', 'webp', 'svgz?', 'bmp', 'avif', 'ico']), look: { icon: 'image' } },
     { id: 'default-pdf', name: 'PDF', enabled: true, conditions: [{ field: 'ext', op: 'is', value: 'pdf' }], look: { icon: 'file-text' } },
+    kind('link-file', 'ファイルへのシンボリックリンク', [{ field: 'kind', op: 'is', value: 'file' }, { field: 'link', op: 'is', value: 'symlink' }], { icon: 'file-symlink' }),
     { id: 'default-file', name: 'ファイル', enabled: true, conditions: [{ field: 'kind', op: 'is', value: 'file' }], look: { icon: 'file' } },
   ];
 }
 
-/** あとから初めのルールに足したものの id。保存済みのルールに無ければ、「ファイル」のルールの前へ入れる（不要なら、無効にする） */
-const ADDED_LATER = ['default-shortcut'];
+/** あとから初めのルールに足したものの id と、入れる場所（その id のルールの前）。保存済みのルールに無ければ、そこへ入れる（不要なら、無効にする） */
+const ADDED_LATER: [id: string, before: string][] = [
+  ['default-shortcut', 'default-file'],
+  ['default-link-broken', 'default-folder'],
+  ['default-link-dir', 'default-folder'],
+  ['default-link-file', 'default-file'],
+];
+
+/** 初めのルールのうち、あとから条件を広げたもの（条件が初めのままなら、新しい条件にする）。Android の Download・Movies */
+const WIDENED: Record<string, string> = { 'default-downloads': 'downloads', 'default-videos': 'videos' };
 
 export function withAddedDefaults(saved: AppearanceRule[]): AppearanceRule[] {
-  const at = saved.findIndex((r) => r.id === 'default-file');
-  if (at < 0) return saved;
-  const have = new Set(saved.map((r) => r.id));
-  const add = defaultRules().filter((r) => ADDED_LATER.includes(r.id) && !have.has(r.id));
-  return add.length === 0 ? saved : [...saved.slice(0, at), ...add, ...saved.slice(at)];
+  const defaults = defaultRules();
+  const byId = new Map(defaults.map((r) => [r.id, r]));
+  let out = saved.map((r) => {
+    const stem = WIDENED[r.id];
+    const old = stem && r.conditions.length === 2 && r.conditions[0].field === 'kind' && r.conditions[0].value === 'dir' && !r.conditions[0].not && r.conditions[1].field === 'stem' && r.conditions[1].op === 'is' && r.conditions[1].value === stem && !r.conditions[1].not;
+    return old ? { ...r, conditions: byId.get(r.id)!.conditions } : r;
+  });
+  for (const [id, before] of ADDED_LATER) {
+    if (out.some((r) => r.id === id)) continue;
+    const at = out.findIndex((r) => r.id === before);
+    if (at < 0) continue;
+    out = [...out.slice(0, at), byId.get(id)!, ...out.slice(at)];
+  }
+  return out.length === saved.length && out.every((r, i) => r === saved[i]) ? saved : out;
 }
 
 export function newRule(id: string): AppearanceRule {
