@@ -1,0 +1,61 @@
+import type { DavPlace } from './places.svelte';
+
+// disnans の共有フォルダ（WebDAV）を、ネットワークの場所として自動で足す。
+// 接続先は、このデバイスの disnans のアプリが保存したサーバーの URL（Rust の disnans_server が読む）。共有フォルダは、その URL の `/dav/`。
+// 足した場所の id と、そのときのサーバーの URL を保存しておく。
+// - disnans の接続先が変わったら（サーバーの移行など）、足した場所の URL も変える
+// - 利用者が足した場所を外したら、もう足さない
+
+export const DISNANS_KEY = 'fixplor.disnans';
+export const DISNANS_NAME = 'disnans';
+
+type Record = { id: string; server: string };
+
+/** サーバーの URL から、共有フォルダの URL を作る */
+export function davUrlOf(server: string): string {
+  return `${server.trim().replace(/\/+$/, '')}/dav/`;
+}
+
+function parse(raw: string | null): Record | null {
+  if (!raw) return null;
+  try {
+    const r = JSON.parse(raw) as Partial<Record> | null;
+    return r && typeof r.id === 'string' && typeof r.server === 'string' ? { id: r.id, server: r.server } : null;
+  } catch {
+    return null;
+  }
+}
+
+export type PlaceList = {
+  list: readonly DavPlace[];
+  get(id: string): DavPlace | undefined;
+  add(name: string, url: string): { ok: true; place: DavPlace } | { ok: false; reason: string };
+  update(id: string, name: string, url: string): { ok: true; place: DavPlace } | { ok: false; reason: string };
+};
+
+/**
+ * disnans の共有フォルダを、ネットワークの場所に揃える。足した（または前から足してある）場所の id を返す。
+ * 接続先が無いとき・利用者が外したときは null
+ */
+export function syncDisnansPlace(server: string | null, places: PlaceList, store: { read(key: string): string | null; write(key: string, value: string): void }): string | null {
+  if (!server) return null;
+  const url = davUrlOf(server);
+  const rec = parse(store.read(DISNANS_KEY));
+  if (rec) {
+    const p = places.get(rec.id);
+    if (!p) return null;
+    if (rec.server !== server) {
+      if (!places.update(p.id, p.name, url).ok) return null;
+      store.write(DISNANS_KEY, JSON.stringify({ id: p.id, server }));
+    }
+    return p.id;
+  }
+  // 利用者が同じ URL を先に足していれば、それを使う
+  const same = places.list.find((p) => p.url === url);
+  const id = same?.id ?? (() => {
+    const r = places.add(DISNANS_NAME, url);
+    return r.ok ? r.place.id : null;
+  })();
+  if (id) store.write(DISNANS_KEY, JSON.stringify({ id, server }));
+  return id;
+}

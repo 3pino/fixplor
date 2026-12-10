@@ -50,6 +50,7 @@
   import { allFilesGranted, openAllFilesSettings } from './lib/allFiles';
   import { startBackNav, type BackNav } from '@3pino/app-kit-web/core/backNav';
   import { places as saved, type DavPlace } from './lib/places.svelte';
+  import { syncDisnansPlace } from './lib/disnans';
   import { read, settings, write } from './lib/settings.svelte';
   import { APP_COMMANDS, type CommandId } from './lib/hotkeys';
   import { MAX_TABS, SETTINGS_PLACE, cycleIndex, indexAfterClose, moveItem, parseSavedTabs, serializeTabs, tabLabel, leafName } from './lib/tabs';
@@ -465,6 +466,8 @@
         }
         places = await localFs.places();
         seedBookmarks();
+        // disnans の共有フォルダを、ネットワークの場所に揃える（このデバイスの disnans のアプリの接続先から）
+        const disnansId = syncDisnansPlace(await localFs.disnansServer(), saved, { read, write });
         const vols = await localFs.volumes();
         sdList = [];
         for (const v of vols) {
@@ -501,6 +504,8 @@
         tabs = made;
         activate(made[Math.min(first.active, made.length - 1)].id);
         if (!own) tabsReady = true;
+        // disnans の共有フォルダは、起動したときにつないでおく（いちばん上の一覧を読む。つながらなければ、ブックマークビューに印が出る）
+        if (disnansId) bundleIn(activeTab(), disnansId)?.explorer.index.ensure('');
         // ファイルマネージャーとして「開く」で起動されたら、そのフォルダを新しいタブで開く
         if (!own && launched !== null) addTab({ place: LOCAL, dir: launched });
       } catch (e) {

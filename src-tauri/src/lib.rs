@@ -1,4 +1,5 @@
 pub mod clipboard;
+pub mod disnans;
 pub mod fs;
 pub mod ftp;
 pub mod sftp;
@@ -324,6 +325,12 @@ async fn clipboard_peek(app: tauri::AppHandle) -> FsResult<clipboard::Peek> {
     clipboard::peek(&app).await
 }
 
+/// disnans のアプリが保存したサーバーの URL（無ければ null。Android はいつも null）
+#[tauri::command]
+async fn disnans_server() -> Option<String> {
+    disnans::server()
+}
+
 /// アプリを終える（Android で、最後のタブを閉じたとき。デスクトップは、ウィンドウを閉じる）
 #[tauri::command]
 fn exit_app(app: tauri::AppHandle) {
@@ -422,6 +429,7 @@ pub fn run() {
             clipboard_set_files,
             clipboard_token,
             clipboard_peek,
+            disnans_server,
             exit_app,
             ftp::commands::ftp_list,
             fs_dir_index_search,

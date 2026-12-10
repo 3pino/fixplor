@@ -50,6 +50,8 @@ export type LocalFs = {
   launchDir(): Promise<string | null>;
   /** すでに別の fixplor が動いているときの起動か（Android はいつも false） */
   isSecondary(): Promise<boolean>;
+  /** このデバイスの disnans のアプリが保存したサーバーの URL。無ければ null（Android も null） */
+  disnansServer(): Promise<string | null>;
   /** このフォルダ（か、その上のフォルダ）のうち、`.git` があるいちばん近いもの（git リポジトリの根）。無ければ null（Android も null） */
   gitRoot(dir: string): Promise<string | null>;
   /** インデックスに入れないものの既定（Android は空） */
@@ -326,6 +328,7 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
       return abs ? relOf(abs) : null;
     },
     isSecondary: async () => (android ? false : await run<boolean>('app_is_secondary').catch(() => false)),
+    disnansServer: async () => (android ? null : await run<string | null>('disnans_server').catch(() => null)),
     open: (path) => run<void>('fs_open', { path: os(path) }),
     dirSearch: async (words, limit) => (android ? [] : (await run<string[]>('fs_dir_index_search', { words, limit })).flatMap((abs) => relOf(abs) ?? [])),
     gitRoot: async (dir) => {

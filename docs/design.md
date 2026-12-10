@@ -87,6 +87,8 @@ explorer-kit（共有の部品）          packages/explorer-kit（このリポ�
   - ダイアログ（`PlaceDialog.svelte`）: URL の頭（プロトコル）を選び（`https://`・`http://`・`sftp://`・`ftp://`・`ftps://`・`smb://`）、URL ごと貼り付けると頭を選びに移す。`smb://` のときはユーザー名欄に「ゲストの場合は空」のプレースホルダーを出す。編集で開くと、保管してあるユーザー名・パスワード・秘密鍵が入っている（`dav_cred_all` で読む。パスワードを画面へ返すのはこの口だけ）。パスワード・秘密鍵は伏せ字で、目のボタンで見える・伏せるを切り替える。保存するときは、入っている値をそのまま渡す（接続先を変えても、入れ直さなくてよい）。
   - 保管した接続先と違う接続先には、資格情報を使わない（`auth`）。暗号化されていない `http://` へは送らない（保存も断る）。このデバイスの中の `http://`（localhost・127.0.0.1・::1）だけは許す。リダイレクトは辿らないので、別のサーバーへ転送もされない。
   - 認証が通らない（`auth`）と、画面は「認証情報を入れ直す」の案内を出す（`smb://` のときは、ユーザー名とパスワードを確かめるか、ゲストで開く場合はユーザー名を削除するよう案内する）。置き場所を編集・外すときに、保管した資格情報も更新・消す。
+  - **disnans の共有フォルダ**（`lib/disnans.ts`、Rust `disnans.rs`）: 起動で、このデバイスの disnans のアプリが保存した接続先（`<設定のフォルダ>/disnans/config.json` の `server_url`。Linux は `$XDG_CONFIG_HOME`、Windows は `%APPDATA%`）を読み、その `/dav/` をネットワークの場所「disnans」として足して、いちばん上の一覧を読んでおく。足した場所の id とサーバーの URL を `fixplor.disnans` に保存し、接続先が変われば URL も変える。利用者が外したら、もう足さない。Android はほかのアプリの領域を読めないので、足さない。
+  - 応答の href は、base の頭を削った形でも合わせる（`rel_of_href`。disnans の統合サーバーは、`/disnans/dav/` を開いても href が `/dav/…`）。
 - **画像・PDF は Rust の中継で読む**（`fixdav://localhost/…`、Windows・Android は `http://fixdav.localhost/…`）。WebView は認証のヘッダーを付けられず、サーバーの CORS にも頼れないので、Rust が資格情報つきで取りに行く。GET・HEAD・OPTIONS だけ。Range をそのまま渡す（PDF は要る分だけ読む）。メモリに載せるのは 1 回 256 MiB まで。URL に更新日時と大きさを付けて、WebView のキャッシュが古くならないようにする。
   `assetProtocol` は変えない（リモートの中身を asset へ入れない）。
 - **書き込みは、少しずつ流す**: `dav_put_open`（大きさ・ETag）→ `dav_put_chunk`（4 MiB ずつ）→ `dav_put_finish`（サーバーの答え）。全体をメモリに載せない。中止は `dav_cancel`。途中で送れなくなったら、本当の理由は `dav_put_finish` が返す。

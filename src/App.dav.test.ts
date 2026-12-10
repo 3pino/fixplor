@@ -7,7 +7,7 @@ import { flushSync, mount, unmount } from 'svelte';
 const fake = vi.hoisted(() => {
   const dav = new Map<string, { kind: 'file' | 'dir'; etag: string }>();
   const calls: [string, unknown, Record<string, string> | undefined][] = [];
-  const state = { offline: false, auth: false, credFail: false, cert: null as { fingerprint: string; not_after: string | null } | null, probeFail: false, smbFail: false, migrated: 0, migrateFail: null as string | null };
+  const state = { disnans: null as string | null, offline: false, auth: false, credFail: false, cert: null as { fingerprint: string; not_after: string | null } | null, probeFail: false, smbFail: false, migrated: 0, migrateFail: null as string | null };
   const pins = new Map<string, { base: string; fingerprint: string }>();
   const creds = new Map<string, { user: string; base: string; password?: string; key?: string | null }>();
   const rawOf = (path: string) => ({
@@ -19,6 +19,7 @@ const fake = vi.hoisted(() => {
     calls.push([cmd, args, opt?.headers]);
     switch (cmd) {
       case 'fs_start_dir': return '/home/me';
+      case 'disnans_server': return state.disnans;
       case 'fs_places': return [{ kind: 'home', path: '/home/me', name: '' }];
       case 'fs_list': return [{ name: 'local.txt', path: '/home/me/local.txt', kind: 'file', size: 1, modified: 0, hidden: false, readonly: false, symlink: false }];
       case 'dav_cred_info':
@@ -93,6 +94,7 @@ beforeEach(() => {
   settings.dirs = {};
   localStorage.clear();
   fake.calls.length = 0;
+  fake.state.disnans = null;
   fake.state.offline = false;
   fake.state.auth = false;
   fake.state.credFail = false;
@@ -315,6 +317,33 @@ describe('ネットワークの場所（WebDAV）', () => {
     button('キャンセル').click();
     await settle();
     expect(places.list).toHaveLength(1);
+  });
+});
+
+describe('disnans の共有フォルダ', () => {
+  it('disnans のアプリの接続先があれば、起動でネットワークの場所に足して、つないでおく。外したら、次の起動でも足さない', async () => {
+    fake.state.disnans = 'http://100.1.2.3:8100/disnans';
+    app = mount(App, { target });
+    await settle();
+    expect(sideNames()).toEqual(['me', 'disnans']);
+    expect(places.list.map((p) => p.url)).toEqual(['http://100.1.2.3:8100/disnans/dav/']);
+    // 開かなくても、いちばん上を読んでおく
+    expect(called('dav_list')).toEqual([{ place: places.list[0].id, base: 'http://100.1.2.3:8100/disnans/dav/', path: '' }]);
+    expect(names()).toEqual(['local.txt']);
+
+    places.remove(places.list[0].id);
+    void unmount(app);
+    app = mount(App, { target });
+    await settle();
+    expect(sideNames()).toEqual(['me']);
+    expect(places.list).toEqual([]);
+  });
+
+  it('disnans のアプリが無ければ、何も足さない', async () => {
+    app = mount(App, { target });
+    await settle();
+    expect(sideNames()).toEqual(['me']);
+    expect(called('dav_list')).toEqual([]);
   });
 });
 

@@ -67,18 +67,28 @@ pub fn join(base: &Url, rel: &str, dir: bool) -> FsResult<Url> {
     Ok(url)
 }
 
-/// 応答の href（符号化されたパス、または絶対 URL）を、`base` からの相対のパスにする。base の外なら None
+/// 応答の href（符号化されたパス、または絶対 URL）を、`base` からの相対のパスにする。base の外なら None。
+/// 前に置いた中継が、パスの頭を剥がして渡すサーバー（`/app/dav/` で開くと href が `/dav/…`）のため、base の頭を削った形でも合わせる
 pub fn rel_of_href(base: &Url, href: &str) -> Option<String> {
     let path = if href.contains("://") { Url::parse(href).ok()?.path().to_string() } else { href.split(['?', '#']).next()?.to_string() };
     let decoded = percent_decode_str(&path).decode_utf8_lossy().into_owned();
     let base_path = percent_decode_str(base.path()).decode_utf8_lossy().into_owned();
-    let rest = match decoded.strip_prefix(&base_path) {
-        Some(r) => r,
+    let mut prefix = base_path.as_str();
+    loop {
+        if let Some(r) = decoded.strip_prefix(prefix) {
+            return Some(r.trim_end_matches('/').to_string());
+        }
         // base の末尾の `/` を除いた形（フォルダ自身）
-        None if decoded == base_path.trim_end_matches('/') => "",
-        None => return None,
-    };
-    Some(rest.trim_end_matches('/').to_string())
+        if decoded == prefix.trim_end_matches('/') {
+            return Some(String::new());
+        }
+        // 頭の 1 段を削る（`/` だけにはしない。何にでも合ってしまう）
+        let next = &prefix[prefix[1..].find('/')? + 1..];
+        if next.len() <= 1 {
+            return None;
+        }
+        prefix = next;
+    }
 }
 
 #[cfg(test)]
@@ -142,6 +152,19 @@ mod tests {
         assert_eq!(rel_of_href(&b, "https://h.example/dav/%E6%97%A5/x").as_deref(), Some("日/x"));
         assert_eq!(rel_of_href(&b, "/other/a"), None);
         assert_eq!(rel_of_href(&b, "/davx/a"), None);
+    }
+
+    #[test]
+    fn href_without_the_proxy_prefix_still_maps() {
+        let b = parse_base("http://h:8100/disnans/dav/").unwrap();
+        assert_eq!(rel_of_href(&b, "/disnans/dav/a.txt").as_deref(), Some("a.txt"));
+        assert_eq!(rel_of_href(&b, "/dav/docs/a%20b.txt").as_deref(), Some("docs/a b.txt"));
+        assert_eq!(rel_of_href(&b, "/dav/").as_deref(), Some(""));
+        assert_eq!(rel_of_href(&b, "/dav").as_deref(), Some(""));
+        assert_eq!(rel_of_href(&b, "/other/a"), None);
+        assert_eq!(rel_of_href(&b, "/a"), None);
+        let root = parse_base("http://h/").unwrap();
+        assert_eq!(rel_of_href(&root, "/x/y").as_deref(), Some("x/y"));
     }
 
     #[test]

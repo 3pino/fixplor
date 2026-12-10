@@ -22,6 +22,7 @@ export const LOCAL_KEYS: readonly LocalKey[] = [
   { key: 'fixplor.parentsWidth', owner: 'App.svelte', purpose: '親フォルダのビューの幅（px）', kind: 'state' },
   { key: 'fixplor.previewWidth', owner: 'App.svelte', purpose: 'プレビューのビューの幅（px）', kind: 'state' },
   { key: 'fixplor.places', owner: 'lib/places.svelte.ts', purpose: '追加したネットワークの場所（名前と URL）', kind: 'state' },
+  { key: 'fixplor.disnans', owner: 'lib/disnans.ts', purpose: '自動で足した disnans の共有フォルダの場所の id と、そのときのサーバーの URL（外したら足し直さない）', kind: 'state' },
   { key: 'fixplor.bookmarks', owner: 'lib/bookmarks.svelte.ts', purpose: 'ブックマーク（置き場所とフォルダ）。左の欄の上の節', kind: 'state' },
   { key: 'fixplor.visits', owner: 'lib/visits.svelte.ts', purpose: '訪れたフォルダの履歴（回数と最後の時刻。「フォルダへジャンプ」の候補）', kind: 'state' },
   { key: 'fixplor.indexIgnore', owner: 'lib/indexIgnore.svelte.ts', purpose: 'ディスク全体のフォルダのインデックスに入れないもの（利用者が編集した一覧。無ければ既定）', kind: 'state' },
