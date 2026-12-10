@@ -1093,6 +1093,10 @@ describe('左の欄: ブックマークとドライブ・戻る／進む', () =>
     await settle();
     expect(slot.textContent?.trim()).toBe('追加');
     expect(slot.classList.contains('places-add-slot-drop')).toBe(true);
+    // WebKitGTK は dragleave の relatedTarget を入れない。それで空きを消すと、落とせなくなる
+    slot.dispatchEvent(drag('dragleave', types));
+    await settle();
+    expect(target.querySelector('.places-add-slot')).toBe(slot);
     slot.dispatchEvent(drag('drop', types));
     await settle();
     expect(marks()).toEqual(['me', 'docs']);

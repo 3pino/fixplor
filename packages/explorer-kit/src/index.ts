@@ -13,6 +13,7 @@ export * from './trashFolder';
 export * from './dirs';
 export * from './selection';
 export * from './explorer';
+export * from './crossPlace';
 export { DirIndex, affects, type DirIndexOptions } from './stores/dirIndex.svelte';
 export { ExplorerNav } from './stores/nav.svelte';
 export { ExplorerBuffer } from './stores/buffer.svelte';

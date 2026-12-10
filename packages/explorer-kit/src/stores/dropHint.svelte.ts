@@ -3,9 +3,20 @@
  * 画面に出すのは `DropHint.svelte`（アプリ全体で 1 つ）
  */
 class DropHintState {
-  text = $state('');
+  /** 決まった一言（show）。移動・コピーの一言（showMove）のときは空 */
+  private fixed = $state('');
+  /** 移動・コピーの一言の、落とし先の名前（showMove のときだけ） */
+  private name = $state<string | null>(null);
+  /** Ctrl を押しているか（コピー）。dragover と、Ctrl の押し・離しの、新しいほう */
+  ctrl = $state(false);
+  /** Ctrl の状態を、キーの出来事で変えたあとに、dragover がまだ来ていないか */
+  private keyNewer = false;
   x = $state(0);
   y = $state(0);
+
+  get text(): string {
+    return this.name !== null ? this.label(this.name, this.ctrl ? 'copy' : 'move') : this.fixed;
+  }
 
   /** 落とし先の名前（空なら、いちばん上の名前）と、操作（コピー・移動・追加）から、一言を作る */
   label(name: string, op: 'copy' | 'move' | 'add'): string {
@@ -13,13 +24,41 @@ class DropHintState {
   }
 
   show(ev: { clientX: number; clientY: number }, text: string): void {
-    this.text = text;
+    this.name = null;
+    this.fixed = text;
     this.x = ev.clientX;
     this.y = ev.clientY;
   }
 
+  /**
+   * 移動（Ctrl でコピー）の一言。Ctrl の押し・離しには、次の dragover を待たずに合わせる
+   * （WebKitGTK は、ポインターを止めていると dragover が 0.5 秒ほどごとにしか来ない）
+   */
+  showMove(ev: { clientX: number; clientY: number; ctrlKey: boolean }, name: string): void {
+    this.name = name;
+    this.fixed = '';
+    this.ctrl = ev.ctrlKey;
+    this.keyNewer = false;
+    this.x = ev.clientX;
+    this.y = ev.clientY;
+  }
+
+  /** Ctrl の押し・離し（DropHint.svelte が、ウィンドウのキーの出来事を渡す） */
+  key(ev: KeyboardEvent): void {
+    if (ev.key !== 'Control' || this.name === null) return;
+    this.ctrl = ev.type === 'keydown';
+    this.keyNewer = true;
+  }
+
+  /** 落としたとき、コピーか（Ctrl）。最後の dragover のあとに Ctrl を押した・離したなら、その状態。そうでなければ、落とした出来事の Ctrl */
+  copyOnDrop(ev: { ctrlKey: boolean }): boolean {
+    return this.keyNewer ? this.ctrl : ev.ctrlKey;
+  }
+
   hide(): void {
-    this.text = '';
+    this.fixed = '';
+    this.name = null;
+    this.keyNewer = false;
   }
 }
 

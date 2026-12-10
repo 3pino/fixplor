@@ -56,6 +56,8 @@ export type UploadHandle = { promise: Promise<unknown>; abort: () => void };
  */
 export interface ExplorerApi {
   list(path: string): Promise<Entry[]>;
+  /** 隠しファイルも含めた一覧（任意。置き場所をまたぐ貼り付けで、フォルダの中身を全部運ぶため。省くと list） */
+  listAll?(path: string): Promise<Entry[]>;
   write(path: string, body: Blob | ArrayBuffer | string): Promise<Entry>;
   mkdir(path: string): Promise<Entry>;
   /** ゴミ箱へ入れる。入った項目を返す（id は restore・purge に渡す） */

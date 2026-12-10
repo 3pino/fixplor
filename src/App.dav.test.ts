@@ -57,6 +57,10 @@ const fake = vi.hoisted(() => {
         if (state.smbFail) throw { code: 'auth', message: '共有にログインできませんでした' };
         return args!.path === '' ? [{ name: 'public', path: 'public', kind: 'dir', size: null, modified: 0, hidden: false, mime: null, etag: null }] : [];
       case 'dav_remove': dav.delete(args!.path); return null;
+      case 'fs_write': {
+        const path = decodeURIComponent(opt!.headers!['x-path']);
+        return { name: path.slice(path.lastIndexOf('/') + 1), path, kind: 'file', size: 4, modified: 0, hidden: false, readonly: false, symlink: false };
+      }
       case 'dav_cancel': return false;
       default: throw { code: 'unsupported', message: cmd };
     }
@@ -192,6 +196,40 @@ describe('ネットワークの場所（WebDAV）', () => {
     button('自宅').click();
     await settle();
     expect(names()).toEqual(['in.txt']);
+  });
+
+  it('ほかの置き場所でコピーしたものを貼り付けると、中身を読んでこの置き場所へ送る（OS のクリップボードは使わない）', async () => {
+    places.add('自宅', 'https://nas.example/dav/');
+    const fetched: string[] = [];
+    vi.stubGlobal('fetch', async (url: string) => {
+      fetched.push(url);
+      return new Response('body');
+    });
+    try {
+      app = mount(App, { target });
+      await settle();
+      button('自宅').click();
+      await settle();
+      const row = [...target.querySelectorAll<HTMLElement>('.file-explorer-name-text')].find((n) => n.textContent === 'a.txt')!.closest<HTMLElement>('.file-explorer-item')!;
+      row.querySelector<HTMLElement>('.file-explorer-row')!.click();
+      await settle();
+      button('コピー').click();
+      await settle();
+      button('me').click();
+      await settle();
+      expect(names()).toEqual(['local.txt']);
+      button('貼り付け').click();
+      await vi.waitFor(() => expect(fake.calls.some((c) => c[0] === 'fs_write')).toBe(true));
+      expect(fetched).toHaveLength(1);
+      expect(decodeURIComponent(fetched[0])).toContain('a.txt');
+      const write = fake.calls.find((c) => c[0] === 'fs_write')!;
+      expect(decodeURIComponent(write[2]!['x-path'])).toBe('/home/me/a.txt');
+      await vi.waitFor(() => expect([...document.querySelectorAll('.toast')].map((t) => t.textContent).join('\n')).toContain('1 件をコピーしました'));
+      // コピーなので、元は消さない
+      expect(called('dav_remove')).toEqual([]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('削除は、ゴミ箱ではなく完全な削除。件数つきで確認し（1 件でも）、答えるまで消さない', async () => {

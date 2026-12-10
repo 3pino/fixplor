@@ -85,6 +85,8 @@ npm test -w @3pino/explorer-kit        # 決まり・状態・画面の試験（
 
 コピー・切り取りを OS のクリップボードにファイルとして渡すには、`host.clipboard.files`（`write(paths, op, token)`・`token()`）を渡します。省くと、アプリの中のバッファだけで貼り付けます（どちらでも、パスの文字はクリップボードに書きません）。
 
-一覧の横に置けるビューもあります: `ParentView.svelte`（親フォルダの中身。`explorer` と `entryStyle`）と、`PreviewPane.svelte`（カーソルの項目の中身。`explorer`・`entry`・`entryStyle`）。プレビューに渡す項目は、`<FileExplorer oncursor={(e) => ...}>` で受け取ります（PC だけ。無ければ null）。テキストの色付けに highlight.js を使います（依存に入っています）。
+ほかの置き場所でコピー・切り取りしたものを貼り付けるには、`createExplorer({ foreign })`（`ForeignPaste` か null を返す関数）を渡します。自分のバッファより新しければ（`ExplorerBuffer.at`）、貼り付けは中身を読んで送ります（`crossTransfer`。フォルダの中身は、あれば `api.listAll` で隠しファイルも運びます）。
 
-右クリックのメニューは、`menuLayout`（`{ entry, space, header, popup }`。それぞれ `{ order, hidden }`）で、項目の順番と出さない項目を決められます（項目の ID は `ENTRY_MENU_ITEMS`・`SPACE_MENU_ITEMS`・`HEADER_ITEMS`・`POPUP_MENU_ITEMS`。上端の行と ≡ は、決めていないときの既定が `headerLayout`・`popupLayout`。`menuOrder`・`reorderMenu`・`setMenuHidden`・`parseMenuLayouts` で、設定の画面を作れます）。項目の見た目は、`entryStyle(e)`（`{ icon, color, opacity }` か null。アイコンは部品か、`{ iconName }`（`@3pino/ui-kit-web/icons` の登録簿の名前。lucide・`defineBuiltinIcon` したロゴなど）か、`{ src }`）で渡せます。
+一覧の横に置けるビューもあります: `ParentView.svelte`（親フォルダの中身。`explorer` と `entryStyle`）と、`PreviewPane.svelte`（カーソルの項目の中身。`explorer`・`entry`・`entryStyle`）。プレビューに渡す項目は、`<FileExplorer oncursor={(e) => ...}>` で受け取ります（PC だけ。無ければ null）。テキストの色付けに highlight.js を使います（依存に入っています）。どちらも、フォルダの中身は `MiniList.svelte` で並べ、項目を押すと一覧でその項目を選び、一覧からのドラッグを受けます。
+
+右クリックのメニューは、`menuLayout`（`{ entry, space, header, popup }`。それぞれ `{ order, hidden }`。`header` は、選んでいるとき・いないときだけ出す `when` も持てる。`setShowMode`・`showModeOf`・`headerShown`）で、項目の順番と出さない項目を決められます（項目の ID は `ENTRY_MENU_ITEMS`・`SPACE_MENU_ITEMS`・`HEADER_ITEMS`・`POPUP_MENU_ITEMS`。上端の行と ≡ は、決めていないときの既定が `headerLayout`・`popupLayout`。`menuOrder`・`reorderMenu`・`setMenuHidden`・`parseMenuLayouts` で、設定の画面を作れます）。項目の見た目は、`entryStyle(e)`（`{ icon, color, opacity }` か null。アイコンは部品か、`{ iconName }`（`@3pino/ui-kit-web/icons` の登録簿の名前。lucide・`defineBuiltinIcon` したロゴなど）か、`{ src }`）で渡せます。

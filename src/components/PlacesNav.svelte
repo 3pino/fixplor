@@ -63,12 +63,23 @@
   let addDropping = $state(false);
   /** フォルダをドラッグして、左の欄（場所の欄）の上に来ている（「追加」の空きは、このときだけ出す） */
   let dirOverNav = $state(false);
+  /**
+   * ドラッグ中の位置は dragover だけで決める。WebKitGTK は dragleave の relatedTarget を入れず、dragover も止まっていると 0.5 秒ほどごとにしか来ない。
+   * dragleave で消すと、「追加」の空きが落とす瞬間に無くなる。dragover が 1 秒来なければ消す
+   */
+  let overTimer: ReturnType<typeof setTimeout> | undefined;
   function windowDragOver(ev: DragEvent): void {
-    dirOverNav = isDirDrag(ev) && ev.target instanceof Element && ev.target.closest('.places') !== null;
+    const target = ev.target instanceof Element ? ev.target : null;
+    dirOverNav = isDirDrag(ev) && !!target?.closest('.places');
+    addDropping = dirOverNav && !!target?.closest('.places-add-slot');
+    clearTimeout(overTimer);
+    if (dirOverNav) overTimer = setTimeout(windowDragEnd, 1000);
   }
-  const windowDragEnd = (): void => {
+  function windowDragEnd(): void {
+    clearTimeout(overTimer);
     dirOverNav = false;
-  };
+    addDropping = false;
+  }
   let moveInto = $state<string | null>(null);
 
   // ---- ブックマークの並べ替え（ドラッグ・メニューの「上へ」「下へ」）。タブと同じく、ほかの行がずれて空き、落とすと滑って収まる ----
@@ -135,7 +146,7 @@
       ev.stopPropagation();
       if (ev.dataTransfer) ev.dataTransfer.dropEffect = ev.ctrlKey ? 'copy' : 'move';
       moveInto = e.key;
-      dropHint.show(ev, dropHint.label(e.label, ev.ctrlKey ? 'copy' : 'move'));
+      dropHint.showMove(ev, e.label);
     }
   }
   function listDragOver(ev: DragEvent): void {
@@ -157,7 +168,7 @@
       ev.preventDefault();
       ev.stopPropagation();
       moveInto = null;
-      onmoveinto(e.key, ev.ctrlKey ? 'copy' : 'move');
+      onmoveinto(e.key, dropHint.copyOnDrop(ev) ? 'copy' : 'move');
     }
   }
   function listDrop(ev: DragEvent): void {
@@ -255,19 +266,18 @@
   }
   function addLeave(ev: DragEvent): void {
     if (ev.relatedTarget instanceof Node && (ev.currentTarget as HTMLElement).contains(ev.relatedTarget)) return;
-    addDropping = false;
     dropHint.hide();
   }
   function addDrop(ev: DragEvent): void {
     if (!isDirDrag(ev)) return;
     ev.preventDefault();
-    addDropping = false;
+    windowDragEnd();
     const dirs = (explorerDragItems() ?? []).filter((i) => i.kind === 'dir').map((i) => i.path);
     if (dirs.length > 0) ondropdirs(dirs);
   }
 </script>
 
-<svelte:window onpointerdown={pointerDown} ondragover={windowDragOver} ondragend={windowDragEnd} ondrop={windowDragEnd} ondragleave={(ev) => { if (ev.relatedTarget === null) dirOverNav = false; }} />
+<svelte:window onpointerdown={pointerDown} ondragover={windowDragOver} ondragend={windowDragEnd} ondrop={windowDragEnd} />
 
 {#snippet row(e: NavEntry, sortable = false, k = -1)}
   <!-- svelte-ignore a11y_no_static_element_interactions -->

@@ -26,7 +26,7 @@ async function show(): Promise<HTMLElement> {
   document.body.append(target);
   instance = mount(ParentView, { target, props: { explorer } });
   flushSync();
-  await vi.waitFor(() => expect(target!.querySelectorAll('.parent-row').length).toBe(3));
+  await vi.waitFor(() => expect(target!.querySelectorAll('.mini-row').length).toBe(3));
   return target;
 }
 
@@ -36,7 +36,7 @@ const dragEvent = (type: string, ctrlKey = false, types: string[] = [EXPLORER_DR
   Object.defineProperty(ev, 'dataTransfer', { value: { types, dropEffect: 'none' } });
   return ev;
 };
-const itemOf = (el: HTMLElement, name: string): HTMLElement => [...el.querySelectorAll<HTMLElement>('.parent-item')].find((li) => li.textContent?.trim() === name)!;
+const itemOf = (el: HTMLElement, name: string): HTMLElement => [...el.querySelectorAll<HTMLElement>('.mini-item')].find((li) => li.textContent?.trim() === name)!;
 
 describe('親フォルダのビューへのドラッグ', () => {
   it('一覧から運んだ項目を、フォルダの行へ落とすと、そのフォルダへ移す。Ctrl ならコピー', async () => {
@@ -61,8 +61,8 @@ describe('親フォルダのビューへのドラッグ', () => {
     const dropped = vi.fn(async () => {});
     explorer.dropDragged = dropped;
     setExplorerDragItems([{ path: 'docs/in.txt', kind: 'file' }]);
-    el.querySelector('.parent-view')!.dispatchEvent(dragEvent('dragover', true));
-    el.querySelector('.parent-view')!.dispatchEvent(dragEvent('drop', true));
+    el.querySelector('.parent-view .mini-list')!.dispatchEvent(dragEvent('dragover', true));
+    el.querySelector('.parent-view .mini-list')!.dispatchEvent(dragEvent('drop', true));
     expect(dropped).toHaveBeenLastCalledWith('', 'copy');
   });
 
@@ -70,7 +70,7 @@ describe('親フォルダのビューへのドラッグ', () => {
     const el = await show();
     const dropped = vi.fn(async () => {});
     explorer.dropDragged = dropped;
-    el.querySelector('.parent-view')!.dispatchEvent(dragEvent('drop', false, ['Files']));
+    el.querySelector('.parent-view .mini-list')!.dispatchEvent(dragEvent('drop', false, ['Files']));
     expect(dropped).not.toHaveBeenCalled();
   });
 });

@@ -831,6 +831,28 @@ describe('名前の変更（名前を押すと、その場で入力欄になる�
     await vi.waitFor(() => expect(el.querySelector('.file-explorer-rename')).toBeNull());
   });
 
+  it('名前を押して入力欄になっても、名前を変えていなければ、そのままドラッグできる（書き換えはやめる）。変えたら、ドラッグにしない', async () => {
+    const el = await render();
+    nameOf(el, 'docs').click();
+    flushSync();
+    const li = (): HTMLElement => el.querySelector<HTMLElement>('.file-explorer-item[data-path="docs"]')!;
+    const input = el.querySelector<HTMLTextAreaElement>('.file-explorer-rename')!;
+    expect(li().draggable).toBe(true);
+    type(input, 'papers');
+    flushSync();
+    expect(li().draggable).toBe(false);
+    type(input, 'docs');
+    flushSync();
+    const start = new Event('dragstart', { bubbles: true, cancelable: true }) as DragEvent;
+    Object.defineProperty(start, 'dataTransfer', { value: { setData: () => {}, effectAllowed: 'none' } });
+    li().dispatchEvent(start);
+    flushSync();
+    expect(start.defaultPrevented).toBe(false);
+    expect(el.querySelector('.file-explorer-rename')).toBeNull();
+    li().dispatchEvent(new Event('dragend', { bubbles: true }));
+    expect(h.move).not.toHaveBeenCalled();
+  });
+
   it('名前の書き換えでは、注意の文を出さない（ふつうのフォルダでも special の中でも）', async () => {
     h.current = [{ ...entry('a.png'), path: 'special/a.png' }, entry('b.txt')];
     try {
@@ -1210,6 +1232,41 @@ describe('タッチの長押し（Android）', () => {
     flushSync();
     expect(explorerSelection.active).toBe(true);
     expect(ctx.defaultPrevented).toBe(true);
+  });
+
+  it('長押しのままなぞると範囲を選ぶ。ただし、入った直後に指が滑ったときは、押した項目だけ', async () => {
+    const el = await render();
+    const [first, second] = el.querySelectorAll<HTMLElement>('.file-explorer-item');
+    const move = (y: number): void => {
+      const ev = new MouseEvent('pointermove', { bubbles: true, clientX: 5, clientY: y });
+      Object.defineProperty(ev, 'pointerType', { value: 'touch' });
+      first.dispatchEvent(ev);
+      flushSync();
+    };
+    const had = document.elementFromPoint;
+    document.elementFromPoint = () => second;
+    vi.useFakeTimers();
+    try {
+      touchDown(first);
+      vi.advanceTimersByTime(450);
+      flushSync();
+      expect(explorerSelection.paths()).toEqual([first.dataset.path]);
+      move(40);
+      expect(explorerSelection.paths()).toEqual([first.dataset.path]);
+      first.dispatchEvent(new Event('pointerup', { bubbles: true }));
+      explorerSelection.clear();
+      flushSync();
+      // 入って少し経ってからなぞれば、範囲を選ぶ
+      touchDown(first);
+      vi.advanceTimersByTime(450);
+      vi.advanceTimersByTime(300);
+      move(40);
+      expect(explorerSelection.paths().sort()).toEqual([first.dataset.path, second.dataset.path].sort());
+    } finally {
+      vi.useRealTimers();
+      document.elementFromPoint = had;
+      first.dispatchEvent(new Event('pointerup', { bubbles: true }));
+    }
   });
 
   it('マウスの右クリックでは、選択モードに入らない', async () => {

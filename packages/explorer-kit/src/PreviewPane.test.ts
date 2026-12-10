@@ -3,7 +3,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { flushSync, mount, unmount } from 'svelte';
 import PreviewPane from './PreviewPane.svelte';
 import type { Entry } from './types';
-import { entry, explorer, h, resetUi } from './test-support/screen.svelte';
+import { setExplorerDragItems, EXPLORER_DRAG_TYPE } from './ops';
+import { entry, explorer, fileExplorer, h, resetUi } from './test-support/screen.svelte';
 
 let instance: ReturnType<typeof mount> | undefined;
 let target: HTMLElement | undefined;
@@ -16,6 +17,10 @@ afterEach(async () => {
   h.linkTarget.mockReset();
   h.linkTarget.mockImplementation(async () => null);
   h.current = null;
+  explorer.dropDragged = null;
+  explorer.revealRequest = null;
+  setExplorerDragItems(null);
+  fileExplorer.open('');
   resetUi();
 });
 
@@ -37,13 +42,54 @@ describe('プレビュー: フォルダへのショートカット', () => {
     await vi.waitFor(() => expect(el.querySelector('.preview-path')?.textContent).toBe('/work/proj'));
     expect(el.querySelector('.preview-title')?.textContent).toBe('proj');
     expect(el.querySelector('.preview-meta')?.textContent).toBe('フォルダ');
-    await vi.waitFor(() => expect(el.querySelector('.preview-name')?.textContent).toBe('child.txt'));
+    await vi.waitFor(() => expect(el.querySelector('.mini-name')?.textContent).toBe('child.txt'));
     expect(h.linkTarget).toHaveBeenCalledWith('proj.lnk');
   });
 
   it('リンク先が解けないときは、パスを出さない', async () => {
     const el = await show({ ...entry('gone.lnk'), iconKind: 'dir', shortcut: true });
     expect(el.querySelector('.preview-path')).toBeNull();
-    expect(el.querySelector('.preview-list')).toBeNull();
+    expect(el.querySelector('.mini-list')).toBeNull();
+  });
+});
+
+describe('プレビュー: フォルダの中身', () => {
+  const dragEvent = (type: string, ctrlKey = false): DragEvent => {
+    const ev = new Event(type, { bubbles: true, cancelable: true }) as DragEvent & { dataTransfer: unknown };
+    Object.defineProperty(ev, 'ctrlKey', { value: ctrlKey });
+    Object.defineProperty(ev, 'dataTransfer', { value: { types: [EXPLORER_DRAG_TYPE], dropEffect: 'none' } });
+    return ev;
+  };
+  const rowOf = (el: HTMLElement, name: string): HTMLElement => [...el.querySelectorAll<HTMLElement>('.mini-item')].find((li) => li.textContent?.trim() === name)!;
+
+  it('項目を押すと、一覧がそのフォルダを開いて、その項目を選ぶ', async () => {
+    h.current = [entry('docs/in.txt')];
+    const el = await show(entry('docs', 'dir'));
+    await vi.waitFor(() => expect(el.querySelector('.mini-name')?.textContent).toBe('in.txt'));
+    el.querySelector<HTMLButtonElement>('.mini-row')!.click();
+    expect(fileExplorer.dir).toBe('docs');
+    expect(explorer.revealRequest).toBe('docs/in.txt');
+  });
+
+  it('一覧から運んだ項目を、フォルダの行へ落とすとその中へ、行の無いところへ落とすとこのフォルダへ移す。Ctrl ならコピー', async () => {
+    h.current = [entry('box/sub', 'dir'), entry('box/in.txt')];
+    const el = await show(entry('box', 'dir'));
+    await vi.waitFor(() => expect(el.querySelectorAll('.mini-item').length).toBe(2));
+    const dropped = vi.fn(async () => {});
+    explorer.dropDragged = dropped;
+    setExplorerDragItems([{ path: 'a.txt', kind: 'file' }]);
+    const sub = rowOf(el, 'sub');
+    sub.dispatchEvent(dragEvent('dragover'));
+    sub.dispatchEvent(dragEvent('drop'));
+    expect(dropped).toHaveBeenLastCalledWith('box/sub', 'move');
+    const list = el.querySelector('.mini-list')!;
+    list.dispatchEvent(dragEvent('dragover', true));
+    list.dispatchEvent(dragEvent('drop', true));
+    expect(dropped).toHaveBeenLastCalledWith('box', 'copy');
+    // 運んでいるフォルダそのもの（とその中）へは落とせない
+    setExplorerDragItems([{ path: 'box', kind: 'dir' }]);
+    list.dispatchEvent(dragEvent('drop'));
+    sub.dispatchEvent(dragEvent('drop'));
+    expect(dropped).toHaveBeenCalledTimes(2);
   });
 });

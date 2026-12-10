@@ -129,6 +129,8 @@ export function createDavFs(options: DavOptions): DavFs {
       const all = await run<DavEntry[]>(`${proto}_list`, { ...at, path });
       return (showHidden() ? all : all.filter((e) => !e.hidden)).map(entry);
     },
+    // 置き場所をまたぐ貼り付け用。隠しファイルも含める
+    listAll: async (path) => (await run<DavEntry[]>(`${proto}_list`, { ...at, path })).map(entry),
     async write(path, body) {
       return entry(await put(path, body, newJob('w'), () => false));
     },

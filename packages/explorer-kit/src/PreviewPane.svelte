@@ -1,6 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import EntryGlyph from './EntryGlyph.svelte';
+  import MiniList from './MiniList.svelte';
   import { formatSize, formatStamp } from './format';
   import { highlightCode } from './highlight';
   import { isSvgName } from './kinds';
@@ -12,14 +13,15 @@
   import { needsLoad } from './types';
 
   // プレビューのビュー: いまカーソルのある項目（entry）の中身を見せる。何も無ければ、何も出さない。
-  //   フォルダ: 直下の項目を、通常の一覧と同じ並びで
+  //   フォルダ: 直下の項目を、通常の一覧と同じ並びで（親フォルダのビューと同じ MiniList）。項目を押すと、一覧がそのフォルダを開いてその項目を選ぶ。
+  //     一覧からドラッグしてきた項目は、フォルダの行へ落とすとその中へ、行の無いところへ落とすとこのフォルダへ移す
   //   画像（SVG を含む）・PDF: 絵で（SVG は透けるので、市松模様の上に。currentColor は黒）
   //   テキスト: 先頭の 100 行（64KB まで）。言語が分かれば色付け
   //   ほか: 種類・サイズ・更新日時
   let { explorer, entry, entryStyle }: { explorer: Explorer; entry: Entry | null; entryStyle?: (e: Entry) => EntryStyle | null } = $props();
 
   // svelte-ignore state_referenced_locally
-  const { api, index, host, urls, view } = explorer;
+  const { api, index, host, urls, view, nav } = explorer;
   const PdfThumb = host.PdfThumb;
 
   /** 中身を読まない拡張子（動画・音声・書庫・実行ファイルなど。読んでも文字ではない） */
@@ -104,6 +106,15 @@
   });
   const childState = $derived(listPath === null ? undefined : index.state(listPath));
 
+  /** 一覧にこの項目を見せる: 中身を見ているフォルダを開き、その項目を選んでカーソルを置く */
+  function press(c: Entry): void {
+    if (listPath === null) return;
+    explorer.revealRequest = c.path;
+    nav.open(listPath);
+  }
+  /** ゴミ箱の中へは落とせない */
+  const dropAll = $derived(listPath !== null && entry !== null && !entry.trash ? listPath : null);
+
   const glyphKind = (e: Entry): string => (e.iconKind === 'dir' || e.kind === 'dir' ? 'enter' : host.isImage(e.name, e.mime) ? 'image' : 'file');
   const look = $derived(entry ? (entryStyle?.(entry) ?? null) : null);
 </script>
@@ -126,15 +137,7 @@
         {:else if children.length === 0}
           <p class="preview-note muted">空のフォルダです</p>
         {:else}
-          <ul class="preview-list">
-            {#each children as c (c.path)}
-              {@const cl = entryStyle?.(c) ?? null}
-              <li class="preview-item" style:--entry-color={cl?.color} style:opacity={cl?.opacity}>
-                <span class="preview-icon"><EntryGlyph look={cl} kind={glyphKind(c)} size={16} /></span>
-                <span class="preview-name">{entryLabel(c)}</span>
-              </li>
-            {/each}
-          </ul>
+          <MiniList {explorer} entries={children} {dropAll} label="フォルダの中身" {entryStyle} onpress={press} />
         {/if}
       {:else if isImage}
         <div class="preview-image">
@@ -197,29 +200,6 @@
   .preview-note {
     margin: 0;
     padding: var(--space-2) var(--space-4);
-  }
-  .preview-list {
-    margin: 0;
-    padding: var(--space-2);
-    list-style: none;
-  }
-  .preview-item {
-    display: flex;
-    align-items: center;
-    gap: var(--space-3);
-    padding: var(--space-1) var(--space-3);
-  }
-  .preview-icon {
-    flex: none;
-    display: inline-flex;
-    color: var(--entry-color, var(--text-muted));
-  }
-  .preview-name {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    color: var(--entry-color, inherit);
   }
   .preview-image {
     display: flex;

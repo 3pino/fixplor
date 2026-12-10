@@ -5,7 +5,7 @@
   const hide = (): void => dropHint.hide();
 </script>
 
-<svelte:window ondragend={hide} ondrop={hide} />
+<svelte:window ondragend={hide} ondrop={hide} onkeydowncapture={(ev) => dropHint.key(ev)} onkeyupcapture={(ev) => dropHint.key(ev)} />
 
 {#if dropHint.text}
   <div class="drop-hint" role="status" style:left="{dropHint.x + 16}px" style:top="{dropHint.y + 20}px">{dropHint.text}</div>

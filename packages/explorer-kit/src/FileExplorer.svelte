@@ -47,6 +47,7 @@
   import { baseName, parentOf } from './path';
   import { childPath, DOUBLE_CLICK_MS, EXPLORER_DRAG_DIR_TYPE, EXPLORER_DRAG_TYPE, inSpecialDir, setExplorerDragItems, overwriteConfirm, permanentDeleteConfirm, planUpload, renameAllowed, renameTarget, ruleTexts, sameNameEntry } from './ops';
   import { runTransfer, transferFailure, type TransferItem, type TransferOp, type TransferResult } from './transfer';
+  import { crossTransfer, type ForeignPaste } from './crossPlace';
   import { displayEntry, entryLabel, trashItemOf, trashPlace, virtualDir, writeBlockReason } from './trashFolder';
   import { allWholeTrash, copyBlockedReason, cutBlockedReason, deleteBlockedReason, transferItemOf } from './selection';
   import { formatSize, formatStamp } from './format';
@@ -293,6 +294,32 @@
     return search.filtering ? all.filter((x) => matchesName(x.name, search.text)) : all;
   });
 
+  // ---- 項目の増減の動き（削除・貼り付け・隠しファイルの切り替えなど） ----
+  // 同じフォルダの読めた一覧が変わったときだけ動かす（フォルダを移ったとき・読み込んだとき・絞り込みを打っているときは動かさない）。
+  // 減る項目は、薄くなってから間を詰める。増える項目は、間を空けてから現れる
+  let listKey = '';
+  let animateList = false;
+  /** 一覧が変わるたびに（DOM を書き換える前に）、動かすかを決める。kindText の宣言のあとで始める */
+  function watchListChanges(): void {
+    $effect.pre(() => {
+      void shownEntries;
+      const key = `${fileExplorer.dir}\n${listing?.kind}\n${search.filtering ? search.text : ''}`;
+      animateList = listing?.kind === 'ok' && key === listKey;
+      listKey = key;
+    });
+  }
+  const LIST_ANIM_MS = 180;
+  function itemAnim(node: Element): { duration: number; css?: (t: number) => string } {
+    const el = node as HTMLElement;
+    if (!animateList || typeof el.animate !== 'function' || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return { duration: 0 };
+    if (dirView.view === 'grid') return { duration: LIST_ANIM_MS, css: (t) => `opacity: ${t}` };
+    const h = el.offsetHeight;
+    return {
+      duration: LIST_ANIM_MS,
+      css: (t) => `opacity: ${Math.max(0, t * 2 - 1)}; height: ${Math.min(1, t * 2) * h}px; overflow: hidden;`,
+    };
+  }
+
   // ---- フォルダのサイズ（詳細の「サイズ」の列）。置き場所が folderSize を持つときだけ、フォルダを 1 つずつ順に数える ----
   // 数えた値は一時記憶しておき、フォルダの更新日時が変わっていなければ、数え直さない（開き直しても、すぐ出る）。
   // 更新日時は、直下の追加・削除でしか変わらない（深いところの変化は見えない）ので、再読み込み（F5）では、一時記憶した値を捨てて数え直す。
@@ -407,6 +434,7 @@
   const VIEW_LABEL = { details: '詳細', grid: 'アイコン' } as const;
   const KEY_LABEL = { name: '名前', kind: '種類', modified: '更新日時', created: '作成日時', size: 'サイズ' } as const;
   const kindText = (e: Entry): string => kindLabel(e, host.isImage);
+  watchListChanges();
   function sortBy(key: SortKey): void {
     explorerView.setSort(fileExplorer.dir, key, dirView.sortKey === key && dirView.sortOrder === 'asc' ? 'desc' : 'asc');
   }
@@ -859,12 +887,43 @@
 
   let pasting = $state(false);
 
+  /** ほかの置き場所でコピー・切り取りしたものが、自分のバッファより新しければ、それ（貼り付けは、置き場所をまたいで運ぶ） */
+  const foreignPaste = $derived.by((): ForeignPaste | null => {
+    const f = explorer.foreign();
+    return f && f.items.length > 0 && (explorerBuffer.empty || f.at > explorerBuffer.at) ? f : null;
+  });
+
   async function paste(dir: string = fileExplorer.dir): Promise<void> {
+    if (foreignPaste) return pasteForeign(foreignPaste, dir);
     const mode = explorerBuffer.mode;
     if (pasting || !mode || explorerBuffer.empty) return;
     pasting = true;
     try {
       await transferInScope(mode, [...explorerBuffer.items], dir);
+    } finally {
+      pasting = false;
+    }
+  }
+
+  /** ほかの置き場所の項目を、このフォルダへ運ぶ（中身を読んで送る。同名は運ばない） */
+  async function pasteForeign(f: ForeignPaste, dir: string): Promise<void> {
+    if (pasting) return;
+    const why = writeBlock(dir);
+    if (why) {
+      host.toast(why, 'error');
+      return;
+    }
+    pasting = true;
+    const verb = f.op === 'move' ? '移動' : 'コピー';
+    host.toast(`${f.label} から ${f.items.length} 件を${verb}しています…`);
+    try {
+      const r = await crossTransfer({ op: f.op, items: f.items, destDir: dir, from: f.source, to: { api, index: dirIndex }, errorText: (e) => host.errorText(e) });
+      if (f.op === 'move') f.done(r.done);
+      if (r.failed.length > 0) host.toast(`${r.failed.length} 件を${verb}できませんでした: ${r.failed[0].message}`, 'error');
+      else if (r.skipped.length > 0) host.toast(`同じ名前があるので、${r.skipped.length} 件を${verb}しませんでした`, 'error');
+      else host.toast(`${r.done.length} 件を${verb}しました`);
+    } catch (e) {
+      host.toast(host.errorText(e), 'error');
     } finally {
       pasting = false;
     }
@@ -886,6 +945,7 @@
 
   /** バッファが、貼るときの元になるか（OS と結び付いていないなら常に。結び付いているなら、クリップボードがコピーしたときのままのときだけ） */
   async function bufferIsPasteSource(): Promise<boolean> {
+    if (foreignPaste) return true;
     if (explorerBuffer.empty) return false;
     const mine = explorerBuffer.clipToken;
     if (mine !== null) return (await host.clipboard.files?.token()) === mine;
@@ -899,7 +959,7 @@
   async function refreshClip(): Promise<void> {
     clip = await host.clipboard.peek();
   }
-  const canPaste = $derived(!explorerBuffer.empty || clip === 'unknown' || clip.text || clip.image);
+  const canPaste = $derived(!explorerBuffer.empty || foreignPaste !== null || clip === 'unknown' || clip.text || clip.image);
 
   // 貼り付けのボタンに少しのあいだ乗せると、貼る予定の内容を一覧で見せる（項目の名前・画像・文字の先頭）。貼り付けと同じ順で、何を貼るか決める
   type PastePreview = { kind: 'items'; op: TransferOp; names: string[]; total: number } | { kind: 'image'; url: string } | { kind: 'text'; text: string; more: boolean } | { kind: 'empty' };
@@ -910,8 +970,9 @@
   const PREVIEW_NAMES = 8;
   const PREVIEW_TEXT = 400;
   function bufferPreview(): PastePreview {
-    const items = explorerBuffer.items;
-    return { kind: 'items', op: explorerBuffer.mode ?? 'copy', names: items.slice(0, PREVIEW_NAMES).map((i) => baseName(i.path)), total: items.length };
+    const f = foreignPaste;
+    const items = f ? f.items : explorerBuffer.items;
+    return { kind: 'items', op: f ? f.op : (explorerBuffer.mode ?? 'copy'), names: items.slice(0, PREVIEW_NAMES).map((i) => baseName(i.path)), total: items.length };
   }
   async function loadPastePreview(): Promise<PastePreview> {
     if (await bufferIsPasteSource()) return bufferPreview();
@@ -1080,6 +1141,7 @@
    * そうでないとき、OS のファイルがあればそれ。無ければ画像、文字（.txt）の順。どれも無ければバッファ
    */
   async function pasteWith(dir: string, text: string | null, files: File[], image: () => Promise<File | null>): Promise<void> {
+    if (foreignPaste) return paste(dir);
     if (explorerBuffer.tracked && (await bufferIsPasteSource())) return paste(dir);
     if (files.length > 0) {
       const batch = await beginBatch(dir);
@@ -1465,7 +1527,7 @@
       const before = explorerSelection.paths();
       explorerSelection.start(path);
       // タッチ・ペンは、そのまま指をなぞると範囲を選ぶ（長押しのまま、ドラッグでの選択を始める）
-      if (pressLog) touchDrag = { anchor: path, base: before, x: ev.clientX, y: ev.clientY };
+      if (pressLog) touchDrag = { anchor: path, base: before, x: ev.clientX, y: ev.clientY, at: Date.now() };
       logPress('選択モードに入った');
     }, LONG_PRESS_MS);
   }
@@ -1475,7 +1537,9 @@
   //  - タッチ: 長押しで選んだ項目から、指をなぞった範囲まで
   /** 直前の押しがタッチ・ペンか（そのあいだ、項目はドラッグ（HTML5）にしない） */
   let touchPointer = $state(false);
-  let touchDrag: { anchor: string; base: string[]; x: number; y: number } | null = null;
+  let touchDrag: { anchor: string; base: string[]; x: number; y: number; at: number } | null = null;
+  /** 長押しで選択モードに入った直後は、指が動いても範囲を広げない（入るぎりぎりに滑らせた指は、スクロールのつもり） */
+  const TOUCH_DRAG_GRACE_MS = 200;
   let band = $state<{ x1: number; y1: number; x2: number; y2: number } | null>(null);
   /** 囲みの始点。x・y は押した画面の座標、ax・ay は一覧の中の座標（スクロールしても、囲みの始点は同じ項目の上に残る） */
   let bandFrom: { x: number; y: number; ax: number; ay: number; base: string[]; pointerId: number } | null = null;
@@ -1598,6 +1662,11 @@
 
   function touchDragMove(ev: PointerEvent): void {
     if (!touchDrag) return;
+    if (Date.now() - touchDrag.at < TOUCH_DRAG_GRACE_MS) {
+      // 入った直後に指が大きく動いたら、なぞりはやめる（押した項目だけを選んだまま）
+      if (Math.abs(ev.clientX - touchDrag.x) > 8 || Math.abs(ev.clientY - touchDrag.y) > 8) touchDragEnd();
+      return;
+    }
     touchDrag.x = ev.clientX;
     touchDrag.y = ev.clientY;
     selectRangeTo(ev.clientX, ev.clientY);
@@ -2022,8 +2091,19 @@
   let dragItems = $state<TransferItem[] | null>(null);
   let dragTarget = $state<string | null>(null);
 
+  /** 名前の入力欄の中を押している（そのあいだは、項目をドラッグにせず、文字を選べるようにする） */
+  let pressInRename = $state(false);
+
   function startItemDrag(ev: DragEvent, e: Entry): void {
-    if (renamingPath === e.path) { ev.preventDefault(); return; }
+    // 名前の文字を押して書き換えに入った（入るところの）項目も、名前を変えていなければ、書き換えをやめてドラッグする（入力欄の中のドラッグは、文字の選択）
+    clearTimeout(renameTimer);
+    if (renamingPath === e.path) {
+      if ((ev.target instanceof Element && ev.target.closest('.file-explorer-rename')) || renameTo !== baseName(e.path)) {
+        ev.preventDefault();
+        return;
+      }
+      renamingPath = null;
+    }
     // タッチのなぞり（範囲の選択）の間は、項目のドラッグにしない
     if (touchDrag) { ev.preventDefault(); return; }
     const item = transferItemOf(e);
@@ -2059,7 +2139,8 @@
     ev.stopPropagation();
     ev.dataTransfer!.dropEffect = external ? 'copy' : ev.ctrlKey ? 'copy' : 'move';
     dragTarget = folderPath;
-    dropHint.show(ev, dropHint.label(dropName(folderPath, labels.root), external || ev.ctrlKey ? 'copy' : 'move'));
+    if (external) dropHint.show(ev, dropHint.label(dropName(folderPath, labels.root), 'copy'));
+    else dropHint.showMove(ev, dropName(folderPath, labels.root));
   }
 
   function folderDragLeave(folderPath: string): void {
@@ -2076,7 +2157,7 @@
       if (!items) return;
       ev.preventDefault();
       ev.stopPropagation();
-      const op: TransferOp = ev.ctrlKey ? 'copy' : 'move';
+      const op: TransferOp = dropHint.copyOnDrop(ev) ? 'copy' : 'move';
       await performInternalTransfer(op, items, folderPath);
       return;
     }
@@ -2097,7 +2178,8 @@
     ev.preventDefault();
     ev.dataTransfer!.dropEffect = external ? 'copy' : ev.ctrlKey ? 'copy' : 'move';
     dragTarget = '__crumb__' + dirPath;
-    dropHint.show(ev, dropHint.label(dropName(dirPath, labels.root), external || ev.ctrlKey ? 'copy' : 'move'));
+    if (external) dropHint.show(ev, dropHint.label(dropName(dirPath, labels.root), 'copy'));
+    else dropHint.showMove(ev, dropName(dirPath, labels.root));
   }
 
   function crumbDragLeave(dirPath: string): void {
@@ -2113,7 +2195,7 @@
     if (isInternalDrag(ev)) {
       if (!items) return;
       ev.preventDefault();
-      const op: TransferOp = ev.ctrlKey ? 'copy' : 'move';
+      const op: TransferOp = dropHint.copyOnDrop(ev) ? 'copy' : 'move';
       await performInternalTransfer(op, items, dirPath);
       return;
     }
@@ -2378,7 +2460,7 @@
       ev.preventDefault();
       ev.dataTransfer!.dropEffect = ev.ctrlKey ? 'copy' : 'move';
       dragTarget = '';
-      dropHint.show(ev, dropHint.label(dropName(fileExplorer.dir, labels.root), ev.ctrlKey ? 'copy' : 'move'));
+      dropHint.showMove(ev, dropName(fileExplorer.dir, labels.root));
       return;
     }
     if (isExternalFileDrag(ev)) {
@@ -2402,7 +2484,7 @@
       if (!items) return;
       ev.preventDefault();
       ev.stopPropagation();
-      const op: TransferOp = ev.ctrlKey ? 'copy' : 'move';
+      const op: TransferOp = dropHint.copyOnDrop(ev) ? 'copy' : 'move';
       await performInternalTransfer(op, items, fileExplorer.dir);
       return;
     }
@@ -2676,8 +2758,12 @@
             class:file-explorer-item-selected={explorerSelection.has(e.path)}
             class:file-explorer-item-cursor={explorerSelection.desktop && cursorPath === e.path}
             class:file-explorer-item-drag-target={e.kind === 'dir' && dragTarget === e.path}
-            draggable={(!renamingPath || renamingPath !== e.path) && !touchPointer}
-            onpointerdown={(ev) => pressStart(ev, e.path)}
+            transition:itemAnim
+            draggable={!touchPointer && !(renaming && (pressInRename || renameTo !== baseName(e.path)))}
+            onpointerdown={(ev) => {
+              pressInRename = ev.target instanceof Element && !!ev.target.closest('.file-explorer-rename');
+              pressStart(ev, e.path);
+            }}
             onpointermove={pressMove}
             onpointerup={() => {
               touchDragEnd();

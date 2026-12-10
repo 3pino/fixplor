@@ -8,6 +8,8 @@
     <!-- Android 10 以下には「すべてのファイルへのアクセス」が無いので、ふつうの保存領域の許可を求める（11 以上では使わない） -->
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
+    <!-- APK を開くとき、インストーラーに渡す（これが無いと、Android がこのアプリからのインストールを断る） -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <!-- AndroidTV support -->
     <uses-feature android:name="android.software.leanback" android:required="false" />

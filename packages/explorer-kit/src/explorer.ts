@@ -5,6 +5,7 @@ import { ExplorerSearch } from './stores/search.svelte';
 import { ExplorerSelection } from './stores/selection.svelte';
 import { ExplorerView } from './stores/view.svelte';
 import type { SortKey } from './listing';
+import type { ForeignPaste } from './crossPlace';
 import type { DirIndexLike, EntryUrls, ExplorerApi, ExplorerHost, Rules, ScopeSource, ViewStore } from './types';
 
 /** できること（無い操作は出さない） */
@@ -57,6 +58,8 @@ export type Explorer = {
    * 一覧の外のドロップ先（左の欄のブックマークなど）へ渡すための口。ドラッグしていないときは、何もしない
    */
   dropDragged: ((destDir: string, op: 'move' | 'copy') => Promise<void>) | null;
+  /** ほかの置き場所でコピー・切り取りしたもの（いちばん新しいもの）。自分のバッファより新しければ、貼り付けはこれを運ぶ */
+  foreign: () => ForeignPaste | null;
 };
 
 /** 数えたフォルダのサイズ（パス → 値と、そのときのフォルダの更新日時）。更新日時が同じなら、数え直さない */
@@ -90,6 +93,8 @@ export type ExplorerOptions = {
   searchDelayMs?: number;
   /** 一覧の失敗が「そのフォルダが無い」か（index を省いたときだけ使う） */
   isMissing?(e: unknown): boolean;
+  /** ほかの置き場所のバッファ（いちばん新しいもの）。置き場所をまたいで貼り付けるときだけ渡す。画面の状態を読む関数でよい */
+  foreign?: () => ForeignPaste | null;
 };
 
 const FIXED_SCOPE: ScopeSource = { key: () => '', onChange: () => () => {} };
@@ -137,5 +142,6 @@ export function createExplorer(options: ExplorerOptions): Explorer {
     lastSelected,
     revealRequest: null,
     dropDragged: null,
+    foreign: options.foreign ?? (() => null),
   };
 }

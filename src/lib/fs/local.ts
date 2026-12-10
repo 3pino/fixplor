@@ -206,6 +206,12 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
       if (internal && path === '') shown.push({ name: TRASH_DIR, path: TRASH_DIR, kind: 'dir', size: 0, modified: 0, mime: null, trash: { kind: 'root' } });
       return shown;
     },
+    // 置き場所をまたぐ貼り付け用。隠しファイルも含めて並べる（フォルダごと移すとき、隠しファイルを置き去りにしない）
+    async listAll(path) {
+      const abs = toOsPath(path);
+      if (abs === null || (internal && (path === TRASH_DIR || path.startsWith(TRASH_DIR + '/')))) return api.list(path);
+      return (await run<FsEntry[]>('fs_list', { path: abs })).map(entry);
+    },
     async write(path, body) {
       const bytes = typeof body === 'string' ? new TextEncoder().encode(body) : new Uint8Array(body instanceof Blob ? await body.arrayBuffer() : body);
       return entry(await run<FsEntry>('fs_write', bytes, { 'x-path': encodeURIComponent(os(path)) }));

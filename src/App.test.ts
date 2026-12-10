@@ -99,8 +99,8 @@ describe('fixplor の画面（このデバイスのファイル）', () => {
   });
 
   describe('一覧の横のビュー（親フォルダ・プレビュー）', () => {
-    const parentRows = (): string[] => [...target.querySelectorAll('.parent-view .parent-name')].map((n) => n.textContent ?? '');
-    const current = (): string | undefined => target.querySelector('.parent-view [aria-current="true"] .parent-name')?.textContent ?? undefined;
+    const parentRows = (): string[] => [...target.querySelectorAll('.parent-view .mini-name')].map((n) => n.textContent ?? '');
+    const current = (): string | undefined => target.querySelector('.parent-view [aria-current="true"] .mini-name')?.textContent ?? undefined;
     const arrow = async (key: string): Promise<void> => {
       document.body.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
       await settle();
@@ -120,7 +120,7 @@ describe('fixplor の画面（このデバイスのファイル）', () => {
       await vi.waitFor(() => expect(parentRows()).toEqual(['docs', 'a.txt']));
       expect(current()).toBe('docs');
       // 親の中の項目（ファイル）を押すと、一覧がその親フォルダを開き、その項目を選んでフォーカスする
-      const prow = (name: string): HTMLButtonElement => [...target.querySelectorAll<HTMLButtonElement>('.parent-row')].find((b) => b.textContent?.trim() === name)!;
+      const prow = (name: string): HTMLButtonElement => [...target.querySelectorAll<HTMLButtonElement>('.parent-view .mini-row')].find((b) => b.textContent?.trim() === name)!;
       const selectedInMain = (): string[] => [...target.querySelectorAll('.file-explorer-item-selected .file-explorer-name-text')].map((n) => n.textContent ?? '');
       prow('a.txt').click();
       await settle();
@@ -156,7 +156,7 @@ describe('fixplor の画面（このデバイスのファイル）', () => {
         expect(pane().querySelector('.preview-head')).toBeNull(); // 開いた直後はカーソルが無い
         await arrow('ArrowDown');
         expect(pane().querySelector('.preview-title')?.textContent).toBe('docs');
-        await vi.waitFor(() => expect([...pane().querySelectorAll('.preview-name')].map((n) => n.textContent)).toEqual(['in.txt']));
+        await vi.waitFor(() => expect([...pane().querySelectorAll('.mini-name')].map((n) => n.textContent)).toEqual(['in.txt']));
         // 並びはフォルダが先、名前順: docs・a.txt・logo.svg・main.js
         expect(names()).toEqual(['docs', 'a.txt', 'logo.svg', 'main.js']);
         await arrow('ArrowDown');

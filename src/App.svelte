@@ -11,7 +11,7 @@
   import TabBar from './components/TabBar.svelte';
   import IconButton from '@3pino/ui-kit-web/IconButton.svelte';
   import MenuItem from '@3pino/ui-kit-web/MenuItem.svelte';
-  import { baseName, createExplorer, parentOf, ExplorerBuffer, type Entry, type Explorer, type FolderSizeCache, type ExplorerApi, type EntryUrls, type Rules } from '@3pino/explorer-kit';
+  import { baseName, createExplorer, parentOf, ExplorerBuffer, type ForeignPaste, type Entry, type Explorer, type FolderSizeCache, type ExplorerApi, type EntryUrls, type Rules } from '@3pino/explorer-kit';
   import Toasts from '@3pino/app-kit-web/shell/Toasts.svelte';
   import ConfirmDialog from '@3pino/app-kit-web/shell/ConfirmDialog.svelte';
   import { hotkeys } from './lib/hotkeys.svelte';
@@ -85,6 +85,33 @@
   const davFsOf = new Map<string, ReturnType<typeof createDavFs>>();
   /** 切り取り・コピーのバッファは、同じ置き場所のタブで共有する（別の置き場所とは共有しない。パスが別のものになる） */
   const bufferOf = new Map<string, ExplorerBuffer>();
+  /** bufferOf に加えた回数（bufferOf は反応しない入れ物なので、加えたことを知らせる） */
+  let buffersAdded = $state(0);
+
+  /**
+   * ほかの置き場所で、いちばん新しくコピー・切り取りしたもの（置き場所をまたいで貼り付ける）。
+   * OS のクリップボードは使わず、アプリの中で運ぶ
+   */
+  function foreignFor(id: string): ForeignPaste | null {
+    void buffersAdded;
+    let best: [string, ExplorerBuffer] | null = null;
+    for (const [key, buf] of bufferOf) {
+      if (key === id || buf.empty || !buf.mode) continue;
+      if (!best || buf.at > best[1].at) best = [key, buf];
+    }
+    if (!best) return null;
+    const [key, buf] = best;
+    const src = known[key]?.explorer;
+    if (!src) return null;
+    return {
+      op: buf.mode!,
+      items: buf.items,
+      at: buf.at,
+      label: placeName(key),
+      source: { api: src.api, urls: src.urls, index: src.index, trash: src.caps.trash },
+      done: (paths) => buf.remove(paths),
+    };
+  }
   /** 置き場所ごとの、数えたフォルダのサイズの写し（タブを切り替えても、数え直さない） */
   const sizeCacheOf = new Map<string, FolderSizeCache>();
   /** 状態の表示のために、作った置き場所の写し（bundles は反応しない入れ物なので） */
@@ -166,7 +193,10 @@
 
   function makeBundle(id: string, parts: { api: ExplorerApi; urls: EntryUrls; rules: Rules; open: (path: string) => Promise<void>; sources: Sources; isMissing: (e: unknown) => boolean }, extra: Pick<Parameters<typeof createExplorer>[0], 'caps' | 'labels'>): Explorer {
     let buffer = bufferOf.get(id);
-    if (!buffer) bufferOf.set(id, (buffer = new ExplorerBuffer()));
+    if (!buffer) {
+      bufferOf.set(id, (buffer = new ExplorerBuffer()));
+      buffersAdded++;
+    }
     let folderSizeCache = sizeCacheOf.get(id);
     if (!folderSizeCache) sizeCacheOf.set(id, (folderSizeCache = new Map()));
     return createExplorer({
@@ -179,6 +209,7 @@
       isMissing: parts.isMissing,
       viewStore,
       foldersFirst: (key) => settings.foldersFirst(key),
+      foreign: () => foreignFor(id),
       ...extra,
     });
   }

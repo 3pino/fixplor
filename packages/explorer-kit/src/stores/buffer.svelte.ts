@@ -21,6 +21,8 @@ export class ExplorerBuffer {
    * `clipToken` も null のとき（どちらも無い）は、クリップボードを見ずにバッファを貼る
    */
   clipSnapshot = $state<string | null>(null);
+  /** 最後にコピー・切り取りした時刻（ms）。ほかの置き場所のバッファと、どちらが新しいか比べる */
+  at = $state(0);
 
   /** OS のクリップボードと結び付けているか（印か控えがある）。結び付いていれば、貼るとき、クリップボードを見て決める */
   get tracked(): boolean {
@@ -34,6 +36,7 @@ export class ExplorerBuffer {
   set(mode: TransferOp, items: TransferItem[]): void {
     this.mode = mode;
     this.items = [...items];
+    this.at = Date.now();
     this.clipToken = null;
     this.clipSnapshot = null;
   }
