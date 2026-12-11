@@ -1,12 +1,21 @@
+<script lang="ts" module>
+  type CachedText = { text: string; html: string | null; truncated: boolean };
+  const textCache = new Map<string, CachedText | 'binary'>();
+  const exeIconCache = new Map<string, string | null>();
+</script>
+
 <script lang="ts">
   import { untrack } from 'svelte';
+  import Music from '@lucide/svelte/icons/music';
   import EntryGlyph from './EntryGlyph.svelte';
   import MiniList from './MiniList.svelte';
+  import { loadAudioCover } from './audioCover';
   import { formatSize, formatStamp } from './format';
   import { highlightCode } from './highlight';
-  import { isSvgName } from './kinds';
+  import { isAlphaImageName, isAudioName, isExeName, isSvgName, isVideoName } from './kinds';
   import { kindLabel, pathToText, sortEntries } from './listing';
   import { headOf, looksLikeText, readHead } from './preview';
+  import { dirSlideDirection, runSlideTransition } from './slideAnim';
   import { displayEntry, entryLabel } from './trashFolder';
   import type { Explorer } from './explorer';
   import type { Entry, EntryStyle } from './types';
@@ -15,8 +24,11 @@
   // プレビューのビュー: いまカーソルのある項目（entry）の中身を見せる。何も無ければ、何も出さない。
   //   フォルダ: 直下の項目を、通常の一覧と同じ並びで（親フォルダのビューと同じ MiniList）。項目を押すと、一覧がそのフォルダを開いてその項目を選ぶ。
   //     一覧からドラッグしてきた項目は、フォルダの行へ落とすとその中へ、行の無いところへ落とすとこのフォルダへ移す
-  //   画像（SVG を含む）・PDF: 絵で（SVG は透けるので、市松模様の上に。currentColor は黒）
-  //   テキスト: 先頭の 100 行（64KB まで）。言語が分かれば色付け
+  //   画像（SVG・透過 PNG を含む）・PDF: 絵で（透過画像は市松模様の上に）
+  //   音声（mp3 など）: ジャケット画像があれば表示し、再生プレイヤーを出す
+  //   動画（mp4 など）: 再生プレイヤーを出す
+  //   実行ファイル（exe）: 埋め込みアイコンを表示する
+  //   テキスト: 先頭の 100 行（64KB まで）。言語が分かれば色付け（キャッシュして再表示で「読み込み中」に戻さない）
   //   ほか: 種類・サイズ・更新日時
   let { explorer, entry, entryStyle }: { explorer: Explorer; entry: Entry | null; entryStyle?: (e: Entry) => EntryStyle | null } = $props();
 
@@ -24,8 +36,8 @@
   const { api, index, host, urls, view, nav } = explorer;
   const PdfThumb = host.PdfThumb;
 
-  /** 中身を読まない拡張子（動画・音声・書庫・実行ファイルなど。読んでも文字ではない） */
-  const OPAQUE = /\.(mp4|m4v|mkv|mov|avi|webm|wmv|mp3|m4a|flac|wav|ogg|opus|aac|zip|7z|rar|gz|bz2|xz|zst|tar|tgz|iso|dmg|exe|dll|so|dylib|bin|apk|jar|class|woff2?|ttf|otf|ico|psd|docx?|xlsx?|pptx?|odt|ods|odp)$/i;
+  /** 中身を読まない拡張子（書庫・バイナリ文書など。動画・音声・exe は専用プレビューで見せる） */
+  const OPAQUE = /\.(zip|7z|rar|gz|bz2|xz|zst|tar|tgz|iso|dmg|dll|so|dylib|bin|apk|jar|class|woff2?|ttf|otf|psd|docx?|xlsx?|pptx?|odt|ods|odp)$/i;
 
   // フォルダへのショートカット（.lnk）は、開いた先のフォルダを見せる
   const isLink = $derived(entry !== null && entry.kind === 'file' && (entry.iconKind === 'dir' || entry.shortcut === true) && api.linkTarget !== undefined);
@@ -48,16 +60,32 @@
 
   const isImage = $derived(entry !== null && entry.kind === 'file' && host.isImage(entry.name, entry.mime));
   const pdf = $derived(entry !== null && entry.kind === 'file' && !entry.trash && !isImage ? urls.pdfSource(entry) : null);
-  const textual = $derived(entry !== null && entry.kind === 'file' && !entry.trash && !isImage && pdf === null && !isLink && !OPAQUE.test(entry.name));
+  const isAudio = $derived(entry !== null && entry.kind === 'file' && !entry.trash && !isImage && pdf === null && isAudioName(entry.name, entry.mime));
+  const isVideo = $derived(entry !== null && entry.kind === 'file' && !entry.trash && !isImage && pdf === null && !isAudio && isVideoName(entry.name, entry.mime));
+  const isExe = $derived(entry !== null && entry.kind === 'file' && !entry.trash && isExeName(entry.name));
+  const textual = $derived(entry !== null && entry.kind === 'file' && !entry.trash && !isImage && pdf === null && !isAudio && !isVideo && !isExe && !isLink && !OPAQUE.test(entry.name));
 
-  type Text = { text: string; html: string | null; truncated: boolean };
-  let text = $state<Text | null>(null);
+  const cacheKeyOf = (e: Entry): string => `${e.path}:${e.modified}:${e.size}`;
+
+  let text = $state<CachedText | null>(null);
   let textState = $state<'idle' | 'loading' | 'binary' | 'error' | 'ready'>('idle');
   $effect(() => {
     const e = entry;
     if (!e || !textual) {
       text = null;
       textState = 'idle';
+      return;
+    }
+    const ck = cacheKeyOf(e);
+    const cached = textCache.get(ck);
+    if (cached === 'binary') {
+      text = null;
+      textState = 'binary';
+      return;
+    }
+    if (cached) {
+      text = cached;
+      textState = 'ready';
       return;
     }
     text = null;
@@ -70,6 +98,7 @@
           const { bytes, more } = await readHead(untrack(() => urls.readUrl(e)), ctl.signal);
           if (ctl.signal.aborted) return;
           if (!looksLikeText(bytes)) {
+            textCache.set(ck, 'binary');
             textState = 'binary';
             return;
           }
@@ -79,7 +108,13 @@
           const head = headOf(s, more);
           const html = await highlightCode(head.text, e.name);
           if (ctl.signal.aborted) return;
-          text = { text: head.text, html, truncated: head.truncated };
+          const val: CachedText = { text: head.text, html, truncated: head.truncated };
+          if (textCache.size > 100) {
+            const oldest = textCache.keys().next().value;
+            if (oldest !== undefined) textCache.delete(oldest);
+          }
+          textCache.set(ck, val);
+          text = val;
           textState = 'ready';
         } catch {
           if (!ctl.signal.aborted) textState = 'error';
@@ -89,6 +124,47 @@
     return () => {
       clearTimeout(timer);
       ctl.abort();
+    };
+  });
+
+  let audioCover = $state<string | null>(null);
+  $effect(() => {
+    const e = entry;
+    audioCover = null;
+    if (!e || !isAudio) return;
+    const ctl = new AbortController();
+    void loadAudioCover(untrack(() => urls.readUrl(e)), cacheKeyOf(e), ctl.signal).then(
+      (u) => {
+        if (!ctl.signal.aborted) audioCover = u;
+      },
+      () => {},
+    );
+    return () => ctl.abort();
+  });
+
+  let exeIcon = $state<string | null>(null);
+  $effect(() => {
+    const e = entry;
+    if (!e || !isExe || !api.exeIcon) {
+      exeIcon = null;
+      return;
+    }
+    const ck = cacheKeyOf(e);
+    if (exeIconCache.has(ck)) {
+      exeIcon = exeIconCache.get(ck) ?? null;
+      return;
+    }
+    exeIcon = null;
+    let alive = true;
+    void api.exeIcon(e.path).then(
+      (u) => {
+        exeIconCache.set(ck, u);
+        if (alive) exeIcon = u;
+      },
+      () => {},
+    );
+    return () => {
+      alive = false;
     };
   });
 
@@ -105,6 +181,27 @@
     return sortEntries([...st.entries.values()].map(displayEntry), v.sortKey, v.sortOrder, (x) => kindLabel(x, host.isImage), explorer.foldersFirst(v.sortKey));
   });
   const childState = $derived(listPath === null ? undefined : index.state(listPath));
+
+  // 階層の上下移動時は、親ビューと同様に左右スライドする
+  let bodyEl: HTMLElement | undefined = $state();
+  let lastNavDir = nav.dir;
+  let pendingSlide: { dir: -1 | 0 | 1; ghost: string | null } = { dir: 0, ghost: null };
+  $effect.pre(() => {
+    const cur = nav.dir;
+    if (cur !== lastNavDir) {
+      pendingSlide = { dir: dirSlideDirection(lastNavDir, cur), ghost: bodyEl?.innerHTML ?? null };
+      lastNavDir = cur;
+    }
+  });
+  $effect(() => {
+    void entry;
+    void nav.dir;
+    const s = pendingSlide;
+    if (s.dir !== 0) {
+      pendingSlide = { dir: 0, ghost: null };
+      untrack(() => runSlideTransition(bodyEl, s.ghost, s.dir));
+    }
+  });
 
   /** 一覧にこの項目を見せる: 中身を見ているフォルダを開き、その項目を選んでカーソルを置く */
   function press(c: Entry): void {
@@ -125,26 +222,56 @@
       <span class="preview-title" title={entry.name}>{entryLabel(entry)}</span>
       <span class="preview-meta muted">{entry.kind === 'file' && !listPath ? `${kindLabel(entry, host.isImage)} ${formatSize(entry.size)}` : 'フォルダ'}</span>
     </header>
-    <div class="preview-body">
+    <div class="preview-body" bind:this={bodyEl}>
       {#if listPath !== null}
         {#if entry.kind === 'file'}<p class="preview-note preview-path">{pathToText(listPath)}</p>{/if}
         {#if childState?.kind === 'error'}
           <p class="preview-note muted">読み込めませんでした</p>
         {:else if childState?.kind === 'missing'}
           <p class="preview-note muted">フォルダが見つかりません</p>
-        {:else if childState?.kind !== 'ok'}
+        {:else if childState?.kind === 'loading'}
           <p class="preview-note muted">読み込み中…</p>
-        {:else if children.length === 0}
+        {:else if childState?.kind === 'ok' && children.length === 0}
           <p class="preview-note muted">空のフォルダです</p>
-        {:else}
-          <MiniList {explorer} entries={children} {dropAll} label="フォルダの中身" {entryStyle} onpress={press} />
         {/if}
+        <MiniList {explorer} entries={children} {dropAll} listKey={listPath} label="フォルダの中身" {entryStyle} onpress={press} />
       {:else if isImage}
         <div class="preview-image">
-          <img class:preview-svg={isSvgName(entry.name, entry.mime)} src={urls.readUrl(entry)} alt={entry.name} />
+          <img
+            class:preview-svg={isSvgName(entry.name, entry.mime)}
+            class:preview-alpha={isAlphaImageName(entry.name, entry.mime)}
+            src={urls.readUrl(entry)}
+            alt={entry.name}
+          />
         </div>
       {:else if pdf && PdfThumb}
         <div class="preview-pdf"><PdfThumb url={pdf.url} key={pdf.key} /></div>
+      {:else if isAudio}
+        <div class="preview-media">
+          {#if audioCover}
+            <img class="preview-cover" src={audioCover} alt={entry.name} />
+          {:else}
+            <span class="preview-big"><Music size={48} /></span>
+          {/if}
+          <!-- svelte-ignore a11y_media_has_caption -->
+          <audio class="preview-audio" controls preload="metadata" src={urls.readUrl(entry)}></audio>
+          {#if entry.modified}<p class="preview-note muted">{formatStamp(entry.modified, Date.now())}</p>{/if}
+        </div>
+      {:else if isVideo}
+        <div class="preview-media">
+          <!-- svelte-ignore a11y_media_has_caption -->
+          <video class="preview-video" controls preload="metadata" src={urls.readUrl(entry)}></video>
+          {#if entry.modified}<p class="preview-note muted">{formatStamp(entry.modified, Date.now())}</p>{/if}
+        </div>
+      {:else if isExe}
+        <div class="preview-info" style:--entry-color={look?.color}>
+          {#if exeIcon}
+            <img class="preview-exe-icon" src={exeIcon} alt={entry.name} width="64" height="64" />
+          {:else}
+            <span class="preview-big"><EntryGlyph {look} kind={glyphKind(entry)} size={48} /></span>
+          {/if}
+          {#if entry.modified}<p class="preview-note muted">{formatStamp(entry.modified, Date.now())}</p>{/if}
+        </div>
       {:else if textState === 'ready' && text}
         {#if text.text === ''}
           <p class="preview-note muted">空のファイルです</p>
@@ -212,18 +339,50 @@
   .preview-image img {
     max-width: 100%;
     max-height: 100%;
+    width: auto;
+    height: auto;
     object-fit: contain;
   }
-  /* SVG は透ける（線の色は黒）ので、白と灰色の市松模様を敷く。大きさを持たない SVG は、幅いっぱいに */
-  .preview-svg {
-    width: 100%;
-    height: auto;
+  /* SVG・透過 PNG などは白と灰色の市松模様を敷く。大きさを持たない SVG だけ幅いっぱいに */
+  .preview-alpha {
     background-color: #fff;
     background-image: conic-gradient(#c8c8c8 25%, transparent 0 50%, #c8c8c8 0 75%, transparent 0);
     background-size: 16px 16px;
   }
+  .preview-image img.preview-svg {
+    width: 100%;
+    height: auto;
+  }
   .preview-pdf {
     padding: var(--space-3);
+  }
+  .preview-media {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--space-3);
+    padding: var(--space-4);
+  }
+  .preview-cover {
+    max-width: 100%;
+    max-height: 220px;
+    border-radius: var(--radius-sm);
+    object-fit: contain;
+    box-shadow: 0 2px 8px rgb(0 0 0 / 0.25);
+  }
+  .preview-audio {
+    width: 100%;
+  }
+  .preview-video {
+    width: 100%;
+    max-height: 320px;
+    border-radius: var(--radius-sm);
+    background: #000;
+  }
+  .preview-exe-icon {
+    width: 64px;
+    height: 64px;
+    object-fit: contain;
   }
   .preview-info {
     display: flex;

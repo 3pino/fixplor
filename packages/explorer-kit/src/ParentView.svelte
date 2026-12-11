@@ -3,6 +3,7 @@
   import MiniList from './MiniList.svelte';
   import { kindLabel, sortEntries } from './listing';
   import { parentOf } from './path';
+  import { dirSlideDirection, runSlideTransition } from './slideAnim';
   import { displayEntry } from './trashFolder';
   import type { Explorer } from './explorer';
   import type { Entry, EntryStyle } from './types';
@@ -33,9 +34,23 @@
   });
 
   let el: HTMLElement | undefined = $state();
+  let lastDir = nav.dir;
+  let pendingSlide: { dir: -1 | 0 | 1; ghost: string | null } = { dir: 0, ghost: null };
+  $effect.pre(() => {
+    const cur = dir;
+    if (cur !== lastDir) {
+      pendingSlide = { dir: dirSlideDirection(lastDir, cur), ghost: el?.innerHTML ?? null };
+      lastDir = cur;
+    }
+  });
   $effect(() => {
     void rows;
     void dir;
+    const s = pendingSlide;
+    if (s.dir !== 0) {
+      pendingSlide = { dir: 0, ghost: null };
+      untrack(() => runSlideTransition(el, s.ghost, s.dir));
+    }
     void tick().then(() => el?.querySelector('[aria-current="true"]')?.scrollIntoView?.({ block: 'nearest' }));
   });
 
@@ -57,7 +72,7 @@
   {:else if listed?.kind === 'loading'}
     <p class="parent-note muted">読み込み中…</p>
   {/if}
-  <MiniList {explorer} entries={rows} current={dir} dropAll={atTop ? null : parent} label="親フォルダの中身" {entryStyle} onpress={press} />
+  <MiniList {explorer} entries={rows} current={dir} dropAll={atTop ? null : parent} listKey={parent} label="親フォルダの中身" {entryStyle} onpress={press} />
 </nav>
 
 <style>

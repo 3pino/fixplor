@@ -503,3 +503,24 @@ mod deps_tests {
         assert_eq!(which(&["/bin/echo".to_string(), "cargo --list".to_string(), "".to_string(), "a;b".to_string()]), None);
     }
 }
+
+#[test]
+fn normalize_trash_key_strips_verbatim_prefixes_and_matches_case() {
+    use super::ops::normalize_trash_key;
+    assert_eq!(
+        normalize_trash_key(Path::new(r"\\?\C:\Users\Me\Downloads\a.txt"), true),
+        r"c:\users\me\downloads\a.txt"
+    );
+    assert_eq!(
+        normalize_trash_key(Path::new(r"C:\Users\Me\Downloads\a.txt"), true),
+        r"c:\users\me\downloads\a.txt"
+    );
+    assert_eq!(
+        normalize_trash_key(Path::new(r"\\?\UNC\nas\share\a.txt"), true),
+        r"\\nas\share\a.txt"
+    );
+    assert_eq!(
+        normalize_trash_key(Path::new("/home/me/Downloads/dir/"), false),
+        "/home/me/Downloads/dir"
+    );
+}

@@ -62,6 +62,8 @@ export interface ExplorerApi {
   mkdir(path: string): Promise<Entry>;
   /** ゴミ箱へ入れる。入った項目を返す（id は restore・purge に渡す） */
   trash(path: string): Promise<TrashEntry>;
+  /** 複数の項目をまとめてゴミ箱へ入れる（任意。無ければ 1 件ずつ trash を呼ぶ） */
+  trashMany?(paths: string[]): Promise<TrashEntry[]>;
   /** ゴミ箱から元の場所へ戻す（caps.restore が真のときだけ呼ぶ） */
   restore(id: string): Promise<Entry>;
   /** ゴミ箱の項目を完全に消す（caps.restore が真のときだけ呼ぶ） */
@@ -109,7 +111,23 @@ export interface ExplorerApi {
    * 置き場所が、上限（件数・調べる数・深さ）を決める。上限で止めたときは、resolve で partial に理由を返す（黙って打ち切らない）。
    */
   search?(query: SearchQuery, on: { hits(entries: Entry[]): void; signal: AbortSignal }): Promise<SearchOutcome>;
+  /** フォルダの中（サブフォルダも）から、ファイルの中身に文字を含む項目を探す（ripgrep。任意） */
+  grep?(query: GrepQuery, on: { hits(hits: GrepHit[]): void; signal: AbortSignal }): Promise<SearchOutcome>;
+  /** 複数のファイル・フォルダを圧縮する（zip / 7z。任意）。作った書庫の Entry を返す */
+  compress?(sources: string[], destPath: string, format: ArchiveFormat, on?: { progress(done: number, total: number): void; signal?: AbortSignal }): Promise<Entry>;
+  /** 書庫（zip / 7z）をスマートに解凍する（任意）。作ったフォルダの Entry を返す */
+  extract?(archivePath: string, destParent?: string, on?: { progress(done: number, total: number): void; signal?: AbortSignal }): Promise<Entry>;
+  /** 実行ファイル（.exe）の埋め込みアイコンを data URL として取り出す（任意） */
+  exeIcon?(path: string): Promise<string | null>;
 }
+
+export type ArchiveFormat = 'zip' | '7z';
+
+/** 中身の検索の問い合わせ */
+export type GrepQuery = { dir: string; text: string; caseSensitive?: boolean; useIgnore?: boolean };
+
+export type GrepMatch = { line: number; text: string };
+export type GrepHit = { entry: Entry; matches: GrepMatch[] };
 
 /** 検索の問い合わせ（text は、名前に含まれる文字。大文字小文字は区別しない。dir から下を探す） */
 export type SearchQuery = { dir: string; text: string };
@@ -206,6 +224,8 @@ export interface ExplorerHost {
   /** 拡大表示で開く。gallery は前後に送るときの並び */
   openViewer(item: ViewerItem, gallery: () => ViewerItem[]): void;
   viewerKind(name: string, mime?: string | null): string | null;
+  /** プレビュー（Space など）で開ける種類。省くと viewerKind を使う */
+  previewKind?: (name: string, mime?: string | null) => string | null;
   isImage(name: string, mime?: string | null): boolean;
   errorText(e: unknown): string;
   log(level: 'info' | 'warn' | 'error', text: string): void;

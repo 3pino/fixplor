@@ -235,14 +235,54 @@
     const to = indexOf(key) + step;
     if (to >= 0 && to < bookmarks.length) onmovebookmark(key, to);
   }
-  /** Android は、長押しがドラッグの開始になってしまうので、ふだんはドラッグしない。並び替えモードのあいだだけドラッグできる */
+  /** Android は、長押しがドラッグの開始になってしまうので、ふだんはドラッグしない。並び替えモードのあいだだけポインターでドラッグできる */
   const touchOnly = isAndroid();
   /** 並び替えモード（Android）。並び替えボタンを押すと入り、ほかのところを押すと終わる */
   let sortMode = $state(false);
+  let touchDrag = $state<{ pointerId: number; index: number; startY: number; dy: number; moved: boolean } | null>(null);
+  let suppressSortClick = false;
   function pointerDown(ev: PointerEvent): void {
     if (!sortMode) return;
     if (ev.target instanceof Element && ev.target.closest('.places-list, .places-sort')) return;
     sortMode = false;
+  }
+  function touchSortDown(ev: PointerEvent, k: number): void {
+    if (!touchOnly || !sortMode) return;
+    if (ev.button !== 0 && ev.pointerType === 'mouse') return;
+    const rowEl = ev.currentTarget as HTMLElement;
+    try {
+      rowEl.setPointerCapture(ev.pointerId);
+    } catch {
+      // jsdom など未対応環境は無視
+    }
+    dragShift = rowEl.getBoundingClientRect().height;
+    dragging = k;
+    over = k;
+    dragHidden = false;
+    touchDrag = { pointerId: ev.pointerId, index: k, startY: ev.clientY, dy: 0, moved: false };
+  }
+  function touchSortMove(ev: PointerEvent): void {
+    if (!touchDrag || touchDrag.pointerId !== ev.pointerId) return;
+    const dy = ev.clientY - touchDrag.startY;
+    const moved = touchDrag.moved || Math.abs(dy) > 4;
+    touchDrag = { ...touchDrag, dy, moved };
+    over = slotAt(ev.clientY, over ?? dragging ?? touchDrag.index);
+  }
+  function touchSortEnd(ev: PointerEvent): void {
+    if (!touchDrag || touchDrag.pointerId !== ev.pointerId) return;
+    const { moved } = touchDrag;
+    const target = over ?? dragging;
+    touchDrag = null;
+    if (moved) {
+      suppressSortClick = true;
+      setTimeout(() => {
+        suppressSortClick = false;
+      }, 0);
+      if (target !== null) commitDrop(target);
+      else bookmarkDragEnd();
+    } else {
+      bookmarkDragEnd();
+    }
   }
   function openMenu(ev: MouseEvent, entry: NavEntry): void {
     ev.preventDefault();
@@ -284,15 +324,27 @@
   <div
     class="place-row"
     class:place-row-dragging={sortable && dragging === k && dragHidden}
+    class:place-row-sorting={sortable && touchOnly && sortMode}
+    class:place-row-touch-drag={sortable && touchDrag?.index === k}
     class:place-row-drop={sortable && moveInto === e.key}
     data-row-key={sortable ? e.key : undefined}
-    style:transform={sortable && shiftOf(k) !== 0 ? `translateY(${shiftOf(k)}px)` : undefined}
-    draggable={sortable && (!touchOnly || sortMode)}
-    ondragstart={sortable ? (ev) => bookmarkDragStart(ev, e) : undefined}
+    style:transform={sortable
+      ? touchDrag?.index === k
+        ? `translateY(${touchDrag.dy}px) scale(1.02)`
+        : shiftOf(k) !== 0
+          ? `translateY(${shiftOf(k)}px)`
+          : undefined
+      : undefined}
+    draggable={sortable && !touchOnly}
+    ondragstart={sortable && !touchOnly ? (ev) => bookmarkDragStart(ev, e) : undefined}
     ondragover={sortable ? (ev) => bookmarkDragOver(ev, e) : undefined}
     ondragleave={sortable ? () => bookmarkDragLeave(e) : undefined}
     ondrop={sortable ? (ev) => bookmarkDrop(ev, e) : undefined}
     ondragend={sortable ? bookmarkDragEnd : undefined}
+    onpointerdown={sortable ? (ev) => touchSortDown(ev, k) : undefined}
+    onpointermove={sortable ? touchSortMove : undefined}
+    onpointerup={sortable ? touchSortEnd : undefined}
+    onpointercancel={sortable ? touchSortEnd : undefined}
   >
     <button
       class="menu-item place-open"
@@ -300,7 +352,12 @@
       data-bookmark={sortable ? e.key : undefined}
       aria-current={e.current ? 'page' : undefined}
       title={e.broken ? `つながりません: ${e.broken}` : e.title}
-      onclick={() => {
+      onclick={(ev) => {
+        if (suppressSortClick) {
+          ev.preventDefault();
+          ev.stopPropagation();
+          return;
+        }
         sortMode = false;
         e.open();
       }}
@@ -387,6 +444,20 @@
   }
   .place-row-dragging {
     opacity: 0;
+  }
+  .place-row-sorting {
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  .places-list .place-row.place-row-touch-drag {
+    transition: none;
+    position: relative;
+    z-index: 2;
+    opacity: 0.94;
+    background: var(--surface, var(--bg));
+    border-radius: var(--radius-sm);
+    box-shadow: 0 4px 12px rgb(0 0 0 / 0.25);
   }
   .place-row-drop {
     outline: 1px dashed var(--accent);

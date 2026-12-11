@@ -15,8 +15,10 @@
   import type { Updater } from '@3pino/app-kit-web/updater';
   import UpdateSettings from '@3pino/app-kit-web/updater/UpdateSettings.svelte';
   import Toggle from '@3pino/ui-kit-web/Toggle.svelte';
+  import Button from '@3pino/ui-kit-web/Button.svelte';
   import { isAndroid, isDesktopWindowsOrLinuxTauri, osName } from '@3pino/app-kit-web/core/platform';
   import { settings } from '../lib/settings.svelte';
+  import { getConfigFilePath, openConfigFile, reloadConfigFile } from '../lib/configStore';
   import { viewShown, VIEWS } from '../lib/views';
   import { desktopOs } from '../lib/dependencies';
   import DependencySettings from './DependencySettings.svelte';
@@ -63,6 +65,25 @@
     const hidden = settings.views.hidden.filter((x) => x !== id);
     settings.views = { ...settings.views, hidden: on ? hidden : [...hidden, id] };
   };
+  let configPath = $state<string | null>(null);
+  onMount(() => {
+    void getConfigFilePath().then((p) => (configPath = p));
+  });
+  async function handleOpenConfig(): Promise<void> {
+    try {
+      await openConfigFile();
+    } catch (e) {
+      notify?.(`開けませんでした: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+  async function handleReloadConfig(): Promise<void> {
+    try {
+      const ok = await reloadConfigFile();
+      notify?.(ok ? '設定ファイルを再読み込みしました' : '設定ファイルがまだありません');
+    } catch (e) {
+      notify?.(`設定ファイルの読み込みに失敗しました: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
 
   onMount(() => void updater.loadVersion());
   $effect(() => {
@@ -170,6 +191,17 @@
           {/if}
         </Section>
 
+        <Section title="設定ファイル (JSONC)" class="settings-config">
+          <SettingRow name="settings.jsonc" description={configPath ?? 'Tauri 環境で自動保存されます'} class="settings-config-row">
+            {#snippet control()}
+              <div class="settings-config-actions">
+                <Button onclick={() => void handleOpenConfig()}>ファイルを開く</Button>
+                <Button variant="ghost" onclick={() => void handleReloadConfig()}>再読み込み</Button>
+              </div>
+            {/snippet}
+          </SettingRow>
+        </Section>
+
         <Section title="アプリについて">
           <UpdateSettings {updater} appName="fixplor" {notify} />
         </Section>
@@ -203,5 +235,10 @@
     align-items: center;
     gap: var(--space-2);
     color: var(--text-muted);
+  }
+  .settings-config-actions {
+    display: flex;
+    gap: var(--space-2);
+    flex-wrap: wrap;
   }
 </style>

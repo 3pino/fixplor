@@ -42,14 +42,14 @@ describe('設定の「依存」', () => {
     expect(row('fd').textContent).toContain('入っていません');
     expect(row('fd').querySelector('.dep-command')!.textContent).toBe('sudo apt install fd-find');
     expect(row('fd').textContent).toContain('fdfind');
-    expect(document.querySelector('.dep-bulk-command')!.textContent).toBe('sudo apt install fd-find');
+    expect(document.querySelector('.dep-bulk-command')!.textContent).toBe('sudo apt install fd-find && sudo apt install ripgrep');
     (row('fd').querySelector('.dep-copy') as HTMLElement).click();
     await settle();
     expect(copied).toEqual(['sudo apt install fd-find']);
     expect(row('fd').querySelector('.dep-copied')?.textContent).toBe('コピーしました');
     (document.querySelector('.dep-bulk-copy') as HTMLElement).click();
     await settle();
-    expect(copied).toEqual(['sudo apt install fd-find', 'sudo apt install fd-find']);
+    expect(copied).toEqual(['sudo apt install fd-find', 'sudo apt install fd-find && sudo apt install ripgrep']);
   });
 
   it('入っているものは、名前と版を出し、まとめてのコマンドは出さない。GitHub を開ける。もう一度確認できる', async () => {
@@ -65,7 +65,7 @@ describe('設定の「依存」', () => {
     (document.querySelector('.dep-recheck') as HTMLElement).click();
     await settle();
     expect(row('fd').textContent).toContain('入っていません');
-    expect(document.querySelector('.dep-bulk-command')!.textContent).toBe('winget install sharkdp.fd');
+    expect(document.querySelector('.dep-bulk-command')!.textContent).toBe('winget install sharkdp.fd; winget install BurntSushi.ripgrep.MSVC');
   });
 
   it('確かめられなかったときは、そう出す（入っていない扱いにはしない）', async () => {

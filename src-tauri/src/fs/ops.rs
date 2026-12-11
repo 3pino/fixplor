@@ -47,27 +47,87 @@ pub fn copy(from: &Path, to: &Path, overwrite: bool) -> FsResult<Entry> {
 /// ゴミ箱へ入れる（OS のゴミ箱）。戻すときの印（OS のゴミ箱の項目の id）を返す。見つけられないとき・戻せない OS は None
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub fn trash(path: &Path) -> FsResult<Option<String>> {
-    fs::symlink_metadata(path).map_err(|e| FsError::io(&e, path))?;
-    trash::delete(path).map_err(|e| FsError::new("io", format!("ゴミ箱へ入れられませんでした: {}: {e}", path.display())))?;
-    Ok(os_trash_id(path))
+    Ok(trash_many(&[path.to_path_buf()])?.into_iter().next().unwrap_or(None))
 }
 
-/// 入れたばかりの項目の id（元のパスが同じで、いちばん新しいもの）。一覧が読めないときは None
+/// 複数の項目をまとめてゴミ箱へ入れる（Windows の IFileOperation・Linux とも 1 回で済む）。
+/// 戻すときの印は、ゴミ箱の一覧を 1 回だけ読んで各項目と照合する。
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub fn trash_many(paths: &[PathBuf]) -> FsResult<Vec<Option<String>>> {
+    if paths.is_empty() {
+        return Ok(Vec::new());
+    }
+    for path in paths {
+        fs::symlink_metadata(path).map_err(|e| FsError::io(&e, path))?;
+    }
+    trash::delete_all(paths).map_err(|e| {
+        FsError::new(
+            "io",
+            format!("ゴミ箱へ入れられませんでした: {}: {e}", paths[0].display()),
+        )
+    })?;
+    Ok(os_trash_ids(paths))
+}
+
+/// Windows の `\\?\`・`\\?\UNC\` 接頭辞を外し、比較用の文字にそろえる
+#[cfg(any(target_os = "windows", target_os = "linux", test))]
+pub(crate) fn normalize_trash_key(path: &Path, case_insensitive: bool) -> String {
+    let raw = path.to_string_lossy();
+    let stripped = if let Some(rest) = raw.strip_prefix(r"\\?\UNC\") {
+        format!(r"\\{rest}")
+    } else if let Some(rest) = raw.strip_prefix(r"\\?\") {
+        rest.to_string()
+    } else {
+        raw.into_owned()
+    };
+    let trimmed = if stripped.len() > 1 {
+        stripped.trim_end_matches(['/', '\\']).to_string()
+    } else {
+        stripped
+    };
+    if case_insensitive {
+        trimmed.to_lowercase()
+    } else {
+        trimmed
+    }
+}
+
+/// 入れたばかりの項目たちの id（元のパスが同じで、いちばん新しいもの）。一覧を 1 回だけ読んで照合する
 #[cfg(any(target_os = "windows", target_os = "linux"))]
-fn os_trash_id(path: &Path) -> Option<String> {
-    // trash の original_path は、親を正規化したパス
-    let want = path.parent()?.canonicalize().ok()?.join(path.file_name()?);
-    trash::os_limited::list()
-        .ok()?
-        .into_iter()
-        .filter(|i| i.original_path() == want)
-        .max_by_key(|i| i.time_deleted)
-        .map(|i| i.id.to_string_lossy().into_owned())
+fn os_trash_ids(paths: &[PathBuf]) -> Vec<Option<String>> {
+    let Ok(mut items) = trash::os_limited::list() else {
+        return vec![None; paths.len()];
+    };
+    // 新しい順に並べておき、最初に一致した 1 件を使う（同じ名前を別回に消したものより直近を優先）
+    items.sort_by_key(|b| std::cmp::Reverse(b.time_deleted));
+    let ci = cfg!(windows);
+    let mut by_key: std::collections::HashMap<String, std::collections::VecDeque<String>> =
+        std::collections::HashMap::new();
+    for item in items {
+        let key = normalize_trash_key(&item.original_path(), ci);
+        by_key
+            .entry(key)
+            .or_default()
+            .push_back(item.id.to_string_lossy().into_owned());
+    }
+    paths
+        .iter()
+        .map(|path| {
+            let mut candidates = Vec::with_capacity(2);
+            if let (Some(parent), Some(name)) = (path.parent(), path.file_name()) {
+                if let Ok(real_parent) = parent.canonicalize() {
+                    candidates.push(normalize_trash_key(&real_parent.join(name), ci));
+                }
+            }
+            candidates.push(normalize_trash_key(path, ci));
+            candidates.into_iter().find_map(|k| by_key.get_mut(&k)?.pop_front())
+        })
+        .collect()
 }
 
-#[cfg(not(any(target_os = "windows", target_os = "linux")))]
-fn os_trash_id(_path: &Path) -> Option<String> {
-    None
+#[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "android", target_os = "ios")))]
+fn os_trash_ids(paths: &[PathBuf]) -> Vec<Option<String>> {
+    vec![None; paths.len()]
 }
 
 /// OS のゴミ箱から、元の場所へ戻す。戻したパスを返す。元の場所に同じ名前があれば、戻さない（`exists`）
@@ -95,6 +155,15 @@ pub fn os_trash_restore(_id: &str) -> FsResult<String> {
 #[cfg(any(target_os = "android", target_os = "ios"))]
 pub fn trash(path: &Path) -> FsResult<Option<String>> {
     super::trash::trash_path(path).map(|t| Some(t.id))
+}
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
+pub fn trash_many(paths: &[PathBuf]) -> FsResult<Vec<Option<String>>> {
+    let mut ids = Vec::with_capacity(paths.len());
+    for path in paths {
+        ids.push(trash(path)?);
+    }
+    Ok(ids)
 }
 
 /// 完全に削除する（元に戻せない）。Android の保存領域（内部ストレージ・SD）の中だけ。シンボリックリンクは、リンクそのものを消す（辿らない）

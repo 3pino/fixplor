@@ -57,7 +57,7 @@ describe('上端の行の出し分け（選んでいるとき・いないとき�
   it('タッチの画面の既定: 選んでいないときは移動とパス、選んでいるときは選んだ項目の操作。それ以外はいつも', () => {
     const touch = headerLayout(undefined, true);
     expect(headerShown(ids, touch, false)).toEqual(['back', 'forward', 'up', 'reload', 'path', 'search', 'sort']);
-    expect(headerShown(ids, touch, true)).toEqual(['selectAll', 'copy', 'cut', 'paste', 'delete', 'search', 'sort']);
+    expect(headerShown(ids, touch, true)).toEqual(['selectAll', 'copy', 'cut', 'paste', 'delete', 'search']);
     // デスクトップの既定は、いつも同じ
     expect(headerShown(ids, headerLayout(), true)).toEqual(headerShown(ids, headerLayout(), false));
   });

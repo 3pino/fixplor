@@ -1126,7 +1126,7 @@ describe('左の欄: ブックマークとドライブ・戻る／進む', () =>
       expect(row.style.opacity).toBe('0.5');
       expect(target.querySelector<HTMLElement>('.file-explorer-item[data-path="home/me/docs"]')!.style.getPropertyValue('--entry-color')).toBe('');
       await rightClick(row.querySelector('.file-explorer-row')!);
-      expect(menuItems('.file-explorer-context')).toEqual(['プロパティ', 'コピー', '名前の変更', '削除', 'アプリを選んで開く', 'ショートカットを作成']); // 切り取りは出さない。ブックマークはフォルダだけ
+      expect(menuItems('.file-explorer-context')).toEqual(['プロパティ', 'コピー', '名前の変更', '削除', 'アプリを選んで開く', 'zip 圧縮', '7z 圧縮', '圧縮…', 'ショートカットを作成']); // 切り取りは出さない。ブックマークはフォルダだけ
       // 設定の画面に、入口がある
       await click(target.querySelector('.about-row')!);
       expect(target.querySelector('.settings-link-menus')).not.toBeNull();

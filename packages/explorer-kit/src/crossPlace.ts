@@ -43,6 +43,8 @@ export type CrossOptions = {
   read?: (url: string) => Promise<Blob>;
   /** 運んだファイルの数（進み具合） */
   onFile?: (name: string) => void;
+  /** ルートの 1 件が進んだとき */
+  onItem?: (done: number, total: number, name: string) => void;
 };
 
 async function fetchBlob(url: string): Promise<Blob> {
@@ -82,10 +84,13 @@ export async function crossTransfer(o: CrossOptions): Promise<CrossResult> {
     o.onFile?.(e.name);
   }
 
+  let processed = 0;
+  const total = o.items.length;
   for (const item of o.items) {
     const name = item.name ?? baseName(item.path);
     if (existing.has(name)) {
       result.skipped.push(item.path);
+      o.onItem?.(++processed, total, name);
       continue;
     }
     const target = childPath(o.destDir, name);
@@ -104,6 +109,7 @@ export async function crossTransfer(o: CrossOptions): Promise<CrossResult> {
       result.failed.push({ path: item.path, message: o.errorText(e) });
     } finally {
       o.to.index.invalidate(target);
+      o.onItem?.(++processed, total, name);
     }
   }
   return result;

@@ -27,6 +27,14 @@ export const DEPENDENCIES: readonly Dependency[] = [
     note: { linux: 'Debian・Ubuntu の例です。コマンド名は fdfind になります（どちらでも見つけます）。' },
     github: 'https://github.com/sharkdp/fd',
   },
+  {
+    id: 'rg',
+    name: 'ripgrep (rg)',
+    description: 'ファイルの中身を検索するときに、高速に探します（無くても検索できます）。',
+    commands: ['rg'],
+    install: { windows: 'winget install BurntSushi.ripgrep.MSVC', linux: 'sudo apt install ripgrep' },
+    github: 'https://github.com/BurntSushi/ripgrep',
+  },
 ];
 
 export type DependencyStatus = { found: { command: string; version: string } | null } | 'checking' | 'error';

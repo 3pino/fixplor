@@ -1,4 +1,4 @@
-import type { Entry, ExplorerApi, SearchOutcome } from '../types';
+import type { Entry, ExplorerApi, GrepHit, SearchOutcome } from '../types';
 import { SEARCH_MAX_HITS } from '../types';
 
 export function matchesName(name: string, text: string): boolean {
@@ -6,17 +6,22 @@ export function matchesName(name: string, text: string): boolean {
   return t === '' || name.toLowerCase().includes(t);
 }
 
+export type SearchMode = 'name' | 'content';
+
 /**
  * エクスプローラー 1 つ分の検索。
- *  - 名前の絞り込み（recursive が偽。「サブフォルダも」を外したとき・置き場所が探せないとき）: 開いているフォルダの一覧を、名前で絞る（置き場所には頼まない。ここは文字を持つだけ）。
- *  - サブフォルダも（既定。recursive が真・api.search がある置き場所だけ）: 置き場所に頼んで、見つかった順に hits へ溜める。
- *    文字・フォルダが変わるたび、前の検索は中止して、少し待ってから（delayMs）新しく始める。件数は SEARCH_MAX_HITS まで。
+ *  - 名前の絞り込み（mode === 'name' && !recursive）: 開いているフォルダの一覧を、名前で絞る。
+ *  - サブフォルダも（mode === 'name' && recursive && api.search）: 置き場所に頼んで、見つかった順に hits へ溜める。
+ *  - 中身の検索（mode === 'content' && api.grep）: ripgrep 等でファイルの中身から探す。
  */
 export class ExplorerSearch {
   open = $state(false);
   text = $state('');
+  mode = $state<SearchMode>('name');
   recursive = $state(true);
+  caseSensitive = $state(false);
   hits = $state.raw<Entry[]>([]);
+  grepHits = $state.raw<GrepHit[]>([]);
   running = $state(false);
   outcome = $state.raw<SearchOutcome | null>(null);
   error = $state<string | null>(null);
@@ -34,9 +39,15 @@ export class ExplorerSearch {
     return this.api.search !== undefined;
   }
 
-  /** 結果の一覧（サブフォルダも探している）を出すか。文字が無いうちは、フォルダの一覧のまま */
+  get grepAvailable(): boolean {
+    return this.api.grep !== undefined;
+  }
+
+  /** 結果の一覧（サブフォルダ検索 or 中身検索）を出すか。文字が無いうちは、フォルダの一覧のまま */
   get showingResults(): boolean {
-    return this.open && this.recursive && this.available && this.text.trim() !== '';
+    if (!this.open || this.text.trim() === '') return false;
+    if (this.mode === 'content') return this.grepAvailable;
+    return this.recursive && this.available;
   }
 
   get filtering(): boolean {
@@ -47,6 +58,7 @@ export class ExplorerSearch {
   refresh(dir: string): void {
     this.#cancelRun();
     this.hits = [];
+    this.grepHits = [];
     this.outcome = null;
     this.error = null;
     if (!this.showingResults) return;
@@ -64,6 +76,41 @@ export class ExplorerSearch {
 
   async #run(dir: string): Promise<void> {
     this.#timer = null;
+    if (this.mode === 'content') {
+      const grep = this.api.grep;
+      if (!grep) return;
+      const ctl = new AbortController();
+      this.#ctl = ctl;
+      try {
+        const outcome = await grep.call(
+          this.api,
+          { dir, text: this.text.trim(), caseSensitive: this.caseSensitive, useIgnore: true },
+          {
+            signal: ctl.signal,
+            hits: (entries) => {
+              if (ctl.signal.aborted) return;
+              const room = SEARCH_MAX_HITS - this.grepHits.length;
+              if (room <= 0) return;
+              this.grepHits = [...this.grepHits, ...entries.slice(0, room)];
+              if (this.grepHits.length >= SEARCH_MAX_HITS) {
+                this.outcome = { partial: 'hits' };
+                ctl.abort();
+              }
+            },
+          },
+        );
+        if (!ctl.signal.aborted) this.outcome = outcome;
+      } catch (e) {
+        if (!ctl.signal.aborted) this.error = this.errorText(e);
+      } finally {
+        if (this.#ctl === ctl) {
+          this.#ctl = null;
+          this.running = false;
+        }
+      }
+      return;
+    }
+
     const search = this.api.search;
     if (!search) return;
     const ctl = new AbortController();
@@ -101,8 +148,10 @@ export class ExplorerSearch {
   close(): void {
     this.#cancelRun();
     this.open = false;
+    this.mode = 'name';
     this.text = '';
     this.hits = [];
+    this.grepHits = [];
     this.outcome = null;
     this.error = null;
   }

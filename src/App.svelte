@@ -11,7 +11,7 @@
   import TabBar from './components/TabBar.svelte';
   import IconButton from '@3pino/ui-kit-web/IconButton.svelte';
   import MenuItem from '@3pino/ui-kit-web/MenuItem.svelte';
-  import { baseName, createExplorer, parentOf, ExplorerBuffer, type ForeignPaste, type Entry, type Explorer, type FolderSizeCache, type ExplorerApi, type EntryUrls, type Rules } from '@3pino/explorer-kit';
+  import { baseName, createExplorer, parentOf, ExplorerBuffer, type ExplorerHotkeyId, type ForeignPaste, type Entry, type Explorer, type FolderSizeCache, type ExplorerApi, type EntryUrls, type Rules } from '@3pino/explorer-kit';
   import Toasts from '@3pino/app-kit-web/shell/Toasts.svelte';
   import ConfirmDialog from '@3pino/app-kit-web/shell/ConfirmDialog.svelte';
   import { hotkeys } from './lib/hotkeys.svelte';
@@ -22,6 +22,7 @@
   import { indexIgnore } from './lib/indexIgnore.svelte';
   import { rankJump, STRENGTH, type Anchor } from './lib/jumpRank';
   import BookmarkSearch from './components/BookmarkSearch.svelte';
+  import CommandPalette, { type PaletteAction } from './components/CommandPalette.svelte';
   import CertDialog from './components/CertDialog.svelte';
   import SettingsView from './components/SettingsView.svelte';
   import Settings from '@lucide/svelte/icons/settings';
@@ -52,7 +53,8 @@
   import { places as saved, type DavPlace } from './lib/places.svelte';
   import { syncDisnansPlace } from './lib/disnans';
   import { read, settings, write } from './lib/settings.svelte';
-  import { APP_COMMANDS, type CommandId } from './lib/hotkeys';
+  import { initConfigPersistence, openConfigFile, reloadConfigFile } from './lib/configStore';
+  import { APP_COMMANDS, COMMANDS, type CommandId } from './lib/hotkeys';
   import { MAX_TABS, SETTINGS_PLACE, cycleIndex, indexAfterClose, moveItem, parseSavedTabs, serializeTabs, tabLabel, leafName } from './lib/tabs';
 
   // 外枠（上のバー・左の場所の一覧）と、エクスプローラーの本体。
@@ -190,6 +192,10 @@
   let bookmarkSearchOpen = $state(false);
   /** 「フォルダへジャンプ」を開いているか */
   let jumpOpen = $state(false);
+  /** コマンドパレットを開いているか */
+  let commandPaletteOpen = $state(false);
+  /** いま表示している FileExplorer の参照（コマンドパレットからの操作委譲に使う） */
+  let explorerView = $state<{ runCommand?: (id: ExplorerHotkeyId) => boolean } | undefined>();
   const viewStore = { read: () => settings.dirs, write: (map: unknown) => (settings.dirs = map) };
 
   function makeBundle(id: string, parts: { api: ExplorerApi; urls: EntryUrls; rules: Rules; open: (path: string) => Promise<void>; sources: Sources; isMissing: (e: unknown) => boolean }, extra: Pick<Parameters<typeof createExplorer>[0], 'caps' | 'labels'>): Explorer {
@@ -434,6 +440,7 @@
   }
 
   onMount(() => {
+    void initConfigPersistence();
     backNav = startBackNav({ depth: () => host.shell.backDepth(0), back: () => host.back() }, history, window, { depthKey: 'fixplorDepth' });
     void checkAllFiles();
     // OS のキーチェーンに保管していた認証情報を、fixplor 独自の保管先へ移す（済んでいれば何もしない。置き場所を開くときの読み込みでも、同じことをする）
@@ -1041,6 +1048,9 @@
       case 'app.settings':
         openSettings();
         return true;
+      case 'app.commandPalette':
+        commandPaletteOpen = !commandPaletteOpen;
+        return true;
       case 'app.quit':
         void quitApp();
         return true;
@@ -1205,7 +1215,7 @@
       <div class="nav-scrim" class:nav-scrim-open={navOpen} onclick={() => (navOpen = false)}></div>
       <!-- 場所や「バージョン情報」を押したら、狭い画面では場所の欄を閉じる（押しは、各ボタンの処理のあとでここへ届く）。並び替えボタンは閉じない -->
       <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-      <nav class="places scroll" class:places-open={navOpen} aria-label="場所" style:width="{placesWidth}px" onclick={(ev) => { if (!(ev.target instanceof Element && ev.target.closest('.places-sort'))) navOpen = false; }}>
+      <nav class="places scroll" class:places-open={navOpen} aria-label="場所" style:width="{placesWidth}px" onclick={(ev) => { if (!(ev.target instanceof Element && ev.target.closest('.places-sort, .place-row-sorting'))) navOpen = false; }}>
         <PlacesNav
           bookmarks={bookmarkEntries}
           drives={driveEntries}
@@ -1255,7 +1265,7 @@
         {/if}
         {#if !activeSettings}
         {#key current}
-          <FileExplorer {explorer} keepHistory keymap={hotkeys.keymap} columnWidths={settings.columns} oncolumnwidths={(w) => (settings.columns = w)} menuLayout={settings.menus} entryStyle={(e) => entryStyleOf(e, settings.rules)} oncursor={(e) => (cursorEntry = e)}>
+          <FileExplorer bind:this={explorerView} {explorer} keepHistory keymap={hotkeys.keymap} columnWidths={settings.columns} oncolumnwidths={(w) => (settings.columns = w)} menuLayout={settings.menus} entryStyle={(e) => entryStyleOf(e, settings.rules)} oncursor={(e) => (cursorEntry = e)}>
             {#snippet statusBanner()}
               {#if needAllFiles}
                 <div class="file-explorer-status file-explorer-error auth-banner" role="alert">
@@ -1511,6 +1521,36 @@
 {/if}
 {#if jumpOpen}
   <BookmarkSearch entries={jumpEntries()} more={jumpMore} note={jumpNote} canWindow={windowControls} title="フォルダへジャンプ" none="まだ、ジャンプできるフォルダがありません（フォルダを開くと、ここに溜まります）" rank={jumpRank} onclose={() => (jumpOpen = false)} />
+{/if}
+{#if commandPaletteOpen}
+  {@const appIds = new Set(APP_COMMANDS.map((c) => c.id))}
+  {@const paletteActions: PaletteAction[] = [
+    ...COMMANDS.filter((c) => c.id !== 'app.commandPalette' && (!android || !c.desktopOnly)).map((c) => ({
+      id: c.id,
+      name: c.name,
+      group: c.group,
+      keys: hotkeys.keys(c.id),
+      run: () => {
+        if (appIds.has(c.id)) runCommand(c.id);
+        else explorerView?.runCommand?.(c.id as ExplorerHotkeyId);
+      },
+    })),
+    {
+      id: 'config.open',
+      name: '設定ファイル (settings.jsonc) を開く',
+      group: 'アプリ',
+      keys: [],
+      run: () => void openConfigFile().catch((e) => host.toast(failureText(e), 'error')),
+    },
+    {
+      id: 'config.reload',
+      name: '設定ファイル (settings.jsonc) を再読み込み',
+      group: 'アプリ',
+      keys: [],
+      run: () => void reloadConfigFile().then((ok) => host.toast(ok ? '設定ファイルを再読み込みしました' : '設定ファイルがまだありません')).catch((e) => host.toast(failureText(e), 'error')),
+    },
+  ]}
+  <CommandPalette actions={paletteActions} onclose={() => (commandPaletteOpen = false)} />
 {/if}
 {#if certDialog}
   <CertDialog place={certDialog.place} previous={certDialog.previous} probe={(base) => pins.probe(base)} ontrust={(fp) => trustCert(certDialog!.place, fp)} onclose={() => (certDialog = null)} />

@@ -1,8 +1,8 @@
-import { basicViewerKind, isImageName, type ConfirmOptions, type ExplorerHost, type ToastAction, type ToastKind, type ViewerItem } from '@3pino/explorer-kit';
+import { basicPreviewKind, basicViewerKind, isImageName, type ConfirmOptions, type ExplorerHost, type ToastAction, type ToastKind, type ViewerItem } from '@3pino/explorer-kit';
 import { copyText } from '@3pino/app-kit-web/core/clipboard';
 import { osName } from '@3pino/app-kit-web/core/platform';
 import { Shell } from '@3pino/app-kit-web/shell';
-import PdfThumb from '@3pino/viewer-kit-web/viewers/PdfThumb.svelte';
+import FixplorPdfThumb from '../components/FixplorPdfThumb.svelte';
 import type { LightboxItem } from '@3pino/viewer-kit-web/viewers/types';
 import { errorText } from './labels';
 import { openHref, pathOfOpenHref } from './fs/local';
@@ -89,10 +89,11 @@ export function createHost(state: HostState, fs: OpenSource): ExplorerHost {
     addBack: (run) => state.addBack(run),
     openViewer: (item, gallery) => state.shell.openLightbox(forViewer(item), () => gallery().map(forViewer)),
     viewerKind: basicViewerKind,
+    previewKind: basicPreviewKind,
     isImage: isImageName,
     errorText: failureText,
     log: (level, text) => console[level](text),
-    PdfThumb,
+    PdfThumb: FixplorPdfThumb,
     platform: {
       // このアプリは常に Tauri の中（試験では WebView の内部オブジェクトが無いので、判定に任せない）
       isTauri: () => true,

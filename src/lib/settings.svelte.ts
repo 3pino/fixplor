@@ -12,8 +12,32 @@ const initialRules = (raw: string | null): AppearanceRule[] => (raw === null ? d
 const KEYS = { showHidden: 'fixplor.showHidden', foldersFirst: 'fixplor.foldersFirst', dirs: 'fixplor.dirs', columns: 'fixplor.columns', menus: 'fixplor.menus', rules: 'fixplor.rules', views: 'fixplor.views', haptics: 'fixplor.haptics' } as const;
 
 /** 読む・書く（localStorage を直接は使わず、土台のストレージを通す。使えない環境や容量不足でも落ちない） */
+const writeListeners = new Set<(key: string) => void>();
+let syncSuspended = 0;
+
+/** 設定の書き込み通知を購読する（JSONC ファイルへの自動保存用）。戻り値で解除 */
+export function onConfigWrite(listener: (key: string) => void): () => void {
+  writeListeners.add(listener);
+  return () => writeListeners.delete(listener);
+}
+
+/** ファイルからの読み込み中など、自動保存を発火させずに localStorage を更新する */
+export function withoutConfigSync<T>(fn: () => T): T {
+  syncSuspended++;
+  try {
+    return fn();
+  } finally {
+    syncSuspended--;
+  }
+}
+
 export const read = (key: string): string | null => getItem(key);
-export const write = (key: string, value: string): void => setItem(key, value);
+export const write = (key: string, value: string): void => {
+  setItem(key, value);
+  if (syncSuspended === 0) {
+    for (const cb of [...writeListeners]) cb(key);
+  }
+};
 
 function parse(raw: string | null): unknown {
   if (raw === null) return {};
@@ -127,6 +151,18 @@ class Settings {
   set dirs(map: unknown) {
     this.#dirs = map;
     write(KEYS.dirs, JSON.stringify(map));
+  }
+
+  /** 保存した値（JSONC 設定ファイル読み込み後など）を読み直す */
+  reload(): void {
+    this.#foldersFirst = parseFoldersFirst(read(KEYS.foldersFirst));
+    this.#showHidden = read(KEYS.showHidden) === '1';
+    this.#dirs = parse(read(KEYS.dirs));
+    this.#columns = parseColumns(read(KEYS.columns));
+    this.#menus = parseMenuLayouts(read(KEYS.menus));
+    this.#rules = initialRules(read(KEYS.rules));
+    this.#views = parseViews(read(KEYS.views));
+    this.#haptics = read(KEYS.haptics) !== '0';
   }
 }
 

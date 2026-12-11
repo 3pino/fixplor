@@ -31,12 +31,20 @@
   import EntryActions from './EntryActions.svelte';
   import FileProperties from './FileProperties.svelte';
   import Check from '@lucide/svelte/icons/check';
+  import CircleAlert from '@lucide/svelte/icons/circle-alert';
+  import CircleCheck from '@lucide/svelte/icons/circle-check';
+  import FileArchive from '@lucide/svelte/icons/file-archive';
+  import FolderOutput from '@lucide/svelte/icons/folder-output';
+  import ListChecks from '@lucide/svelte/icons/list-checks';
+  import LoaderCircle from '@lucide/svelte/icons/loader-circle';
   import MenuIcon from '@lucide/svelte/icons/menu';
   import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
   import RotateCw from '@lucide/svelte/icons/rotate-cw';
   import SearchIcon from '@lucide/svelte/icons/search';
   import FolderSearch from '@lucide/svelte/icons/folder-search';
   import { matchesName } from './stores/search.svelte';
+  import { explorerTasks } from './stores/tasks.svelte';
+  import { dirSlideDirection, runSlideTransition } from './slideAnim';
   import { needsLoad, SEARCH_MAX_HITS } from './types';
   import { dropHint, dropName } from './stores/dropHint.svelte';
   import Menu from '@3pino/ui-kit-web/Menu.svelte';
@@ -51,11 +59,11 @@
   import { displayEntry, entryLabel, trashItemOf, trashPlace, virtualDir, writeBlockReason } from './trashFolder';
   import { allWholeTrash, copyBlockedReason, cutBlockedReason, deleteBlockedReason, transferItemOf } from './selection';
   import { formatSize, formatStamp } from './format';
-  import { isSvgName } from './kinds';
+  import { isAlphaImageName, isArchiveName, isSvgName } from './kinds';
   import type { Explorer } from './explorer';
   import { EXPLORER_HOTKEYS, matchesHotkey, type ExplorerHotkeyId, type Keymap } from './hotkeys';
   import { copyEntry, createEntry, explorerHistory, moveEntry, trashEntry } from './history';
-  import type { ClipboardPeek, ColumnWidths, Entry, EntryStyle, ExplorerApi, OpenApp, OsDropEntry, ViewerItem } from './types';
+  import type { ArchiveFormat, ClipboardPeek, ColumnWidths, Entry, EntryStyle, ExplorerApi, OpenApp, OsDropEntry, ViewerItem } from './types';
 
   // エクスプローラーの画面（一覧・アイコン表示・選択・コピー・移動・ゴミ箱・名前の変更・外からの取り込み）。
   // 置き場所（api）と、本体から借りる機能（host）は explorer で受け取る（explorer.ts）。この部品の一生のあいだ変わらない
@@ -192,6 +200,74 @@
     return os === 'windows' || os === 'linux';
   }
   explorerSelection.desktop = isDesktopPc();
+
+  // ---- 階層移動の左右スライド（子へ潜るときは左へ避け、親へ上がるときは右へ避ける） ----
+  let slideLastDir = fileExplorer.dir;
+  let pendingSlide: { dir: -1 | 0 | 1; ghost: string | null } = { dir: 0, ghost: null };
+  $effect.pre(() => {
+    const cur = fileExplorer.dir;
+    if (cur !== slideLastDir) {
+      const listHtml = bodyEl?.querySelector('.file-explorer-list')?.outerHTML ?? null;
+      pendingSlide = { dir: dirSlideDirection(slideLastDir, cur), ghost: listHtml };
+      slideLastDir = cur;
+    }
+  });
+  $effect(() => {
+    void fileExplorer.dir;
+    void listing;
+    const s = pendingSlide;
+    if (s.dir !== 0) {
+      pendingSlide = { dir: 0, ghost: null };
+      untrack(() => runSlideTransition(bodyEl, s.ghost, s.dir));
+    }
+  });
+
+  // ---- 再読み込みアイコンの回転（押したら最低 1 回転 + ロード中はずっと回す） ----
+  const isDirLoading = $derived(listing === undefined || listing.kind === 'loading' || (listing.kind === 'ok' && listing.stale === true));
+  let reloadSpinning = $state(false);
+  let reloadMustTurn = $state(false);
+  let reloadFallbackTimer: ReturnType<typeof setTimeout> | undefined;
+  let seenReloads = fileExplorer.reloads;
+  function startReloadSpin(forceTurn = false): void {
+    reloadSpinning = true;
+    if (forceTurn) reloadMustTurn = true;
+    clearTimeout(reloadFallbackTimer);
+    reloadFallbackTimer = setTimeout(() => {
+      reloadMustTurn = false;
+      if (!isDirLoading) reloadSpinning = false;
+    }, 700);
+  }
+  function triggerReload(): void {
+    startReloadSpin(true);
+    fileExplorer.reload();
+  }
+  function onReloadTurn(): void {
+    reloadMustTurn = false;
+    if (!isDirLoading) {
+      clearTimeout(reloadFallbackTimer);
+      reloadSpinning = false;
+    }
+  }
+  $effect(() => {
+    const r = fileExplorer.reloads;
+    if (r !== seenReloads) {
+      seenReloads = r;
+      untrack(() => startReloadSpin(true));
+    }
+  });
+  $effect(() => {
+    if (isDirLoading) {
+      untrack(() => {
+        if (!reloadSpinning) startReloadSpin(false);
+      });
+    } else if (!reloadMustTurn && reloadSpinning) {
+      // 通常ロード完了時も最低 1 周完了（onReloadTurn / fallback）で止める
+      clearTimeout(reloadFallbackTimer);
+      reloadFallbackTimer = setTimeout(() => {
+        if (!isDirLoading && !reloadMustTurn) reloadSpinning = false;
+      }, 700);
+    }
+  });
 
   // 選択モードと名前の書き換えは、フォルダを変えたら外す（別のフォルダの項目を選んだままにしない）
   $effect(() => {
@@ -424,9 +500,10 @@
 
 
 
-  // 操作のメニュー（≡）。項目を選んだら閉じてから動く
+  // 操作のメニュー（≡）とタスク一覧。項目を選んだら閉じてから動く
   let menuOpen = $state(false);
   let sortMenuOpen = $state(false);
+  let tasksOpen = $state(false);
   function run(fn: () => void): void {
     menuOpen = false;
     fn();
@@ -442,18 +519,20 @@
   const hasCreated = $derived(listing?.kind === 'ok' && [...listing.entries.values()].some((e) => e.created));
   const sortKeys = $derived<readonly SortKey[]>(hasCreated ? ['name', 'kind', 'modified', 'created', 'size'] : ['name', 'kind', 'modified', 'size']);
 
-  /** 画像・PDF などの拡大表示。前後の項目は、このフォルダで拡大表示できるものを今の並び順で渡す */
+  const previewKindOf = (e: Entry): string | null => (host.previewKind ?? host.viewerKind)(e.name, e.mime);
+
+  /** 画像・PDF・テキスト・音声・動画などの拡大表示。前後の項目は、このフォルダで拡大表示できるものを今の並び順で渡す */
   function openViewer(e: Entry, pool?: readonly Entry[]): void {
     const item = (x: Entry): ViewerItem => {
       const src = urls.readUrl(x);
-      return { src, alt: entryLabel(x), downloadUrl: src, kind: host.viewerKind(x.name, x.mime) ?? undefined };
+      return { src, alt: entryLabel(x), downloadUrl: src, kind: previewKindOf(x) ?? undefined };
     };
     const viewable = () =>
       pool
-        ? pool.filter((x) => x.kind === 'file' && host.viewerKind(x.name, x.mime) !== null).map(item)
+        ? pool.filter((x) => x.kind === 'file' && previewKindOf(x) !== null).map(item)
         : listing?.kind === 'ok'
         ? sortEntries([...listing.entries.values()].map(displayEntry), dirView.sortKey, dirView.sortOrder, kindText, explorer.foldersFirst(dirView.sortKey))
-            .filter((x) => x.kind === 'file' && host.viewerKind(x.name, x.mime) !== null)
+            .filter((x) => x.kind === 'file' && previewKindOf(x) !== null)
             .map(item)
         : [];
     host.openViewer(item(e), viewable);
@@ -635,6 +714,65 @@
   }
 
   /** 入力中・名前の書き換え中・ダイアログやメニューが開いているときは、何もしない（そちらのキーを優先） */
+  function runExplorerCommand(id: ExplorerHotkeyId): boolean {
+    if (!bodyEl?.isConnected || renamingPath !== null) return false;
+    const some = explorerSelection.count > 0;
+    const target = cursorEntry ?? (some ? shownEntries.find((e) => explorerSelection.has(e.path)) ?? null : null);
+    if (id === 'search') {
+      if (search.open) searchInput?.select();
+      else openSearch();
+      return true;
+    }
+    if (id === 'clearSelection') {
+      if (explorerSelection.count === 0) return false;
+      explorerSelection.clear();
+      return true;
+    }
+    if (id === 'moveUp' || id === 'moveDown' || id === 'moveLeft' || id === 'moveRight') {
+      return moveCursor(id.replace('move', '').toLowerCase() as 'up' | 'down' | 'left' | 'right', false);
+    }
+    if (id === 'extendUp' || id === 'extendDown' || id === 'extendLeft' || id === 'extendRight') {
+      return moveCursor(id.replace('extend', '').toLowerCase() as 'up' | 'down' | 'left' | 'right', true);
+    }
+    if (id === 'open' && target) {
+      activateEntry(target);
+      return true;
+    }
+    if (id === 'preview' && target && previewEntry(target)) return true;
+    if (id === 'openWith' && target && api.openWith && target.kind === 'file') {
+      const box = bodyEl.querySelector<HTMLElement>(`.file-explorer-item[data-path="${CSS.escape(target.path)}"]`)?.getBoundingClientRect();
+      void openWithEntry(target, { x: (box?.left ?? 24) + 24, y: box?.bottom ?? 48 });
+      return true;
+    }
+    if (id === 'rename' && target) {
+      if (startRename(target)) return true;
+      const why = renameBlock(target);
+      if (why) host.toast(why, 'error');
+      return false;
+    }
+    if (id === 'selectFirst') selectEdge('first');
+    else if (id === 'selectLast') selectEdge('last');
+    else if (id === 'selectAll') explorerSelection.selectAll(shownEntries.map((e) => e.path));
+    else if (id === 'copy' && some && copyBlocked === null) copySelected();
+    else if (id === 'cut' && some && cutBlocked === null) cutSelected();
+    else if (id === 'paste' && canPaste && !pasting) void pasteAny();
+    else if (id === 'trash' && some && deleteBlocked === null && !actionBusy) removeSelected();
+    else if (id === 'delete' && some && deleteBlocked === null && !actionBusy) removeSelectedForever();
+    else if (id === 'editPath') startPathEdit();
+    else if (id === 'newFile' && canCreate) openMkdir();
+    else if (id === 'viewDetails') setView('details');
+    else if (id === 'viewGrid') setView('grid');
+    else if (id === 'undo') void runHistory('undo');
+    else if (id === 'redo') void runHistory('redo');
+    else return false;
+    return true;
+  }
+
+  /** 外（コマンドパレット等）から一覧の操作を実行する */
+  export function runCommand(id: ExplorerHotkeyId): boolean {
+    return runExplorerCommand(id);
+  }
+
   function explorerKey(ev: KeyboardEvent): void {
     if (ev.defaultPrevented || ev.isComposing || !explorerSelection.desktop || !bodyEl?.isConnected) return;
     if (renamingPath !== null || typingIn(ev.target)) return;
@@ -686,7 +824,7 @@
     if (!search.open || search.text.trim() === '') return '';
     if (search.error) return `検索できませんでした: ${search.error}`;
     if (!search.showingResults) return '';
-    const n = search.hits.length;
+    const n = search.mode === 'content' ? search.grepHits.length : search.hits.length;
     if (search.running) return `検索しています… ${n} 件`;
     const why = { hits: `${SEARCH_MAX_HITS} 件で止めました。文字を足して絞り込んでください`, scan: '調べる数の上限に達したので、途中までです', depth: '深いフォルダは調べていません', time: '時間の上限に達したので、途中までです' } as const;
     const partial = search.outcome?.partial;
@@ -705,7 +843,12 @@
       return;
     }
     if (entryAction(e, host.viewerKind) === 'file') downloadEntry(e);
-    else openViewer(e, search.hits);
+    else openViewer(e, search.mode === 'content' ? search.grepHits.map((h) => h.entry) : search.hits);
+  }
+  function setSearchMode(mode: 'name' | 'content'): void {
+    search.mode = mode;
+    search.refresh(fileExplorer.dir);
+    void tick().then(() => searchInput?.focus());
   }
   async function revealHit(e: Entry): Promise<void> {
     closeSearch();
@@ -811,11 +954,14 @@
 
   /** 並んだ件を順に送る。範囲（置き場所）が変わったら、残りは送らない（変わったことは sendOne が知らせる） */
   async function sendAll(batch: Batch, files: File[]): Promise<(string | null)[]> {
+    const task = files.length > 0 ? explorerTasks.start(`${dropName(batch.dir, labels.root)} へ ${files.length}項目をアップロード`, files.length) : null;
     const sent: (string | null)[] = [];
-    for (const file of files) {
+    for (let idx = 0; idx < files.length; idx++) {
       if (!batch.scope.alive()) break;
-      sent.push(await sendOne(batch.dir, file, batch));
+      sent.push(await sendOne(batch.dir, files[idx], batch));
+      task?.progress(idx + 1, files.length, files[idx].name);
     }
+    task?.done();
     return sent;
   }
 
@@ -915,14 +1061,29 @@
     }
     pasting = true;
     const verb = f.op === 'move' ? '移動' : 'コピー';
+    const task = explorerTasks.start(`${f.label} から ${f.items.length}項目を${verb}`, f.items.length);
     host.toast(`${f.label} から ${f.items.length} 件を${verb}しています…`);
     try {
-      const r = await crossTransfer({ op: f.op, items: f.items, destDir: dir, from: f.source, to: { api, index: dirIndex }, errorText: (e) => host.errorText(e) });
+      const r = await crossTransfer({
+        op: f.op,
+        items: f.items,
+        destDir: dir,
+        from: f.source,
+        to: { api, index: dirIndex },
+        errorText: (e) => host.errorText(e),
+        onItem: (done, total, name) => task.progress(done, total, name),
+      });
       if (f.op === 'move') f.done(r.done);
-      if (r.failed.length > 0) host.toast(`${r.failed.length} 件を${verb}できませんでした: ${r.failed[0].message}`, 'error');
-      else if (r.skipped.length > 0) host.toast(`同じ名前があるので、${r.skipped.length} 件を${verb}しませんでした`, 'error');
-      else host.toast(`${r.done.length} 件を${verb}しました`);
+      if (r.failed.length > 0) {
+        task.fail(r.failed[0].message);
+        host.toast(`${r.failed.length} 件を${verb}できませんでした: ${r.failed[0].message}`, 'error');
+      } else {
+        task.done();
+        if (r.skipped.length > 0) host.toast(`同じ名前があるので、${r.skipped.length} 件を${verb}しませんでした`, 'error');
+        else host.toast(`${r.done.length} 件を${verb}しました`);
+      }
     } catch (e) {
+      task.fail(host.errorText(e));
       host.toast(host.errorText(e), 'error');
     } finally {
       pasting = false;
@@ -1411,26 +1572,46 @@
       host.toast(SERVER_CHANGED, 'error');
       return;
     }
+    const placeName = fileExplorer.dir === '' ? labels.root : baseName(fileExplorer.dir);
+    const task = explorerTasks.start(`${placeName} から ${items.length}項目を削除`, items.length);
     const failed: string[] = [];
     const succeeded: { id: string; path: string }[] = [];
-    for (const i of items) {
-      // 次の項目を移す前に、置き場所が変わっていないか確かめる（変わったら残りは移さない）
-      if (!scope.alive()) break;
+    if (!permanent && api.trashMany) {
       try {
-        if (permanent) {
-          if (api.remove) await api.remove(i.path);
-          else if (explorer.caps.trash && explorer.caps.restore) await api.purge((await api.trash(i.path)).id);
-          else throw new Error('この置き場所は、完全な削除に対応していません');
-          succeeded.push({ id: '', path: i.path });
-        } else {
-          const trashed = await api.trash(i.path);
-          succeeded.push({ id: trashed.id, path: i.path });
+        const trashed = await api.trashMany(items.map((i) => i.path));
+        for (let idx = 0; idx < items.length; idx++) {
+          const p = items[idx].path;
+          succeeded.push({ id: trashed[idx]?.id ?? '', path: p });
+          if (scope.alive()) dirIndex.invalidate(p);
         }
-        if (scope.alive()) dirIndex.invalidate(i.path);
+        task.progress(items.length, items.length);
       } catch (err) {
-        failed.push(`${baseName(i.path)}: ${host.errorText(err)}`);
+        failed.push(host.errorText(err));
+      }
+    } else {
+      for (let idx = 0; idx < items.length; idx++) {
+        const i = items[idx];
+        // 次の項目を移す前に、置き場所が変わっていないか確かめる（変わったら残りは移さない）
+        if (!scope.alive()) break;
+        try {
+          if (permanent) {
+            if (api.remove) await api.remove(i.path);
+            else if (explorer.caps.trash && explorer.caps.restore) await api.purge((await api.trash(i.path)).id);
+            else throw new Error('この置き場所は、完全な削除に対応していません');
+            succeeded.push({ id: '', path: i.path });
+          } else {
+            const trashed = await api.trash(i.path);
+            succeeded.push({ id: trashed.id, path: i.path });
+          }
+          if (scope.alive()) dirIndex.invalidate(i.path);
+        } catch (err) {
+          failed.push(`${baseName(i.path)}: ${host.errorText(err)}`);
+        }
+        task.progress(idx + 1, items.length, baseName(i.path));
       }
     }
+    if (failed.length > 0) task.fail(failed[0]);
+    else task.done();
     const changed = !scope.alive();
     // 新しい置き場所の選択には触らない
     if (!changed) explorerSelection.clear();
@@ -1527,7 +1708,7 @@
       const before = explorerSelection.paths();
       explorerSelection.start(path);
       // タッチ・ペンは、そのまま指をなぞると範囲を選ぶ（長押しのまま、ドラッグでの選択を始める）
-      if (pressLog) touchDrag = { anchor: path, base: before, x: ev.clientX, y: ev.clientY, at: Date.now() };
+      if (pressLog) touchDrag = { anchor: path, base: before, x: ev.clientX, y: ev.clientY };
       logPress('選択モードに入った');
     }, LONG_PRESS_MS);
   }
@@ -1537,9 +1718,9 @@
   //  - タッチ: 長押しで選んだ項目から、指をなぞった範囲まで
   /** 直前の押しがタッチ・ペンか（そのあいだ、項目はドラッグ（HTML5）にしない） */
   let touchPointer = $state(false);
-  let touchDrag: { anchor: string; base: string[]; x: number; y: number; at: number } | null = null;
-  /** 長押しで選択モードに入った直後は、指が動いても範囲を広げない（入るぎりぎりに滑らせた指は、スクロールのつもり） */
-  const TOUCH_DRAG_GRACE_MS = 200;
+  let touchDrag: { anchor: string; base: string[]; x: number; y: number } | null = null;
+  /** 指がいま画面に触れているか（Android WebView が長押し contextmenu 時に pointercancel を送っても、指は残っている） */
+  let activeTouchDown = false;
   let band = $state<{ x1: number; y1: number; x2: number; y2: number } | null>(null);
   /** 囲みの始点。x・y は押した画面の座標、ax・ay は一覧の中の座標（スクロールしても、囲みの始点は同じ項目の上に残る） */
   let bandFrom: { x: number; y: number; ax: number; ay: number; base: string[]; pointerId: number } | null = null;
@@ -1660,17 +1841,16 @@
     stopAutoScroll();
   }
 
-  function touchDragMove(ev: PointerEvent): void {
+  function touchDragMoveAt(x: number, y: number): void {
     if (!touchDrag) return;
-    if (Date.now() - touchDrag.at < TOUCH_DRAG_GRACE_MS) {
-      // 入った直後に指が大きく動いたら、なぞりはやめる（押した項目だけを選んだまま）
-      if (Math.abs(ev.clientX - touchDrag.x) > 8 || Math.abs(ev.clientY - touchDrag.y) > 8) touchDragEnd();
-      return;
-    }
-    touchDrag.x = ev.clientX;
-    touchDrag.y = ev.clientY;
-    selectRangeTo(ev.clientX, ev.clientY);
+    touchDrag.x = x;
+    touchDrag.y = y;
+    selectRangeTo(x, y);
     startAutoScroll();
+  }
+
+  function touchDragMove(ev: PointerEvent): void {
+    touchDragMoveAt(ev.clientX, ev.clientY);
   }
 
   function touchDragEnd(): void {
@@ -1678,20 +1858,32 @@
     if (!band) stopAutoScroll();
   }
 
-  // タッチのなぞりの間は、画面のスクロールをさせない（passive でない touchmove でだけ止められる）
+  // タッチのなぞりの間は、画面のスクロールを止め、指の動きで 3 件以上も連続して範囲選択できるようにする
   $effect(() => {
     const el = bodyEl;
     if (!el) return;
-    const stop = (ev: TouchEvent): void => {
-      if (touchDrag && ev.cancelable) ev.preventDefault();
+    const onTouchStart = (): void => {
+      activeTouchDown = true;
     };
-    // touchstart も passive でなく登録する（Chrome は、touchstart が passive だと、そのあとの touchmove を待たずにスクロールを始めてしまう）
-    const hold = (): void => {};
-    el.addEventListener('touchstart', hold, { passive: false });
-    el.addEventListener('touchmove', stop, { passive: false });
+    const onTouchMove = (ev: TouchEvent): void => {
+      if (!touchDrag) return;
+      if (ev.cancelable) ev.preventDefault();
+      const t = ev.touches[0];
+      if (t) touchDragMoveAt(t.clientX, t.clientY);
+    };
+    const onTouchFinish = (): void => {
+      activeTouchDown = false;
+      touchDragEnd();
+    };
+    el.addEventListener('touchstart', onTouchStart, { passive: false });
+    el.addEventListener('touchmove', onTouchMove, { passive: false });
+    el.addEventListener('touchend', onTouchFinish);
+    el.addEventListener('touchcancel', onTouchFinish);
     return () => {
-      el.removeEventListener('touchstart', hold);
-      el.removeEventListener('touchmove', stop);
+      el.removeEventListener('touchstart', onTouchStart);
+      el.removeEventListener('touchmove', onTouchMove);
+      el.removeEventListener('touchend', onTouchFinish);
+      el.removeEventListener('touchcancel', onTouchFinish);
       stopAutoScroll();
     };
   });
@@ -1737,7 +1929,9 @@
       pressFrom = null;
       longPressed = true;
       vibrate(15);
+      const before = explorerSelection.paths();
       explorerSelection.start(path);
+      if (activeTouchDown) touchDrag = { anchor: path, base: before, x: ev.clientX, y: ev.clientY };
       logPress('contextmenu で選択モードに入った');
     }
     if (explorerSelection.showing || longPressed) ev.preventDefault();
@@ -1822,6 +2016,8 @@
       return;
     }
     if (action === 'enter') fileExplorer.open(e.path);
+    // 書庫（zip・7z）は、Enter / 開くでスマート解凍する
+    else if (!e.trash && isArchiveName(e.name) && api.extract) void extractArchive(e);
     // このデバイスが PC のとき: 画像・PDF も OS のアプリで開く（拡大表示は、プレビューの操作）。タッチ・ネットワークの場所は、拡大表示
     else if (action === 'file' || (explorerSelection.desktop && api.openWith)) downloadEntry(e);
     else openViewer(e);
@@ -1831,11 +2027,135 @@
     void host.download.file({ url: urls.href(e), name: e.name });
   }
 
-  /** プレビュー（拡大表示）。画像・PDF など、拡大表示できるファイルだけ。できたら true */
+  /** プレビュー（拡大表示）。画像・PDF・テキスト・音声・動画など、拡大表示できるファイルだけ。できたら true */
   function previewEntry(e: Entry): boolean {
-    if (e.kind !== 'file' || e.trash || host.viewerKind(e.name, e.mime) === null) return false;
+    if (e.kind !== 'file' || e.trash || previewKindOf(e) === null) return false;
     openViewer(e);
     return true;
+  }
+
+  // ---- 圧縮・スマート解凍（zip / 7z） ----
+  let compressOpen = $state(false);
+  let compressName = $state('');
+  let compressExt = $state<ArchiveFormat>('zip');
+  let compressError = $state<string | null>(null);
+  let compressBusy = $state(false);
+
+  function uniqueArchiveBase(stem: string, ext: ArchiveFormat, entries: ReadonlyMap<string, Entry> | undefined): string {
+    const clean = stem.trim() || 'archive';
+    if (!entries?.has(`${clean}.${ext}`)) return clean;
+    for (let n = 2; n < 10_000; n++) {
+      const cand = `${clean} (${n})`;
+      if (!entries.has(`${cand}.${ext}`)) return cand;
+    }
+    return `${clean}-${Date.now()}`;
+  }
+
+  function defaultArchiveStem(entries: readonly Entry[]): string {
+    if (entries.length === 1) {
+      const only = entries[0];
+      return only.kind === 'dir' ? only.name : splitExt(only.name)[0] || only.name;
+    }
+    return fileExplorer.dir === '' ? 'archive' : baseName(fileExplorer.dir);
+  }
+
+  function openCompressModal(): void {
+    const items = selectedEntries;
+    if (items.length === 0) return;
+    const st = dirIndex.state(fileExplorer.dir);
+    compressExt = 'zip';
+    compressName = uniqueArchiveBase(defaultArchiveStem(items), 'zip', st?.kind === 'ok' ? st.entries : undefined);
+    compressError = null;
+    compressOpen = true;
+  }
+
+  async function runCompress(sources: readonly string[], destName: string, format: ArchiveFormat): Promise<void> {
+    if (!api.compress) return;
+    const dir = fileExplorer.dir;
+    const why = writeBlock(dir);
+    if (why) {
+      host.toast(why, 'error');
+      return;
+    }
+    const destPath = childPath(dir, destName);
+    const scope = beginScope();
+    const ctl = new AbortController();
+    const task = explorerTasks.start(`${destName} を作成`, sources.length, () => ctl.abort());
+    try {
+      const made = await api.compress([...sources], destPath, format, {
+        signal: ctl.signal,
+        progress: (done, total) => task.progress(done, total),
+      });
+      task.done();
+      if (!scope.alive()) return;
+      dirIndex.invalidate(made.path);
+      host.toast(`「${destName}」を作成しました`);
+      if (explorerSelection.desktop) pendingFocus = { path: made.path, select: true };
+    } catch (err) {
+      const msg = host.errorText(err);
+      task.fail(msg);
+      host.toast(`圧縮できませんでした: ${msg}`, 'error');
+    }
+  }
+
+  function compressQuick(format: ArchiveFormat): void {
+    const items = selectedEntries;
+    if (items.length === 0 || !api.compress) return;
+    const st = dirIndex.state(fileExplorer.dir);
+    const stem = uniqueArchiveBase(defaultArchiveStem(items), format, st?.kind === 'ok' ? st.entries : undefined);
+    void runCompress(items.map((x) => x.path), `${stem}.${format}`, format);
+  }
+
+  async function submitCompress(ev: SubmitEvent): Promise<void> {
+    ev.preventDefault();
+    if (compressBusy || selectedEntries.length === 0) return;
+    const raw = compressName.trim().replace(/\.(zip|7z)$/i, '').trim();
+    const fileName = `${raw}.${compressExt}`;
+    const bad = rules.nameError(fileExplorer.dir, fileName);
+    if (bad) {
+      compressError = bad;
+      return;
+    }
+    const st = dirIndex.state(fileExplorer.dir);
+    if (st?.kind === 'ok' && sameNameEntry(rules, st.entries, fileExplorer.dir, fileName)) {
+      compressError = '同じ名前のファイルかフォルダがあります';
+      return;
+    }
+    compressBusy = true;
+    try {
+      compressOpen = false;
+      await runCompress(selectedEntries.map((x) => x.path), fileName, compressExt);
+    } finally {
+      compressBusy = false;
+    }
+  }
+
+  async function extractArchive(e: Entry): Promise<void> {
+    if (!api.extract) return;
+    const dir = parentOf(e.path);
+    const why = writeBlock(dir);
+    if (why) {
+      host.toast(why, 'error');
+      return;
+    }
+    const scope = beginScope();
+    const ctl = new AbortController();
+    const task = explorerTasks.start(`${e.name} を解凍`, 0, () => ctl.abort());
+    try {
+      const made = await api.extract(e.path, dir, {
+        signal: ctl.signal,
+        progress: (done, total) => task.progress(done, total),
+      });
+      task.done();
+      if (!scope.alive()) return;
+      dirIndex.invalidate(made.path);
+      host.toast(`「${made.name}」に解凍しました`);
+      if (explorerSelection.desktop && parentOf(made.path) === fileExplorer.dir) pendingFocus = { path: made.path, select: true };
+    } catch (err) {
+      const msg = host.errorText(err);
+      task.fail(msg);
+      host.toast(`解凍できませんでした: ${msg}`, 'error');
+    }
   }
 
   /** メニューをキーで選ばせる: 開いたときに最初の項目へフォーカス。↑↓で項目を移り、Home・End で端へ（Enter は、ボタンの押す動き） */
@@ -2237,6 +2557,8 @@
       return;
     }
     if (!fetched) return; // エラーは fetchDestEntries がトーストで通知済み
+    const verb = op === 'move' ? '移動' : 'コピー';
+    const task = explorerTasks.start(`${dropName(destDir, labels.root)} へ ${items.length}項目を${verb}`, items.length);
     const result = await runTransfer({
       rules,
       errorText: (e) => host.errorText(e),
@@ -2249,8 +2571,10 @@
       invalidate: (p) => {
         if (scope.alive()) dirIndex.invalidate(p);
       },
+      onProgress: (done, total, name) => task.progress(done, total, name),
     });
     if (!scope.alive()) {
+      task.fail(SERVER_CHANGED);
       host.toast(SERVER_CHANGED, 'error');
       return;
     }
@@ -2266,7 +2590,12 @@
       }, 5000);
     }
     const msg = transferFailure(result);
-    if (msg) host.toast(msg, 'error');
+    if (msg) {
+      task.fail(msg);
+      host.toast(msg, 'error');
+    } else {
+      task.done();
+    }
   }
 
   /** コピーしてできた項目を、一覧に現れたら、名前の書き換えに入る（一覧の読み直しを待つ） */
@@ -2421,10 +2750,14 @@
     }
 
     if (declined.size > 0) host.toast(`上書きを取り消した ${declined.size} 件は送っていません`);
+    const todo = entries.filter((e) => !declined.has(e.rel));
+    const task = todo.length > 0 ? explorerTasks.start(`${dropName(destDir, labels.root)} へ ${todo.length}項目をアップロード`, todo.length) : null;
     // 逐次処理（OsDropEntry は親先の順に並んでいる）
+    let doneCount = 0;
     for (const e of entries) {
       if (declined.has(e.rel)) continue;
       if (scopeSource.key() !== serverUrl) {
+        task?.fail(UPLOAD_SCOPE_CHANGED);
         host.toast(UPLOAD_SCOPE_CHANGED, 'error');
         return;
       }
@@ -2435,13 +2768,16 @@
           dirIndex.invalidate(path);
         } catch (err) {
           // 409 exists を含むすべてのエラーで中断（マージ禁止・再開禁止）
-          host.toast(`フォルダ「${e.rel}」を作れませんでした: ${host.errorText(err)}`, 'error');
+          const msg = `フォルダ「${e.rel}」を作れませんでした: ${host.errorText(err)}`;
+          task?.fail(msg);
+          host.toast(msg, 'error');
           return;
         }
       } else {
         try {
           const blob = await e.read();
           if (scopeSource.key() !== serverUrl) {
+            task?.fail(UPLOAD_SCOPE_CHANGED);
             host.toast(UPLOAD_SCOPE_CHANGED, 'error');
             return;
           }
@@ -2452,7 +2788,9 @@
           // ファイルの失敗は続ける（並行他ファイルへの影響なし）
         }
       }
+      task?.progress(++doneCount, todo.length, e.rel);
     }
+    task?.done();
   }
 
   function bodyDragOver(ev: DragEvent): void {
@@ -2565,6 +2903,70 @@
       {@render headerPart(id)}
     {/each}
     {#snippet actions()}
+    <span class="file-explorer-popup file-explorer-tasks-wrap">
+      <IconButton
+        class="file-explorer-tasks-btn"
+        label="タスク"
+        title="タスク"
+        active={tasksOpen}
+        aria-haspopup="dialog"
+        aria-expanded={tasksOpen}
+        onclick={() => (tasksOpen = !tasksOpen)}
+      >
+        {#if explorerTasks.runningCount > 0}
+          <span class="file-explorer-spin"><LoaderCircle size={18} /></span>
+          <span class="file-explorer-tasks-badge">{explorerTasks.runningCount}</span>
+        {:else}
+          <ListChecks size={18} />
+        {/if}
+      </IconButton>
+      {#if tasksOpen}
+        <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
+        <div class="menu-backdrop" onclick={() => (tasksOpen = false)}></div>
+        <div class="file-explorer-tasks-popover" role="dialog" aria-label="タスク一覧">
+          <div class="file-explorer-tasks-head">
+            <span>タスク</span>
+            {#if explorerTasks.list.some((t) => t.status !== 'running')}
+              <button type="button" class="file-explorer-tasks-clear" onclick={() => explorerTasks.clearFinished()}>完了済みを消す</button>
+            {/if}
+          </div>
+          {#if explorerTasks.list.length === 0}
+            <p class="file-explorer-tasks-empty muted">実行中のタスクはありません</p>
+          {:else}
+            <ul class="file-explorer-tasks-list">
+              {#each explorerTasks.list as t (t.id)}
+                <li class="file-explorer-task">
+                  <span class="file-explorer-task-icon" class:task-done={t.status === 'done'} class:task-err={t.status === 'error'}>
+                    {#if t.status === 'running'}
+                      <span class="file-explorer-spin"><LoaderCircle size={16} /></span>
+                    {:else if t.status === 'done'}
+                      <CircleCheck size={16} />
+                    {:else}
+                      <CircleAlert size={16} />
+                    {/if}
+                  </span>
+                  <div class="file-explorer-task-body">
+                    <div class="file-explorer-task-label">{t.label}</div>
+                    {#if t.status === 'error' && t.error}
+                      <div class="file-explorer-task-err">{t.error}</div>
+                    {:else if t.total > 0}
+                      <div class="file-explorer-task-meta muted">
+                        <span>{t.done} / {t.total}</span>
+                        {#if t.detail}<span class="file-explorer-task-detail">{t.detail}</span>{/if}
+                      </div>
+                      <div class="file-explorer-task-bar"><span style:width="{Math.min(100, Math.round((t.done / t.total) * 100))}%"></span></div>
+                    {:else if t.status === 'done'}
+                      <div class="file-explorer-task-meta muted">完了</div>
+                    {/if}
+                  </div>
+                  <IconButton label={t.status === 'running' && t.cancel ? '中止' : '閉じる'} onclick={() => explorerTasks.dismiss(t.id)}><X size={14} /></IconButton>
+                </li>
+              {/each}
+            </ul>
+          {/if}
+        </div>
+      {/if}
+    </span>
     <span class="file-explorer-popup">
       <IconButton label="メニュー" title="メニュー" active={menuOpen} onclick={() => (menuOpen = !menuOpen)}><MenuIcon size={18} /></IconButton>
       {#if menuOpen}
@@ -2574,7 +2976,7 @@
             {#if id === 'back' || id === 'forward' || id === 'up' || id === 'hidden'}
               {@render props.menu?.(id, () => (menuOpen = false))}
             {:else if id === 'reload'}
-              <MenuItem icon={RotateCw} onclick={() => run(() => fileExplorer.reload())}>再読み込み</MenuItem>
+              <MenuItem icon={RotateCw} onclick={() => run(triggerReload)}>再読み込み</MenuItem>
             {:else if id === 'selectAll'}
               {#if listing?.kind === 'ok' && explorerSelection.showing}
                 <MenuItem icon={SquareCheck} onclick={() => run(() => explorerSelection.selectAll([...listing.entries.values()].map((e) => e.path)))}>すべて選ぶ</MenuItem>
@@ -2622,15 +3024,23 @@
         bind:this={searchInput}
         class="input file-explorer-search-input"
         type="search"
-        aria-label="名前で検索"
-        placeholder="名前で絞り込む"
+        aria-label={search.mode === 'content' ? 'ファイルの中身を検索' : '名前で検索'}
+        placeholder={search.mode === 'content' ? 'ファイルの中身を検索 (ripgrep)' : '名前で絞り込む'}
         autocomplete="off"
         spellcheck="false"
         bind:value={search.text}
         oninput={onSearchInput}
         onkeydown={searchInputKey}
       />
-      {#if search.available}
+      {#if search.grepAvailable}
+        <span class="file-explorer-search-modes" role="group" aria-label="検索の種類">
+          <button type="button" class="file-explorer-search-mode" class:active={search.mode === 'name'} onclick={() => setSearchMode('name')}>名前</button>
+          <button type="button" class="file-explorer-search-mode" class:active={search.mode === 'content'} onclick={() => setSearchMode('content')}>中身</button>
+        </span>
+      {/if}
+      {#if search.mode === 'content'}
+        <label class="file-explorer-search-sub"><input type="checkbox" bind:checked={search.caseSensitive} onchange={onSearchInput} />大小区別</label>
+      {:else if search.available}
         <label class="file-explorer-search-sub"><input type="checkbox" bind:checked={search.recursive} onchange={onSearchInput} />サブフォルダも</label>
       {/if}
       <span class="file-explorer-search-status muted" role="status" aria-live="polite">{searchStatus}</span>
@@ -2690,7 +3100,34 @@
   >
     {@render props.statusBanner?.()}
     {#if search.showingResults}
-      {#if search.hits.length === 0}
+      {#if search.mode === 'content'}
+        {#if search.grepHits.length === 0}
+          <p class="file-explorer-status muted">{search.running ? '検索しています…' : search.error ? '' : search.outcome?.partial ? '見つかる前に、止めました。' : '見つかりません。'}</p>
+        {:else}
+          <ul class="file-explorer-list file-explorer-hits" aria-label="中身検索の結果">
+            {#each search.grepHits as hit (hit.entry.path)}
+              <li class="file-explorer-grep-hit">
+                <div class="file-explorer-hit">
+                  <button type="button" class="file-explorer-hit-row" onclick={() => activateHit(hit.entry)}>
+                    <FileIcon size={18} />
+                    <span class="file-explorer-hit-name">{hit.entry.name}</span>
+                    <span class="file-explorer-hit-place muted">{hitPlace(hit.entry)}</span>
+                  </button>
+                  <IconButton label="{hit.entry.name} のある場所を開く" title="場所を開く" onclick={() => void revealHit(hit.entry)}><FolderSearch size={16} /></IconButton>
+                </div>
+                <ul class="file-explorer-grep-lines">
+                  {#each hit.matches as m, idx (`${m.line}-${idx}`)}
+                    <li class="file-explorer-grep-line">
+                      <span class="file-explorer-grep-ln muted">{m.line}</span>
+                      <code class="file-explorer-grep-txt">{m.text}</code>
+                    </li>
+                  {/each}
+                </ul>
+              </li>
+            {/each}
+          </ul>
+        {/if}
+      {:else if search.hits.length === 0}
         <p class="file-explorer-status muted">{search.running ? '検索しています…' : search.error ? '' : search.outcome?.partial ? '見つかる前に、止めました。' : '見つかりません。'}</p>
       {:else}
         <ul class="file-explorer-list file-explorer-hits" aria-label="検索結果">
@@ -2766,12 +3203,12 @@
             }}
             onpointermove={pressMove}
             onpointerup={() => {
-              touchDragEnd();
+              if (!activeTouchDown) touchDragEnd();
               pressEnd('pointerup');
             }}
             onpointerleave={() => pressEnd('pointerleave')}
             onpointercancel={() => {
-              touchDragEnd();
+              if (!activeTouchDown) touchDragEnd();
               pressEnd('pointercancel');
             }}
             oncontextmenu={(ev) => rowContextMenu(ev, e)}
@@ -2808,9 +3245,11 @@
             {/snippet}
             {#snippet row()}
               {#if dirView.view === 'grid'}
-                <span class="file-explorer-thumb" class:file-explorer-thumb-alpha={thumb && isSvgName(e.name, e.mime)}>
+                {@const isSvg = !!(thumb && isSvgName(e.name, e.mime))}
+                {@const isAlphaImg = !!(thumb && !isSvg && isAlphaImageName(e.name, e.mime))}
+                <span class="file-explorer-thumb" class:file-explorer-thumb-alpha={isSvg}>
                   {#if thumb}
-                    <img src={thumb} alt="" loading="lazy" decoding="async" />
+                    <img class:file-explorer-img-alpha={isAlphaImg} src={thumb} alt="" loading="lazy" decoding="async" />
                   {:else if pdf && PdfThumb}
                     <PdfThumb url={pdf.url} key={pdf.key} />
                   {:else}{@render glyph(look, iconAction, 64)}{/if}
@@ -2854,6 +3293,7 @@
                   rowClick(ev, e, () => {
                     if (sel) return;
                     if (action === 'enter') fileExplorer.open(e.path);
+                    else if (!e.trash && isArchiveName(e.name) && api.extract) { ev.preventDefault(); void extractArchive(e); }
                     else if (link) host.download.intercept(ev, { url: urls.href(e), name: e.name });
                     else openViewer(e);
                   })}
@@ -2880,7 +3320,9 @@
   {#if id === 'back' || id === 'forward' || id === 'up' || id === 'hidden'}
     {@render props.headerItem?.(id)}
   {:else if id === 'reload'}
-    <IconButton label="再読み込み" title="再読み込み" onclick={() => fileExplorer.reload()}><RotateCw size={16} /></IconButton>
+    <IconButton label="再読み込み" title="再読み込み" onclick={triggerReload}>
+      <span class="file-explorer-reload-icon" class:file-explorer-reload-spin={reloadSpinning} onanimationiteration={onReloadTurn}><RotateCw size={16} /></span>
+    </IconButton>
   {:else if id === 'path'}
     <!-- パス欄。パンくずのボタンは、押すとその場所へ（ドロップ先でもある）。▸ を押すと、その中のフォルダの一覧。
          ボタンでないところ（右の空き）を押すか Ctrl+L で、パスの文字を書き換えられる -->
@@ -3036,6 +3478,22 @@
             {#if only && only.kind === 'file' && !only.trash && api.openWith}
               <MenuItem icon={AppWindow} onclick={() => { const at = { x: ctx?.x ?? 0, y: ctx?.y ?? 0 }; runCtx(() => void openWithEntry(only, at)); }}>アプリを選んで開く</MenuItem>
             {/if}
+          {:else if id === 'extract'}
+            {#if only && only.kind === 'file' && !only.trash && isArchiveName(only.name) && api.extract && writeBlock(fileExplorer.dir) === null}
+              <MenuItem icon={FolderOutput} onclick={() => runCtx(() => void extractArchive(only))}>ここに解凍</MenuItem>
+            {/if}
+          {:else if id === 'compressZip'}
+            {#if !allWhole && api.compress && writeBlock(fileExplorer.dir) === null}
+              <MenuItem icon={FileArchive} onclick={() => runCtx(() => compressQuick('zip'))}>zip 圧縮</MenuItem>
+            {/if}
+          {:else if id === 'compress7z'}
+            {#if !allWhole && api.compress && writeBlock(fileExplorer.dir) === null}
+              <MenuItem icon={FileArchive} onclick={() => runCtx(() => compressQuick('7z'))}>7z 圧縮</MenuItem>
+            {/if}
+          {:else if id === 'compress'}
+            {#if !allWhole && api.compress && writeBlock(fileExplorer.dir) === null}
+              <MenuItem icon={FileArchive} onclick={() => runCtx(openCompressModal)}>圧縮…</MenuItem>
+            {/if}
           {:else if id === 'shortcut'}
             {#if only && !only.trash && api.createShortcut && writeBlock(fileExplorer.dir) === null}
               <MenuItem icon={LinkIcon} onclick={() => runCtx(() => void makeShortcut(only))}>ショートカットを作成</MenuItem>
@@ -3126,6 +3584,28 @@
       <div class="modal-actions">
         <Button onclick={() => (mkdirOpen = false)}>キャンセル</Button>
         <Button type="submit" variant="primary" disabled={mkdirBusy}>作成</Button>
+      </div>
+    </form>
+  </Modal>
+{/if}
+
+{#if compressOpen}
+  <Modal title="圧縮" onclose={() => (compressOpen = false)} width={400}>
+    <form class="file-explorer-mkdir" onsubmit={submitCompress}>
+      <TextInput bind:value={compressName} aria-label="書庫の名前" />
+      <div class="file-explorer-compress-exts" role="radiogroup" aria-label="形式">
+        {#each ['zip', '7z'] as const as ext (ext)}
+          <label class="file-explorer-compress-ext">
+            <input type="radio" name="compress-ext" value={ext} bind:group={compressExt} />
+            .{ext}
+          </label>
+        {/each}
+      </div>
+      <p class="file-explorer-mkdir-hint">出力: <code>{compressName.trim().replace(/\.(zip|7z)$/i, '').trim() || 'archive'}.{compressExt}</code></p>
+      {#if compressError}<p class="file-explorer-mkdir-error" role="alert">{compressError}</p>{/if}
+      <div class="modal-actions">
+        <Button onclick={() => (compressOpen = false)}>キャンセル</Button>
+        <Button type="submit" variant="primary" disabled={compressBusy}>圧縮</Button>
       </div>
     </form>
   </Modal>
@@ -3763,8 +4243,9 @@
     color: var(--entry-color, var(--text-muted));
     overflow: hidden;
   }
-  /* SVG は透ける（線の色は黒）ので、白と灰色の市松模様を敷く */
-  .file-explorer-thumb-alpha {
+  /* SVG・透過 PNG などは白と灰色の市松模様を敷く */
+  .file-explorer-thumb-alpha,
+  .file-explorer-img-alpha {
     background-color: #fff;
     background-image: conic-gradient(#c8c8c8 25%, transparent 0 50%, #c8c8c8 0 75%, transparent 0);
     background-size: 16px 16px;
@@ -3774,6 +4255,12 @@
     width: 100%;
     height: 100%;
     object-fit: contain;
+  }
+  .file-explorer-thumb img.file-explorer-img-alpha {
+    width: auto;
+    height: auto;
+    max-width: 100%;
+    max-height: 100%;
   }
   .file-explorer-view-grid .file-explorer-name {
     flex: none;
@@ -3900,5 +4387,206 @@
   }
   .file-explorer {
     position: relative;
+  }
+  .file-explorer-reload-icon {
+    display: inline-flex;
+  }
+  .file-explorer-reload-spin {
+    animation: file-explorer-spin 0.65s linear infinite;
+  }
+  .file-explorer-spin {
+    display: inline-flex;
+    animation: file-explorer-spin 0.9s linear infinite;
+  }
+  @keyframes file-explorer-spin {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .file-explorer-reload-spin,
+    .file-explorer-spin {
+      animation: none;
+    }
+  }
+  .file-explorer-tasks-wrap {
+    position: relative;
+  }
+  .file-explorer-tasks-wrap :global(.file-explorer-tasks-btn) {
+    position: relative;
+  }
+  .file-explorer-tasks-badge {
+    position: absolute;
+    top: 2px;
+    right: 2px;
+    min-width: 14px;
+    height: 14px;
+    padding: 0 3px;
+    border-radius: 999px;
+    background: var(--accent);
+    color: var(--on-accent, #fff);
+    font-size: 10px;
+    line-height: 14px;
+    text-align: center;
+  }
+  .file-explorer-tasks-popover {
+    position: absolute;
+    top: calc(100% + 6px);
+    right: 0;
+    z-index: var(--z-menu);
+    width: min(340px, 88vw);
+    max-height: min(60vh, 360px);
+    display: flex;
+    flex-direction: column;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+    box-shadow: 0 6px 20px rgb(0 0 0 / 0.35);
+    font-size: var(--fs-sm);
+  }
+  .file-explorer-tasks-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: var(--space-2) var(--space-3);
+    border-bottom: 1px solid var(--border);
+    font-weight: var(--fw-semibold);
+  }
+  .file-explorer-tasks-clear {
+    border: none;
+    background: transparent;
+    color: var(--accent);
+    font: inherit;
+    font-size: var(--fs-xs);
+    cursor: pointer;
+  }
+  .file-explorer-tasks-empty {
+    margin: 0;
+    padding: var(--space-4);
+    text-align: center;
+  }
+  .file-explorer-tasks-list {
+    margin: 0;
+    padding: var(--space-1) 0;
+    list-style: none;
+    overflow-y: auto;
+  }
+  .file-explorer-task {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-3);
+  }
+  .file-explorer-task-icon {
+    flex: none;
+    display: inline-flex;
+    color: var(--accent);
+  }
+  .file-explorer-task-icon.task-done {
+    color: var(--success, #3fb950);
+  }
+  .file-explorer-task-icon.task-err {
+    color: var(--danger);
+  }
+  .file-explorer-task-body {
+    flex: 1;
+    min-width: 0;
+  }
+  .file-explorer-task-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .file-explorer-task-meta {
+    display: flex;
+    gap: var(--space-2);
+    font-size: var(--fs-xs);
+  }
+  .file-explorer-task-detail {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .file-explorer-task-err {
+    font-size: var(--fs-xs);
+    color: var(--danger);
+    overflow-wrap: anywhere;
+  }
+  .file-explorer-task-bar {
+    height: 3px;
+    margin-top: 3px;
+    border-radius: 2px;
+    background: var(--surface-3, var(--border));
+    overflow: hidden;
+  }
+  .file-explorer-task-bar > span {
+    display: block;
+    height: 100%;
+    background: var(--accent);
+    transition: width 0.12s ease;
+  }
+  .file-explorer-search-modes {
+    display: inline-flex;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-xs);
+    overflow: hidden;
+    flex: none;
+  }
+  .file-explorer-search-mode {
+    padding: 2px var(--space-2);
+    border: none;
+    background: transparent;
+    color: var(--text-muted);
+    font: inherit;
+    font-size: var(--fs-xs);
+    cursor: pointer;
+  }
+  .file-explorer-search-mode.active {
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+  .file-explorer-grep-hit {
+    border-bottom: 1px solid var(--border);
+  }
+  .file-explorer-grep-hit .file-explorer-hit {
+    border-bottom: none;
+  }
+  .file-explorer-grep-lines {
+    margin: 0 0 var(--space-2);
+    padding: 0 var(--space-4) 0 var(--space-8, 36px);
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .file-explorer-grep-line {
+    display: flex;
+    gap: var(--space-2);
+    font-size: var(--fs-xs);
+    min-width: 0;
+  }
+  .file-explorer-grep-ln {
+    flex: none;
+    min-width: 2.5em;
+    text-align: right;
+    font-family: var(--font-mono, ui-monospace, monospace);
+  }
+  .file-explorer-grep-txt {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-family: var(--font-mono, ui-monospace, monospace);
+    color: var(--text);
+  }
+  .file-explorer-compress-exts {
+    display: flex;
+    gap: var(--space-4);
+  }
+  .file-explorer-compress-ext {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+    cursor: pointer;
   }
 </style>

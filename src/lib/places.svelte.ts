@@ -54,6 +54,11 @@ function newId(): string {
 class Places {
   list = $state.raw<DavPlace[]>(load());
 
+  /** 保存した値を読み直す（JSONC 設定ファイルの読み込み後・試験用） */
+  reload(): void {
+    this.list = load();
+  }
+
   private save(next: DavPlace[]): void {
     this.list = next;
     write(KEY, JSON.stringify(next));

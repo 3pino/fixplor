@@ -1234,34 +1234,41 @@ describe('タッチの長押し（Android）', () => {
     expect(ctx.defaultPrevented).toBe(true);
   });
 
-  it('長押しのままなぞると範囲を選ぶ。ただし、入った直後に指が滑ったときは、押した項目だけ', async () => {
+  it('長押しのままなぞると 3 件以上でも範囲を選ぶ（pointercancel 後もタッチが続いていれば選べる）', async () => {
     const el = await render();
-    const [first, second] = el.querySelectorAll<HTMLElement>('.file-explorer-item');
+    const [first, second, third] = el.querySelectorAll<HTMLElement>('.file-explorer-item');
+    let hitTarget: HTMLElement = second;
     const move = (y: number): void => {
       const ev = new MouseEvent('pointermove', { bubbles: true, clientX: 5, clientY: y });
       Object.defineProperty(ev, 'pointerType', { value: 'touch' });
       first.dispatchEvent(ev);
       flushSync();
     };
+    const touchMove = (y: number): void => {
+      const ev = new Event('touchmove', { bubbles: true, cancelable: true });
+      Object.defineProperty(ev, 'touches', { value: [{ clientX: 5, clientY: y }] });
+      first.dispatchEvent(ev);
+      flushSync();
+    };
     const had = document.elementFromPoint;
-    document.elementFromPoint = () => second;
+    document.elementFromPoint = () => hitTarget;
     vi.useFakeTimers();
     try {
+      const body = el.querySelector<HTMLElement>('.file-explorer-body')!;
+      body.dispatchEvent(new Event('touchstart', { bubbles: true }));
       touchDown(first);
       vi.advanceTimersByTime(450);
       flushSync();
       expect(explorerSelection.paths()).toEqual([first.dataset.path]);
-      move(40);
-      expect(explorerSelection.paths()).toEqual([first.dataset.path]);
-      first.dispatchEvent(new Event('pointerup', { bubbles: true }));
-      explorerSelection.clear();
-      flushSync();
-      // 入って少し経ってからなぞれば、範囲を選ぶ
-      touchDown(first);
-      vi.advanceTimersByTime(450);
-      vi.advanceTimersByTime(300);
+      // 直後に動かしても 2 件目が選べ、WebView の pointercancel 後も touchmove で 3 件以上選べる
+      hitTarget = second;
       move(40);
       expect(explorerSelection.paths().sort()).toEqual([first.dataset.path, second.dataset.path].sort());
+      first.dispatchEvent(new Event('pointercancel', { bubbles: true }));
+      hitTarget = third;
+      touchMove(80);
+      expect(explorerSelection.paths().sort()).toEqual([first.dataset.path, second.dataset.path, third.dataset.path].sort());
+      body.dispatchEvent(new Event('touchend', { bubbles: true }));
     } finally {
       vi.useRealTimers();
       document.elementFromPoint = had;

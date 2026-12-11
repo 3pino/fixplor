@@ -86,12 +86,11 @@ export function pathOfOpenHref(url: string): string | null {
 export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs> {
   const call = options.call ?? tauriCall;
   const showHidden = options.showHidden ?? (() => false);
-  const newChannel =
-    options.newChannel ??
-    (async () => {
-      const { Channel } = await import('@tauri-apps/api/core');
-      return new Channel<FsEntry[]>();
-    });
+  const makeChannel = async <T>(): Promise<{ onmessage: (payload: T) => void }> => {
+    if (options.newChannel) return (await options.newChannel()) as unknown as { onmessage: (payload: T) => void };
+    const { Channel } = await import('@tauri-apps/api/core');
+    return new Channel<T>();
+  };
   let searchSeq = 0;
   const run = runner(call);
   const startOs = await run<string>('fs_start_dir');
@@ -145,7 +144,7 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
   const searchRoot = async (root: string, text: string, on: { hits(entries: Entry[]): void; signal: AbortSignal }): Promise<SearchOutcome> => {
     if (on.signal.aborted) throw new FsError('aborted', '中止しました');
     const job = `search-${++searchSeq}`;
-    const channel = await newChannel();
+    const channel = await makeChannel<FsEntry[]>();
     channel.onmessage = (batch) => {
       if (!on.signal.aborted) on.hits(batch.map(entry));
     };
@@ -153,6 +152,35 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
     on.signal.addEventListener('abort', stop, { once: true });
     try {
       return await run<SearchOutcome>('fs_search', { dir: root, text, showHidden: showHidden(), job, onHits: channel });
+    } finally {
+      on.signal.removeEventListener('abort', stop);
+    }
+  };
+
+  type GrepRawHit = { entry: FsEntry; matches: { line: number; text: string }[] };
+  const grepRoot = async (
+    root: string,
+    query: { text: string; caseSensitive?: boolean; useIgnore?: boolean },
+    on: { hits(hits: { entry: Entry; matches: { line: number; text: string }[] }[]): void; signal: AbortSignal },
+  ): Promise<SearchOutcome> => {
+    if (on.signal.aborted) throw new FsError('aborted', '中止しました');
+    const job = `grep-${++searchSeq}`;
+    const channel = await makeChannel<GrepRawHit[]>();
+    channel.onmessage = (batch) => {
+      if (!on.signal.aborted) on.hits(batch.map((h) => ({ entry: entry(h.entry), matches: h.matches })));
+    };
+    const stop = (): void => void run<boolean>('fs_search_cancel', { job }).catch(() => {});
+    on.signal.addEventListener('abort', stop, { once: true });
+    try {
+      return await run<SearchOutcome>('fs_grep', {
+        dir: root,
+        text: query.text,
+        showHidden: showHidden(),
+        caseSensitive: query.caseSensitive === true,
+        useIgnore: query.useIgnore !== false,
+        job,
+        onHits: channel,
+      });
     } finally {
       on.signal.removeEventListener('abort', stop);
     }
@@ -181,6 +209,17 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
 
   const api: ExplorerApi = {
     /** サブフォルダも探す（Rust が、浅いほうから。上限で止めたら partial に理由）。Windows のいちばん上は、ドライブを 1 つずつ */
+    async grep(query, on) {
+      const abs = toOsPath(query.dir);
+      const roots = abs === null ? (await run<FsPlace[]>('fs_places')).filter((p) => p.kind === 'volume' && !p.path.startsWith('\\\\')).map((p) => p.path) : [abs];
+      let partial: SearchOutcome['partial'] = null;
+      for (const root of roots) {
+        const out = await grepRoot(root, query, on);
+        partial ??= out.partial;
+        if (out.partial === 'hits') break;
+      }
+      return { partial };
+    },
     async search(query, on) {
       const abs = toOsPath(query.dir);
       // 全ドライブを探す。WSL（\\wsl$\…）は、ディストリを起動してしまううえ遅いので、入れない（開いて探すときは、その中を探す）
@@ -224,6 +263,19 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
       // 戻すときの印（デスクトップ: OS のゴミ箱の項目の id。Android: アプリの中のゴミ箱の id）。見つけられないときや、戻せない OS は空（元に戻す履歴には積まない）
       const id = await run<string | null | undefined>('fs_trash', { path: os(path) });
       return { id: id ?? '', original_path: path, kind: 'file', size: 0, deleted_at: Date.now() };
+    },
+    async trashMany(paths) {
+      if (paths.length === 0) return [];
+      if (paths.length === 1) return [await api.trash(paths[0])];
+      const ids = await run<(string | null | undefined)[]>('fs_trash_many', { paths: paths.map(os) });
+      const now = Date.now();
+      return paths.map((path, i) => ({
+        id: ids[i] ?? '',
+        original_path: path,
+        kind: 'file',
+        size: 0,
+        deleted_at: now,
+      }));
     },
     // ゴミ箱を持たない置き場所（Android の SD カードなど）と WSL では、確認のうえ完全に削除する
     async remove(path) {
@@ -288,6 +340,44 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
       });
       return { promise, abort: () => {} };
     },
+    async compress(sources, destPath, format, on) {
+      const job = `zip-${++searchSeq}`;
+      const channel = await makeChannel<{ done: number; total: number }>();
+      channel.onmessage = (p) => on?.progress(p.done, p.total);
+      const stop = (): void => void run<boolean>('fs_search_cancel', { job }).catch(() => {});
+      on?.signal?.addEventListener('abort', stop, { once: true });
+      try {
+        const raw = await run<FsEntry>('fs_archive_compress', {
+          sources: sources.map(os),
+          dest: os(destPath),
+          format,
+          job,
+          onProgress: channel,
+        });
+        return entry(raw);
+      } finally {
+        on?.signal?.removeEventListener('abort', stop);
+      }
+    },
+    async extract(archivePath, destParent, on) {
+      const job = `unzip-${++searchSeq}`;
+      const channel = await makeChannel<{ done: number; total: number }>();
+      channel.onmessage = (p) => on?.progress(p.done, p.total);
+      const stop = (): void => void run<boolean>('fs_search_cancel', { job }).catch(() => {});
+      on?.signal?.addEventListener('abort', stop, { once: true });
+      try {
+        const raw = await run<FsEntry>('fs_archive_extract', {
+          archive: os(archivePath),
+          destParent: destParent === undefined ? null : os(destParent),
+          job,
+          onProgress: channel,
+        });
+        return entry(raw);
+      } finally {
+        on?.signal?.removeEventListener('abort', stop);
+      }
+    },
+    exeIcon: android ? undefined : (path) => run<string | null>('fs_exe_icon', { path: os(path) }),
   };
 
   const sources = createSources();

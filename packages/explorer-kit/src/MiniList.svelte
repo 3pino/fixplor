@@ -14,6 +14,7 @@
     entries,
     current = null,
     dropAll = null,
+    listKey = '',
     label,
     entryStyle,
     onpress,
@@ -23,10 +24,32 @@
     current?: string | null;
     /** 行の無いところへ落としたときの先（このフォルダ）。落とせないなら null */
     dropAll?: string | null;
+    /** 同じフォルダ内での増減かを判定するキー（フォルダ移動時はアニメーションさせない） */
+    listKey?: string;
     label: string;
     entryStyle?: (e: Entry) => EntryStyle | null;
     onpress: (e: Entry) => void;
   } = $props();
+
+  // ---- 項目の増減アニメーション（一覧と同じ 180ms） ----
+  let prevListKey = '';
+  let animateList = false;
+  $effect.pre(() => {
+    void entries;
+    const k = listKey;
+    animateList = k !== '' && k === prevListKey;
+    prevListKey = k;
+  });
+  const LIST_ANIM_MS = 180;
+  function itemAnim(node: Element): { duration: number; css?: (t: number) => string } {
+    const el = node as HTMLElement;
+    if (!animateList || typeof el.animate !== 'function' || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return { duration: 0 };
+    const h = el.offsetHeight;
+    return {
+      duration: LIST_ANIM_MS,
+      css: (t) => `opacity: ${Math.max(0, t * 2 - 1)}; height: ${Math.min(1, t * 2) * h}px; overflow: hidden;`,
+    };
+  }
 
   // svelte-ignore state_referenced_locally
   const { host } = explorer;
@@ -78,6 +101,7 @@
         class="mini-item"
         style:--entry-color={look?.color}
         style:opacity={look?.opacity}
+        transition:itemAnim
         ondragover={(ev) => (e.path === current ? ev.stopPropagation() : isDir && dragOver(ev, e.path))}
         ondragleave={() => isDir && dragLeave(e.path)}
         ondrop={(ev) => (e.path === current ? ev.stopPropagation() : isDir && drop(ev, e.path))}

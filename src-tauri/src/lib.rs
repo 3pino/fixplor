@@ -2,6 +2,7 @@ pub mod clipboard;
 pub mod disnans;
 pub mod fs;
 pub mod ftp;
+pub mod settings;
 pub mod sftp;
 pub mod smbnet;
 pub mod webdav;
@@ -111,6 +112,135 @@ async fn fs_copy(from: String, to: String, overwrite: Option<bool>) -> FsResult<
 #[tauri::command]
 async fn fs_trash(path: String) -> FsResult<Option<String>> {
     blocking("fs_trash", move || fs::trash(&fs::abs(&path)?)).await
+}
+
+/// 複数の項目をまとめてゴミ箱へ入れる（高速な一括操作）。各項目の戻す用 id（見つけられなければ null）を同じ順で返す
+#[tauri::command]
+async fn fs_trash_many(paths: Vec<String>) -> FsResult<Vec<Option<String>>> {
+    blocking("fs_trash_many", move || {
+        let abs_paths: Vec<std::path::PathBuf> = paths.iter().map(|p| fs::abs(p)).collect::<FsResult<_>>()?;
+        fs::trash_many(&abs_paths)
+    })
+    .await
+}
+
+/// `.exe` ファイルの埋め込みアイコンを data URL として返す（無ければ null）
+#[tauri::command]
+async fn fs_exe_icon(path: String) -> FsResult<Option<String>> {
+    blocking("fs_exe_icon", move || fs::pe_icon::exe_icon(&fs::abs(&path)?)).await
+}
+
+#[tauri::command]
+async fn fs_archive_compress(
+    jobs: tauri::State<'_, Searches>,
+    sources: Vec<String>,
+    dest: String,
+    format: String,
+    job: String,
+    on_progress: tauri::ipc::Channel<fs::archive::ArchiveProgress>,
+) -> FsResult<Entry> {
+    let fmt = fs::archive::ArchiveFormat::from_ext(&format)
+        .ok_or_else(|| FsError::new("unsupported", "zip・7z 以外の形式には対応していません"))?;
+    let abs_sources: Vec<std::path::PathBuf> = sources.iter().map(|s| fs::abs(s)).collect::<FsResult<_>>()?;
+    let abs_dest = fs::abs(&dest)?;
+    let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    jobs.0.lock().unwrap().insert(job.clone(), cancel.clone());
+    let result = blocking("fs_archive_compress", move || {
+        fs::archive::compress(&abs_sources, &abs_dest, fmt, &cancel, |p| {
+            let _ = on_progress.send(p);
+        })
+    })
+    .await;
+    jobs.0.lock().unwrap().remove(&job);
+    result
+}
+
+#[tauri::command]
+async fn fs_archive_extract(
+    jobs: tauri::State<'_, Searches>,
+    archive: String,
+    dest_parent: Option<String>,
+    job: String,
+    on_progress: tauri::ipc::Channel<fs::archive::ArchiveProgress>,
+) -> FsResult<Entry> {
+    let abs_archive = fs::abs(&archive)?;
+    let abs_parent = dest_parent.as_deref().map(fs::abs).transpose()?;
+    let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    jobs.0.lock().unwrap().insert(job.clone(), cancel.clone());
+    let result = blocking("fs_archive_extract", move || {
+        fs::archive::extract(&abs_archive, abs_parent.as_deref(), &cancel, |p| {
+            let _ = on_progress.send(p);
+        })
+    })
+    .await;
+    jobs.0.lock().unwrap().remove(&job);
+    result
+}
+
+#[allow(clippy::too_many_arguments)]
+#[tauri::command]
+async fn fs_grep(
+    jobs: tauri::State<'_, Searches>,
+    dir: String,
+    text: String,
+    show_hidden: bool,
+    case_sensitive: bool,
+    use_ignore: bool,
+    job: String,
+    on_hits: tauri::ipc::Channel<Vec<fs::grep::GrepHit>>,
+) -> FsResult<fs::Outcome> {
+    let root = fs::abs(&dir)?;
+    let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    jobs.0.lock().unwrap().insert(job.clone(), cancel.clone());
+    let opts = fs::grep::GrepOptions {
+        show_hidden,
+        case_sensitive,
+        use_ignore,
+    };
+    let result = blocking("fs_grep", move || {
+        fs::grep::grep(&root, &text, opts, fs::Limits::default(), &cancel, |batch| {
+            let _ = on_hits.send(batch);
+        })
+    })
+    .await;
+    jobs.0.lock().unwrap().remove(&job);
+    result
+}
+
+#[tauri::command]
+async fn config_load(cfg: tauri::State<'_, std::sync::Arc<settings::SettingsFile>>) -> FsResult<Option<String>> {
+    let cfg = cfg.inner().clone();
+    blocking("config_load", move || cfg.load()).await
+}
+
+#[tauri::command]
+async fn config_save(cfg: tauri::State<'_, std::sync::Arc<settings::SettingsFile>>, content: String) -> FsResult<()> {
+    let cfg = cfg.inner().clone();
+    blocking("config_save", move || cfg.save(&content)).await
+}
+
+#[tauri::command]
+fn config_path(cfg: tauri::State<'_, std::sync::Arc<settings::SettingsFile>>) -> Option<String> {
+    cfg.path_string()
+}
+
+#[tauri::command]
+fn config_open(app: tauri::AppHandle, cfg: tauri::State<'_, std::sync::Arc<settings::SettingsFile>>) -> FsResult<()> {
+    let Some(path) = cfg.path().cloned() else {
+        return Err(FsError::new("unsupported", "設定ファイルの場所がありません"));
+    };
+    if !path.exists() {
+        cfg.save("// fixplor settings (JSONC)\n{\n}\n")?;
+    }
+    #[cfg(target_os = "android")]
+    {
+        let _ = app;
+        tauri_plugin_fixplor_storage::open_file(&path.to_string_lossy()).map_err(|e| FsError::new("io", e))
+    }
+    #[cfg(not(target_os = "android"))]
+    app.opener()
+        .open_path(path.to_string_lossy().into_owned(), None::<&str>)
+        .map_err(|e| FsError::new("io", format!("開けませんでした: {e}")))
 }
 
 /// OS のゴミ箱から、元の場所へ戻す（元に戻す・Ctrl+Z）。戻したパスを返す
@@ -355,6 +485,8 @@ pub fn run() {
             let pins = app.path().app_config_dir().ok().map(|d| d.join("dav-pins.json"));
             // 資格情報の保管先: 同じ設定フォルダの dav-creds.json（暗号化しない）。以前の OS のキーチェーンに残っているものは、読むときと起動時に移す
             let cred_file = app.path().app_config_dir().ok().map(|d| d.join("dav-creds.json"));
+            let settings_file = app.path().app_config_dir().ok().map(|d| d.join("settings.jsonc"));
+            app.manage(std::sync::Arc::new(settings::SettingsFile::new(settings_file)));
             let creds = webdav::secret::Creds::new(std::sync::Arc::new(webdav::filestore::FileStore::load(cred_file))).with_legacy(std::sync::Arc::new(webdav::secret::OsStore));
             let (conns, jobs, puts) = webdav::commands::state(creds, webdav::pin::Pins::load(pins));
             app.manage(conns);
@@ -412,6 +544,15 @@ pub fn run() {
             fs_move,
             fs_copy,
             fs_trash,
+            fs_trash_many,
+            fs_exe_icon,
+            fs_archive_compress,
+            fs_archive_extract,
+            fs_grep,
+            config_load,
+            config_save,
+            config_path,
+            config_open,
             fs_os_trash_restore,
             fs_remove,
             fs_trash_list,

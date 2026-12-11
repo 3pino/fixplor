@@ -24,6 +24,11 @@ const fake = vi.hoisted(() => {
       }
       case 'fs_mkdir': tree.set(args!.path, 'dir'); return entry(args!.path);
       case 'fs_trash': tree.delete(args!.path); return null;
+      case 'fs_trash_many': {
+        const paths = (args as unknown as { paths: string[] }).paths;
+        for (const p of paths) tree.delete(p);
+        return paths.map(() => null);
+      }
       case 'fs_move': tree.set(args!.to, tree.get(args!.from)!); tree.delete(args!.from); return entry(args!.to);
       case 'fs_open': return null;
       case 'fs_search': {
@@ -246,13 +251,20 @@ describe('fixplor の画面（このデバイスのファイル）', () => {
     await settle();
     expect(document.querySelector('.lightbox')).toBeNull();
     expect(called('fs_open').at(-1)).toEqual({ path: '/home/me/p.png' });
-    // 拡大表示はプレビュー。画像でないファイルでは何も起きない
+    // 拡大表示はプレビュー。txt もテキストビューアーで開き、Esc で閉じたときに一覧の選択を消さない
     preview('a.txt');
     await settle();
+    expect(document.querySelector('.lightbox .text-viewer')).not.toBeNull();
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    await settle();
     expect(document.querySelector('.lightbox')).toBeNull();
+    row('p.png').querySelector<HTMLElement>('.file-explorer-row, a, button')!.click();
+    await settle();
+    expect(row('p.png').classList.contains('file-explorer-item-selected')).toBe(true);
     preview('p.png');
     await settle();
     const view = document.querySelector('.lightbox')!;
+    expect(view.classList.contains('lightbox-alpha')).toBe(true);
     expect(view.querySelector('img')!.getAttribute('src')).toBe('asset://localhost/' + encodeURIComponent('/home/me/p.png'));
     expect(view.querySelector('.lightbox-file-name')!.textContent).toBe('p.png');
     // 次の画像へ
@@ -266,9 +278,10 @@ describe('fixplor の画面（このデバイスのファイル）', () => {
     expect(document.querySelector('.lightbox')).toBeNull();
     preview('p.png');
     await settle();
-    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
     await settle();
     expect(document.querySelector('.lightbox')).toBeNull();
+    expect(row('p.png').classList.contains('file-explorer-item-selected')).toBe(true);
   });
 
   it('無いフォルダは、無いと出す（落ちない）', async () => {

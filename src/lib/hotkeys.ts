@@ -21,6 +21,7 @@ export type AppCommandId =
   | 'tab.goto8'
   | 'tab.last'
   | 'app.settings'
+  | 'app.commandPalette'
   | 'app.quit'
   | 'nav.back'
   | 'nav.forward'
@@ -67,6 +68,7 @@ const gotoTab = (n: number): Command => ({ id: `tab.goto${n}` as AppCommandId, n
 const gotoBookmark = (n: number): Command => ({ id: `bookmark.goto${n}` as AppCommandId, name: `ブックマークの ${n} 番目を開く`, group: 'ブックマーク', defaults: [] });
 
 export const COMMANDS: readonly Command[] = [
+  { id: 'app.commandPalette', name: 'コマンドパレットを開く', group: 'アプリ', defaults: ['Ctrl+Shift+P', 'F1'] },
   { id: 'app.settings', name: '設定を開く', group: 'アプリ', defaults: ['Ctrl+,', 'F12'] },
   { id: 'app.quit', name: 'アプリを終了', group: 'アプリ', defaults: ['Ctrl+Q', 'Ctrl+Shift+W', 'Alt+F4'], desktopOnly: true },
 

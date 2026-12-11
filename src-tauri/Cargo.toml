@@ -38,6 +38,9 @@ quick-xml = "0.42"
 tokio = { version = "1", features = ["fs", "io-util", "time", "sync", "rt"] }
 futures-util = "0.3"
 bytes = "1"
+# 圧縮・解凍（zip・7z）。純 Rust（C 依存なし。Android でもそのままビルドできる）
+zip = { version = "9", default-features = false, features = ["deflate-flate2", "time"] }
+sevenz-rust2 = { version = "0.27", default-features = false, features = ["compress", "ppmd", "util", "aes256", "deflate"] }
 # SFTP（SSH）。純 Rust（暗号は ring。aws-lc・openssl は入れない。Android でもビルドできる）
 russh = { version = "0.65", default-features = false, features = ["ring", "flate2", "rsa"] }
 russh-sftp = "4"

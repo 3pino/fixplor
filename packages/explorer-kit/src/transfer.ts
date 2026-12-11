@@ -136,22 +136,30 @@ export type TransferInput = {
   api: Pick<ExplorerApi, 'move' | 'copy'>;
   /** 変わったパスを知らせる（一覧の写しを捨てる） */
   invalidate: (path: string) => void;
+  /** 1 件進んだとき */
+  onProgress?: (done: number, total: number, name: string) => void;
 };
 
 /** 項目を順に移動・コピーする。上書きは 1 件ずつ確認する。失敗しても残りは続ける */
 export async function runTransfer(input: TransferInput): Promise<TransferResult> {
   const result: TransferResult = { done: [], applied: [], failed: [], skipped: [], declined: [] };
-  for (const p of planTransfer(input.rules, input.op, input.items, input.destDir, input.destEntries)) {
+  const plans = planTransfer(input.rules, input.op, input.items, input.destDir, input.destEntries);
+  const total = plans.length;
+  let processed = 0;
+  for (const p of plans) {
     if (p.kind === 'blocked') {
       result.failed.push({ item: p.item, message: p.message ?? '貼り付けられません' });
+      input.onProgress?.(++processed, total, p.name);
       continue;
     }
     if (p.kind === 'skip') {
       result.skipped.push(p.item);
+      input.onProgress?.(++processed, total, p.name);
       continue;
     }
     if (p.kind === 'overwrite' && !(await input.confirm(overwriteConfirm(input.rules, p.to)))) {
       result.declined.push(p.item);
+      input.onProgress?.(++processed, total, p.name);
       continue;
     }
     try {
@@ -163,6 +171,7 @@ export async function runTransfer(input: TransferInput): Promise<TransferResult>
     } catch (e) {
       result.failed.push({ item: p.item, message: input.errorText(e) });
     }
+    input.onProgress?.(++processed, total, p.name);
   }
   return result;
 }
