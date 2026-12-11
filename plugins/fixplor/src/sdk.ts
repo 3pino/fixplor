@@ -66,7 +66,7 @@ export interface HostUi {
   openLightbox(item: LightboxItem, gallery?: () => LightboxItem[]): void;
   /** PDF の 1 ページ目のサムネイルを el に描く（本体の部品）。source は URL。戻り値で片付ける */
   renderPdfThumb(el: HTMLElement, source: string, opts?: { key?: string }): Cleanup;
-  /** 本体の保存（サーバーの URL）。Tauri は直接保存、ブラウザーは <a download> */
+  /** 本体の保存（サーバーの URL）。Tauri は直接保存、ブラウザは <a download> */
   download(req: { url: string; name: string }): Promise<void>;
   interceptDownload(ev: MouseEvent, req: { url: string; name: string }): boolean;
   openSearch(query?: string): void;

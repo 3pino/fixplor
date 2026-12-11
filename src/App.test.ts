@@ -98,9 +98,9 @@ describe('fixplor の画面（このデバイスのファイル）', () => {
     await settle();
     expect(called('fs_list')).toEqual([{ path: '/home/me' }]);
     expect(names()).toEqual(['docs', 'a.txt']);
-    expect([...target.querySelectorAll('.file-explorer-crumb')].map((c) => c.textContent)).toEqual(['コンピューター', 'home', 'me']);
+    expect([...target.querySelectorAll('.file-explorer-crumb')].map((c) => c.textContent)).toEqual(['コンピュータ', 'home', 'me']);
     expect(target.querySelector('input[aria-label="場所"]')).toBeNull();
-    expect([...target.querySelectorAll('.places .menu-item')].map((b) => b.textContent)).toEqual(['me', 'コンピューター']);
+    expect([...target.querySelectorAll('.places .menu-item')].map((b) => b.textContent)).toEqual(['me', 'コンピュータ']);
   });
 
   describe('一覧の横のビュー（親フォルダ・プレビュー）', () => {
@@ -130,7 +130,7 @@ describe('fixplor の画面（このデバイスのファイル）', () => {
       prow('a.txt').click();
       await settle();
       await vi.waitFor(() => expect(names()).toEqual(['docs', 'a.txt']));
-      expect([...target.querySelectorAll('.file-explorer-crumb')].map((c) => c.textContent)).toEqual(['コンピューター', 'home', 'me']);
+      expect([...target.querySelectorAll('.file-explorer-crumb')].map((c) => c.textContent)).toEqual(['コンピュータ', 'home', 'me']);
       await vi.waitFor(() => expect(selectedInMain()).toEqual(['a.txt']));
       expect(document.activeElement).toBe(row('a.txt').querySelector('.file-explorer-row'));
       expect(row('a.txt').classList.contains('file-explorer-item-cursor')).toBe(true);
@@ -138,7 +138,7 @@ describe('fixplor の画面（このデバイスのファイル）', () => {
       await vi.waitFor(() => expect(parentRows()).toEqual(['me']));
       prow('me').click();
       await settle();
-      expect([...target.querySelectorAll('.file-explorer-crumb')].map((c) => c.textContent)).toEqual(['コンピューター', 'home']);
+      expect([...target.querySelectorAll('.file-explorer-crumb')].map((c) => c.textContent)).toEqual(['コンピュータ', 'home']);
       await vi.waitFor(() => expect(selectedInMain()).toEqual(['me']));
       expect(document.activeElement).toBe(row('me').querySelector('.file-explorer-row'));
       await vi.waitFor(() => expect(parentRows()).toEqual(['home']));
@@ -347,7 +347,7 @@ describe('検索（このデバイス）', () => {
     expect([...target.querySelectorAll('.file-explorer-hit-name')].map((n) => n.textContent)).toEqual(['in.txt']);
     button('in.txt のある場所を開く').click();
     await settle();
-    expect([...target.querySelectorAll('.file-explorer-crumb')].map((c) => c.textContent)).toEqual(['コンピューター', 'home', 'me', 'docs']);
+    expect([...target.querySelectorAll('.file-explorer-crumb')].map((c) => c.textContent)).toEqual(['コンピュータ', 'home', 'me', 'docs']);
     expect(row('in.txt').querySelector('[aria-pressed="true"]')).not.toBeNull();
   });
 });

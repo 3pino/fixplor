@@ -239,7 +239,7 @@
       const made = makeBundle(LOCAL, fs, {
         // ゴミ箱の有無は置き場所の決まり（Android は「完全に削除」だけ）
         caps: fs.caps,
-        labels: { root: fs.windows ? 'PC' : 'コンピューター' },
+        labels: { root: fs.windows ? 'PC' : 'コンピュータ' },
       });
       made.nav.dir = fs.start;
       b = { id: LOCAL, explorer: made, open: externalOpener(host, fs), local: fs };
@@ -553,7 +553,7 @@
   }
 
   function placeName(place: string): string {
-    if (place === LOCAL) return localFs?.windows ? 'PC' : 'コンピューター';
+    if (place === LOCAL) return localFs?.windows ? 'PC' : 'コンピュータ';
     if (place.startsWith(SD)) return sdList.find((s) => SD + s.id === place)?.name ?? place;
     return saved.get(place)?.name ?? place;
   }

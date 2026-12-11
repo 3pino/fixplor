@@ -169,7 +169,7 @@ export async function getConfigFilePath(): Promise<string | null> {
   }
 }
 
-/** `settings.jsonc` を既定のエディターで開く */
+/** `settings.jsonc` を既定のエディタで開く */
 export async function openConfigFile(): Promise<void> {
   await saveConfigFileNow();
   await tauriInvoke<void>('config_open');

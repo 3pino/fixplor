@@ -4,7 +4,7 @@ import type { FsErrorCode, FsPlace } from './fs/types';
 /** 左の一覧の名前。フォルダは、日本語にせず、そのフォルダの名前（ホームはユーザーの名前、デスクトップは Desktop など）をそのまま出す */
 export function placeLabel(p: FsPlace): string {
   switch (p.kind) {
-    case 'root': return 'コンピューター';
+    case 'root': return 'コンピュータ';
     case 'volume': return p.name || p.path;
     default: return p.path.split(/[\\/]/).filter(Boolean).at(-1) ?? p.path;
   }

@@ -433,7 +433,7 @@ describe('タブ', () => {
     await click(button('自宅'));
     await key('t');
     const byPlace = (root: string): unknown[] => made.buffers.filter((b) => b.place === root).map((b) => b.buffer);
-    const local = byPlace('コンピューター');
+    const local = byPlace('コンピュータ');
     const dav = byPlace('自宅');
     expect(local).toHaveLength(2);
     expect(local[0]).toBeDefined();
@@ -802,9 +802,9 @@ describe('左の欄: ブックマークとドライブ・戻る／進む', () =>
     hotkeys.set('bookmark.search', ['Ctrl+P']);
     const here = (): string => [...target.querySelectorAll('.file-explorer-crumb')].map((c) => c.textContent?.trim()).join('/');
     await key('2', { altKey: true });
-    expect(here()).toBe('コンピューター/home/me/docs');
+    expect(here()).toBe('コンピュータ/home/me/docs');
     await key('9', { altKey: true }); // 無い番号は何もしない
-    expect(here()).toBe('コンピューター/home/me/docs');
+    expect(here()).toBe('コンピュータ/home/me/docs');
     // 検索
     await key('p');
     const input = (): HTMLInputElement => document.querySelector<HTMLInputElement>('[role="dialog"] input')!;
@@ -818,7 +818,7 @@ describe('左の欄: ブックマークとドライブ・戻る／進む', () =>
     input().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
     await settle();
     expect(document.querySelector('[role="dialog"]')).toBeNull();
-    expect(here()).toBe('コンピューター/home/me/pics');
+    expect(here()).toBe('コンピュータ/home/me/pics');
     // Alt+Enter: 新しいタブ。Esc: 閉じる
     await key('p');
     // 下に、開き方のキーを小さく出す（「フォルダを」は付けない。キーが無いものは出さない）
@@ -873,7 +873,7 @@ describe('左の欄: ブックマークとドライブ・戻る／進む', () =>
     await goTo('/home/me/docs');
     await goTo('/home/me/pics');
     await goTo('/home/me/docs');
-    // 一番上（コンピューター）は記録しない
+    // 一番上（コンピュータ）は記録しない
     expect(counts()).toEqual({ home: 3, me: 3, docs: 2, pics: 1 });
     // タブを切り替える・設定を開いて戻るだけでは、記録しない
     await key('t');
@@ -896,7 +896,7 @@ describe('左の欄: ブックマークとドライブ・戻る／進む', () =>
     input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
     await settle();
     expect(document.querySelector('[role="dialog"]')).toBeNull();
-    expect([...target.querySelectorAll('.file-explorer-crumb')].map((c) => c.textContent?.trim()).join('/')).toBe('コンピューター/home/me/pics');
+    expect([...target.querySelectorAll('.file-explorer-crumb')].map((c) => c.textContent?.trim()).join('/')).toBe('コンピュータ/home/me/pics');
     // ジャンプで開いたものも、開いたので記録する。いまは pics を見ているので、候補に docs が戻る
     expect(counts().pics).toBe(2);
     await key('j');

@@ -57,7 +57,7 @@
   } = $props();
 
   let sub = $state<'hotkeys' | 'menus' | 'rules' | 'folders' | 'network' | 'index' | 'dependencies' | null>(null);
-  /** 外部のコマンドの「依存」は、デスクトップだけ（Android・ブラウザーでは、出さない） */
+  /** 外部のコマンドの「依存」は、デスクトップだけ（Android・ブラウザでは、出さない） */
   const depOs = isDesktopWindowsOrLinuxTauri() ? desktopOs(osName()) : null;
   /** Android は、ビューを「出す・出さない」ではなく、右スワイプで引き出す画面を選ぶ */
   const android = isAndroid();
