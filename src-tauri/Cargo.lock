@@ -1608,6 +1608,7 @@ dependencies = [
  "tauri-plugin-fixplor-storage",
  "tauri-plugin-haptics",
  "tauri-plugin-opener",
+ "tauri-plugin-pinohub",
  "tauri-plugin-process",
  "tauri-plugin-updater",
  "tempfile",
@@ -6051,7 +6052,7 @@ dependencies = [
 [[package]]
 name = "tauri-kit"
 version = "0.1.0"
-source = "git+https://github.com/3pino/tauri-kit?tag=v0.3.0#abf54f18cdd449d4e9450d305483432c22a49e9b"
+source = "git+https://github.com/3pino/tauri-kit?tag=v0.5.0#518a45cdee77ffe0c2486892be6156f254613b7f"
 dependencies = [
  "serde",
  "serde_json",
@@ -6094,7 +6095,7 @@ dependencies = [
 [[package]]
 name = "tauri-plugin-apk-updater"
 version = "0.1.0"
-source = "git+https://github.com/3pino/tauri-kit?tag=v0.3.0#abf54f18cdd449d4e9450d305483432c22a49e9b"
+source = "git+https://github.com/3pino/tauri-kit?tag=v0.5.0#518a45cdee77ffe0c2486892be6156f254613b7f"
 dependencies = [
  "serde",
  "tauri",
@@ -6113,7 +6114,7 @@ dependencies = [
 [[package]]
 name = "tauri-plugin-haptics"
 version = "0.1.0"
-source = "git+https://github.com/3pino/tauri-kit?tag=v0.3.0#abf54f18cdd449d4e9450d305483432c22a49e9b"
+source = "git+https://github.com/3pino/tauri-kit?tag=v0.5.0#518a45cdee77ffe0c2486892be6156f254613b7f"
 dependencies = [
  "tauri",
  "tauri-plugin",
@@ -6139,6 +6140,18 @@ dependencies = [
  "url",
  "windows",
  "zbus",
+]
+
+[[package]]
+name = "tauri-plugin-pinohub"
+version = "0.1.0"
+source = "git+https://github.com/3pino/tauri-kit?tag=v0.5.0#518a45cdee77ffe0c2486892be6156f254613b7f"
+dependencies = [
+ "dirs 6.0.0",
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-plugin",
 ]
 
 [[package]]

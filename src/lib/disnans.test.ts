@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DISNANS_KEY, davUrlOf, syncDisnansPlace, type PlaceList } from './disnans';
+import { DISNANS_KEY, davUrlOf, disnansUrlOf, syncDisnansPlace, type PlaceList } from './disnans';
 import type { DavPlace } from './places.svelte';
 
 function fakePlaces(initial: DavPlace[] = []): PlaceList & { list: DavPlace[] } {
@@ -25,6 +25,19 @@ function fakeStore(): { read(k: string): string | null; write(k: string, v: stri
   const map = new Map<string, string>();
   return { map, read: (k) => map.get(k) ?? null, write: (k, v) => void map.set(k, v) };
 }
+
+describe('pinohub のサーバー', () => {
+  it('disnans のサーバーは、pinohub のサーバーの /disnans', () => {
+    expect(disnansUrlOf({ installed: true, url: 'http://100.1.2.3:8100' })).toBe('http://100.1.2.3:8100/disnans');
+    expect(disnansUrlOf({ installed: true, url: ' http://h:8100/ ' })).toBe('http://h:8100/disnans');
+  });
+
+  it('pinohub が無い・未設定なら null', () => {
+    expect(disnansUrlOf(null)).toBeNull();
+    expect(disnansUrlOf({ installed: false, url: '' })).toBeNull();
+    expect(disnansUrlOf({ installed: true, url: '' })).toBeNull();
+  });
+});
 
 describe('disnans の共有フォルダ', () => {
   it('共有フォルダの URL は、サーバーの URL の /dav/', () => {

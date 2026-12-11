@@ -10,6 +10,7 @@ export const ANDROID_ROOT = '/storage/emulated/0';
 const FOLDER_SIZE_LIMIT = 50_000;
 /** Android: アプリの中のゴミ箱（内部ストレージの直下。Rust の trash.rs と同じ名前） */
 export const TRASH_DIR = '.fixplor-trash';
+import { disnansUrlOf, type PinohubServer } from '../disnans';
 import { runner, tauriCall, toFsError, type Call } from './call';
 import { createSources, type Sources } from './sources';
 import { FsError, type FsEntry, type FsPlace, type FsSize } from './types';
@@ -50,7 +51,7 @@ export type LocalFs = {
   launchDir(): Promise<string | null>;
   /** すでに別の fixplor が動いているときの起動か（Android はいつも false） */
   isSecondary(): Promise<boolean>;
-  /** このデバイスの disnans のアプリが保存したサーバーの URL。無ければ null（Android も null） */
+  /** disnans のサーバーの URL（pinohub のサーバーの `/disnans`。PC で pinohub に無ければ、前の disnans のアプリが保存したもの）。無ければ null */
   disnansServer(): Promise<string | null>;
   /** このフォルダ（か、その上のフォルダ）のうち、`.git` があるいちばん近いもの（git リポジトリの根）。無ければ null（Android も null） */
   gitRoot(dir: string): Promise<string | null>;
@@ -328,7 +329,12 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
       return abs ? relOf(abs) : null;
     },
     isSecondary: async () => (android ? false : await run<boolean>('app_is_secondary').catch(() => false)),
-    disnansServer: async () => (android ? null : await run<string | null>('disnans_server').catch(() => null)),
+    disnansServer: async () => {
+      // pinohub が持つサーバー（Android も PC も同じ）。無ければ、PC は前の disnans のアプリの保存先
+      const fromPinohub = disnansUrlOf(await run<PinohubServer>('plugin:pinohub|server').catch(() => null));
+      if (fromPinohub) return fromPinohub;
+      return android ? null : await run<string | null>('disnans_server').catch(() => null);
+    },
     open: (path) => run<void>('fs_open', { path: os(path) }),
     dirSearch: async (words, limit) => (android ? [] : (await run<string[]>('fs_dir_index_search', { words, limit })).flatMap((abs) => relOf(abs) ?? [])),
     gitRoot: async (dir) => {

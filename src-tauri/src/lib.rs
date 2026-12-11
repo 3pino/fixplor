@@ -387,6 +387,8 @@ pub fn run() {
             });
         })
         .plugin(tauri_plugin_opener::init())
+        // pinohub が持つサーバーのアドレス
+        .plugin(tauri_plugin_pinohub::init())
         // デバイスの事実（OS・デスクトップか・Android か）。fixplor はアプリごとの方針を持たないので capabilities は null
         .with_platform(PLATFORM_GLOBAL, &PlatformInfo::detect());
     // Android の全ファイルへのアクセス（確認と設定画面）

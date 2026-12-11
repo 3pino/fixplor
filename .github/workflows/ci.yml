@@ -20,8 +20,8 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - run: npx --yes -p github:3pino/works#v0.13.2 check-docs
-      - run: npx --yes -p github:3pino/works#v0.13.2 check-typos
+      - run: npx --yes -p github:3pino/works#v0.14.0 check-docs
+      - run: npx --yes -p github:3pino/works#v0.14.0 check-typos
       # 型と試験は、アプリと共有の部品（packages/explorer-kit。ワークスペース）の両方
       - run: npm run check
       - run: npm test
@@ -88,7 +88,7 @@ jobs:
           echo "NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
       - run: npm ci
       - name: Fetch retry-transient.sh
-        run: curl -fsSL https://raw.githubusercontent.com/3pino/works/v0.13.2/scripts/retry-transient.sh -o "$RUNNER_TEMP/retry-transient.sh"
+        run: curl -fsSL https://raw.githubusercontent.com/3pino/works/v0.14.0/scripts/retry-transient.sh -o "$RUNNER_TEMP/retry-transient.sh"
       - name: APK（デバッグ・x86_64）をビルドする（コンパイルの確認）
         # Retries only on transient failures such as Maven's 429 (Too Many Requests)
         run: bash "$RUNNER_TEMP/retry-transient.sh" npx tauri android build --debug --apk --target x86_64

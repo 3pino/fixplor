@@ -1,7 +1,7 @@
 import type { DavPlace } from './places.svelte';
 
 // disnans の共有フォルダ（WebDAV）を、ネットワークの場所として自動で足す。
-// 接続先は、このデバイスの disnans のアプリが保存したサーバーの URL（Rust の disnans_server が読む）。共有フォルダは、その URL の `/dav/`。
+// 接続先は、pinohub が持つサーバーの `/disnans`（Android も PC も、`plugin:pinohub|server`）。PC で pinohub に無ければ、前の disnans のアプリが保存したサーバーの URL（Rust の disnans_server）。共有フォルダは、その URL の `/dav/`。
 // 足した場所の id と、そのときのサーバーの URL を保存しておく。
 // - disnans の接続先が変わったら（サーバーの移行など）、足した場所の URL も変える
 // - 利用者が足した場所を外したら、もう足さない
@@ -10,6 +10,15 @@ export const DISNANS_KEY = 'fixplor.disnans';
 export const DISNANS_NAME = 'disnans';
 
 type Record = { id: string; server: string };
+
+/** pinohub が答えるサーバー（tauri-plugin-pinohub の `plugin:pinohub|server`。使うのはこれだけ） */
+export type PinohubServer = { installed: boolean; url: string };
+
+/** pinohub のサーバーから、disnans のサーバーの URL（`<サーバー>/disnans`）。pinohub が無い・サーバーが未設定なら null */
+export function disnansUrlOf(server: PinohubServer | null | undefined): string | null {
+  const url = server?.installed ? server.url.trim().replace(/\/+$/, '') : '';
+  return url ? `${url}/disnans` : null;
+}
 
 /** サーバーの URL から、共有フォルダの URL を作る */
 export function davUrlOf(server: string): string {

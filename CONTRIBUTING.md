@@ -19,8 +19,8 @@ npm run tauri:build    # 配布物
 ## 確かめる
 
 ```sh
-npx --yes -p github:3pino/works#v0.13.2 check-docs            # Markdown のリンク
-npx --yes -p github:3pino/works#v0.13.2 check-typos           # 誤字・文言の決まり
+npx --yes -p github:3pino/works#v0.14.0 check-docs            # Markdown のリンク
+npx --yes -p github:3pino/works#v0.14.0 check-typos           # 誤字・文言の決まり
 npm run check                                                 # 型（アプリと部品）
 npm test                                                      # 画面の側の試験（アプリ・部品。Rust は偽物）
 npm run build
