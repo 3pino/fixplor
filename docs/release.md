@@ -8,7 +8,7 @@ Disnans のプラグイン（`plugin-fixplor-vX.Y.Z`）は別のタグ・別の�
 ## 1. 出す前に
 
 1. 変更が `main` に入り、CI（`.github/workflows/ci.yml`）が通っている。
-2. 版を上げる。`npx --yes -p github:3pino/works#v0.14.0 release-version bump X.Y.Z` で、`scripts/version-files.txt` の 3 つを同じ値にする（タグと違うと、ワークフローが止める）:
+2. 版を上げる。`npx --yes -p github:3pino/works#v0.15.1 release-version bump X.Y.Z` で、`scripts/version-files.txt` の 3 つを同じ値にする（タグと違うと、ワークフローが止める）:
    - `src-tauri/tauri.conf.json` の `version`
    - `package.json` の `version`
    - `src-tauri/Cargo.toml` の `version`（`Cargo.lock` も更新されるので、いっしょにコミットする。CI は `--locked`）

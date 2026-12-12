@@ -1,6 +1,8 @@
 node_modules/
 /dist
 /src-tauri/target
+# The build output of a vendored crate (vendor/smb) when it is built or tested on its own
+/src-tauri/vendor/*/target/
 /src-tauri/gen/schemas
 /dist-plugin
 
@@ -14,3 +16,4 @@ node_modules/
 # ローカルだけで使うファイル（リポジトリには入れない）
 /AGENTS.md
 /FEEDBACKS.md
+/.pi/

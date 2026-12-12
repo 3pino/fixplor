@@ -17,9 +17,6 @@ on:
 permissions:
   contents: write
 
-env:
-  TAG: ${{ github.ref_name }}
-
 jobs:
   # タグのとき: 版の照合と、下書きのリリース。手動のとき: 版を読むだけ
   create-release:
@@ -30,7 +27,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - id: create
-        uses: 3pino/works/.github/actions/release-create@v0.14.0
+        uses: 3pino/works/.github/actions/release-create@v0.15.1
         with:
           app: fixplor
           body: |-
@@ -124,7 +121,7 @@ jobs:
           shared-key: release-android
           save-if: ${{ !startsWith(github.ref, 'refs/tags/') }}
       - run: npm ci
-      - uses: 3pino/works/.github/actions/android-apk@v0.14.0
+      - uses: 3pino/works/.github/actions/android-apk@v0.15.1
         with:
           app: fixplor
           version: ${{ needs.create-release.outputs.version }}
@@ -138,7 +135,7 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-26.04
     steps:
-      - uses: 3pino/works/.github/actions/release-publish@v0.14.0
+      - uses: 3pino/works/.github/actions/release-publish@v0.15.1
         with:
           app: fixplor
           version: ${{ needs.create-release.outputs.version }}
