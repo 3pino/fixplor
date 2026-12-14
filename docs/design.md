@@ -215,6 +215,7 @@ explorer-kit（共有の部品）          packages/explorer-kit（このリポ�
 - OS からのドロップ（ほかのアプリからファイルを落とす）と、OS のクリップボードのファイルの貼り付け
 - 長いコピー・移動（ネットワークの場所の送信の進み具合と中止は済み）、フォルダの見張り（ほかのアプリの変更を、再読み込みせずに映す）
 - OS のゴミ箱の中身を見る・戻す（デスクトップ。Android はアプリの中のゴミ箱で、画面から戻せる）
+- プラグイン（利用者が `manifest.json` と `main.js` を置いて機能を足す。Disnans と同じ形）: 提案は [proposals/plugins.md](proposals/plugins.md)
 
 足りないところ:
 
