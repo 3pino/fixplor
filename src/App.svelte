@@ -11,7 +11,7 @@
   import TabBar from './components/TabBar.svelte';
   import IconButton from '@3pino/ui-kit-web/IconButton.svelte';
   import MenuItem from '@3pino/ui-kit-web/MenuItem.svelte';
-  import { baseName, createExplorer, parentOf, ExplorerBuffer, type ExplorerHotkeyId, type ForeignPaste, type Entry, type Explorer, type FolderSizeCache, type ExplorerApi, type EntryUrls, type Rules } from '@3pino/explorer-kit';
+  import { baseName, createExplorer, parentOf, ExplorerBuffer, type ExplorerHotkeyId, type ForeignPaste, type Entry, type EntryStyle, type Explorer, type FolderSizeCache, type ExplorerApi, type EntryUrls, type Rules } from '@3pino/explorer-kit';
   import Toasts from '@3pino/app-kit-web/shell/Toasts.svelte';
   import ConfirmDialog from '@3pino/app-kit-web/shell/ConfirmDialog.svelte';
   import { hotkeys } from './lib/hotkeys.svelte';
@@ -51,7 +51,9 @@
   import { allFilesGranted, openAllFilesSettings } from './lib/allFiles';
   import { startBackNav, type BackNav } from '@3pino/app-kit-web/core/backNav';
   import { places as saved, type DavPlace } from './lib/places.svelte';
-  import { syncDisnansPlace } from './lib/disnans';
+  import { DISNANS_HUE, readDisnansId, syncDisnansPlace } from './lib/disnans';
+  import { hueColor } from './lib/rules';
+  import { defineBrandIcons } from '@3pino/ui-kit-web/brandIcons';
   import { read, settings, write } from './lib/settings.svelte';
   import { initConfigPersistence, openConfigFile, reloadConfigFile } from './lib/configStore';
   import { APP_COMMANDS, COMMANDS, type CommandId } from './lib/hotkeys';
@@ -124,6 +126,9 @@
   let dialog = $state.raw<{ place?: DavPlace; cred?: CredSecret | null; credError?: string; focusPassword?: boolean; pin?: string | null } | null>(null);
   /** 証明書を確認できない・変わった置き場所。利用者に確かめてもらうまで、案内を出す */
   let certIssue = $state.raw<Record<string, 'tls' | 'cert_changed'>>({});
+  /** アプリ側で固定する Disnans の共有フォルダの id */
+  let disnansId = $state<string | null>(readDisnansId({ read }));
+  defineBrandIcons();
   /** 狭い画面（Android）の、左から出す場所の欄。開いているあいだは、「戻る」でも閉じる（ダイアログも同じく host.addBack で層を登録する） */
   let navOpen = $state(false);
   $effect(() => (navOpen ? untrack(() => host.addBack(() => (navOpen = false))) : undefined));
@@ -384,13 +389,27 @@
     }
   }
 
+  function folderEntryLook(placeId: string, dir: string): EntryStyle | null {
+    if (dir === '') {
+      if (placeId === disnansId) return { icon: { iconName: 'disnans-logo' }, color: hueColor(DISNANS_HUE) };
+      if (placeId !== LOCAL && !placeId.startsWith(SD)) return { icon: { iconName: 'folder-sync' } };
+      return { icon: { iconName: 'hard-drive' } };
+    }
+    if (placeId === LOCAL && places.some((p) => (p.kind === 'volume' || p.kind === 'root') && p.path === dir)) {
+      return { icon: { iconName: 'hard-drive' } };
+    }
+    return entryStyleOf({ name: baseName(dir), path: dir, kind: 'dir', size: 0, modified: 0, mime: null } as Entry, settings.rules);
+  }
+
   const tabItems = $derived(
     tabs.map((t) => {
       const b = t.bundles.get(t.currentId);
       const dir = b?.explorer.nav.dir ?? '';
       const place = b?.explorer.labels.root ?? '';
-      if (t.settings) return { id: t.id, label: '設定', title: '設定', icon: 'settings' as const };
-      return { id: t.id, label: tabLabel(place, dir), title: b?.local ? b.local.osPath(dir) : `${place}${dir === '' ? '' : ` / ${dir}`}` };
+      if (t.settings) return { id: t.id, label: '設定', title: '設定', icon: 'settings' };
+      const look = folderEntryLook(t.currentId, dir);
+      const icon = look?.icon && 'iconName' in look.icon ? look.icon.iconName : 'folder';
+      return { id: t.id, label: tabLabel(place, dir), title: b?.local ? b.local.osPath(dir) : `${place}${dir === '' ? '' : ` / ${dir}`}`, icon, iconColor: look?.color };
     }),
   );
 
@@ -474,7 +493,7 @@
         places = await localFs.places();
         seedBookmarks();
         // disnans の共有フォルダを、ネットワークの場所に揃える（このデバイスの disnans のアプリの接続先から）
-        const disnansId = syncDisnansPlace(await localFs.disnansServer(), saved, { read, write });
+        disnansId = syncDisnansPlace(await localFs.disnansServer(), saved, { read, write });
         const vols = await localFs.volumes();
         sdList = [];
         for (const v of vols) {
@@ -600,7 +619,7 @@
         openTabStay: () => openAt(b.place, b.dir, 'tabStay'),
         openWindow: () => openAt(b.place, b.dir, 'window'),
         remove: () => bookmarks.remove(b.id),
-        look: entryStyleOf({ name: baseName(b.dir), path: b.dir, kind: 'dir', size: 0, modified: 0, mime: null } as Entry, settings.rules),
+        look: folderEntryLook(b.place, b.dir),
       })),
   );
 
@@ -763,6 +782,7 @@
         open: () => openAt(LOCAL, p.path),
         openTab: () => openAt(LOCAL, p.path, 'tab'),
         openWindow: () => openAt(LOCAL, p.path, 'window'),
+        look: { icon: { iconName: 'hard-drive' } },
       })),
     ...sdList.map((v) => ({
       key: `sd:${v.id}`,
@@ -771,6 +791,7 @@
       open: () => openAt(SD + v.id),
       openTab: () => openAt(SD + v.id, '', 'tab'),
       openWindow: () => openAt(SD + v.id, '', 'window'),
+      look: { icon: { iconName: 'hard-drive' } },
     })),
     ...saved.list.map((p): NavEntry => ({
       key: `net:${p.id}`,
@@ -781,7 +802,8 @@
       open: () => openAt(p.id),
       openTab: () => openAt(p.id, '', 'tab'),
       openWindow: () => openAt(p.id, '', 'window'),
-      edit: () => void openDialog(p),
+      edit: p.id === disnansId ? undefined : () => void openDialog(p),
+      look: p.id === disnansId ? { icon: { iconName: 'disnans-logo' }, color: hueColor(DISNANS_HUE) } : { icon: { iconName: 'folder-sync' } },
     })),
   ]);
 
@@ -831,6 +853,7 @@
       dialog = {};
       return;
     }
+    if (place.id === disnansId && !focusPassword) return;
     const pin = await pinOf(place);
     try {
       dialog = { place, cred: (await creds.all([place.id]))[0] ?? null, focusPassword, pin };
@@ -919,8 +942,9 @@
     if (p) await removePlace(p);
   }
 
-  /** 置き場所を一覧から外す（確認する。保管した認証情報・証明書の固定も消す） */
+  /** 置き場所を一覧から外す（確認する。保管した認証情報・証明書の固定も消す）。Disnans の共有フォルダは固定のため外せない */
   async function removePlace(p: DavPlace): Promise<void> {
+    if (p.id === disnansId) return;
     const ok = await host.confirm({
       title: `「${p.name}」を一覧から外しますか`,
       body: 'このデバイスに保存した設定（と、保管した認証情報）を消すだけです。サーバーのファイルは消えません',
@@ -1260,7 +1284,7 @@
         <!-- 設定のタブがあるあいだは、他のタブを見ていても作ったままにする（戻ったとき、ホットキーの画面・開いた節・検索の文字が続きから見える） -->
         {#if hasSettingsTab}
           <div class="settings-host" style:display={activeSettings ? 'flex' : 'none'}>
-            <SettingsView {updater} notify={(text) => host.toast(text)} active={activeSettings} addBack={(run) => host.addBack(run)} index={indexFs ? { fs: indexFs } : undefined} network={{ onadd: () => void openDialog(), onedit: (p) => void openDialog(p), onremove: (p) => void removePlace(p), onopen: (p) => openAt(p.id, '', 'tab') }} />
+            <SettingsView {updater} notify={(text) => host.toast(text)} active={activeSettings} addBack={(run) => host.addBack(run)} index={indexFs ? { fs: indexFs } : undefined} network={{ onadd: () => void openDialog(), onedit: (p) => void openDialog(p), onremove: (p) => void removePlace(p), onopen: (p) => openAt(p.id, '', 'tab'), isFixed: (p) => p.id === disnansId }} />
           </div>
         {/if}
         {#if !activeSettings}

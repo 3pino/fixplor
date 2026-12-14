@@ -16,7 +16,7 @@
   import { isAlphaImageName, isAudioName, isExeName, isSvgName, isVideoName } from './kinds';
   import { kindLabel, pathToText, sortEntries } from './listing';
   import { decodeTextBytes, headOf, readHead } from './preview';
-  import { dirSlideDirection, runSlideTransition } from './slideAnim';
+  import { watchDirSlide } from './slideAnim.svelte';
   import { displayEntry, entryLabel } from './trashFolder';
   import type { Explorer } from './explorer';
   import type { Entry, EntryStyle } from './types';
@@ -188,25 +188,14 @@
   });
   const childState = $derived(listPath === null ? undefined : index.state(listPath));
 
-  // 階層の上下移動時は、親ビューと同様に左右スライドする
+  // プレビューがフォルダ（またはフォルダへのリンク）のときは、親ビューと同様に左右スライドする
   let bodyEl: HTMLElement | undefined = $state();
-  let lastNavDir = nav.dir;
-  let pendingSlide: { dir: -1 | 0 | 1; ghost: string | null } = { dir: 0, ghost: null };
-  $effect.pre(() => {
-    const cur = nav.dir;
-    if (cur !== lastNavDir) {
-      pendingSlide = { dir: dirSlideDirection(lastNavDir, cur), ghost: bodyEl?.innerHTML ?? null };
-      lastNavDir = cur;
-    }
-  });
-  $effect(() => {
-    void entry;
-    void nav.dir;
-    const s = pendingSlide;
-    if (s.dir !== 0) {
-      pendingSlide = { dir: 0, ghost: null };
-      untrack(() => runSlideTransition(bodyEl, s.ghost, s.dir));
-    }
+  watchDirSlide({
+    dir: () => nav.dir,
+    host: () => bodyEl,
+    target: () => (listPath !== null ? (bodyEl?.querySelector<HTMLElement>('.mini-list') ?? null) : null),
+    ready: () => listPath !== null && childState?.kind === 'ok',
+    keepPending: () => entry === null || entry.kind === 'dir' || isLink,
   });
 
   /** 一覧にこの項目を見せる: 中身を見ているフォルダを開き、その項目を選んでカーソルを置く */
@@ -330,9 +319,11 @@
     font-size: 0.9em;
   }
   .preview-body {
+    position: relative;
     flex: 1;
     min-height: 0;
-    overflow: auto;
+    overflow-x: hidden;
+    overflow-y: auto;
   }
   .preview-note {
     margin: 0;

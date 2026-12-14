@@ -8,6 +8,7 @@ import type { DavPlace } from './places.svelte';
 
 export const DISNANS_KEY = 'fixplor.disnans';
 export const DISNANS_NAME = 'Disnans';
+export const DISNANS_HUE = 248;
 /** 前に自動で付けていた名前（正式名称は先頭が大文字。自動で足した場所がこの名前のままなら、付け直す） */
 const OLD_DISNANS_NAME = 'disnans';
 
@@ -15,6 +16,11 @@ type Record = { id: string; server: string };
 
 /** pinohub が答えるサーバー（tauri-plugin-pinohub の `plugin:pinohub|server`。使うのはこれだけ） */
 export type PinohubServer = { installed: boolean; url: string };
+
+/** 保存してある Disnans の場所の id（無ければ null） */
+export function readDisnansId(store: { read(key: string): string | null }): string | null {
+  return parse(store.read(DISNANS_KEY))?.id ?? null;
+}
 
 /** pinohub のサーバーから、disnans のサーバーの URL（`<サーバー>/disnans`）。pinohub が無い・サーバーが未設定なら null */
 export function disnansUrlOf(server: PinohubServer | null | undefined): string | null {
@@ -46,7 +52,7 @@ export type PlaceList = {
 
 /**
  * disnans の共有フォルダを、ネットワークの場所に揃える。足した（または前から足してある）場所の id を返す。
- * 接続先が無いとき・利用者が外したときは null
+ * アプリ側で固定して管理するため、消えていても接続先があれば付け直す。接続先が無いときは null
  */
 export function syncDisnansPlace(server: string | null, places: PlaceList, store: { read(key: string): string | null; write(key: string, value: string): void }): string | null {
   if (!server) return null;
@@ -54,13 +60,14 @@ export function syncDisnansPlace(server: string | null, places: PlaceList, store
   const rec = parse(store.read(DISNANS_KEY));
   if (rec) {
     const p = places.get(rec.id);
-    if (!p) return null;
-    const name = p.name === OLD_DISNANS_NAME ? DISNANS_NAME : p.name;
-    if (rec.server !== server || name !== p.name) {
-      if (!places.update(p.id, name, url).ok) return null;
-      store.write(DISNANS_KEY, JSON.stringify({ id: p.id, server }));
+    if (p) {
+      const name = p.name === OLD_DISNANS_NAME ? DISNANS_NAME : p.name;
+      if (rec.server !== server || name !== p.name || p.url !== url) {
+        if (!places.update(p.id, name, url).ok) return null;
+        store.write(DISNANS_KEY, JSON.stringify({ id: p.id, server }));
+      }
+      return p.id;
     }
-    return p.id;
   }
   // 利用者が同じ URL を先に足していれば、それを使う
   const same = places.list.find((p) => p.url === url);

@@ -3758,4 +3758,29 @@ describe('列の幅・待つカーソル・戻ったときのフォーカス・�
       delete explorer.api.compress;
     }
   });
+
+  it('すべてのタスクが完了すると 1 秒だけチェック表示に切り替わる', async () => {
+    const el = await render();
+    const prevTasks = explorerTasks.list;
+    explorerTasks.list = [];
+    flushSync();
+    vi.useFakeTimers();
+    try {
+      const t = explorerTasks.start('コピー', 1);
+      flushSync();
+      expect(el.querySelector('.file-explorer-tasks-badge')?.textContent).toBe('1');
+      expect(el.querySelector('.file-explorer-tasks-done')).toBeNull();
+
+      t.done();
+      flushSync();
+      expect(el.querySelector('.file-explorer-tasks-done')).not.toBeNull();
+
+      vi.advanceTimersByTime(1000);
+      flushSync();
+      expect(el.querySelector('.file-explorer-tasks-done')).toBeNull();
+    } finally {
+      explorerTasks.list = prevTasks;
+      vi.useRealTimers();
+    }
+  });
 });

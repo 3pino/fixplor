@@ -213,6 +213,7 @@ async fn fs_archive_extract(
 #[tauri::command]
 async fn fs_grep(
     jobs: tauri::State<'_, Searches>,
+    index: tauri::State<'_, std::sync::Arc<fs::dirindex::DirIndex>>,
     dir: String,
     text: String,
     show_hidden: bool,
@@ -229,8 +230,9 @@ async fn fs_grep(
         case_sensitive,
         use_ignore,
     };
+    let ignore = index.ignore();
     let result = blocking("fs_grep", move || {
-        fs::grep::grep(&root, &text, opts, fs::Limits::default(), &cancel, |batch| {
+        fs::grep::grep(&root, &text, opts, &ignore, fs::Limits::default(), &cancel, |batch| {
             let _ = on_hits.send(batch);
         })
     })
@@ -340,6 +342,7 @@ struct Searches(std::sync::Mutex<std::collections::HashMap<String, std::sync::Ar
 #[tauri::command]
 async fn fs_search(
     searches: tauri::State<'_, Searches>,
+    index: tauri::State<'_, std::sync::Arc<fs::dirindex::DirIndex>>,
     dir: String,
     text: String,
     show_hidden: bool,
@@ -349,8 +352,9 @@ async fn fs_search(
     let root = fs::abs(&dir)?;
     let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     searches.0.lock().unwrap().insert(job.clone(), cancel.clone());
+    let ignore = index.ignore();
     let result = blocking("fs_search", move || {
-        fs::search(&root, &text, show_hidden, fs::Limits::default(), &cancel, |batch| {
+        fs::search(&root, &text, show_hidden, &ignore, fs::Limits::default(), &cancel, |batch| {
             // 受け手（画面）が閉じても、検索は止めない（止めるのは cancel だけ）
             let _ = on_hits.send(batch);
         })

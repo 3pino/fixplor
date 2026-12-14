@@ -7,6 +7,7 @@
 //! - 名前の一致は、大文字小文字を区別しない部分一致（Unicode の小文字にそろえる）。
 //! - 外部の `fd`（fd-find。`fd`・`fdfind`）が入っていれば、それで探す（速い）。無い・うまく動かないときは、自前の幅優先（`search_builtin`）に切り替える。
 
+use super::dirindex::Ignore;
 use super::entry::{entry_of, Entry};
 use super::error::{FsError, FsResult};
 use serde::Serialize;
@@ -70,23 +71,24 @@ fn hidden_attr(_item: &fs::DirEntry) -> bool {
 
 /// `root` の下から、名前に `text` を含む項目を探す。`text` が空なら何も探さない（空の結果）。
 /// `cancel` が真になったら、`aborted` で止まる。外部の `fd` があればそれで、無ければ自前で探す。
-pub fn search(root: &Path, text: &str, show_hidden: bool, limits: Limits, cancel: &AtomicBool, mut on_hits: impl FnMut(Vec<Entry>)) -> FsResult<Outcome> {
+/// 検索対象外はフォルダのインデックスと同じ `Ignore` に従う。
+pub fn search(root: &Path, text: &str, show_hidden: bool, ignore: &Ignore, limits: Limits, cancel: &AtomicBool, mut on_hits: impl FnMut(Vec<Entry>)) -> FsResult<Outcome> {
     if text.trim().is_empty() {
         return Ok(Outcome { partial: None });
     }
     // 根が読めなければ、失敗（利用者に理由を見せる）。fd に任せる前に確かめる
     fs::read_dir(root).map_err(|e| FsError::io(&e, root))?;
-    if let Some(done) = search_fd(root, text, show_hidden, limits, cancel, &mut on_hits) {
+    if let Some(done) = search_fd(root, text, show_hidden, ignore, limits, cancel, &mut on_hits) {
         return done;
     }
-    search_builtin(root, text, show_hidden, limits, cancel, on_hits)
+    search_builtin(root, text, show_hidden, ignore, limits, cancel, on_hits)
 }
 
 /// 外部の `fd`（fd-find）で探す。`fd` が無い・起動できない・何も返さずに失敗したときは `None`（自前の探し方に切り替える）。
 /// 名前の部分一致（大文字小文字を区別しない・正規表現にしない）・リンクを辿らない・隠し項目は `show_hidden` だけ・
-/// `.gitignore` などは見ない（自前の探し方と同じ見え方）。結果の並びは、fd の順（浅い順ではない）。
-pub fn search_fd(root: &Path, text: &str, show_hidden: bool, limits: Limits, cancel: &AtomicBool, on_hits: &mut impl FnMut(Vec<Entry>)) -> Option<FsResult<Outcome>> {
-    let mut child = spawn_fd(root, text.trim(), show_hidden, limits)?;
+/// `.gitignore` などは見ず、除外設定（`ignore`）だけを見る。結果の並びは、fd の順（浅い順ではない）。
+pub fn search_fd(root: &Path, text: &str, show_hidden: bool, ignore: &Ignore, limits: Limits, cancel: &AtomicBool, on_hits: &mut impl FnMut(Vec<Entry>)) -> Option<FsResult<Outcome>> {
+    let mut child = spawn_fd(root, text.trim(), show_hidden, ignore, limits)?;
     let Some(stdout) = child.stdout.take() else {
         let _ = child.kill();
         let _ = child.wait();
@@ -124,8 +126,12 @@ pub fn search_fd(root: &Path, text: &str, show_hidden: bool, limits: Limits, can
         }
         match rx.recv_timeout(Duration::from_millis(50)) {
             Ok(bytes) => {
+                let hit_path = path_of(&bytes);
+                if ignore.skips_under(root, &hit_path) {
+                    continue;
+                }
                 // 消えた・読めない項目は出さない
-                if let Ok(e) = entry_of(&path_of(&bytes)) {
+                if let Ok(e) = entry_of(&hit_path) {
                     batch.push(e);
                     hits += 1;
                     if batch.len() >= BATCH {
@@ -157,14 +163,21 @@ pub fn search_fd(root: &Path, text: &str, show_hidden: bool, limits: Limits, can
 }
 
 /// fd を起動する（`fd` と `fdfind`（Debian 系の名前）を順に試す。どちらも無ければ None）
-fn spawn_fd(root: &Path, text: &str, show_hidden: bool, limits: Limits) -> Option<Child> {
+fn spawn_fd(root: &Path, text: &str, show_hidden: bool, ignore: &Ignore, limits: Limits) -> Option<Child> {
     let max_hits = limits.max_hits.to_string();
     let max_depth = limits.max_depth.to_string();
+    let rel_excludes = ignore.rel_excludes(root);
     for name in ["fd", "fdfind"] {
         let mut cmd = Command::new(name);
         cmd.args(["--color", "never", "--print0", "--fixed-strings", "--ignore-case", "--no-ignore", "--absolute-path"]);
         if show_hidden {
             cmd.arg("--hidden");
+        }
+        for pat in ignore.names() {
+            cmd.args(["--exclude", pat]);
+        }
+        for rel in &rel_excludes {
+            cmd.args(["--exclude", rel]);
         }
         cmd.args(["--max-results", max_hits.as_str(), "--max-depth", max_depth.as_str()]);
         cmd.arg("--").arg(text).arg(root);
@@ -195,7 +208,7 @@ fn path_of(bytes: &[u8]) -> PathBuf {
 }
 
 /// 自前の幅優先の探し方（外部の `fd` が無いとき、および Android）
-pub fn search_builtin(root: &Path, text: &str, show_hidden: bool, limits: Limits, cancel: &AtomicBool, mut on_hits: impl FnMut(Vec<Entry>)) -> FsResult<Outcome> {
+pub fn search_builtin(root: &Path, text: &str, show_hidden: bool, ignore: &Ignore, limits: Limits, cancel: &AtomicBool, mut on_hits: impl FnMut(Vec<Entry>)) -> FsResult<Outcome> {
     let needle = text.trim().to_lowercase();
     if needle.is_empty() {
         return Ok(Outcome { partial: None });
@@ -229,6 +242,9 @@ pub fn search_builtin(root: &Path, text: &str, show_hidden: bool, limits: Limits
             }
             let name = item.file_name().to_string_lossy().into_owned();
             if !show_hidden && (name.starts_with('.') || hidden_attr(&item)) {
+                continue;
+            }
+            if ignore.skips(&name, &item.path().to_string_lossy()) {
                 continue;
             }
             let Ok(ft) = item.file_type() else { continue };

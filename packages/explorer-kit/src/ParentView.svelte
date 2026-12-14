@@ -1,9 +1,9 @@
 <script lang="ts">
-  import { tick, untrack } from 'svelte';
+  import { untrack } from 'svelte';
   import MiniList from './MiniList.svelte';
   import { kindLabel, sortEntries } from './listing';
   import { parentOf } from './path';
-  import { dirSlideDirection, runSlideTransition } from './slideAnim';
+  import { watchDirSlide } from './slideAnim.svelte';
   import { displayEntry } from './trashFolder';
   import type { Explorer } from './explorer';
   import type { Entry, EntryStyle } from './types';
@@ -34,24 +34,17 @@
   });
 
   let el: HTMLElement | undefined = $state();
-  let lastDir = nav.dir;
-  let pendingSlide: { dir: -1 | 0 | 1; ghost: string | null } = { dir: 0, ghost: null };
-  $effect.pre(() => {
-    const cur = dir;
-    if (cur !== lastDir) {
-      pendingSlide = { dir: dirSlideDirection(lastDir, cur), ghost: el?.innerHTML ?? null };
-      lastDir = cur;
-    }
-  });
   $effect(() => {
     void rows;
     void dir;
-    const s = pendingSlide;
-    if (s.dir !== 0) {
-      pendingSlide = { dir: 0, ghost: null };
-      untrack(() => runSlideTransition(el, s.ghost, s.dir));
-    }
-    void tick().then(() => el?.querySelector('[aria-current="true"]')?.scrollIntoView?.({ block: 'nearest' }));
+    el?.querySelector<HTMLElement>('[aria-current="true"]')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+  });
+  watchDirSlide({
+    dir: () => dir,
+    host: () => el,
+    target: () => el?.querySelector<HTMLElement>('.mini-list') ?? null,
+    ready: () => !atTop && listed?.kind === 'ok' && rows.length > 0,
+    keepPending: () => !atTop,
   });
 
   /**
@@ -77,10 +70,12 @@
 
 <style>
   .parent-view {
+    position: relative;
     display: flex;
     flex-direction: column;
     min-height: 0;
     height: 100%;
+    overflow-x: hidden;
     overflow-y: auto;
     font-size: var(--fs-sm, 0.9em);
   }

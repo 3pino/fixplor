@@ -18,12 +18,15 @@
     onedit,
     onremove,
     onopen,
+    isFixed,
   }: {
     onadd: () => void;
     onedit: (place: DavPlace) => void;
     onremove: (place: DavPlace) => void;
     /** 保存してある場所を、新しいタブで開く */
     onopen?: (place: DavPlace) => void;
+    /** アプリ側で固定する場所（編集・削除させない） */
+    isFixed?: (place: DavPlace) => boolean;
   } = $props();
 </script>
 
@@ -34,11 +37,14 @@
   {:else}
     <SortableList items={saved.list} getId={(p) => p.id} getLabel={(p) => p.name} onmove={(id, to) => saved.move(id, to)} class="network-list">
       {#snippet row(p)}
+        {@const fixed = isFixed?.(p) ?? false}
         <SettingRow name={p.name} description={p.url} class="network-row">
           {#snippet control()}
             {#if onopen}<IconButton class="network-open" label={`「${p.name}」を新しいタブで開く`} title="新しいタブで開く" onclick={() => onopen(p)}><ExternalLink size={16} /></IconButton>{/if}
-            <IconButton class="network-edit" label={`「${p.name}」を編集`} title="編集" onclick={() => onedit(p)}><Pencil size={16} /></IconButton>
-            <IconButton class="network-remove" label={`「${p.name}」を外す`} title="一覧から外す" onclick={() => onremove(p)}><Trash size={16} /></IconButton>
+            {#if !fixed}
+              <IconButton class="network-edit" label={`「${p.name}」を編集`} title="編集" onclick={() => onedit(p)}><Pencil size={16} /></IconButton>
+              <IconButton class="network-remove" label={`「${p.name}」を外す`} title="一覧から外す" onclick={() => onremove(p)}><Trash size={16} /></IconButton>
+            {/if}
           {/snippet}
         </SettingRow>
       {/snippet}

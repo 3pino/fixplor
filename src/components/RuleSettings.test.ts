@@ -184,9 +184,8 @@ describe('設定の「見た目のルール」', () => {
     expect(q('.rule-line-color').contains(q('.rule-color-mode'))).toBe(true);
     expect(q('.rule-line-color').contains(q('.rule-hue'))).toBe(true);
     expect(q('.rule-line-opacity').contains(q('.rule-opacity-on'))).toBe(true);
-    expect(q('.rule-line-opacity').contains(q('.rule-opacity'))).toBe(true);
+    expect(document.querySelector('.rule-opacity')).toBeNull();
     expect(q<HTMLSelectElement>('.rule-color-mode').disabled).toBe(true); // 設定していないときは、使えない（出してはおく）
-    expect(q<HTMLInputElement>('.rule-opacity input[type="range"]').disabled).toBe(true);
     // 色: 初めは色相 0、色の指定は #777777
     q<HTMLInputElement>('.rule-color-on').click();
     await settle();
@@ -196,10 +195,9 @@ describe('設定の「見た目のルール」', () => {
     expect(q<HTMLInputElement>('input.rule-color').placeholder).toContain('#777777');
     q<HTMLInputElement>('.rule-opacity-on').click();
     await settle();
-    expect(q<HTMLInputElement>('.rule-opacity input[type="range"]').disabled).toBe(false);
     q('.rule-save').click();
     await settle();
-    expect(settings.rules[0].look).toEqual({ color: '#777777', opacity: 0.6 });
+    expect(settings.rules[0].look).toEqual({ color: '#777777', opacity: true });
     // 設定を切ると、持たなくなる
     q<HTMLElement>('.rule-edit').click();
     await settle();

@@ -3,10 +3,10 @@ import type { Entry } from '@3pino/explorer-kit';
 // 見た目のルール: 条件に合うファイル・フォルダに、アイコン・色・不透明度を与える（設定の「見た目のルール」）。画面に依らない。
 // 条件は、すべてに合うとき（AND）に、そのルールが当たる。ルールは上のものほど優先（見た目の項目ごとに、最初に当たったルールの値を使う）。
 
-export type RuleField = 'kind' | 'link' | 'basename' | 'stem' | 'ext' | 'path';
+export type RuleField = 'kind' | 'link' | 'hidden' | 'basename' | 'stem' | 'ext' | 'path';
 
 /** 見た目のルールを当てる項目（一覧の項目のうち、条件で比べるもの） */
-export type RuleTarget = Pick<Entry, 'name' | 'path' | 'kind'> & Partial<Pick<Entry, 'symlink' | 'broken'>>;
+export type RuleTarget = Pick<Entry, 'name' | 'path' | 'kind'> & Partial<Pick<Entry, 'symlink' | 'broken' | 'shortcut' | 'iconKind' | 'hidden'>>;
 export type RuleOp = 'is' | 'contains' | 'startsWith' | 'endsWith' | 'regex';
 
 export type RuleCondition = {
@@ -16,13 +16,17 @@ export type RuleCondition = {
   not?: boolean;
 };
 
+/** 隠しファイルなど「薄くする」指定が true のときの不透明度 */
+export const DIM_OPACITY = 0.55;
+
 export type RuleLook = {
   /** アイコンの名前（ruleIcons.ts の一覧。`logo` はアプリのロゴ） */
   icon?: string;
   /** 色相（0〜360）。アプリの色と同じ明るさ・濃さで、この色相の色にする */
   hue?: number;
   color?: string;
-  opacity?: number;
+  /** true のとき項目を薄く表示する */
+  opacity?: boolean;
 };
 
 export type AppearanceRule = {
@@ -33,20 +37,23 @@ export type AppearanceRule = {
   look: RuleLook;
 };
 
-export const FIELD_LABEL: Record<RuleField, string> = { kind: '種類', link: 'リンク', basename: '名前（拡張子を含む）', stem: '名前（拡張子を除く）', ext: '拡張子', path: 'パス' };
+export const FIELD_LABEL: Record<RuleField, string> = { kind: '種類', link: 'リンク', hidden: '隠しファイル', basename: '名前（拡張子を含む）', stem: '名前（拡張子を除く）', ext: '拡張子', path: 'パス' };
 export const OP_LABEL: Record<RuleOp, string> = { is: 'と等しい', contains: 'を含む', startsWith: 'で始まる', endsWith: 'で終わる', regex: '正規表現に合う' };
 export const KIND_LABEL = { dir: 'フォルダ', file: 'ファイル' } as const;
 export const LINK_LABEL = { symlink: 'シンボリックリンク', broken: '切れたシンボリックリンク' } as const;
+export const HIDDEN_LABEL = { true: 'はい', false: 'いいえ' } as const;
 /** 値を選ぶ条件（比べ方は「と等しい」だけ）の、選べる値 */
-export const CHOICES: Partial<Record<RuleField, Record<string, string>>> = { kind: KIND_LABEL, link: LINK_LABEL };
+export const CHOICES: Partial<Record<RuleField, Record<string, string>>> = { kind: KIND_LABEL, link: LINK_LABEL, hidden: HIDDEN_LABEL };
 
 /** 項目から、条件で比べる値を取り出す（拡張子は、ドットなし。ドットで始まるだけの名前（.env）は、拡張子なし） */
 export function fieldValue(e: RuleTarget, field: RuleField): string {
   switch (field) {
     case 'kind':
-      return e.kind === 'dir' ? 'dir' : 'file';
+      return (e.iconKind ?? e.kind) === 'dir' ? 'dir' : 'file';
     case 'link':
-      return e.broken ? 'broken' : e.symlink ? 'symlink' : '';
+      return e.broken ? 'broken' : e.symlink || e.shortcut ? 'symlink' : '';
+    case 'hidden':
+      return e.hidden || e.name.startsWith('.') ? 'true' : 'false';
     case 'basename':
       return e.name;
     case 'path':
@@ -108,7 +115,7 @@ export function lookOf(e: RuleTarget, rules: readonly AppearanceRule[]): RuleLoo
       if (l.color) out.color = l.color;
       else if (l.hue !== undefined) out.hue = l.hue;
     }
-    if (out.opacity === undefined && l.opacity !== undefined) out.opacity = l.opacity;
+    if (out.opacity === undefined && l.opacity) out.opacity = true;
   }
   return out;
 }
@@ -118,7 +125,7 @@ export const hueColor = (hue: number): string => `oklch(var(--rule-l, 0.6) 0.13 
 
 // ---- 保存した値を読む（壊れた項目は捨てる） ----
 
-const FIELDS: readonly RuleField[] = ['kind', 'link', 'basename', 'stem', 'ext', 'path'];
+const FIELDS: readonly RuleField[] = ['kind', 'link', 'hidden', 'basename', 'stem', 'ext', 'path'];
 const OPS: readonly RuleOp[] = ['is', 'contains', 'startsWith', 'endsWith', 'regex'];
 
 function readCondition(x: unknown): RuleCondition | null {
@@ -133,7 +140,7 @@ function readLook(x: unknown): RuleLook {
   if (typeof o.icon === 'string' && o.icon !== '') look.icon = o.icon;
   if (typeof o.hue === 'number' && Number.isFinite(o.hue)) look.hue = Math.max(0, Math.min(360, o.hue));
   if (typeof o.color === 'string' && o.color.trim() !== '') look.color = o.color.trim();
-  if (typeof o.opacity === 'number' && Number.isFinite(o.opacity)) look.opacity = Math.max(0.1, Math.min(1, o.opacity));
+  if (o.opacity === true || (typeof o.opacity === 'number' && Number.isFinite(o.opacity) && o.opacity < 1)) look.opacity = true;
   return look;
 }
 
@@ -184,10 +191,16 @@ export function defaultRules(): AppearanceRule[] {
     named('Public', 'public', 'building'),
     kind('git-dir', '.git', dir('.git'), { icon: 'brand-git' }),
     kind('github-dir', '.github', dir('.github'), { icon: 'brand-github' }),
-    // シンボリックリンク。フォルダへのリンクと切れたリンクは、フォルダやファイルの種類より優先する
+    // 3pino Works のアプリ名（先頭一致）のフォルダに、それぞれのロゴと色を与える
+    kind('app-disnans', 'Disnans', [{ field: 'kind', op: 'is', value: 'dir' }, { field: 'stem', op: 'startsWith', value: 'disnans' }], { icon: 'disnans-logo', hue: 248 }),
+    kind('app-fixplor', 'Fixplor', [{ field: 'kind', op: 'is', value: 'dir' }, { field: 'stem', op: 'startsWith', value: 'fixplor' }], { icon: 'fixplor-logo', hue: 104 }),
+    kind('app-kakiume', 'Kakiume', [{ field: 'kind', op: 'is', value: 'dir' }, { field: 'stem', op: 'startsWith', value: 'kakiume' }], { icon: 'kakiume-logo', hue: 8 }),
+    kind('app-pinohub', 'Pinohub', [{ field: 'kind', op: 'is', value: 'dir' }, { field: 'stem', op: 'startsWith', value: 'pinohub' }], { icon: 'pinohub-logo', hue: 170 }),
+    kind('app-offsave', 'Offsave', [{ field: 'kind', op: 'is', value: 'dir' }, { field: 'stem', op: 'startsWith', value: 'offsave' }], { icon: 'offsave-logo', hue: 144 }),
+    // リンク・ショートカット。フォルダへのリンクと切れたリンクは、フォルダやファイルの種類より優先する
     kind('link-broken', '切れたシンボリックリンク', [{ field: 'link', op: 'is', value: 'broken' }], { icon: 'link-2-off' }),
     kind('link-dir', 'フォルダへのシンボリックリンク', [{ field: 'kind', op: 'is', value: 'dir' }, { field: 'link', op: 'is', value: 'symlink' }], { icon: 'folder-symlink' }),
-    { id: 'default-hidden', name: '隠しファイル', enabled: true, conditions: [{ field: 'basename', op: 'startsWith', value: '.' }], look: { opacity: 0.55 } },
+    { id: 'default-hidden', name: '隠しファイル', enabled: true, conditions: [{ field: 'hidden', op: 'is', value: 'true' }], look: { opacity: true } },
     // フォルダ全般（色相 104 は、アプリの色）。下のファイルのルールより前にあるので、フォルダはどれも folder になる
     kind('folder', 'フォルダ', [{ field: 'kind', op: 'is', value: 'dir' }], { icon: 'folder', hue: 104 }),
     // ファイルの種類。名前で決まるもの（AI の指示・Playwright）を、拡張子で決まるものより前におく
@@ -213,7 +226,6 @@ export function defaultRules(): AppearanceRule[] {
     kind('json', 'JSON', ext(['cson', 'json', 'jsonc', 'jsonl']), { icon: 'braces', hue: 109 }),
     kind('ebook', '電子書籍', ext(['ebook', 'epub', 'mobi']), { icon: 'book-open', hue: 70 }),
     kind('sha', 'sha', ext(['sha1', 'sha224', 'sha256', 'sha384', 'sha512']), {icon: 'shield-check'}),
-    kind('shortcut', 'ショートカット', ext(['lnk']), { icon: 'square-arrow-up-right-exit' }),
     { id: 'default-image', name: '画像', enabled: true, conditions: ext(['png', 'jpe?g', 'gif', 'webp', 'svgz?', 'bmp', 'avif', 'ico']), look: { icon: 'image' } },
     { id: 'default-pdf', name: 'PDF', enabled: true, conditions: [{ field: 'ext', op: 'is', value: 'pdf' }], look: { icon: 'file-text' } },
     kind('link-file', 'ファイルへのシンボリックリンク', [{ field: 'kind', op: 'is', value: 'file' }, { field: 'link', op: 'is', value: 'symlink' }], { icon: 'file-symlink' }),
@@ -223,7 +235,11 @@ export function defaultRules(): AppearanceRule[] {
 
 /** あとから初めのルールに足したものの id と、入れる場所（その id のルールの前）。保存済みのルールに無ければ、そこへ入れる（不要なら、無効にする） */
 const ADDED_LATER: [id: string, before: string][] = [
-  ['default-shortcut', 'default-file'],
+  ['default-app-disnans', 'default-folder'],
+  ['default-app-fixplor', 'default-folder'],
+  ['default-app-kakiume', 'default-folder'],
+  ['default-app-pinohub', 'default-folder'],
+  ['default-app-offsave', 'default-folder'],
   ['default-link-broken', 'default-folder'],
   ['default-link-dir', 'default-folder'],
   ['default-link-file', 'default-file'],
@@ -235,11 +251,17 @@ const WIDENED: Record<string, string> = { 'default-downloads': 'downloads', 'def
 export function withAddedDefaults(saved: AppearanceRule[]): AppearanceRule[] {
   const defaults = defaultRules();
   const byId = new Map(defaults.map((r) => [r.id, r]));
-  let out = saved.map((r) => {
-    const stem = WIDENED[r.id];
-    const old = stem && r.conditions.length === 2 && r.conditions[0].field === 'kind' && r.conditions[0].value === 'dir' && !r.conditions[0].not && r.conditions[1].field === 'stem' && r.conditions[1].op === 'is' && r.conditions[1].value === stem && !r.conditions[1].not;
-    return old ? { ...r, conditions: byId.get(r.id)!.conditions } : r;
-  });
+  let out = saved
+    // ショートカット（.lnk）専用ルールはシンボリックリンクのルールへ統合されたので、未編集なら外す
+    .filter((r) => !(r.id === 'default-shortcut' && r.conditions.length === 1 && r.conditions[0].field === 'ext' && r.conditions[0].op === 'regex' && r.conditions[0].value === '^(lnk)$'))
+    .map((r) => {
+      if (r.id === 'default-hidden' && r.conditions.length === 1 && r.conditions[0].field === 'basename' && r.conditions[0].op === 'startsWith' && r.conditions[0].value === '.' && !r.conditions[0].not) {
+        return { ...r, conditions: byId.get('default-hidden')!.conditions };
+      }
+      const stem = WIDENED[r.id];
+      const old = stem && r.conditions.length === 2 && r.conditions[0].field === 'kind' && r.conditions[0].value === 'dir' && !r.conditions[0].not && r.conditions[1].field === 'stem' && r.conditions[1].op === 'is' && r.conditions[1].value === stem && !r.conditions[1].not;
+      return old ? { ...r, conditions: byId.get(r.id)!.conditions } : r;
+    });
   for (const [id, before] of ADDED_LATER) {
     if (out.some((r) => r.id === id)) continue;
     const at = out.findIndex((r) => r.id === before);

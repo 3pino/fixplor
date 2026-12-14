@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Entry } from '@3pino/explorer-kit';
-import { type RuleLook, defaultRules, fieldValue, hueColor, lookOf, matchesCondition, matchesRule, newRule, parseRules, withAddedDefaults, type AppearanceRule } from './rules';
+import { type RuleLook, defaultRules, DIM_OPACITY, fieldValue, hueColor, lookOf, matchesCondition, matchesRule, newRule, parseRules, withAddedDefaults, type AppearanceRule } from './rules';
 import { loadLucide, lookupIcon } from '@3pino/ui-kit-web/icons';
 import { defineBrandIcons } from '@3pino/ui-kit-web/brandIcons';
 import { isLucideName, LUCIDE_NAMES, lucideAliases, lucideCanonical, searchLucide } from './lucideIcons';
@@ -39,20 +39,20 @@ describe('見た目を重ねる', () => {
   it('上のルールが優先。見た目の項目ごとに、最初に決まったものを使う。色は、色があれば色相より優先', () => {
     const rules = [
       rule('a', [{ field: 'ext', op: 'is', value: 'md' }], { icon: 'book', hue: 30 }),
-      rule('b', [{ field: 'ext', op: 'is', value: 'md' }], { icon: 'star', color: 'red', opacity: 0.5 }),
-      rule('c', [{ field: 'kind', op: 'is', value: 'file' }], { opacity: 0.9 }),
+      rule('b', [{ field: 'ext', op: 'is', value: 'md' }], { icon: 'star', color: 'red', opacity: true }),
+      rule('c', [{ field: 'kind', op: 'is', value: 'file' }], { opacity: true }),
     ];
-    expect(lookOf(e('x.md'), rules)).toEqual({ icon: 'book', hue: 30, opacity: 0.5 });
-    expect(lookOf(e('x.txt'), rules)).toEqual({ opacity: 0.9 });
+    expect(lookOf(e('x.md'), rules)).toEqual({ icon: 'book', hue: 30, opacity: true });
+    expect(lookOf(e('x.txt'), rules)).toEqual({ opacity: true });
     expect(lookOf(e('x', 'dir'), rules)).toBeNull();
     expect(lookOf(e('x.md'), [rule('z', [{ field: 'ext', op: 'is', value: 'md' }], { color: 'red', hue: 10 })])).toEqual({ color: 'red' });
   });
   it('一覧に渡す見た目: アイコンは名前から、色相は色に。何も無ければ null。ゴミ箱の項目には与えない。ロゴは共通の独自アイコン', async () => {
-    const rules = [rule('a', [{ field: 'stem', op: 'is', value: 'desktop' }], { icon: 'monitor', hue: 200, opacity: 0.8 }), rule('l', [{ field: 'stem', op: 'is', value: 'app' }], { icon: 'fixplor-logo' }), rule('u', [{ field: 'stem', op: 'is', value: 'u' }], { icon: 'no-such-icon' })];
+    const rules = [rule('a', [{ field: 'stem', op: 'is', value: 'desktop' }], { icon: 'monitor', hue: 200, opacity: true }), rule('l', [{ field: 'stem', op: 'is', value: 'app' }], { icon: 'fixplor-logo' }), rule('u', [{ field: 'stem', op: 'is', value: 'u' }], { icon: 'no-such-icon' })];
     const s = entryStyleOf(e('Desktop', 'dir'), rules)!;
     expect(s.icon).toEqual(iconOf('monitor'));
     expect(s.color).toBe(hueColor(200));
-    expect(s.opacity).toBe(0.8);
+    expect(s.opacity).toBe(DIM_OPACITY);
     expect(entryStyleOf(e('app', 'dir'), rules)!.icon).toEqual({ iconName: 'fixplor-logo' });
     expect(entryStyleOf(e('u'), rules)).toBeNull(); // 知らないアイコンだけ: 見た目は変えない
     expect(entryStyleOf(e('zzz'), rules)).toBeNull();
@@ -121,14 +121,20 @@ describe('見た目を重ねる', () => {
       ['src', { icon: 'folder', hue: 104 }],
       ['my.zip', { icon: 'folder', hue: 104 }], // フォルダは、名前がファイルらしくても folder
       ['config', { icon: 'folder', hue: 104 }],
-      ['.git', { icon: 'brand-git', hue: 104, opacity: 0.55 }],
-      ['.github', { icon: 'brand-github', hue: 104, opacity: 0.55 }],
-      ['.cache', { icon: 'folder', hue: 104, opacity: 0.55 }],
+      ['.git', { icon: 'brand-git', hue: 104, opacity: true }],
+      ['.github', { icon: 'brand-github', hue: 104, opacity: true }],
+      ['.cache', { icon: 'folder', hue: 104, opacity: true }],
+      ['disnans', { icon: 'disnans-logo', hue: 248 }],
+      ['fixplor-main', { icon: 'fixplor-logo', hue: 104 }],
+      ['KakiumeApp', { icon: 'kakiume-logo', hue: 8 }],
+      ['pinohub', { icon: 'pinohub-logo', hue: 170 }],
+      ['offsave-sync', { icon: 'offsave-logo', hue: 144 }],
     ];
     for (const [name, look] of dirs) expect(lookOf(e(name, 'dir'), d), name).toEqual(look);
+    expect(lookOf({ ...e('$RECYCLE.BIN', 'dir'), hidden: true }, d)).toEqual({ icon: 'folder', hue: 104, opacity: true });
     const files: [string, RuleLook][] = [
       ['a.txt', { icon: 'file' }],
-      ['.env', { icon: 'file', opacity: 0.55 }],
+      ['.env', { icon: 'file', opacity: true }],
       ['Photo.PNG', { icon: 'image' }],
       ['x.pdf', { icon: 'file-text' }],
       // Markdown: 文字の色。AI の指示は、アイコンだけ bot
@@ -144,7 +150,7 @@ describe('見た目を重ねる', () => {
       ['py.typed', { icon: 'brand-python', hue: 82 }],
       ['a.pyi', { icon: 'brand-python', hue: 82 }],
       ['Dockerfile', { icon: 'brand-docker', hue: 254 }],
-      ['.dockerignore', { icon: 'brand-docker', hue: 254, opacity: 0.55 }],
+      ['.dockerignore', { icon: 'brand-docker', hue: 254, opacity: true }],
       ['x.dockerfile', { icon: 'brand-docker', hue: 254 }],
       ['clip.MP4', { icon: 'film', hue: 62 }],
       ['a.mkv', { icon: 'film', hue: 62 }],
@@ -188,21 +194,26 @@ describe('見た目を重ねる', () => {
   });
 });
 
-describe('ショートカット（.lnk）のアイコン', () => {
-  it('初めから入っているルールは、.lnk に square-arrow-up-right-exit。ファイルのルールより前', () => {
+describe('ショートカットとシンボリックリンクの統合', () => {
+  it('ショートカット（.lnk）とシンボリックリンクは同じ 3 つのリンクルールで扱う', () => {
     const d = defaultRules();
-    expect(lookOf(e('proj.lnk'), d)).toEqual({ icon: 'square-arrow-up-right-exit' });
-    expect(d.findIndex((r) => r.id === 'default-shortcut')).toBeLessThan(d.findIndex((r) => r.id === 'default-file'));
+    expect(d.some((r) => r.id === 'default-shortcut')).toBe(false);
+    expect(lookOf({ ...e('proj.lnk'), shortcut: true, iconKind: 'dir' }, d)).toEqual({ icon: 'folder-symlink', hue: 104 });
+    expect(lookOf({ ...e('doc.lnk'), shortcut: true }, d)).toEqual({ icon: 'file-symlink' });
+    expect(lookOf({ ...e('gone.lnk'), shortcut: true, broken: true }, d)).toEqual({ icon: 'link-2-off' });
   });
 
-  it('保存済みのルールに無ければ、ファイルのルールの前へ入れる。すでにあるとき・ファイルのルールが無いときは変えない', () => {
-    const old = defaultRules().filter((r) => r.id !== 'default-shortcut');
+  it('保存済みの未編集な default-shortcut は引き継ぎ時に除き、隠しファイル条件も内部判定へ更新する', () => {
+    const old: AppearanceRule[] = [
+      { id: 'default-hidden', name: '隠しファイル', enabled: true, conditions: [{ field: 'basename', op: 'startsWith', value: '.' }], look: { opacity: true } },
+      { id: 'default-folder', name: 'フォルダ', enabled: true, conditions: [{ field: 'kind', op: 'is', value: 'dir' }], look: { icon: 'folder', hue: 104 } },
+      { id: 'default-shortcut', name: 'ショートカット', enabled: true, conditions: [{ field: 'ext', op: 'regex', value: '^(lnk)$' }], look: { icon: 'square-arrow-up-right-exit' } },
+      { id: 'default-file', name: 'ファイル', enabled: true, conditions: [{ field: 'kind', op: 'is', value: 'file' }], look: { icon: 'file' } },
+    ];
     const next = withAddedDefaults(old);
-    expect(next.map((r) => r.id).filter((id) => id === 'default-shortcut' || id === 'default-file')).toEqual(['default-shortcut', 'default-file']);
-    expect(next).toHaveLength(old.length + 1);
-    expect(withAddedDefaults(next)).toEqual(next);
-    const noFile = old.filter((r) => r.id !== 'default-file');
-    expect(withAddedDefaults(noFile)).toEqual(noFile);
+    expect(next.some((r) => r.id === 'default-shortcut')).toBe(false);
+    expect(lookOf({ ...e('$Recycle.Bin', 'dir'), hidden: true }, next)).toEqual({ icon: 'folder', hue: 104, opacity: true });
+    expect(lookOf(e('fixplor', 'dir'), next)).toEqual({ icon: 'fixplor-logo', hue: 104 });
   });
 });
 
@@ -249,11 +260,11 @@ describe('保存した値を読む', () => {
     expect(parseRules('{ broken')).toEqual([]);
     expect(parseRules('{}')).toEqual([]);
     const list = parseRules(JSON.stringify([
-      { id: 'a', name: 'n', enabled: false, conditions: [{ field: 'ext', op: 'is', value: 'md' }, { field: 'zzz', op: 'is', value: '' }], look: { icon: 'star', hue: 999, opacity: 5, color: ' red ' } },
+      { id: 'a', name: 'n', enabled: false, conditions: [{ field: 'ext', op: 'is', value: 'md' }, { field: 'zzz', op: 'is', value: '' }], look: { icon: 'star', hue: 999, opacity: 0.55, color: ' red ' } },
       { id: 1 },
       'x',
     ]));
-    expect(list).toEqual([{ id: 'a', name: 'n', enabled: false, conditions: [{ field: 'ext', op: 'is', value: 'md' }], look: { icon: 'star', hue: 360, opacity: 1, color: 'red' } }]);
+    expect(list).toEqual([{ id: 'a', name: 'n', enabled: false, conditions: [{ field: 'ext', op: 'is', value: 'md' }], look: { icon: 'star', hue: 360, opacity: true, color: 'red' } }]);
     expect(newRule('n1')).toMatchObject({ id: 'n1', enabled: true, conditions: [{ field: 'kind', op: 'is', value: 'dir' }], look: {} });
   });
 });

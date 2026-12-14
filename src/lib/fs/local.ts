@@ -128,6 +128,7 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
       ...(raw.linkKind ? { shortcut: true } : {}),
       ...(raw.symlink ? { symlink: true } : {}),
       ...(raw.broken ? { broken: true } : {}),
+      ...(raw.hidden ? { hidden: true } : {}),
     };
   };
   const places = async (): Promise<FsPlace[]> =>

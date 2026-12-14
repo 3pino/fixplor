@@ -297,6 +297,7 @@ fn write_file_creates_replaces_files_and_never_folders() {
 mod search_tests {
     use super::*;
     // この節の試験は、自前の探し方（上限・一度に渡す件数など、こちらの決まり）を見る。fd が入っている開発機でも同じ結果になるように
+    use super::super::dirindex::Ignore;
     use super::super::search::{search_builtin as search, search_fd};
     use std::sync::atomic::AtomicBool;
     use std::time::Duration;
@@ -315,7 +316,7 @@ mod search_tests {
     fn run(root: &Path, text: &str, hidden: bool, limits: Limits) -> (Vec<String>, Outcome) {
         let cancel = AtomicBool::new(false);
         let mut got: Vec<String> = Vec::new();
-        let out = search(root, text, hidden, limits, &cancel, |b| got.extend(b.into_iter().map(|e| e.path))).unwrap();
+        let out = search(root, text, hidden, &Ignore::default(), limits, &cancel, |b| got.extend(b.into_iter().map(|e| e.path))).unwrap();
         got.sort();
         (got, out)
     }
@@ -349,7 +350,7 @@ mod search_tests {
         mk(d.path(), "x/hello-dir", None);
         let cancel = AtomicBool::new(false);
         let mut got = Vec::new();
-        search(d.path(), "hello", false, Limits::default(), &cancel, |b| got.extend(b)).unwrap();
+        search(d.path(), "hello", false, &Ignore::default(), Limits::default(), &cancel, |b| got.extend(b)).unwrap();
         got.sort_by(|a, b| a.name.cmp(&b.name));
         assert_eq!((got[0].kind, got[0].size), (Kind::Dir, None));
         assert_eq!((got[1].kind, got[1].size, got[1].hidden), (Kind::File, Some(5), false));
@@ -398,11 +399,11 @@ mod search_tests {
         }
         // 始める前から中止
         let cancel = AtomicBool::new(true);
-        assert_eq!(search(d.path(), "f", false, Limits::default(), &cancel, |_| {}).unwrap_err().code, "aborted");
+        assert_eq!(search(d.path(), "f", false, &Ignore::default(), Limits::default(), &cancel, |_| {}).unwrap_err().code, "aborted");
         // 途中（1 回目の結果を受け取ったところ）で中止: 続きは探さない
         let cancel = AtomicBool::new(false);
         let mut delivered = 0;
-        let e = search(d.path(), "f", false, Limits::default(), &cancel, |b| {
+        let e = search(d.path(), "f", false, &Ignore::default(), Limits::default(), &cancel, |b| {
             delivered += b.len();
             cancel.store(true, std::sync::atomic::Ordering::Relaxed);
         })
@@ -415,11 +416,11 @@ mod search_tests {
     fn a_missing_root_or_a_file_as_root_fails() {
         let d = tempdir().unwrap();
         let cancel = AtomicBool::new(false);
-        let e = search(&d.path().join("nope"), "x", false, Limits::default(), &cancel, |_| {}).unwrap_err();
+        let e = search(&d.path().join("nope"), "x", false, &Ignore::default(), Limits::default(), &cancel, |_| {}).unwrap_err();
         assert_eq!(e.code, "not_found");
         // ファイルを根にすると読めない
         mk(d.path(), "file.txt", Some("x"));
-        assert!(search(&d.path().join("file.txt"), "x", false, Limits::default(), &cancel, |_| {}).is_err());
+        assert!(search(&d.path().join("file.txt"), "x", false, &Ignore::default(), Limits::default(), &cancel, |_| {}).is_err());
     }
 
     #[test]
@@ -430,7 +431,7 @@ mod search_tests {
         }
         let cancel = AtomicBool::new(false);
         let mut sizes = Vec::new();
-        search(d.path(), "m", false, Limits::default(), &cancel, |b| sizes.push(b.len())).unwrap();
+        search(d.path(), "m", false, &Ignore::default(), Limits::default(), &cancel, |b| sizes.push(b.len())).unwrap();
         assert_eq!(sizes.iter().sum::<usize>(), 120);
         assert_eq!(sizes, [50, 50, 20]);
     }
@@ -450,7 +451,7 @@ mod search_tests {
         for hidden in [false, true] {
             let cancel = AtomicBool::new(false);
             let mut via_fd: Vec<String> = Vec::new();
-            let Some(out) = search_fd(d.path(), " CAT ", hidden, Limits::default(), &cancel, &mut |b| via_fd.extend(b.into_iter().map(|e| e.path))) else {
+            let Some(out) = search_fd(d.path(), " CAT ", hidden, &Ignore::default(), Limits::default(), &cancel, &mut |b| via_fd.extend(b.into_iter().map(|e| e.path))) else {
                 return; // fd が無い
             };
             assert_eq!(out.unwrap().partial, None);
@@ -461,11 +462,35 @@ mod search_tests {
         // 件数の上限で止めると、その理由を返す
         let cancel = AtomicBool::new(false);
         let mut n = 0;
-        let out = search_fd(d.path(), "cat", true, Limits { max_hits: 2, ..Limits::default() }, &cancel, &mut |b| n += b.len()).unwrap().unwrap();
+        let out = search_fd(d.path(), "cat", true, &Ignore::default(), Limits { max_hits: 2, ..Limits::default() }, &cancel, &mut |b| n += b.len()).unwrap().unwrap();
         assert_eq!((n, out.partial), (2, Some(Partial::Hits)));
         // 中止
         let cancel = AtomicBool::new(true);
-        assert_eq!(search_fd(d.path(), "cat", true, Limits::default(), &cancel, &mut |_| {}).unwrap().unwrap_err().code, "aborted");
+        assert_eq!(search_fd(d.path(), "cat", true, &Ignore::default(), Limits::default(), &cancel, &mut |_| {}).unwrap().unwrap_err().code, "aborted");
+    }
+
+    #[test]
+    fn fd_and_builtin_follow_dirindex_ignore() {
+        let d = tempdir().unwrap();
+        mk(d.path(), "node_modules/cat.txt", Some("x"));
+        mk(d.path(), ".git/cat.txt", Some("x"));
+        mk(d.path(), "skip/cat.txt", Some("x"));
+        mk(d.path(), "src/skip/cat.txt", Some("x"));
+        mk(d.path(), "src/cat.txt", Some("x"));
+        let skip_path = d.path().join("skip").to_string_lossy().into_owned();
+        let ignore = Ignore::new(&[".*".into(), "node_modules".into(), skip_path]);
+        let cancel = AtomicBool::new(false);
+        let mut builtin: Vec<String> = Vec::new();
+        search(d.path(), "cat", true, &ignore, Limits::default(), &cancel, |b| builtin.extend(b.into_iter().map(|e| e.path))).unwrap();
+        builtin.sort();
+        assert_eq!(rel(d.path(), &builtin), ["src/cat.txt", "src/skip/cat.txt"]);
+        if let Some(res) = search_fd(d.path(), "cat", true, &ignore, Limits::default(), &cancel, &mut |_| {}) {
+            res.unwrap();
+            let mut fd_hits: Vec<String> = Vec::new();
+            search_fd(d.path(), "cat", true, &ignore, Limits::default(), &cancel, &mut |b| fd_hits.extend(b.into_iter().map(|e| e.path))).unwrap().unwrap();
+            fd_hits.sort();
+            assert_eq!(rel(d.path(), &fd_hits), ["src/cat.txt", "src/skip/cat.txt"]);
+        }
     }
 
     #[cfg(unix)]

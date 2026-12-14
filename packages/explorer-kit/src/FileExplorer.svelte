@@ -44,7 +44,7 @@
   import { cachedAlphaTone, probeImgTone, type CheckerTone } from './alphaBg';
   import { matchesName, preferPrefix } from './stores/search.svelte';
   import { explorerTasks } from './stores/tasks.svelte';
-  import { dirSlideDirection, runSlideTransition } from './slideAnim';
+  import { watchDirSlide } from './slideAnim.svelte';
   import { needsLoad } from './types';
   import { dropHint, dropName } from './stores/dropHint.svelte';
   import Menu from '@3pino/ui-kit-web/Menu.svelte';
@@ -203,25 +203,35 @@
   explorerSelection.desktop = isDesktopPc();
 
   // ---- 階層移動の左右スライド（子へ潜るときは左へ避け、親へ上がるときは右へ避ける） ----
-  let slideLastDir = fileExplorer.dir;
-  let pendingSlide: { dir: -1 | 0 | 1; ghost: string | null } = { dir: 0, ghost: null };
-  $effect.pre(() => {
-    const cur = fileExplorer.dir;
-    if (cur !== slideLastDir) {
-      const listHtml = bodyEl?.querySelector('.file-explorer-list')?.outerHTML ?? null;
-      pendingSlide = { dir: dirSlideDirection(slideLastDir, cur), ghost: listHtml };
-      slideLastDir = cur;
-    }
+  watchDirSlide({
+    dir: () => fileExplorer.dir,
+    host: () => bodyEl,
+    target: () => bodyEl?.querySelector<HTMLElement>('.file-explorer-list, .file-explorer-status') ?? null,
+    ready: () => listing?.kind === 'ok',
+    keepPending: () => listing === undefined || listing.kind === 'loading' || listing.kind === 'ok',
   });
+
+  // ---- タスクがすべて完了したら 1 秒だけ緑のチェックを出す ----
+  let tasksJustDone = $state(false);
+  let tasksDoneTimer: ReturnType<typeof setTimeout> | undefined;
+  let prevRunningTasks = explorerTasks.runningCount;
   $effect(() => {
-    void fileExplorer.dir;
-    void listing;
-    const s = pendingSlide;
-    if (s.dir !== 0) {
-      pendingSlide = { dir: 0, ghost: null };
-      untrack(() => runSlideTransition(bodyEl, s.ghost, s.dir));
+    const running = explorerTasks.runningCount;
+    const anyDone = explorerTasks.list.some((t) => t.status === 'done');
+    const prev = prevRunningTasks;
+    prevRunningTasks = running;
+    if (running > 0) {
+      tasksJustDone = false;
+      clearTimeout(tasksDoneTimer);
+    } else if (prev > 0 && anyDone) {
+      tasksJustDone = true;
+      clearTimeout(tasksDoneTimer);
+      tasksDoneTimer = setTimeout(() => {
+        tasksJustDone = false;
+      }, 1000);
     }
   });
+  onDestroy(() => clearTimeout(tasksDoneTimer));
 
   // ---- 再読み込みアイコンの回転（押したら最低 1 回転 + ロード中はずっと回す） ----
   const isDirLoading = $derived(listing === undefined || listing.kind === 'loading' || (listing.kind === 'ok' && listing.stale === true));
@@ -3014,6 +3024,8 @@
         {#if explorerTasks.runningCount > 0}
           <span class="file-explorer-spin"><LoaderCircle size={18} /></span>
           <span class="file-explorer-tasks-badge">{explorerTasks.runningCount}</span>
+        {:else if tasksJustDone}
+          <span class="file-explorer-tasks-done"><Check size={18} /></span>
         {:else}
           <ListChecks size={18} />
         {/if}
@@ -3741,6 +3753,7 @@
     flex-direction: column;
     height: 100%;
     min-height: 0;
+    overflow: hidden;
     background: var(--bg);
   }
   /* パンくず: 上端の下の行。場所を示すだけ。小さく、背景を変えて区別する */
@@ -3943,8 +3956,10 @@
     -webkit-user-select: text;
   }
   .file-explorer-body {
+    position: relative;
     flex: 1;
     min-height: 0;
+    overflow-x: hidden;
     padding: var(--space-4);
   }
   /* タッチ: 項目の長押しは、文字の選択（ブラウザが指の操作を取り上げ、なぞりでの範囲の選択が途切れる）にしない。名前の書き換えの入力欄は、そのまま */
@@ -4534,6 +4549,10 @@
   .file-explorer-spin {
     display: inline-flex;
     animation: file-explorer-spin 0.9s linear infinite;
+  }
+  .file-explorer-tasks-done {
+    display: inline-flex;
+    color: var(--success);
   }
   @keyframes file-explorer-spin {
     from { transform: rotate(0deg); }

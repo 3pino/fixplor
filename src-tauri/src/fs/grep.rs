@@ -1,6 +1,7 @@
 //! ファイルの中身の全文検索（ripgrep `rg` があれば使い、無ければ自前で読む）。
 //! 見つかった行を少しずつ（`on_hits`）流し、`cancel` で止められる。
 
+use super::dirindex::Ignore;
 use super::entry::{entry_of, Entry};
 use super::error::{FsError, FsResult};
 use super::search::{Limits, Outcome, Partial};
@@ -51,11 +52,13 @@ fn trim_line(s: &str) -> String {
     out
 }
 
-/// `root` 配下のファイルの中身から `text` を探す。`rg` が入っていれば使い、無ければ自前で探す
+/// `root` 配下のファイルの中身から `text` を探す。`rg` が入っていれば使い、無ければ自前で探す。
+/// 除外対象はフォルダのインデックスと同じ `Ignore` に従う。
 pub fn grep(
     root: &Path,
     text: &str,
     opts: GrepOptions,
+    ignore: &Ignore,
     limits: Limits,
     cancel: &AtomicBool,
     mut on_hits: impl FnMut(Vec<GrepHit>),
@@ -64,24 +67,31 @@ pub fn grep(
         return Ok(Outcome { partial: None });
     }
     fs::read_dir(root).map_err(|e| FsError::io(&e, root))?;
-    if let Some(done) = grep_rg(root, text, opts, limits, cancel, &mut on_hits) {
+    if let Some(done) = grep_rg(root, text, opts, ignore, limits, cancel, &mut on_hits) {
         return done;
     }
-    grep_builtin(root, text, opts, limits, cancel, on_hits)
+    grep_builtin(root, text, opts, ignore, limits, cancel, on_hits)
 }
 
-fn spawn_rg(root: &Path, text: &str, opts: GrepOptions) -> Option<Child> {
+fn spawn_rg(root: &Path, text: &str, opts: GrepOptions, ignore: &Ignore) -> Option<Child> {
     let mut cmd = Command::new("rg");
-    cmd.args(["--json", "--fixed-strings", "--no-messages"]);
+    cmd.args(["--json", "--fixed-strings", "--no-messages", "--no-ignore"]);
     cmd.arg(if opts.case_sensitive { "--case-sensitive" } else { "--ignore-case" });
     if opts.show_hidden {
         cmd.arg("--hidden");
     }
-    if !opts.use_ignore {
-        cmd.arg("--no-ignore");
+    if opts.use_ignore {
+        let glob_flag = if cfg!(windows) { "--iglob" } else { "--glob" };
+        for pat in ignore.names() {
+            cmd.args([glob_flag, &format!("!{pat}")]);
+        }
+        for rel in ignore.rel_excludes(root) {
+            cmd.args([glob_flag, &format!("!{rel}"), glob_flag, &format!("!{rel}/**")]);
+        }
     }
     cmd.args(["--max-count", &MAX_MATCHES_PER_FILE.to_string()]);
-    cmd.arg("--").arg(text).arg(root);
+    cmd.arg("--").arg(text).arg(".");
+    cmd.current_dir(root);
     cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
     #[cfg(windows)]
     {
@@ -113,11 +123,12 @@ fn grep_rg(
     root: &Path,
     text: &str,
     opts: GrepOptions,
+    ignore: &Ignore,
     limits: Limits,
     cancel: &AtomicBool,
     on_hits: &mut impl FnMut(Vec<GrepHit>),
 ) -> Option<FsResult<Outcome>> {
-    let mut child = spawn_rg(root, text, opts)?;
+    let mut child = spawn_rg(root, text, opts, ignore)?;
     let Some(stdout) = child.stdout.take() else {
         let _ = child.kill();
         let _ = child.wait();
@@ -174,9 +185,14 @@ fn grep_rg(
         match rx.recv_timeout(Duration::from_millis(50)) {
             Ok(raw) => {
                 any_line = true;
-                let Some((p, m)) = parse_rg_match_line(&raw) else {
+                let Some((rel, m)) = parse_rg_match_line(&raw) else {
                     continue;
                 };
+                let stripped = rel.strip_prefix(".").unwrap_or(&rel);
+                let p = if stripped.is_relative() { root.join(stripped) } else { stripped.to_path_buf() };
+                if opts.use_ignore && ignore.skips_under(root, &p) {
+                    continue;
+                }
                 if !grouped.contains_key(&p) {
                     files_hit += 1;
                     order.push(p.clone());
@@ -265,6 +281,7 @@ pub fn grep_builtin(
     root: &Path,
     text: &str,
     opts: GrepOptions,
+    ignore: &Ignore,
     limits: Limits,
     cancel: &AtomicBool,
     mut on_hits: impl FnMut(Vec<GrepHit>),
@@ -303,7 +320,7 @@ pub fn grep_builtin(
             if !opts.show_hidden && name.starts_with('.') {
                 continue;
             }
-            if opts.use_ignore && matches!(name.as_str(), ".git" | "node_modules" | "target") {
+            if opts.use_ignore && ignore.skips(&name, &item.path().to_string_lossy()) {
                 continue;
             }
             let Ok(ft) = item.file_type() else { continue };
@@ -372,6 +389,7 @@ mod tests {
                 case_sensitive: false,
                 use_ignore: true,
             },
+            &Ignore::default(),
             Limits::default(),
             &AtomicBool::new(false),
             |b| hits.extend(b),
@@ -384,5 +402,39 @@ mod tests {
         assert!(!names.contains(&"bin.dat"));
         let note = hits.iter().find(|h| h.entry.name == "note.txt").unwrap();
         assert_eq!(note.matches[0].line, 2);
+    }
+
+    #[test]
+    fn grep_follows_dirindex_ignore_in_both_rg_and_builtin() {
+        let tmp = tempdir().unwrap();
+        let nm = tmp.path().join("node_modules/pkg");
+        fs::create_dir_all(&nm).unwrap();
+        fs::write(nm.join("index.js"), "needle here").unwrap();
+        let dot = tmp.path().join(".cache");
+        fs::create_dir_all(&dot).unwrap();
+        fs::write(dot.join("c.txt"), "needle here").unwrap();
+        let src = tmp.path().join("src");
+        fs::create_dir_all(&src).unwrap();
+        fs::write(src.join("main.rs"), "needle here").unwrap();
+        // .gitignore に載っていても、インデックスの除外対象でなければ拾う
+        fs::write(tmp.path().join(".gitignore"), "ignored_by_git.txt\n").unwrap();
+        fs::write(tmp.path().join("ignored_by_git.txt"), "needle here").unwrap();
+
+        let ignore = Ignore::new(&[".*".into(), "node_modules".into()]);
+        let opts = GrepOptions { show_hidden: true, case_sensitive: false, use_ignore: true };
+
+        let mut builtin_hits = Vec::new();
+        grep_builtin(tmp.path(), "needle", opts, &ignore, Limits::default(), &AtomicBool::new(false), |b| builtin_hits.extend(b)).unwrap();
+        let mut builtin_names: Vec<_> = builtin_hits.into_iter().map(|h| h.entry.name).collect();
+        builtin_names.sort();
+        assert_eq!(builtin_names, vec!["ignored_by_git.txt", "main.rs"]);
+
+        let mut rg_hits = Vec::new();
+        if let Some(res) = grep_rg(tmp.path(), "needle", opts, &ignore, Limits::default(), &AtomicBool::new(false), &mut |b| rg_hits.extend(b)) {
+            res.unwrap();
+            let mut rg_names: Vec<_> = rg_hits.into_iter().map(|h| h.entry.name).collect();
+            rg_names.sort();
+            assert_eq!(rg_names, vec!["ignored_by_git.txt", "main.rs"]);
+        }
     }
 }

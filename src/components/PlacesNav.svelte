@@ -363,8 +363,8 @@
       }}
       oncontextmenu={(ev) => openMenu(ev, e)}
     >
-      <!-- ブックマークのアイコン: 見た目のルールどおり（一覧のフォルダと同じ。ルールが無ければ、folder） -->
-      {#if sortable}<span class="place-icon" style:color={e.look?.color} style:opacity={e.look?.opacity} aria-hidden="true"><Icon icon={e.look?.icon && 'iconName' in e.look.icon ? e.look.icon.iconName : 'folder'} size={16} /></span>{/if}<span class="place-label" style:opacity={sortable ? e.look?.opacity : undefined}>{e.label}</span>{#if e.broken}<span class="place-broken" role="img" aria-label="つながりません">!</span>{/if}
+      <!-- アイコン: 見た目のルール・ドライブの種別が決めたもの（無ければ folder） -->
+      <span class="place-icon" style:color={e.look?.color} style:opacity={e.look?.opacity} aria-hidden="true"><Icon icon={e.look?.icon && 'iconName' in e.look.icon ? e.look.icon.iconName : 'folder'} size={16} /></span><span class="place-label" style:opacity={sortable ? e.look?.opacity : undefined}>{e.label}</span>{#if e.broken}<span class="place-broken" role="img" aria-label="つながりません">!</span>{/if}
     </button>
     {#if e.edit}
       <IconButton label={`「${e.label}」を編集`} title="編集" onclick={e.edit}><Pencil size={14} /></IconButton>

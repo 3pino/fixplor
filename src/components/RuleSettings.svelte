@@ -15,7 +15,7 @@
   import Toggle from '@3pino/ui-kit-web/Toggle.svelte';
   import IconPicker from './IconPicker.svelte';
   import { settings } from '../lib/settings.svelte';
-  import { CHOICES, defaultRules, FIELD_LABEL, hueColor, newRule, OP_LABEL, type AppearanceRule, type RuleCondition, type RuleField, type RuleLook, type RuleOp } from '../lib/rules';
+  import { CHOICES, defaultRules, DIM_OPACITY, FIELD_LABEL, hueColor, newRule, OP_LABEL, type AppearanceRule, type RuleCondition, type RuleField, type RuleLook, type RuleOp } from '../lib/rules';
   import Icon from '@3pino/ui-kit-web/Icon.svelte';
   import { iconOf } from '../lib/ruleIcons';
 
@@ -69,7 +69,7 @@
     if (d.look.icon) look.icon = d.look.icon;
     if (d.look.color) look.color = d.look.color;
     else if (d.look.hue !== undefined) look.hue = d.look.hue;
-    if (d.look.opacity !== undefined) look.opacity = d.look.opacity;
+    if (d.look.opacity) look.opacity = true;
     const next: AppearanceRule = { ...d, look };
     save(isNew ? [...rules, next] : rules.map((r) => (r.id === next.id ? next : r)));
     draft = null;
@@ -132,7 +132,7 @@
         {@const icon = iconOf(r.look.icon)}
         <SettingRow name={summary(r)} description={r.conditions.length > 0 ? undefined : '条件がないので、当たりません'} class="rule-row">
           {#snippet control()}
-            <span class="rule-sample" style:color={lookColor(r.look)} style:opacity={r.look.opacity} aria-hidden="true">
+            <span class="rule-sample" style:color={lookColor(r.look)} style:opacity={r.look.opacity ? DIM_OPACITY : undefined} aria-hidden="true">
               {#if icon && 'iconName' in icon}<Icon icon={icon.iconName} size={16} />{/if}
             </span>
             <IconButton class="rule-edit" label={`「${summary(r)}」を編集`} title="編集" onclick={() => startEdit(r)}><Pencil size={16} /></IconButton>
@@ -210,13 +210,12 @@
         {/if}
       </div>
       <div class="rule-line rule-line-opacity">
-        <label class="rule-line-on"><input class="rule-opacity-on" type="checkbox" checked={d.look.opacity !== undefined} onchange={(ev) => (d.look = { ...d.look, opacity: ev.currentTarget.checked ? 0.6 : undefined })} /> 不透明度を設定する</label>
-        <Slider class="rule-opacity" label="不透明度" min={10} max={100} step={5} disabled={d.look.opacity === undefined} value={Math.round((d.look.opacity ?? 1) * 100)} format={(v) => `${v}%`} oninput={(v) => (d.look = { ...d.look, opacity: v / 100 })} />
+        <label class="rule-line-on"><input class="rule-opacity-on" type="checkbox" checked={!!d.look.opacity} onchange={(ev) => (d.look = { ...d.look, opacity: ev.currentTarget.checked || undefined })} /> 半透明にする</label>
       </div>
 
       <div class="rule-preview" aria-label="見え方">
         <span class="muted">見え方:</span>
-        <span class="rule-preview-item" style:color={lookColor(d.look)} style:opacity={d.look.opacity}>
+        <span class="rule-preview-item" style:color={lookColor(d.look)} style:opacity={d.look.opacity ? DIM_OPACITY : undefined}>
           {#if previewIcon && 'iconName' in previewIcon}<Icon icon={previewIcon.iconName} size={18} />{/if}
           名前
         </span>

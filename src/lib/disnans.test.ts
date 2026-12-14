@@ -87,13 +87,13 @@ describe('Disnans の共有フォルダ', () => {
     expect(places.get(id)!.name).toBe('Disnans');
   });
 
-  it('利用者が外したら、もう足さない', () => {
+  it('一覧から消えていても、接続先があればアプリ側で付け直す（常に固定）', () => {
     const places = fakePlaces();
     const store = fakeStore();
     const id = syncDisnansPlace('http://h:8080', places, store)!;
     places.list = places.list.filter((p) => p.id !== id);
-    expect(syncDisnansPlace('http://h:8080', places, store)).toBeNull();
-    expect(syncDisnansPlace('http://h:8100/disnans', places, store)).toBeNull();
-    expect(places.list).toEqual([]);
+    const nextId = syncDisnansPlace('http://h:8100/disnans', places, store);
+    expect(nextId).not.toBeNull();
+    expect(places.list).toEqual([{ id: nextId, name: 'Disnans', url: 'http://h:8100/disnans/dav/' }]);
   });
 });

@@ -3,9 +3,9 @@
   import X from '@lucide/svelte/icons/x';
   import Plus from '@lucide/svelte/icons/plus';
   import Copy from '@lucide/svelte/icons/copy';
-  import Settings from '@lucide/svelte/icons/settings';
   import ArrowLeft from '@lucide/svelte/icons/arrow-left';
   import ArrowRight from '@lucide/svelte/icons/arrow-right';
+  import Icon from '@3pino/ui-kit-web/Icon.svelte';
   import IconButton from '@3pino/ui-kit-web/IconButton.svelte';
   import Menu from '@3pino/ui-kit-web/Menu.svelte';
   import MenuItem from '@3pino/ui-kit-web/MenuItem.svelte';
@@ -34,7 +34,7 @@
     ondetach,
     windowControls = false,
   }: {
-    tabs: { id: number; label: string; title: string; icon?: 'settings' }[];
+    tabs: { id: number; label: string; title: string; icon?: string; iconColor?: string }[];
     activeId: number;
     onselect: (id: number) => void;
     onclose: (id: number) => void;
@@ -345,7 +345,7 @@
           }}
         >
           <button class="tab-main" type="button" role="tab" aria-selected={t.id === activeId} title={t.title} onclick={() => onselect(t.id)}>
-            {#if t.icon === 'settings'}<Settings size={14} />{/if}
+            {#if t.icon}<span class="tab-icon" style:color={t.iconColor} aria-hidden="true"><Icon icon={t.icon} size={14} /></span>{/if}
             <span class="tab-label">{t.label}</span>
           </button>
           <button class="tab-close" type="button" aria-label={`「${t.label}」のタブを閉じる`} title="タブを閉じる" onclick={() => onclose(t.id)}><X size={12} /></button>
@@ -523,6 +523,14 @@
   /* キーボードでフォーカスしているときの枠は出さない（どのタブが開いているかは、タブの色で分かる） */
   .tab-main:focus-visible {
     outline: none;
+  }
+  .tab-icon {
+    flex: none;
+    display: inline-flex;
+    color: var(--text-muted);
+  }
+  .tab-active .tab-icon {
+    color: var(--text);
   }
   .tab-label {
     display: block;

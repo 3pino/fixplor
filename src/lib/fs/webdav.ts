@@ -89,7 +89,7 @@ export function createDavFs(options: DavOptions): DavFs {
   const entry = (raw: DavEntry): Entry => {
     if (raw.etag) etags.set(raw.path, raw.etag);
     else etags.delete(raw.path);
-    return { name: raw.name, path: raw.path, kind: raw.kind, size: raw.size ?? 0, modified: raw.modified ?? 0, mime: raw.mime };
+    return { name: raw.name, path: raw.path, kind: raw.kind, size: raw.size ?? 0, modified: raw.modified ?? 0, mime: raw.mime, ...(raw.hidden ? { hidden: true } : {}) };
   };
   const forget = (path: string): void => {
     for (const k of [...etags.keys()]) if (k === path || k.startsWith(path + '/')) etags.delete(k);

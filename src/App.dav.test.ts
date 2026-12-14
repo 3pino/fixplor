@@ -321,22 +321,18 @@ describe('ネットワークの場所（WebDAV）', () => {
 });
 
 describe('Disnans の共有フォルダ', () => {
-  it('Disnans のアプリの接続先があれば、起動でネットワークの場所に足して、つないでおく。外したら、次の起動でも足さない', async () => {
+  it('Disnans のアプリの接続先があれば、起動でネットワークの場所に足して固定し、つないでおく（編集ボタンは出さない）', async () => {
     fake.state.disnans = 'http://100.1.2.3:8100/disnans';
     app = mount(App, { target });
     await settle();
     expect(sideNames()).toEqual(['me', 'Disnans']);
     expect(places.list.map((p) => p.url)).toEqual(['http://100.1.2.3:8100/disnans/dav/']);
+    // Disnans のドライブ行には編集ボタンを出さない
+    const disnansRow = [...target.querySelectorAll('.place-row')].find((r) => r.textContent?.includes('Disnans'))!;
+    expect(disnansRow.querySelector('button[title="編集"]')).toBeNull();
     // 開かなくても、いちばん上を読んでおく
     expect(called('dav_list')).toEqual([{ place: places.list[0].id, base: 'http://100.1.2.3:8100/disnans/dav/', path: '' }]);
     expect(names()).toEqual(['local.txt']);
-
-    places.remove(places.list[0].id);
-    void unmount(app);
-    app = mount(App, { target });
-    await settle();
-    expect(sideNames()).toEqual(['me']);
-    expect(places.list).toEqual([]);
   });
 
   it('Disnans のアプリが無ければ、何も足さない', async () => {

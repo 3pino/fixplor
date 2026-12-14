@@ -40,6 +40,8 @@ export type Entry = {
   symlink?: boolean;
   /** シンボリックリンクの先が無い（切れている） */
   broken?: boolean;
+  /** 隠しファイル・隠しフォルダ（`.` で始まるものや OS の隠し属性） */
+  hidden?: boolean;
 };
 
 /** 「アプリを選択して開く」で選べるアプリ（id は、開くときに渡す） */

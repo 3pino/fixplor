@@ -745,19 +745,25 @@ describe('左の欄: ブックマークとドライブ・戻る／進む', () =>
     expect(settings.views.hidden).toEqual([]);
   });
 
-  it('ブックマークにアイコンを付ける（見た目のルールどおり。一覧のフォルダと同じ。ルールが無ければ folder）。ドライブには付けない', async () => {
+  it('ブックマーク・ドライブ・タブにアイコンを付ける（見た目のルールどおり。ドライブは hard-drive / network）', async () => {
     places.add('自宅', 'https://nas.example/dav/');
     await start();
     await goTo('/home/me/docs');
     await click(target.querySelector<HTMLButtonElement>('button[aria-label="いま開いているフォルダをブックマークに追加"]')!);
     const icons = (): (string | null)[] => [...target.querySelectorAll('section[aria-label="ブックマーク"] .place-open .place-icon svg')].map((s) => s.getAttribute('data-icon'));
+    const driveIcons = (): (string | null)[] => [...target.querySelectorAll('section[aria-label="ドライブ"] .place-open .place-icon svg')].map((s) => s.getAttribute('data-icon'));
+    const tabIcons = (): (string | null)[] => [...target.querySelectorAll('.tabbar .tab-icon svg')].map((s) => s.getAttribute('data-icon'));
     expect(marks()).toEqual(['me', 'docs']);
     expect(icons()).toEqual(['folder', 'folder']);
-    expect(target.querySelector('section[aria-label="ドライブ"] .place-icon')).toBeNull();
-    // ルールを変えると、ブックマークのアイコンも変わる
+    expect(driveIcons()).toEqual(['folder-sync']);
+    expect(tabIcons()).toEqual(['folder']);
+    // ルールを変えると、ブックマーク・タブのアイコンも変わる
     settings.rules = [{ id: 'x', name: 'docs', enabled: true, conditions: [{ field: 'stem', op: 'is', value: 'docs' }], look: { icon: 'book', hue: 30 } }];
     await settle();
     expect(icons()).toEqual(['folder', 'book']);
+    expect(tabIcons()).toEqual(['book']);
+    await click(target.querySelector('.about-row')!);
+    expect(tabIcons()).toEqual(['book', 'settings']);
   });
 
   it('＋で、いま開いているフォルダを足す（足したものは、もう足せない）。右クリック（長押し）のメニューから、新しいタブで開く・ブックマークから削除', async () => {
@@ -1117,13 +1123,13 @@ describe('左の欄: ブックマークとドライブ・戻る／進む', () =>
   });
 
   it('見た目のルールは一覧に効き、右クリックのメニューの並びは設定のとおりになる（設定の画面にも入口がある）', async () => {
-    settings.rules = [{ id: 'r', name: 'txt', enabled: true, conditions: [{ field: 'ext', op: 'is', value: 'txt' }], look: { icon: 'star', color: 'red', opacity: 0.5 } }];
+    settings.rules = [{ id: 'r', name: 'txt', enabled: true, conditions: [{ field: 'ext', op: 'is', value: 'txt' }], look: { icon: 'star', color: 'red', opacity: true } }];
     settings.menus = { entry: { order: ['properties'], hidden: ['cut'] } };
     try {
       await start();
       const row = target.querySelector<HTMLElement>('.file-explorer-item[data-path="home/me/a.txt"]')!;
       expect(row.style.getPropertyValue('--entry-color')).toBe('red');
-      expect(row.style.opacity).toBe('0.5');
+      expect(row.style.opacity).toBe('0.55');
       expect(target.querySelector<HTMLElement>('.file-explorer-item[data-path="home/me/docs"]')!.style.getPropertyValue('--entry-color')).toBe('');
       await rightClick(row.querySelector('.file-explorer-row')!);
       expect(menuItems('.file-explorer-context')).toEqual(['プロパティ', 'コピー', '名前の変更', '削除', 'アプリを選択して開く', 'zip 圧縮', '7z 圧縮', '圧縮…', 'ショートカットを作成']); // 切り取りは出さない。ブックマークはフォルダだけ

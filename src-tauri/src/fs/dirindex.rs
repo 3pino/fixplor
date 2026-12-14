@@ -106,6 +106,7 @@ pub fn clean_ignore(list: &[String]) -> Vec<String> {
 }
 
 /// 入れないものの照合（`*`・`?` つき。Windows は大文字小文字を区別しない）
+#[derive(Debug, Clone, Default)]
 pub struct Ignore {
     /// 名前だけで当てるもの
     names: Vec<String>,
@@ -163,6 +164,28 @@ impl Ignore {
         Self { names, paths }
     }
 
+    /// 名前だけで除外するパターン（`.*`・`node_modules` など）
+    pub fn names(&self) -> &[String] {
+        &self.names
+    }
+
+    /// 探索の根 `root` の直下から除外する相対パス（先頭 `/` 付き。`fd --exclude`・`rg --glob` 用）
+    pub fn rel_excludes(&self, root: &Path) -> Vec<String> {
+        if self.paths.is_empty() {
+            return Vec::new();
+        }
+        let r = fold(&root.to_string_lossy().replace('\\', "/"));
+        let trimmed = r.trim_end_matches('/');
+        let r_segs: Vec<&str> = if trimmed.is_empty() { vec![""] } else { trimmed.split('/').collect() };
+        let mut out = Vec::new();
+        for p in &self.paths {
+            if p.len() > r_segs.len() && p[..r_segs.len()].iter().zip(&r_segs).all(|(a, b)| glob_str(a, b)) {
+                out.push(format!("/{}", p[r_segs.len()..].join("/")));
+            }
+        }
+        out
+    }
+
     /// 名前が `name`、パスが `path` のフォルダを、入れないか
     pub fn skips(&self, name: &str, path: &str) -> bool {
         let name = fold(name);
@@ -175,6 +198,26 @@ impl Ignore {
         let path = fold(&path.replace('\\', "/"));
         let segs: Vec<&str> = path.split('/').collect();
         self.paths.iter().any(|p| segs.len() >= p.len() && p.iter().zip(&segs).all(|(a, b)| glob_str(a, b)))
+    }
+
+    /// `root` より下にある `path`（途中の親フォルダを含む）が除外対象に当たるか
+    pub fn skips_under(&self, root: &Path, path: &Path) -> bool {
+        if self.names.is_empty() && self.paths.is_empty() {
+            return false;
+        }
+        let Ok(rel) = path.strip_prefix(root) else {
+            let name = path.file_name().map(|n| n.to_string_lossy()).unwrap_or_default();
+            return self.skips(&name, &path.to_string_lossy());
+        };
+        let mut cur = root.to_path_buf();
+        for comp in rel.components() {
+            cur.push(comp.as_os_str());
+            let name = comp.as_os_str().to_string_lossy();
+            if self.skips(&name, &cur.to_string_lossy()) {
+                return true;
+            }
+        }
+        false
     }
 }
 
@@ -208,6 +251,11 @@ impl DirIndex {
     /// 入れないマウント先を決める
     pub fn set_skip(&self, mounts: HashSet<PathBuf>) {
         *self.skip.lock().unwrap() = mounts;
+    }
+
+    /// 現在の除外設定から照合器を返す（`fd` / `rg` / 組み込み検索でも同じ基準を使う）
+    pub fn ignore(&self) -> Ignore {
+        Ignore::new(&self.ignore.read().unwrap())
     }
 
     /// 見たフォルダ `dir` の直下のフォルダ（`listed`。シンボリックリンクを除く）で、インデックスを合わせる。
