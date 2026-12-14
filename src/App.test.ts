@@ -92,7 +92,7 @@ const row = (name: string): HTMLElement => {
   return el;
 };
 
-describe('fixplor の画面（このデバイスのファイル）', () => {
+describe('Fixplor の画面（このデバイスのファイル）', () => {
   it('ホームを開いて並べる。隠しファイルは出さない。パスは、いちばん上からのフォルダの名前', async () => {
     app = mount(App, { target });
     await settle();

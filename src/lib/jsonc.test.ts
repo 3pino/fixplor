@@ -28,7 +28,7 @@ describe('JSONC パーサーと設定ファイル同期', () => {
     settings.showHidden = true;
     hotkeys.set('tab.new', ['Ctrl+Shift+T']);
     const text = formatSettingsJsonc(exportConfigDocument());
-    expect(text).toContain('// fixplor 設定ファイル (JSONC');
+    expect(text).toContain('// Fixplor 設定ファイル (JSONC');
     expect(text).toContain('// 隠しファイル・フォルダを表示するか');
 
     // 別状態に書き換えた後、JSONC を適用すると元に戻る

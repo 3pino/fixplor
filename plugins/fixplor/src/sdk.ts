@@ -120,6 +120,6 @@ export interface HostGlobal {
 
 export function hostGlobal(): HostGlobal {
   const g = (globalThis as { disnans?: HostGlobal }).disnans;
-  if (!g) throw new Error('disnans（本体の口）がありません。Disnans のプラグインとして読み込んでください');
+  if (!g) throw new Error('Disnans（本体の口）がありません。Disnans のプラグインとして読み込んでください');
   return g;
 }

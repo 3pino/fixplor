@@ -107,7 +107,7 @@ const SECTION_COMMENTS: Record<string, string> = {
 export function formatSettingsJsonc(obj: Record<string, unknown>): string {
   const keys = Object.keys(obj).filter((k) => obj[k] !== undefined);
   const lines: string[] = [
-    '// fixplor 設定ファイル (JSONC: `//` と `/* ... */` コメント、末尾カンマが使えます)',
+    '// Fixplor 設定ファイル (JSONC: `//` と `/* ... */` コメント、末尾カンマが使えます)',
     '{',
   ];
   keys.forEach((key, idx) => {

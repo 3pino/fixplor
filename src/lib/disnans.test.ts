@@ -26,20 +26,20 @@ function fakeStore(): { read(k: string): string | null; write(k: string, v: stri
   return { map, read: (k) => map.get(k) ?? null, write: (k, v) => void map.set(k, v) };
 }
 
-describe('pinohub のサーバー', () => {
-  it('disnans のサーバーは、pinohub のサーバーの /disnans', () => {
+describe('Pinohub のサーバー', () => {
+  it('Disnans のサーバーは、pinohub のサーバーの /disnans', () => {
     expect(disnansUrlOf({ installed: true, url: 'http://100.1.2.3:8100' })).toBe('http://100.1.2.3:8100/disnans');
     expect(disnansUrlOf({ installed: true, url: ' http://h:8100/ ' })).toBe('http://h:8100/disnans');
   });
 
-  it('pinohub が無い・未設定なら null', () => {
+  it('Pinohub が無い・未設定なら null', () => {
     expect(disnansUrlOf(null)).toBeNull();
     expect(disnansUrlOf({ installed: false, url: '' })).toBeNull();
     expect(disnansUrlOf({ installed: true, url: '' })).toBeNull();
   });
 });
 
-describe('disnans の共有フォルダ', () => {
+describe('Disnans の共有フォルダ', () => {
   it('共有フォルダの URL は、サーバーの URL の /dav/', () => {
     expect(davUrlOf('http://100.1.2.3:8080')).toBe('http://100.1.2.3:8080/dav/');
     expect(davUrlOf('http://100.1.2.3:8100/disnans/')).toBe('http://100.1.2.3:8100/disnans/dav/');
@@ -68,7 +68,7 @@ describe('disnans の共有フォルダ', () => {
     expect(places.list).toHaveLength(1);
   });
 
-  it('disnans の接続先が変わったら、足した場所の URL も変える（名前はそのまま）', () => {
+  it('Disnans の接続先が変わったら、足した場所の URL も変える（名前はそのまま）', () => {
     const places = fakePlaces();
     const store = fakeStore();
     const id = syncDisnansPlace('http://h:8080', places, store)!;

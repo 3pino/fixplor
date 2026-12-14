@@ -628,5 +628,5 @@ pub fn run() {
             webdav::commands::dav_pin_clear
         ])
         .run(tauri::generate_context!())
-        .expect("fixplor を起動できませんでした");
+        .expect("Fixplor を起動できませんでした");
 }

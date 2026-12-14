@@ -95,6 +95,6 @@ describe('プラグインの入口', () => {
 
   it('本体の口（disnans）が無ければ、分かる言葉で失敗する', async () => {
     vi.resetModules();
-    await expect(import('./main')).rejects.toThrow('disnans（本体の口）がありません');
+    await expect(import('./main')).rejects.toThrow('Disnans（本体の口）がありません');
   });
 });

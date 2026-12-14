@@ -320,8 +320,8 @@ describe('ネットワークの場所（WebDAV）', () => {
   });
 });
 
-describe('disnans の共有フォルダ', () => {
-  it('disnans のアプリの接続先があれば、起動でネットワークの場所に足して、つないでおく。外したら、次の起動でも足さない', async () => {
+describe('Disnans の共有フォルダ', () => {
+  it('Disnans のアプリの接続先があれば、起動でネットワークの場所に足して、つないでおく。外したら、次の起動でも足さない', async () => {
     fake.state.disnans = 'http://100.1.2.3:8100/disnans';
     app = mount(App, { target });
     await settle();
@@ -339,7 +339,7 @@ describe('disnans の共有フォルダ', () => {
     expect(places.list).toEqual([]);
   });
 
-  it('disnans のアプリが無ければ、何も足さない', async () => {
+  it('Disnans のアプリが無ければ、何も足さない', async () => {
     app = mount(App, { target });
     await settle();
     expect(sideNames()).toEqual(['me']);
