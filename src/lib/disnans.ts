@@ -7,7 +7,9 @@ import type { DavPlace } from './places.svelte';
 // - 利用者が足した場所を外したら、もう足さない
 
 export const DISNANS_KEY = 'fixplor.disnans';
-export const DISNANS_NAME = 'disnans';
+export const DISNANS_NAME = 'Disnans';
+/** 前に自動で付けていた名前（正式名称は先頭が大文字。自動で足した場所がこの名前のままなら、付け直す） */
+const OLD_DISNANS_NAME = 'disnans';
 
 type Record = { id: string; server: string };
 
@@ -53,8 +55,9 @@ export function syncDisnansPlace(server: string | null, places: PlaceList, store
   if (rec) {
     const p = places.get(rec.id);
     if (!p) return null;
-    if (rec.server !== server) {
-      if (!places.update(p.id, p.name, url).ok) return null;
+    const name = p.name === OLD_DISNANS_NAME ? DISNANS_NAME : p.name;
+    if (rec.server !== server || name !== p.name) {
+      if (!places.update(p.id, name, url).ok) return null;
       store.write(DISNANS_KEY, JSON.stringify({ id: p.id, server }));
     }
     return p.id;

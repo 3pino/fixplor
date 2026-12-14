@@ -32,7 +32,7 @@ describe('プラグインの入口', () => {
     const a = factory(undefined);
     const b = factory(null);
     expect(a).not.toBe(b);
-    expect(a.title).toBe('ファイル');
+    expect(a.title).toBe('Fixplor');
     expect(typeof a.onOpen).toBe('function');
     expect(typeof a.onClose).toBe('function');
   });
@@ -41,7 +41,7 @@ describe('プラグインの入口', () => {
     const { d, Plugin } = await load();
     const p = new (Plugin as unknown as new () => { onload(): void })();
     p.onload();
-    expect(d.ui.navItems).toMatchObject([{ id: 'fixplor:files', label: 'ファイル', icon: 'folder', view: 'fixplor', closed: false }]);
+    expect(d.ui.navItems).toMatchObject([{ id: 'fixplor:files', label: 'Fixplor', icon: 'folder', view: 'fixplor', closed: false }]);
     d.unload();
     expect(d.ui.navItems[0].closed).toBe(true);
   });

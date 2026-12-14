@@ -144,6 +144,36 @@ describe('名前の絞り込み', () => {
     expect(search).not.toHaveBeenCalled();
     expect(t.names()).toEqual(['Cat.png']);
   });
+
+  it('名前が打った文字で始まる項目を先にする（それぞれの中は、いつもの並び）', async () => {
+    const t = open();
+    await tick();
+    await t.openBar();
+    await t.type('t');
+    // いつもの並びは a.txt・Cat.png（docs は t を含まない）。「t」で始まるものは無いので、そのまま
+    expect(t.names()).toEqual(['a.txt', 'Cat.png']);
+    await t.type('c');
+    expect(t.names()).toEqual(['Cat.png', 'docs']);
+  });
+
+  it('Enter で、入力欄を離れて一覧の先頭へ。そこから矢印で移り、先頭から上へで入力欄へ戻る', async () => {
+    const t = open();
+    await tick();
+    await t.openBar();
+    await t.type('a');
+    expect(t.names()).toEqual(['a.txt', 'Cat.png']);
+    t.input().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    await tick();
+    const rowOf = (name: string): Element | null | undefined => [...t.target.querySelectorAll('.file-explorer-item')].find((li) => li.textContent?.includes(name))?.querySelector('.file-explorer-row');
+    expect(document.activeElement).toBe(rowOf('a.txt'));
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
+    await tick();
+    expect(document.activeElement).toBe(rowOf('Cat.png'));
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true }));
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true }));
+    await tick();
+    expect(document.activeElement).toBe(t.input());
+  });
 });
 
 describe('サブフォルダも探す', () => {
@@ -171,7 +201,29 @@ describe('サブフォルダも探す', () => {
     expect(t.names()).toEqual([]);
   });
 
-  it('見つからないときは「見つかりません」。途中で止めたときは、その理由を件数といっしょに出す', async () => {
+  it('結果も、名前が打った文字で始まるものを先にする。Enter で結果の先頭へ移り、矢印で移って Enter で開く', async () => {
+    const t = open({ search: finder });
+    await tick();
+    await t.openBar();
+    await t.recursive();
+    await t.type('c');
+    expect(t.hits()).toEqual(['Cat.png', 'cat.txt', 'CAT2.txt', 'docs']);
+    t.input().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    await tick();
+    const rows = (): Element[] => [...t.target.querySelectorAll('.file-explorer-hit-row')];
+    expect(document.activeElement).toBe(rows()[0]);
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
+    await tick();
+    expect(document.activeElement).toBe(rows()[3]);
+    (document.activeElement as HTMLButtonElement).click();
+    await tick();
+    expect(t.target.querySelector('.file-explorer-search')).toBeNull();
+    expect(t.explorer.nav.dir).toBe('docs');
+  });
+
+  it('見つからないときは「見つかりません」。途中で止めたときは、件数と「検索停止中」（止めた理由は出さない）', async () => {
     const t = open({ search: async () => ({ partial: null }) });
     await tick();
     await t.openBar();
@@ -186,17 +238,17 @@ describe('サブフォルダも探す', () => {
     await p.openBar();
     await p.recursive();
     await p.type('x');
-    expect(p.status()).toBe('1 件（調べる数の上限に達したので、途中までです）');
+    expect(p.status()).toBe('1 件（検索停止中）');
   });
 
-  it('検索中は「検索しています」。失敗したら理由を出す', async () => {
+  it('検索中は「検索中」。失敗したら理由を出す', async () => {
     let release: (o: SearchOutcome) => void = () => {};
     const t = open({ search: (_q, on) => new Promise((r) => ((release = r), on.hits([file('x.txt')]))) });
     await tick();
     await t.openBar();
     await t.recursive();
     await t.type('x');
-    expect(t.status()).toBe('検索しています… 1 件');
+    expect(t.status()).toBe('1 件（検索中）');
     release({ partial: null });
     await tick();
     expect(t.status()).toBe('1 件');

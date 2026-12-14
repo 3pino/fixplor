@@ -6,6 +6,19 @@ export function matchesName(name: string, text: string): boolean {
   return t === '' || name.toLowerCase().includes(t);
 }
 
+/**
+ * 名前が text で始まる項目を先に並べる（大文字・小文字は区別しない）。それぞれの中の順は変えない。
+ * 絞り込み・サブフォルダの検索の両方で使う（先頭一致を優先する）。
+ */
+export function preferPrefix<T extends { name: string }>(items: readonly T[], text: string): T[] {
+  const t = text.trim().toLowerCase();
+  if (t === '') return [...items];
+  const head: T[] = [];
+  const rest: T[] = [];
+  for (const x of items) (x.name.toLowerCase().startsWith(t) ? head : rest).push(x);
+  return [...head, ...rest];
+}
+
 export type SearchMode = 'name' | 'content';
 
 /**
@@ -125,7 +138,7 @@ export class ExplorerSearch {
             if (ctl.signal.aborted) return;
             const room = SEARCH_MAX_HITS - this.hits.length;
             if (room <= 0) return;
-            this.hits = [...this.hits, ...entries.slice(0, room)];
+            this.hits = preferPrefix([...this.hits, ...entries.slice(0, room)], this.text);
             // 画面の上限に達したら、止める（置き場所の上限より先に）
             if (this.hits.length >= SEARCH_MAX_HITS) {
               this.outcome = { partial: 'hits' };

@@ -1230,7 +1230,7 @@
         <!-- 版と、アプリの更新（新しい版があるときは点）。押すと「設定」のタブ -->
         <button class="about-row" type="button" onclick={openSettings}>
           <Settings size={14} />
-          <span class="about-name">fixplor{updater.supported && updater.version ? ` v${updater.version}` : ''}</span>
+          <span class="about-name">Fixplor{updater.supported && updater.version ? ` v${updater.version}` : ''}</span>
           {#if updater.supported && showUpdateBadge(updater.state)}<span class="update-dot" role="img" aria-label={UPDATE_BADGE_LABEL}></span>{/if}
         </button>
       </nav>

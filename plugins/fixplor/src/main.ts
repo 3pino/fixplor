@@ -14,7 +14,7 @@ export default class FixplorPlugin extends disnans.Plugin {
     const self = this as unknown as HostPluginBase;
     // 共有フォルダは誰のものでもないので、セッションを持たない view にする（カードも作らない）。全画面で開く（上端の安全域は本体が空けるので、view は扱わない）
     this.registerView(ID, () => createExplorerView({ plugin: self, disnans, shelf }), { layout: 'full' });
-    const nav = disnans.ui.navItem({ id: NAV_ID, label: 'ファイル', icon: 'folder', view: ID });
+    const nav = disnans.ui.navItem({ id: NAV_ID, label: 'Fixplor', icon: 'folder', view: ID });
     this.register(() => nav.close());
     const off = disnans.chat?.registerLinkOpener((path) => void openAt(self, shelf, path));
     if (off) this.register(off);

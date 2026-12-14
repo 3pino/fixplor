@@ -30,7 +30,7 @@ export function createExplorerView({ plugin, disnans, shelf = createShelf() }: P
   let off: (() => void) | null = null;
   let generation = 0;
   const view: HostView & { explorer: Explorer | null } = {
-    title: 'ファイル',
+    title: 'Fixplor',
     icon: 'folder',
     explorer: null,
     async onOpen(containerEl) {

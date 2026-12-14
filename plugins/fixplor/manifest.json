@@ -1,8 +1,8 @@
 {
   "id": "fixplor",
-  "name": "ファイル",
-  "version": "0.1.10",
-  "description": "共有フォルダのファイルエクスプローラー（fixplor と同じ部品）",
+  "name": "Fixplor",
+  "version": "0.1.11",
+  "description": "共有フォルダのファイルエクスプローラー（Fixplor と同じ部品）",
   "author": "3pino",
   "minApiVersion": 20,
   "icon": "folder",

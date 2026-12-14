@@ -104,10 +104,10 @@ afterEach(() => {
 });
 
 describe('アプリの更新', () => {
-  it('外枠の下に「fixplor v0.1.0」の行。最新なら点は出ない。起動時に、静かに確認する', async () => {
+  it('外枠の下に「Fixplor v0.1.0」の行。最新なら点は出ない。起動時に、静かに確認する', async () => {
     app = mount(App, { target });
     await settle();
-    expect(aboutRow().textContent).toContain('fixplor v0.1.0');
+    expect(aboutRow().textContent).toContain('Fixplor v0.1.0');
     expect(dot()).toBeNull();
     expect(h.state.log).toEqual(['check']);
     expect(localStorage.getItem(CHECKED_AT_KEY)).not.toBeNull();

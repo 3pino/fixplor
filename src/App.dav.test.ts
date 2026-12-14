@@ -325,7 +325,7 @@ describe('disnans の共有フォルダ', () => {
     fake.state.disnans = 'http://100.1.2.3:8100/disnans';
     app = mount(App, { target });
     await settle();
-    expect(sideNames()).toEqual(['me', 'disnans']);
+    expect(sideNames()).toEqual(['me', 'Disnans']);
     expect(places.list.map((p) => p.url)).toEqual(['http://100.1.2.3:8100/disnans/dav/']);
     // 開かなくても、いちばん上を読んでおく
     expect(called('dav_list')).toEqual([{ place: places.list[0].id, base: 'http://100.1.2.3:8100/disnans/dav/', path: '' }]);

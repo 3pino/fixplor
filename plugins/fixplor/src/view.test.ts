@@ -60,7 +60,7 @@ describe('開く', () => {
     const d = fakeDisnans(fakeFiles(tree));
     const { names, view, target } = await boot(d);
     expect(names()).toEqual(['attachments', 'docs', 'a.txt', 'doc.pdf', 'photo.png']);
-    expect(view.title).toBe('ファイル');
+    expect(view.title).toBe('Fixplor');
     expect(target.querySelector('.file-explorer-crumbs button')!.textContent).toBe('共有フォルダ');
     expect(d.files.calls).toContainEqual(['list', '']);
   });

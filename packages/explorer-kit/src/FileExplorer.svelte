@@ -4,7 +4,6 @@
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import ArrowDownIcon from '@lucide/svelte/icons/arrow-down';
   import ArrowUpIcon from '@lucide/svelte/icons/arrow-up';
-  import FileIcon from '@lucide/svelte/icons/file';
   import Folder from '@lucide/svelte/icons/folder';
   import Upload from '@lucide/svelte/icons/upload';
   import FilePlus from '@lucide/svelte/icons/file-plus';
@@ -42,10 +41,10 @@
   import RotateCw from '@lucide/svelte/icons/rotate-cw';
   import SearchIcon from '@lucide/svelte/icons/search';
   import FolderSearch from '@lucide/svelte/icons/folder-search';
-  import { matchesName } from './stores/search.svelte';
+  import { matchesName, preferPrefix } from './stores/search.svelte';
   import { explorerTasks } from './stores/tasks.svelte';
   import { dirSlideDirection, runSlideTransition } from './slideAnim';
-  import { needsLoad, SEARCH_MAX_HITS } from './types';
+  import { needsLoad } from './types';
   import { dropHint, dropName } from './stores/dropHint.svelte';
   import Menu from '@3pino/ui-kit-web/Menu.svelte';
   import MenuItem from '@3pino/ui-kit-web/MenuItem.svelte';
@@ -367,7 +366,8 @@
   const shownEntries = $derived.by((): Entry[] => {
     if (listing?.kind !== 'ok') return [];
     const all = sortEntries([...listing.entries.values()].map(displayEntry), dirView.sortKey, dirView.sortOrder, kindText, explorer.foldersFirst(dirView.sortKey));
-    return search.filtering ? all.filter((x) => matchesName(x.name, search.text)) : all;
+    // 絞り込みでは、名前が打った文字で始まる項目を先にする（それぞれの中は、いつもの並び）
+    return search.filtering ? preferPrefix(all.filter((x) => matchesName(x.name, search.text)), search.text) : all;
   });
 
   // ---- 項目の増減の動き（削除・貼り付け・隠しファイルの切り替えなど） ----
@@ -653,6 +653,8 @@
       });
     });
   });
+  /** 項目の中の、押せる行（一覧の行と、検索結果の行） */
+  const ROW_SELECTOR = '.file-explorer-row, .file-explorer-hit-row';
   /** 矢印で、項目を移る。動かしたら true（端で動かないときも、一覧の中なら true にして、画面のスクロールを止める） */
   function moveCursor(dir: 'up' | 'down' | 'left' | 'right', extend: boolean): boolean {
     const items = [...(bodyEl?.querySelectorAll<HTMLElement>('.file-explorer-item') ?? [])];
@@ -670,13 +672,18 @@
       const cols = gridColumns(items);
       const step = dir === 'up' ? -cols : dir === 'down' ? cols : dir === 'left' ? -1 : 1;
       to = from + step;
+      // 検索中に一覧の先頭から上へ: 入力欄へ戻る
+      if (to < 0 && search.open && searchInput) {
+        searchInput.focus();
+        return true;
+      }
       if (to < 0 || to >= items.length) to = from;
     }
     const el = items[to];
     const path = el.dataset.path ?? '';
     cursorPath = path;
     // focus() に任せると、見えていない項目は、画面の真ん中までスクロールされてしまう。スクロールは、こちらで（最小限）行う
-    el.querySelector<HTMLElement>('.file-explorer-row')?.focus({ preventScroll: true });
+    el.querySelector<HTMLElement>(ROW_SELECTOR)?.focus({ preventScroll: true });
     scrollIntoViewBelowHeader(el);
     if (extend) explorerSelection.replace([...new Set([...explorerSelection.paths(), path])]);
     else explorerSelection.replace([path]);
@@ -692,15 +699,16 @@
     if (hide > 0) bodyEl.scrollTop -= hide;
   }
 
-  function selectEdge(which: 'first' | 'last'): void {
+  function selectEdge(which: 'first' | 'last'): boolean {
     const items = [...(bodyEl?.querySelectorAll<HTMLElement>('.file-explorer-item') ?? [])];
     const el = which === 'first' ? items[0] : items.at(-1);
-    if (!el) return;
+    if (!el) return false;
     const path = el.dataset.path ?? '';
     cursorPath = path;
-    el.querySelector<HTMLElement>('.file-explorer-row')?.focus({ preventScroll: true });
+    el.querySelector<HTMLElement>(ROW_SELECTOR)?.focus({ preventScroll: true });
     scrollIntoViewBelowHeader(el);
     explorerSelection.replace([path]);
+    return true;
   }
 
   async function runHistory(way: 'undo' | 'redo'): Promise<void> {
@@ -805,9 +813,16 @@
     else if (is('redo')) run(() => void runHistory('redo'));
   }
   function searchInputKey(ev: KeyboardEvent): void {
-    if (ev.key !== 'Escape') return;
-    ev.stopPropagation();
-    closeSearch();
+    if (ev.key === 'Escape') {
+      ev.stopPropagation();
+      closeSearch();
+      return;
+    }
+    // Enter・↓: 入力欄を離れて、結果（絞り込んだ一覧）の先頭へ。そこからは、いつもの一覧と同じく、矢印で移って Enter で開く
+    if ((ev.key === 'Enter' || ev.key === 'ArrowDown') && !ev.isComposing && !ev.shiftKey && !ev.ctrlKey && !ev.altKey && !ev.metaKey) {
+      ev.preventDefault();
+      if (!selectEdge('first')) searchInput?.blur();
+    }
   }
   // フォルダを変えたら、サブフォルダの検索は、新しいフォルダで探し直す（名前の絞り込みは、そのまま）
   $effect(() => {
@@ -825,10 +840,10 @@
     if (search.error) return `検索できませんでした: ${search.error}`;
     if (!search.showingResults) return '';
     const n = search.mode === 'content' ? search.grepHits.length : search.hits.length;
-    if (search.running) return `検索しています… ${n} 件`;
-    const why = { hits: `${SEARCH_MAX_HITS} 件で止めました。文字を足して絞り込んでください`, scan: '調べる数の上限に達したので、途中までです', depth: '深いフォルダは調べていません', time: '時間の上限に達したので、途中までです' } as const;
+    // 止めた理由（件数・調べる数・深さ・時間の上限）は、利用者には関係が無いので出さない。止まっていることだけを出す
+    if (search.running) return `${n} 件（検索中）`;
     const partial = search.outcome?.partial;
-    return n === 0 && !partial ? '見つかりません' : `${n} 件${partial ? `（${why[partial]}）` : ''}`;
+    return n === 0 && !partial ? '見つかりません' : `${n} 件${partial ? '（検索停止中）' : ''}`;
   });
   function hitPlace(e: Entry): string {
     const dir = fileExplorer.dir;
@@ -3102,15 +3117,16 @@
     {#if search.showingResults}
       {#if search.mode === 'content'}
         {#if search.grepHits.length === 0}
-          <p class="file-explorer-status muted">{search.running ? '検索しています…' : search.error ? '' : search.outcome?.partial ? '見つかる前に、止めました。' : '見つかりません。'}</p>
+          <p class="file-explorer-status muted">{search.running ? '検索しています…' : search.error ? '' : search.outcome?.partial ? '見つかりません（検索停止中）' : '見つかりません。'}</p>
         {:else}
           <ul class="file-explorer-list file-explorer-hits" aria-label="中身検索の結果">
             {#each search.grepHits as hit (hit.entry.path)}
+              {@const look = props.entryStyle?.(hit.entry) ?? null}
               <li class="file-explorer-grep-hit">
                 <div class="file-explorer-hit">
-                  <button type="button" class="file-explorer-hit-row" onclick={() => activateHit(hit.entry)}>
-                    <FileIcon size={18} />
-                    <span class="file-explorer-hit-name">{hit.entry.name}</span>
+                  <button type="button" class="file-explorer-hit-row" style:--entry-color={look?.color} style:opacity={look?.opacity} onclick={() => activateHit(hit.entry)}>
+                    <span class="file-explorer-icon">{@render glyph(look, entryAction(hit.entry, host.viewerKind), 18)}</span>
+                    <span class="file-explorer-hit-name">{@render hitName(hit.entry)}</span>
                     <span class="file-explorer-hit-place muted">{hitPlace(hit.entry)}</span>
                   </button>
                   <IconButton label="{hit.entry.name} のある場所を開く" title="場所を開く" onclick={() => void revealHit(hit.entry)}><FolderSearch size={16} /></IconButton>
@@ -3128,14 +3144,23 @@
           </ul>
         {/if}
       {:else if search.hits.length === 0}
-        <p class="file-explorer-status muted">{search.running ? '検索しています…' : search.error ? '' : search.outcome?.partial ? '見つかる前に、止めました。' : '見つかりません。'}</p>
+        <p class="file-explorer-status muted">{search.running ? '検索しています…' : search.error ? '' : search.outcome?.partial ? '見つかりません（検索停止中）' : '見つかりません。'}</p>
       {:else}
         <ul class="file-explorer-list file-explorer-hits" aria-label="検索結果">
           {#each search.hits as e (e.path)}
-            <li class="file-explorer-hit">
+            {@const look = props.entryStyle?.(e) ?? null}
+            <!-- いつもの一覧と同じ見た目（色・アイコン・拡張子）と操作（矢印で移る・Enter で開く）にする -->
+            <li
+              class="file-explorer-hit file-explorer-item"
+              data-path={e.path}
+              style:--entry-color={look?.color}
+              style:opacity={look?.opacity}
+              class:file-explorer-item-selected={explorerSelection.desktop && explorerSelection.has(e.path)}
+              class:file-explorer-item-cursor={explorerSelection.desktop && cursorPath === e.path}
+            >
               <button type="button" class="file-explorer-hit-row" onclick={() => activateHit(e)}>
-                {#if e.kind === 'dir'}<Folder size={18} />{:else}<FileIcon size={18} />{/if}
-                <span class="file-explorer-hit-name">{e.name}</span>
+                <span class="file-explorer-icon">{@render glyph(look, e.iconKind === 'dir' ? 'enter' : entryAction(e, host.viewerKind), 18)}</span>
+                <span class="file-explorer-hit-name">{@render hitName(e)}</span>
                 <span class="file-explorer-hit-place muted">{hitPlace(e)}</span>
               </button>
               <IconButton label="{e.name} のある場所を開く" title="場所を開く" onclick={() => void revealHit(e)}><FolderSearch size={16} /></IconButton>
@@ -3437,6 +3462,11 @@
   <EntryGlyph {look} {kind} {size} />
 {/snippet}
 
+<!-- 検索結果の名前（一覧と同じく、色を付け、長いときは本体だけを省略して拡張子を残す） -->
+{#snippet hitName(e: Entry)}
+  {#if e.shortcut}<span class="file-explorer-name-stem">{e.name.replace(/\.lnk$/i, '')}</span>{:else if e.kind === 'file' && splitExt(e.name)[1]}<span class="file-explorer-name-stem">{splitExt(e.name)[0]}</span><span class="file-explorer-name-ext">{splitExt(e.name)[1]}</span>{:else}<span class="file-explorer-name-stem">{e.name}</span>{/if}
+{/snippet}
+
 {#if bandBox}
   <div class="file-explorer-band" style:left="{bandBox.left}px" style:top="{bandBox.top}px" style:width="{bandBox.width}px" style:height="{bandBox.height}px"></div>
 {/if}
@@ -3671,10 +3701,18 @@
   }
   .file-explorer-hit-name {
     flex: none;
+    display: flex;
     max-width: 50%;
+    min-width: 0;
     overflow: hidden;
-    text-overflow: ellipsis;
     white-space: nowrap;
+    color: var(--entry-color, inherit);
+  }
+  /* カーソル（フォーカスのある結果）の枠は、一覧と同じ */
+  .file-explorer-hit-row:focus-visible,
+  .file-explorer-item-cursor > .file-explorer-hit-row {
+    outline: 1px solid var(--accent);
+    outline-offset: -1px;
   }
   .file-explorer-hit-place {
     min-width: 0;

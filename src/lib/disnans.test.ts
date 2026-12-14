@@ -49,7 +49,7 @@ describe('disnans の共有フォルダ', () => {
     const places = fakePlaces();
     const store = fakeStore();
     const id = syncDisnansPlace('http://h:8080', places, store);
-    expect(places.list).toEqual([{ id, name: 'disnans', url: 'http://h:8080/dav/' }]);
+    expect(places.list).toEqual([{ id, name: 'Disnans', url: 'http://h:8080/dav/' }]);
     expect(syncDisnansPlace('http://h:8080', places, store)).toBe(id);
     expect(places.list).toHaveLength(1);
   });
@@ -76,6 +76,15 @@ describe('disnans の共有フォルダ', () => {
     expect(syncDisnansPlace('http://h:8100/disnans', places, store)).toBe(id);
     expect(places.get(id)).toEqual({ id, name: '家の共有', url: 'http://h:8100/disnans/dav/' });
     expect(JSON.parse(store.map.get(DISNANS_KEY)!)).toEqual({ id, server: 'http://h:8100/disnans' });
+  });
+
+  it('前に自動で付けた名前（disnans）のままなら、正式名称（Disnans）に付け直す', () => {
+    const places = fakePlaces();
+    const store = fakeStore();
+    const id = syncDisnansPlace('http://h:8080', places, store)!;
+    places.update(id, 'disnans', places.get(id)!.url);
+    expect(syncDisnansPlace('http://h:8080', places, store)).toBe(id);
+    expect(places.get(id)!.name).toBe('Disnans');
   });
 
   it('利用者が外したら、もう足さない', () => {
