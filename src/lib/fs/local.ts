@@ -281,8 +281,12 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
     async remove(path) {
       await run<void>('fs_remove', { path: os(path) });
     },
+    async removeMany(paths) {
+      if (paths.length === 0) return [];
+      return await run<{ error?: string }[]>('fs_remove_many', { paths: paths.map(os) });
+    },
     home: () => (android ? '' : fromOs(startOs)),
-    // アプリを選んで開く（Android は無い）
+    // アプリを選択して開く（Android は無い）
     ...(android
       ? {}
       : {
@@ -317,6 +321,15 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
       const orig = await run<string>('fs_trash_restore', { volume: base, id });
       return entry(await run<FsEntry>('fs_stat', { path: orig }));
     },
+    ...(!internal && !android
+      ? {
+          restoreMany: async (ids: string[]) => {
+            if (ids.length === 0) return [];
+            const res = await run<{ path?: string; error?: string }[]>('fs_os_trash_restore_many', { ids });
+            return res.map((r) => (r.path !== undefined ? { path: relOf(r.path) ?? undefined } : { error: r.error }));
+          },
+        }
+      : {}),
     purge: async (id) => {
       if (!internal) throw new FsError('unsupported', 'OS のゴミ箱から消してください');
       await run<void>('fs_trash_purge', { volume: base, id });
@@ -331,7 +344,21 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
       return { size: s.size, partial: s.partial };
     },
     move: async (from, to, overwrite) => entry(await run<FsEntry>('fs_move', { from: os(from), to: os(to), overwrite: overwrite === true })),
+    moveMany: async (pairs) => {
+      if (pairs.length === 0) return [];
+      const res = await run<{ entry?: FsEntry; error?: string }[]>('fs_move_many', {
+        pairs: pairs.map((p) => ({ from: os(p.from), to: os(p.to), overwrite: p.overwrite === true })),
+      });
+      return res.map((r) => (r.entry ? { entry: entry(r.entry) } : { error: r.error }));
+    },
     copy: async (from, to, overwrite) => entry(await run<FsEntry>('fs_copy', { from: os(from), to: os(to), overwrite: overwrite === true })),
+    copyMany: async (pairs) => {
+      if (pairs.length === 0) return [];
+      const res = await run<{ entry?: FsEntry; error?: string }[]>('fs_copy_many', {
+        pairs: pairs.map((p) => ({ from: os(p.from), to: os(p.to), overwrite: p.overwrite === true })),
+      });
+      return res.map((r) => (r.entry ? { entry: entry(r.entry) } : { error: r.error }));
+    },
     upload(path, file, onProgress) {
       // デバイスの中の書き込みなので、途中の進み具合は出さない（終わったら 1）。途中では止められない
       const promise = api.write(path, file).then((e) => {

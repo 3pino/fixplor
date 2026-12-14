@@ -41,4 +41,30 @@ describe('CommandPalette', () => {
     expect(runSecond).toHaveBeenCalledTimes(1);
     expect(runFirst).not.toHaveBeenCalled();
   });
+
+  it('下キーで選択を移したとき、選択中の候補を見える位置へスクロールする', async () => {
+    const actions: PaletteAction[] = Array.from({ length: 20 }, (_, i) => ({
+      id: `act.${i}`,
+      name: `操作 ${i}`,
+      group: 'テスト',
+      keys: [],
+      run: vi.fn(),
+    }));
+    const onclose = vi.fn();
+    target = document.createElement('div');
+    document.body.append(target);
+    instance = mount(CommandPalette, { target, props: { actions, onclose } });
+    flushSync();
+
+    const scrollSpy = vi.fn();
+    const listItems = target.querySelectorAll<HTMLElement>('.command-palette-list [role="option"]');
+    for (const el of listItems) el.scrollIntoView = scrollSpy;
+
+    const input = target.querySelector<HTMLInputElement>('input[aria-label="コマンドパレット"]')!;
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
+    flushSync();
+    await new Promise((r) => setTimeout(r, 0));
+
+    expect(scrollSpy).toHaveBeenCalledWith({ block: 'nearest' });
+  });
 });

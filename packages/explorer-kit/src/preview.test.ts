@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { classifyAlphaPixels } from './alphaBg';
 import { highlightCode, languageOf } from './highlight';
 import { isImageName, isSvgName } from './kinds';
-import { headOf, looksLikeText, readHead } from './preview';
+import { decodeTextBytes, headOf, looksLikeText, readHead } from './preview';
 
 const enc = (s: string): Uint8Array => new TextEncoder().encode(s);
 
@@ -76,10 +77,30 @@ describe('色付け', () => {
 });
 
 describe('SVG', () => {
-  it('svg は画像として扱う（<img> で描く）', () => {
+  it('SVG は画像として扱う（<img> で描く）', () => {
     expect(isImageName('a.svg')).toBe(true);
     expect(isSvgName('A.SVG')).toBe(true);
     expect(isSvgName('a.png')).toBe(false);
     expect(isSvgName('x', 'image/svg+xml')).toBe(true);
+  });
+});
+
+describe('テキストデコードと透過市松模様の色判定', () => {
+  it('UTF-16 BOM や Shift-JIS のテキストもバイナリ扱いせずデコードできる', () => {
+    // Shift-JIS "あいう" = 0x82 0xA0 0x82 0xA2 0x82 0xA4
+    const sjis = new Uint8Array([0x82, 0xa0, 0x82, 0xa2, 0x82, 0xa4]);
+    expect(looksLikeText(sjis)).toBe(true);
+    expect(decodeTextBytes(sjis)).toBe('あいう');
+
+    // UTF-16 LE BOM + "AB"
+    const utf16 = new Uint8Array([0xff, 0xfe, 0x41, 0x00, 0x42, 0x00]);
+    expect(decodeTextBytes(utf16)).toBe('AB');
+  });
+
+  it('白いピクセルが多い透過画像は dark、濃い色が多い透過画像は light を返す', () => {
+    // 2px 白不透明 + 2px 完全透明 -> dark
+    expect(classifyAlphaPixels([255, 255, 255, 255, 250, 250, 250, 255, 0, 0, 0, 0, 0, 0, 0, 0])).toBe('dark');
+    // 2px 黒不透明 + 2px 完全透明 -> light
+    expect(classifyAlphaPixels([10, 10, 10, 255, 20, 20, 20, 255, 0, 0, 0, 0, 0, 0, 0, 0])).toBe('light');
   });
 });

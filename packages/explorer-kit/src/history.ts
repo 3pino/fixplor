@@ -4,10 +4,13 @@ import type { ExplorerApi, TrashEntry } from './types';
 // 対象: 名前の変更・移動・ペースト（コピーしたものの貼り付け）・ゴミ箱へ移す・新しいファイル（フォルダ）。上書きを伴うもの・完全な削除・取り込み（アップロード）は、元に戻せないので積まない。
 // 1 つの項目は、操作した置き場所（api）を持つので、別の置き場所を見ていても、同じ置き場所へ戻す。
 
+export type HistoryProgress = (done: number, total: number) => void;
+
 export type HistoryEntry = {
   label: string;
-  undo(): Promise<void>;
-  redo(): Promise<void>;
+  total?: number;
+  undo(onProgress?: HistoryProgress): Promise<void>;
+  redo(onProgress?: HistoryProgress): Promise<void>;
 };
 
 const LIMIT = 100;
@@ -17,6 +20,9 @@ export class ExplorerHistory {
   #redo: HistoryEntry[] = [];
   #busy = false;
 
+  get busy(): boolean {
+    return this.#busy;
+  }
   get canUndo(): boolean {
     return this.#undo.length > 0;
   }
@@ -28,6 +34,12 @@ export class ExplorerHistory {
   }
   get redoLabel(): string | null {
     return this.#redo.at(-1)?.label ?? null;
+  }
+  get undoTotal(): number {
+    return this.#undo.at(-1)?.total ?? 1;
+  }
+  get redoTotal(): number {
+    return this.#redo.at(-1)?.total ?? 1;
   }
 
   /** 操作を積む（やり直しの履歴は捨てる） */
@@ -46,20 +58,20 @@ export class ExplorerHistory {
    * 元に戻す。戻した操作の名前を返す（履歴が無ければ null）。失敗したら、その操作は履歴に残したまま、reject する。
    * 実行中に呼ばれたときは何もしない（null）
    */
-  async undo(): Promise<string | null> {
-    return this.#run(this.#undo, this.#redo, 'undo');
+  async undo(onProgress?: HistoryProgress): Promise<string | null> {
+    return this.#run(this.#undo, this.#redo, 'undo', onProgress);
   }
-  async redo(): Promise<string | null> {
-    return this.#run(this.#redo, this.#undo, 'redo');
+  async redo(onProgress?: HistoryProgress): Promise<string | null> {
+    return this.#run(this.#redo, this.#undo, 'redo', onProgress);
   }
 
-  async #run(from: HistoryEntry[], to: HistoryEntry[], way: 'undo' | 'redo'): Promise<string | null> {
+  async #run(from: HistoryEntry[], to: HistoryEntry[], way: 'undo' | 'redo', onProgress?: HistoryProgress): Promise<string | null> {
     if (this.#busy) return null;
     const e = from.at(-1);
     if (!e) return null;
     this.#busy = true;
     try {
-      await e[way]();
+      await e[way](onProgress);
       from.pop();
       to.push(e);
       return e.label;
@@ -74,53 +86,90 @@ export const explorerHistory = new ExplorerHistory();
 // ---- 操作ごとの履歴の作り方 ----
 
 /** 複数の項目を、順に（元に戻すときは逆順に）扱う。1 件でも失敗したら、その文を持って reject する（成功した分は戻っている） */
-async function each<T>(items: readonly T[], run: (item: T) => Promise<void>, reverse: boolean): Promise<void> {
+async function each<T>(items: readonly T[], run: (item: T) => Promise<void>, reverse: boolean, onProgress?: HistoryProgress): Promise<void> {
   const list = reverse ? [...items].reverse() : [...items];
   const failed: string[] = [];
+  let done = 0;
   for (const item of list) {
     try {
       await run(item);
     } catch (e) {
       failed.push(e instanceof Error ? e.message : String(e));
     }
+    onProgress?.(++done, list.length);
   }
   if (failed.length > 0) throw new Error(failed.length === 1 ? failed[0] : `${failed.length} 件で失敗しました（${failed[0]}）`);
 }
 
-type Api = Pick<ExplorerApi, 'move' | 'copy' | 'trash' | 'restore'>;
+type Api = Pick<ExplorerApi, 'move' | 'moveMany' | 'copy' | 'copyMany' | 'trash' | 'trashMany' | 'restore' | 'restoreMany'>;
 
 const nameOf = (path: string): string => path.slice(path.lastIndexOf('/') + 1);
 
-export function moveEntry(api: Pick<Api, 'move'>, moves: readonly { from: string; to: string }[], onChange: (path: string) => void = () => {}): HistoryEntry {
+export function moveEntry(api: Pick<Api, 'move' | 'moveMany'>, moves: readonly { from: string; to: string }[], onChange: (path: string) => void = () => {}): HistoryEntry {
   const parent = (p: string): string => p.slice(0, Math.max(0, p.lastIndexOf('/')));
   const label = moves.length === 1 ? `${parent(moves[0].from) === parent(moves[0].to) ? '名前の変更' : '移動'}: ${nameOf(moves[0].from)}` : `移動: ${moves.length} 件`;
-  const step = (a: string, b: string) => async () => {
-    await api.move(a, b);
-    onChange(a);
-    onChange(b);
+  const runBatch = async (pairs: readonly { from: string; to: string }[], onProgress?: HistoryProgress) => {
+    if (pairs.length > 1 && api.moveMany) {
+      const res = await api.moveMany(pairs);
+      const failed: string[] = [];
+      for (let i = 0; i < pairs.length; i++) {
+        if (res[i]?.error) failed.push(res[i].error!);
+        else {
+          onChange(pairs[i].from);
+          onChange(pairs[i].to);
+        }
+      }
+      onProgress?.(pairs.length, pairs.length);
+      if (failed.length > 0) throw new Error(failed.length === 1 ? failed[0] : `${failed.length} 件で失敗しました（${failed[0]}）`);
+      return;
+    }
+    await each(
+      pairs,
+      async (p) => {
+        await api.move(p.from, p.to);
+        onChange(p.from);
+        onChange(p.to);
+      },
+      false,
+      onProgress,
+    );
   };
   return {
     label,
-    undo: () => each(moves, (m) => step(m.to, m.from)(), true),
-    redo: () => each(moves, (m) => step(m.from, m.to)(), false),
+    total: moves.length,
+    undo: (onProgress) => runBatch([...moves].reverse().map((m) => ({ from: m.to, to: m.from })), onProgress),
+    redo: (onProgress) => runBatch(moves, onProgress),
   };
 }
 
 /** コピー（from → to）。元に戻すと、できたコピーをゴミ箱へ入れる（やり直しは、もう一度コピーする） */
-export function copyEntry(api: Pick<Api, 'copy' | 'trash' | 'restore'>, copies: readonly { from: string; to: string }[], onChange: (path: string) => void = () => {}): HistoryEntry {
+export function copyEntry(api: Pick<Api, 'copy' | 'copyMany' | 'trash' | 'trashMany' | 'restore'>, copies: readonly { from: string; to: string }[], onChange: (path: string) => void = () => {}): HistoryEntry {
   const trashed = new Map<string, TrashEntry>();
   return {
     label: copies.length === 1 ? `ペースト: ${nameOf(copies[0].from)}` : `ペースト: ${copies.length} 件`,
-    undo: () =>
-      each(
+    total: copies.length,
+    undo: async (onProgress) => {
+      if (copies.length > 1 && api.trashMany) {
+        const rev = [...copies].reverse();
+        const entries = await api.trashMany(rev.map((c) => c.to));
+        for (let i = 0; i < rev.length; i++) {
+          if (entries[i]) trashed.set(rev[i].to, entries[i]);
+          onChange(rev[i].to);
+        }
+        onProgress?.(rev.length, rev.length);
+        return;
+      }
+      await each(
         copies,
         async (c) => {
           trashed.set(c.to, await api.trash(c.to));
           onChange(c.to);
         },
         true,
-      ),
-    redo: () =>
+        onProgress,
+      );
+    },
+    redo: (onProgress) =>
       each(
         copies,
         async (c) => {
@@ -132,6 +181,7 @@ export function copyEntry(api: Pick<Api, 'copy' | 'trash' | 'restore'>, copies: 
           onChange(c.to);
         },
         false,
+        onProgress,
       ),
   };
 }
@@ -139,28 +189,54 @@ export function copyEntry(api: Pick<Api, 'copy' | 'trash' | 'restore'>, copies: 
 /**
  * ゴミ箱へ移した項目（path と、入ったときの id）。元に戻すと、元の場所へ戻す。やり直しは、もう一度ゴミ箱へ（id は新しくなる）
  */
-export function trashEntry(api: Pick<Api, 'trash' | 'restore'>, items: { path: string; id: string }[], onChange: (path: string) => void = () => {}): HistoryEntry {
+export function trashEntry(api: Pick<Api, 'trash' | 'trashMany' | 'restore' | 'restoreMany'>, items: { path: string; id: string }[], onChange: (path: string) => void = () => {}): HistoryEntry {
   const state = items.map((i) => ({ ...i }));
   return {
     label: state.length === 1 ? `ゴミ箱へ移動: ${nameOf(state[0].path)}` : `ゴミ箱へ移動: ${state.length} 件`,
-    undo: () =>
-      each(
+    total: state.length,
+    undo: async (onProgress) => {
+      if (state.length > 1 && api.restoreMany) {
+        const rev = [...state].reverse();
+        const res = await api.restoreMany(rev.map((i) => i.id));
+        const failed: string[] = [];
+        for (let idx = 0; idx < rev.length; idx++) {
+          if (res[idx]?.error) failed.push(res[idx].error!);
+          else onChange(res[idx]?.path ?? rev[idx].path);
+        }
+        onProgress?.(rev.length, rev.length);
+        if (failed.length > 0) throw new Error(failed.length === 1 ? failed[0] : `${failed.length} 件で失敗しました（${failed[0]}）`);
+        return;
+      }
+      await each(
         state,
         async (i) => {
           await api.restore(i.id);
           onChange(i.path);
         },
         true,
-      ),
-    redo: () =>
-      each(
+        onProgress,
+      );
+    },
+    redo: async (onProgress) => {
+      if (state.length > 1 && api.trashMany) {
+        const entries = await api.trashMany(state.map((i) => i.path));
+        for (let idx = 0; idx < state.length; idx++) {
+          if (entries[idx]) state[idx].id = entries[idx].id;
+          onChange(state[idx].path);
+        }
+        onProgress?.(state.length, state.length);
+        return;
+      }
+      await each(
         state,
         async (i) => {
           i.id = (await api.trash(i.path)).id;
           onChange(i.path);
         },
         false,
-      ),
+        onProgress,
+      );
+    },
   };
 }
 
@@ -168,15 +244,18 @@ export function createEntry(api: Pick<Api, 'trash' | 'restore'>, path: string, k
   let id: string | null = null;
   return {
     label: `新しい${kind === 'dir' ? 'フォルダ' : 'ファイル'}: ${nameOf(path)}`,
-    async undo() {
+    total: 1,
+    async undo(onProgress) {
       id = (await api.trash(path)).id;
       onChange(path);
+      onProgress?.(1, 1);
     },
-    async redo() {
+    async redo(onProgress) {
       if (id === null) throw new Error('やり直せません');
       await api.restore(id);
       id = null;
       onChange(path);
+      onProgress?.(1, 1);
     },
   };
 }

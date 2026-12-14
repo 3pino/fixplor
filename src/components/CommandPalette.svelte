@@ -34,9 +34,18 @@
     });
   });
 
+  let listEl: HTMLElement | undefined = $state();
+
   $effect(() => {
     void hits.length;
     if (index >= hits.length) index = 0;
+  });
+
+  // キーで選んだ候補が見える位置まで、一覧をスクロールする
+  $effect(() => {
+    void index;
+    void hits;
+    queueMicrotask(() => listEl?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView?.({ block: 'nearest' }));
   });
 
   function pick(a: PaletteAction): void {
@@ -63,23 +72,25 @@
 <Modal title="コマンドパレット" {onclose} width={540}>
   <TextInput bind:value={query} placeholder="操作・グループ・キー名で絞り込み…" aria-label="コマンドパレット" autocomplete="off" spellcheck={false} onkeydown={onKey} />
   {#if hits.length > 0}
-    <SuggestList bind:this={list} items={hits} bind:index label="コマンド一覧" key={(a) => a.id} class="command-palette-list" onpick={(a) => pick(a)} {onclose}>
-      {#snippet item(a)}
-        <div class="command-palette-row">
-          <div class="command-palette-main">
-            <span class="command-palette-group">{a.group}</span>
-            <span class="command-palette-name">{a.name}</span>
-          </div>
-          {#if a.keys.length > 0}
-            <div class="command-palette-keys">
-              {#each a.keys.slice(0, 2) as k (k)}
-                <kbd class="kbd">{formatHotkey(k)}</kbd>
-              {/each}
+    <div bind:this={listEl}>
+      <SuggestList bind:this={list} items={hits} bind:index label="コマンド一覧" key={(a) => a.id} class="command-palette-list" onpick={(a) => pick(a)} {onclose}>
+        {#snippet item(a)}
+          <div class="command-palette-row">
+            <div class="command-palette-main">
+              <span class="command-palette-group">{a.group}</span>
+              <span class="command-palette-name">{a.name}</span>
             </div>
-          {/if}
-        </div>
-      {/snippet}
-    </SuggestList>
+            {#if a.keys.length > 0}
+              <div class="command-palette-keys">
+                {#each a.keys.slice(0, 2) as k (k)}
+                  <kbd class="kbd">{formatHotkey(k)}</kbd>
+                {/each}
+              </div>
+            {/if}
+          </div>
+        {/snippet}
+      </SuggestList>
+    </div>
   {:else}
     <p class="muted command-palette-none">一致するコマンドがありません</p>
   {/if}

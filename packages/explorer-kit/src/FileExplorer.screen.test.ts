@@ -5,6 +5,8 @@ import { LONG_PRESS_MS } from '@3pino/ui-kit-web/sortable';
 import { defineBuiltinIcon } from '@3pino/ui-kit-web/icons';
 import FileExplorer from './FileExplorer.svelte';
 import { DOUBLE_CLICK_MS, EXPLORER_DRAG_TYPE } from './ops';
+import { explorerTasks } from './stores/tasks.svelte';
+import { explorerHistory } from './history';
 import type { Entry } from './types';
 import { SCREEN_RULES, downloadFile, dsk, osDrop, entry, explorer, explorerBuffer, explorerSelection, explorerView, fileExplorer, h, listing, resetUi, dirIndex, switchPlace, place, scopeAs, ui } from './test-support/screen.svelte';
 
@@ -1701,7 +1703,7 @@ describe('PC の選択（0 件でも続く。ダブルクリック・Enter で�
     ui.lightbox = null;
   });
 
-  it('Shift+Enterで、アプリを選んで開く。一覧から選ぶとそのアプリで開く。OS が選ぶ環境（一覧が null）は、その画面を出す', async () => {
+  it('Shift+Enterで、アプリを選択して開く。一覧から選ぶとそのアプリで開く。OS が選ぶ環境（一覧が null）は、その画面を出す', async () => {
     const list = vi.fn(async (_p: string): Promise<{ id: string; name: string }[] | null> => [{ id: 'ed.desktop', name: 'エディター' }, { id: 'vi.desktop', name: 'ビューアー' }]);
     const run = vi.fn(async (_p: string, _a: string | null) => {});
     explorer.api.openWith = { list, run };
@@ -3674,5 +3676,86 @@ describe('列の幅・待つカーソル・戻ったときのフォーカス・�
     const again = await render();
     await vi.waitFor(() => expect(rowOf(again, 'docs').querySelector('.file-explorer-col-size')?.textContent).toBe('4.0 KB'));
     expect(h.folderSize).not.toHaveBeenCalledWith('docs');
+  });
+
+  it('Ctrl+Z / Ctrl+Y もタスク一覧に記録される', async () => {
+    dsk.desktop = true;
+    explorerSelection.desktop = true;
+    explorerHistory.clear();
+    explorerTasks.clearFinished();
+    h.trash.mockClear();
+    h.restore.mockClear();
+    try {
+      const el = await render();
+      await vi.waitFor(() => expect(el.querySelector('.file-explorer-item')).not.toBeNull());
+      explorerSelection.replace(['a.txt']);
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true, cancelable: true }));
+      await vi.waitFor(() => expect(h.trash).toHaveBeenCalledWith('a.txt'));
+      await vi.waitFor(() => expect(explorerHistory.canUndo).toBe(true));
+      explorerTasks.clearFinished();
+
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true, cancelable: true }));
+      await vi.waitFor(() => expect(h.restore).toHaveBeenCalledWith('id-a.txt'));
+      await vi.waitFor(() => expect(explorerTasks.list.some((t) => t.label.includes('元に戻す') && t.status === 'done')).toBe(true));
+
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'y', ctrlKey: true, bubbles: true, cancelable: true }));
+      await vi.waitFor(() => expect(h.trash).toHaveBeenCalledTimes(2));
+      await vi.waitFor(() => expect(explorerTasks.list.some((t) => t.label.includes('やり直す') && t.status === 'done')).toBe(true));
+    } finally {
+      explorerSelection.desktop = false;
+      dsk.desktop = false;
+    }
+  });
+
+  it('ゴミ箱への移動中に上下キーで別の項目へ移っても、完了時にその選択が消えず末尾にも飛ばない', async () => {
+    let finishTrash!: (v: { id: string; original_path: string; kind: 'file'; size: number; deleted_at: number }) => void;
+    dsk.desktop = true;
+    explorerSelection.desktop = true;
+    h.trash.mockReset();
+    h.trash.mockImplementationOnce(() => new Promise((r) => { finishTrash = r; }));
+    try {
+      const el = await render();
+      const press = (k: string) => {
+        document.body.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }));
+        flushSync();
+      };
+      explorerSelection.replace(['docs']);
+      rowOf(el, 'docs').querySelector<HTMLElement>('.file-explorer-row')!.focus();
+      press('ArrowDown'); // a.txt
+      press('Delete');
+      await vi.waitFor(() => expect(h.trash).toHaveBeenCalledWith('a.txt'));
+
+      // 削除が終わる前に次の項目（pic.png）へ移動
+      press('ArrowDown');
+      expect(explorerSelection.paths()).toEqual(['pic.png']);
+
+      h.current = listing.filter((x) => x.name !== 'a.txt');
+      finishTrash({ id: 'id-a.txt', original_path: 'a.txt', kind: 'file', size: 1, deleted_at: 0 });
+      await vi.waitFor(() => expect(el.querySelectorAll('.file-explorer-item').length).toBe(2));
+      expect(explorerSelection.paths()).toEqual(['pic.png']);
+
+      // 上キーを押しても末尾に飛ばず、直前の docs へ移る
+      press('ArrowUp');
+      expect(explorerSelection.paths()).toEqual(['docs']);
+    } finally {
+      h.current = null;
+      explorerSelection.desktop = false;
+      dsk.desktop = false;
+    }
+  });
+
+  it('既定の右クリックメニューには「圧縮…」のみを表示し、「zip 圧縮」「7z 圧縮」は隠す', async () => {
+    explorer.api.compress = vi.fn();
+    try {
+      const el = await render();
+      rowOf(el, 'a.txt').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 30, clientY: 40 }));
+      flushSync();
+      const labels = [...document.querySelectorAll('.file-explorer-context .menu-item')].map((m) => m.textContent?.trim());
+      expect(labels).toContain('圧縮…');
+      expect(labels).not.toContain('zip 圧縮');
+      expect(labels).not.toContain('7z 圧縮');
+    } finally {
+      delete explorer.api.compress;
+    }
   });
 });

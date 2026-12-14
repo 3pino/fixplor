@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { decodeTextBytes } from '@3pino/explorer-kit';
   import type { ViewerProps } from '@3pino/viewer-kit-web/viewers/types';
 
   let { src, errorText }: ViewerProps = $props();
@@ -21,9 +22,9 @@
       if (ac.signal.aborted) return;
       if (buf.byteLength > LIMIT_BYTES) {
         truncated = true;
-        content = new TextDecoder().decode(buf.subarray(0, LIMIT_BYTES));
+        content = decodeTextBytes(buf.subarray(0, LIMIT_BYTES), true) ?? new TextDecoder().decode(buf.subarray(0, LIMIT_BYTES));
       } else {
-        content = new TextDecoder().decode(buf);
+        content = decodeTextBytes(buf) ?? new TextDecoder().decode(buf);
       }
     })().catch((e) => {
       if (!ac.signal.aborted) error = errorText ? errorText(e) : 'ファイルを読めませんでした';
@@ -63,7 +64,7 @@
     padding: var(--space-5);
     border-radius: var(--radius-sm);
     background: var(--surface, rgb(24 24 28 / 0.92));
-    color: var(--fg, #f4f4f6);
+    color: var(--text, #f4f4f6);
     border: 1px solid var(--border, rgb(255 255 255 / 0.14));
     font-family: var(--font-mono, ui-monospace, monospace);
     font-size: var(--fs-sm);

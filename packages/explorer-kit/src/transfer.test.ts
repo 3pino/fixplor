@@ -249,3 +249,26 @@ describe('ゴミ箱の項目（仮想フォルダ）の移動・コピー', () =
     expect(planTransfer('copy', [f('docs/a.txt')], 'other', new Map())[0]).toMatchObject({ kind: 'create', to: 'other/a.txt' });
   });
 });
+
+describe('runTransfer の高速化（一括 API・並列実行）', () => {
+  it('copyMany があれば 1 回の呼び出しでまとめて転送し、失敗項目だけを failed に入れる', async () => {
+    const copy = vi.fn();
+    const copyMany = vi.fn(async (pairs: readonly { from: string; to: string; overwrite?: boolean }[]) =>
+      pairs.map((p) => (p.from === 'x/bad.txt' ? { error: '権限がありません' } : { entry: entry(p.to) })),
+    );
+    const invalidate = vi.fn();
+    const r = await runTransfer({
+      op: 'copy',
+      items: [f('x/a.txt'), f('x/bad.txt'), f('x/c.txt')],
+      destDir: 'y',
+      destEntries: entries(),
+      confirm: async () => true,
+      api: { move: vi.fn(), copy, copyMany },
+      invalidate,
+    });
+    expect(copyMany).toHaveBeenCalledTimes(1);
+    expect(copy).not.toHaveBeenCalled();
+    expect(r.done.map((x) => x.path)).toEqual(['x/a.txt', 'x/c.txt']);
+    expect(r.failed.map((x) => x.item.path)).toEqual(['x/bad.txt']);
+  });
+});

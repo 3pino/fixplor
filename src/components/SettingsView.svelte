@@ -153,7 +153,7 @@
             </SettingRow>
           {/if}
           {#if depOs}
-            <SettingRow name="依存" description="入れておくと便利な外部のコマンド（fd など）" class="settings-operation-row settings-link-dependencies" onclick={() => (sub = 'dependencies')}>
+            <SettingRow name="依存" description="インストールしておくと便利なコマンド" class="settings-operation-row settings-link-dependencies" onclick={() => (sub = 'dependencies')}>
               {#snippet control()}
                 <span class="settings-operation-icon" aria-hidden="true"><Package size={16} /><ChevronRight size={18} /></span>
               {/snippet}

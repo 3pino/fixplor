@@ -108,6 +108,38 @@ async fn fs_copy(from: String, to: String, overwrite: Option<bool>) -> FsResult<
     blocking("fs_copy", move || fs::copy(&fs::abs(&from)?, &fs::abs(&to)?, overwrite.unwrap_or(false))).await
 }
 
+#[derive(serde::Deserialize)]
+struct FsBatchPair {
+    from: String,
+    to: String,
+    #[serde(default)]
+    overwrite: bool,
+}
+
+#[tauri::command]
+async fn fs_move_many(pairs: Vec<FsBatchPair>) -> FsResult<Vec<fs::BatchEntryResult>> {
+    blocking("fs_move_many", move || {
+        let resolved: Vec<(std::path::PathBuf, std::path::PathBuf, bool)> = pairs
+            .into_iter()
+            .map(|p| Ok((fs::abs(&p.from)?, fs::abs(&p.to)?, p.overwrite)))
+            .collect::<FsResult<_>>()?;
+        Ok(fs::move_many(&resolved))
+    })
+    .await
+}
+
+#[tauri::command]
+async fn fs_copy_many(pairs: Vec<FsBatchPair>) -> FsResult<Vec<fs::BatchEntryResult>> {
+    blocking("fs_copy_many", move || {
+        let resolved: Vec<(std::path::PathBuf, std::path::PathBuf, bool)> = pairs
+            .into_iter()
+            .map(|p| Ok((fs::abs(&p.from)?, fs::abs(&p.to)?, p.overwrite)))
+            .collect::<FsResult<_>>()?;
+        Ok(fs::copy_many(&resolved))
+    })
+    .await
+}
+
 /// ゴミ箱へ入れる。戻すときの印（OS のゴミ箱の id。Android は、アプリ内のゴミ箱を `fs_trash_list` で見るので無し）
 #[tauri::command]
 async fn fs_trash(path: String) -> FsResult<Option<String>> {
@@ -249,10 +281,24 @@ async fn fs_os_trash_restore(id: String) -> FsResult<String> {
     blocking("fs_os_trash_restore", move || fs::os_trash_restore(&id)).await
 }
 
+#[tauri::command]
+async fn fs_os_trash_restore_many(ids: Vec<String>) -> FsResult<Vec<fs::BatchPathResult>> {
+    blocking("fs_os_trash_restore_many", move || fs::os_trash_restore_many(&ids)).await
+}
+
 /// 完全に削除する（Android だけ。ゴミ箱の無い場所の確認つきの削除）
 #[tauri::command]
 async fn fs_remove(path: String) -> FsResult<()> {
     blocking("fs_remove", move || fs::remove(&fs::abs(&path)?)).await
+}
+
+#[tauri::command]
+async fn fs_remove_many(paths: Vec<String>) -> FsResult<Vec<fs::BatchUnitResult>> {
+    blocking("fs_remove_many", move || {
+        let abs_paths: Vec<std::path::PathBuf> = paths.iter().map(|p| fs::abs(p)).collect::<FsResult<_>>()?;
+        Ok(fs::remove_many(&abs_paths))
+    })
+    .await
 }
 
 /// ゴミ箱（Android のアプリ内）の一覧・戻す・完全に消す。`volume` は保存領域の根（`/storage/emulated/0` など）
@@ -408,16 +454,27 @@ fn fs_launch_dir() -> Option<String> {
     fs::launch_dir(std::env::args().skip(1)).map(|p| p.to_string_lossy().into_owned())
 }
 
-/// 「アプリを選んで開く」で選べるアプリの一覧。OS が選ぶ画面を出す環境（Windows）は null
+/// 「アプリを選択して開く」で選べるアプリの一覧。OS が選ぶ画面を出す環境（Windows）は null
 #[tauri::command]
 async fn fs_open_with_list(path: String) -> FsResult<Option<Vec<fs::OpenApp>>> {
     blocking("fs_open_with_list", move || fs::open_with_apps(&fs::abs(&path)?)).await
 }
 
-/// アプリを選んで開く。app が null なら OS が選ぶ画面を出す（Windows）
+/// アプリを選択して開く。app が null なら OS が選ぶ画面を出す（Windows）。選択肢が無い・開けない場合は通常起動へフォールバックする
 #[tauri::command]
-async fn fs_open_with(path: String, app: Option<String>) -> FsResult<()> {
-    blocking("fs_open_with", move || fs::open_with(&fs::abs(&path)?, app.as_deref())).await
+async fn fs_open_with(app_handle: tauri::AppHandle, path: String, app: Option<String>) -> FsResult<()> {
+    let abs = fs::abs(&path)?;
+    let fallback = blocking("fs_open_with", move || fs::open_with_or_fallback(&abs, app.as_deref())).await?;
+    if fallback {
+        #[cfg(not(target_os = "android"))]
+        app_handle
+            .opener()
+            .open_path(path, None::<&str>)
+            .map_err(|e| FsError::new("io", format!("開けませんでした: {e}")))?;
+        #[cfg(target_os = "android")]
+        let _ = app_handle;
+    }
+    Ok(())
 }
 
 /// ファイルを、OS の既定のアプリで開く（Android は、ほかのアプリへ content:// で渡す。APK はインストーラーを選ぶ画面）
@@ -542,7 +599,9 @@ pub fn run() {
             fs_mkdir,
             fs_write,
             fs_move,
+            fs_move_many,
             fs_copy,
+            fs_copy_many,
             fs_trash,
             fs_trash_many,
             fs_exe_icon,
@@ -554,7 +613,9 @@ pub fn run() {
             config_path,
             config_open,
             fs_os_trash_restore,
+            fs_os_trash_restore_many,
             fs_remove,
+            fs_remove_many,
             fs_trash_list,
             fs_trash_restore,
             fs_trash_purge,

@@ -1,5 +1,5 @@
-// 依存（入れておくと便利な、外部のコマンド）。設定の「依存」に、入っているかのチェックリストと、入れ方を出す。
-// 増えるときは、DEPENDENCIES に 1 つ足すだけ（画面・一括のコマンドは、この一覧から作る）。
+// 依存（インストールしておくと便利な外部コマンド）。設定の「依存」に、インストール状況とコマンドを出す。
+// 増えるときは、DEPENDENCIES に 1 つ足すだけ（画面・一括インストールコマンドは、この一覧から作る）。
 
 export type OsName = 'windows' | 'linux';
 
@@ -12,25 +12,22 @@ export type Dependency = {
   /** コマンドの名前の候補（`--version` で確かめる。OS・配布によって名前が違うものは、並べる） */
   commands: readonly string[];
   install: Partial<Record<OsName, string>>;
-  /** 入れ方の補足（OS ごと。省くと出さない） */
-  note?: Partial<Record<OsName, string>>;
   github: string;
 };
 
 export const DEPENDENCIES: readonly Dependency[] = [
   {
     id: 'fd',
-    name: 'fd',
-    description: 'サブフォルダを探す検索を、速くします（無くても検索できます）。',
+    name: 'fd (fdfind)',
+    description: 'フォルダをより高速に検索',
     commands: ['fd', 'fdfind'],
     install: { windows: 'winget install sharkdp.fd', linux: 'sudo apt install fd-find' },
-    note: { linux: 'Debian・Ubuntu の例です。コマンド名は fdfind になります（どちらでも見つけます）。' },
     github: 'https://github.com/sharkdp/fd',
   },
   {
     id: 'rg',
-    name: 'ripgrep (rg)',
-    description: 'ファイルの中身を検索するときに、高速に探します（無くても検索できます）。',
+    name: 'rg (ripgrep)',
+    description: 'ファイル内テキストをより高速に検索',
     commands: ['rg'],
     install: { windows: 'winget install BurntSushi.ripgrep.MSVC', linux: 'sudo apt install ripgrep' },
     github: 'https://github.com/BurntSushi/ripgrep',
@@ -44,8 +41,8 @@ export function installCommand(dep: Dependency, os: OsName): string | null {
 }
 
 /**
- * 入っていない依存を、まとめて入れるコマンド（1 行）。シェルの違い: Windows の PowerShell は `;` でつなぎ、ほかは `&&`。
- * この OS 向けのコマンドが無いものは、含めない。入れるものが無ければ null
+ * 未インストールの依存を一括インストールするコマンド（1 行）。シェルの違い: Windows の PowerShell は `;` でつなぎ、ほかは `&&`。
+ * この OS 向けのコマンドが無いものは、含めない。すべてインストール済みなら null
  */
 export function bulkInstallCommand(deps: readonly Dependency[], os: OsName): string | null {
   const cmds = deps.map((d) => installCommand(d, os)).filter((c): c is string => c !== null);

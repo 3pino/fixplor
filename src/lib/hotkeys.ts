@@ -89,7 +89,7 @@ export const COMMANDS: readonly Command[] = [
   { id: 'editPath', name: 'パス入力欄にフォーカス', group: '移動', defaults: EXPLORER_HOTKEYS.editPath },
   { id: 'open', name: '開く', group: '移動', defaults: EXPLORER_HOTKEYS.open },
   { id: 'preview', name: 'プレビュー', group: '移動', defaults: EXPLORER_HOTKEYS.preview },
-  { id: 'openWith', name: 'アプリを選んで開く', group: '移動', defaults: EXPLORER_HOTKEYS.openWith, desktopOnly: true },
+  { id: 'openWith', name: 'アプリを選択して開く', group: '移動', defaults: EXPLORER_HOTKEYS.openWith, desktopOnly: true },
   { id: 'file.openNewTabFocus', name: 'フォルダを新しいタブで開いて移る', group: '移動', defaults: ['Alt+Enter'] },
   { id: 'file.openNewTab', name: 'フォルダを新しいタブで開く', group: '移動', defaults: [] },
   { id: 'file.openNewWindow', name: 'フォルダを新しいウィンドウで開く', group: '移動', defaults: ['Ctrl+Shift+Enter'], desktopOnly: true },

@@ -24,7 +24,7 @@ export const ENTRY_MENU_ITEMS: readonly MenuItemDef[] = [
   { id: 'rename', label: '名前の変更' },
   { id: 'restore', label: '元へ戻す' },
   { id: 'delete', label: '削除' },
-  { id: 'openWith', label: 'アプリを選んで開く' },
+  { id: 'openWith', label: 'アプリを選択して開く' },
   { id: 'extract', label: 'ここに解凍' },
   { id: 'compressZip', label: 'zip 圧縮' },
   { id: 'compress7z', label: '7z 圧縮' },
@@ -33,6 +33,11 @@ export const ENTRY_MENU_ITEMS: readonly MenuItemDef[] = [
   { id: 'properties', label: 'プロパティ' },
   { id: 'app', label: 'ブックマークなど' },
 ];
+
+/** 既定の項目右クリックメニューでは `compressZip` / `compress7z` は出さず、`compress`（「圧縮…」）のみ出す */
+export const ENTRY_DEFAULT_HIDDEN: readonly string[] = ['compressZip', 'compress7z'];
+
+export const entryLayout = (layout?: MenuLayout): MenuLayout => layout ?? { order: [], hidden: [...ENTRY_DEFAULT_HIDDEN] };
 
 /** 右端の ≡ のメニューにある項目（既定の順）。上端の行とほぼ同じ。戻る・進む・上へ・隠しファイルは、本体が足す（`menu`） */
 export const POPUP_MENU_ITEMS: readonly MenuItemDef[] = [

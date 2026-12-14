@@ -10,11 +10,12 @@
   import EntryGlyph from './EntryGlyph.svelte';
   import MiniList from './MiniList.svelte';
   import { loadAudioCover } from './audioCover';
+  import { cachedAlphaTone, probeImgTone, type CheckerTone } from './alphaBg';
   import { formatSize, formatStamp } from './format';
   import { highlightCode } from './highlight';
   import { isAlphaImageName, isAudioName, isExeName, isSvgName, isVideoName } from './kinds';
   import { kindLabel, pathToText, sortEntries } from './listing';
-  import { headOf, looksLikeText, readHead } from './preview';
+  import { decodeTextBytes, headOf, readHead } from './preview';
   import { dirSlideDirection, runSlideTransition } from './slideAnim';
   import { displayEntry, entryLabel } from './trashFolder';
   import type { Explorer } from './explorer';
@@ -97,14 +98,12 @@
         try {
           const { bytes, more } = await readHead(untrack(() => urls.readUrl(e)), ctl.signal);
           if (ctl.signal.aborted) return;
-          if (!looksLikeText(bytes)) {
+          const s = decodeTextBytes(bytes, more);
+          if (s === null) {
             textCache.set(ck, 'binary');
             textState = 'binary';
             return;
           }
-          let s = new TextDecoder('utf-8').decode(bytes);
-          // 上限で切れた最後の 1 文字は、読めない
-          if (more) s = s.replace(/\uFFFD$/, '');
           const head = headOf(s, more);
           const html = await highlightCode(head.text, e.name);
           if (ctl.signal.aborted) return;
@@ -125,6 +124,13 @@
       clearTimeout(timer);
       ctl.abort();
     };
+  });
+
+  const imgSrc = $derived(isImage && entry ? urls.readUrl(entry) : '');
+  const isAlpha = $derived(entry !== null && isImage && isAlphaImageName(entry.name, entry.mime));
+  let alphaTone = $state<CheckerTone>('light');
+  $effect(() => {
+    alphaTone = isAlpha && imgSrc ? (cachedAlphaTone(imgSrc) ?? 'light') : 'light';
   });
 
   let audioCover = $state<string | null>(null);
@@ -239,9 +245,13 @@
         <div class="preview-image">
           <img
             class:preview-svg={isSvgName(entry.name, entry.mime)}
-            class:preview-alpha={isAlphaImageName(entry.name, entry.mime)}
-            src={urls.readUrl(entry)}
+            class:preview-alpha={isAlpha}
+            class:preview-alpha-dark={isAlpha && alphaTone === 'dark'}
+            src={imgSrc}
             alt={entry.name}
+            onload={(ev) => {
+              if (isAlpha) alphaTone = probeImgTone(ev.currentTarget as HTMLImageElement);
+            }}
           />
         </div>
       {:else if pdf && PdfThumb}
@@ -343,11 +353,15 @@
     height: auto;
     object-fit: contain;
   }
-  /* SVG・透過 PNG などは白と灰色の市松模様を敷く。大きさを持たない SVG だけ幅いっぱいに */
+  /* SVG・透過 PNG などは市松模様を敷く（白要素が多い画像は灰色＋黒）。大きさを持たない SVG だけ幅いっぱいに */
   .preview-alpha {
     background-color: #fff;
     background-image: conic-gradient(#c8c8c8 25%, transparent 0 50%, #c8c8c8 0 75%, transparent 0);
     background-size: 16px 16px;
+  }
+  .preview-alpha.preview-alpha-dark {
+    background-color: #16161a;
+    background-image: conic-gradient(#4a4a52 25%, transparent 0 50%, #4a4a52 0 75%, transparent 0);
   }
   .preview-image img.preview-svg {
     width: 100%;

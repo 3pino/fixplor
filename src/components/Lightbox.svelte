@@ -1,7 +1,7 @@
 <script lang="ts">
   import LightboxView from '@3pino/viewer-kit-web/viewers/LightboxView.svelte';
   import { defaultViewers } from '@3pino/viewer-kit-web/viewers';
-  import { isAlphaImageName } from '@3pino/explorer-kit';
+  import { cachedAlphaTone, isAlphaImageName, probeAlphaUrlTone, type CheckerTone } from '@3pino/explorer-kit';
   import { failureText, type HostState } from '../lib/host.svelte';
   import FixplorPdfViewer from './FixplorPdfViewer.svelte';
   import TextViewer from './TextViewer.svelte';
@@ -24,6 +24,18 @@
     const lb = host.shell.lightbox;
     return lb !== null && (!lb.kind || lb.kind === 'image') && isAlphaImageName(lb.alt);
   });
+  let alphaTone = $state<CheckerTone>('light');
+  $effect(() => {
+    const lb = host.shell.lightbox;
+    if (!alpha || !lb) {
+      alphaTone = 'light';
+      return;
+    }
+    alphaTone = cachedAlphaTone(lb.src) ?? 'light';
+    return probeAlphaUrlTone(lb.src, (tone) => {
+      alphaTone = tone;
+    });
+  });
 
   function onKeyCapture(ev: KeyboardEvent): void {
     if (host.shell.lightbox === null || ev.key !== 'Escape') return;
@@ -37,7 +49,7 @@
 <svelte:window onkeydowncapture={onKeyCapture} />
 
 <LightboxView
-  class={alpha ? 'lightbox-alpha' : ''}
+  class={alpha ? (alphaTone === 'dark' ? 'lightbox-alpha lightbox-alpha-dark' : 'lightbox-alpha') : ''}
   item={host.shell.lightbox}
   gallery={host.shell.lightboxGallery}
   {viewers}
@@ -66,5 +78,13 @@
       0 8px,
       8px -8px,
       -8px 0;
+  }
+  :global(.lightbox-alpha.lightbox-alpha-dark .image-viewer-image) {
+    background-color: #16161a;
+    background-image:
+      linear-gradient(45deg, #4a4a52 25%, transparent 25%),
+      linear-gradient(-45deg, #4a4a52 25%, transparent 25%),
+      linear-gradient(45deg, transparent 75%, #4a4a52 75%),
+      linear-gradient(-45deg, transparent 75%, #4a4a52 75%);
   }
 </style>

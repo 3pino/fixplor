@@ -21,11 +21,11 @@ pub use deps::{which, Found};
 pub use entry::{abs, entry_of, list, Entry, Kind};
 pub use error::{FsError, FsResult};
 pub use lnk::link_dir;
-pub use ops::{copy, mkdir, os_trash_restore, remove, rename, size, size_within, trash, trash_many, write_file, Size};
+pub use ops::{copy, copy_many, mkdir, move_many, os_trash_restore, os_trash_restore_many, remove, remove_many, rename, size, size_within, trash, trash_many, write_file, BatchEntryResult, BatchPathResult, BatchUnitResult, Size};
 pub use places::{places, start_dir, Place};
 pub use search::{search, Limits, Outcome, Partial};
 pub use launch::launch_dir;
-pub use openwith::{open_with, open_with_apps, OpenApp};
+pub use openwith::{open_with, open_with_apps, open_with_or_fallback, OpenApp};
 pub use shortcut::create_shortcut;
 
 #[cfg(test)]

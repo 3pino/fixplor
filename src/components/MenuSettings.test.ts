@@ -26,9 +26,12 @@ afterEach(() => {
 });
 
 describe('設定の「右クリックのメニュー」', () => {
-  it('項目の右クリックと空きの右クリックの 2 つ。初めは、全部を出す（トグルがオン）', () => {
+  it('項目の右クリックと空きの右クリックの 2 つ。項目の右クリックは既定で zip/7z 圧縮以外を出す', () => {
     expect(document.querySelectorAll('[class*="menu-settings-entry"], [class*="menu-settings-space"]').length).toBeGreaterThan(0);
     expect(toggle('entry', 'コピー').getAttribute('aria-checked')).toBe('true');
+    expect(toggle('entry', '圧縮…').getAttribute('aria-checked')).toBe('true');
+    expect(toggle('entry', 'zip 圧縮').getAttribute('aria-checked')).toBe('false');
+    expect(toggle('entry', '7z 圧縮').getAttribute('aria-checked')).toBe('false');
     expect(toggle('space', '貼り付け').getAttribute('aria-checked')).toBe('true');
     expect(document.querySelector('.menu-settings-entry')!.textContent).toContain('プロパティ');
     expect(document.querySelector('.menu-settings-space')!.textContent).toContain('新しいファイル');
@@ -82,9 +85,9 @@ describe('設定の「右クリックのメニュー」', () => {
   it('出す・出さないを切り替えると、保存される（もう一方のメニューは変えない）。既定に戻せる', async () => {
     toggle('entry', '切り取り').click();
     await settle();
-    expect(settings.menus.entry?.hidden).toEqual(['cut']);
+    expect(settings.menus.entry?.hidden).toEqual(expect.arrayContaining(['compressZip', 'compress7z', 'cut']));
     expect(settings.menus.space).toBeUndefined();
-    expect(JSON.parse(localStorage.getItem('fixplor.menus')!).entry.hidden).toEqual(['cut']);
+    expect(JSON.parse(localStorage.getItem('fixplor.menus')!).entry.hidden).toEqual(expect.arrayContaining(['compressZip', 'compress7z', 'cut']));
     expect(toggle('entry', '切り取り').getAttribute('aria-checked')).toBe('false');
     (document.querySelector('.menu-settings-entry .menu-settings-reset') as HTMLElement).click();
     await settle();

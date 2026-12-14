@@ -22,5 +22,7 @@ export { ExplorerView } from './stores/view.svelte';
 export { ExplorerSearch, matchesName, type SearchMode } from './stores/search.svelte';
 export { ExplorerTasks, explorerTasks, type ExplorerTask, type TaskHandle, type TaskStatus } from './stores/tasks.svelte';
 export { extractAudioCoverBytes, loadAudioCover } from './audioCover';
+export { cachedAlphaTone, classifyAlphaPixels, probeAlphaUrlTone, probeImgTone, type CheckerTone } from './alphaBg';
+export { decodeTextBytes, headOf, looksLikeText, readHead } from './preview';
 export * from './menuLayout';
 export { dropHint, dropName } from './stores/dropHint.svelte';

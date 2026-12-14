@@ -524,3 +524,43 @@ fn normalize_trash_key_strips_verbatim_prefixes_and_matches_case() {
         "/home/me/Downloads/dir"
     );
 }
+
+#[test]
+fn copy_move_remove_many_run_batch_and_preserve_per_item_errors() {
+    let t = tempfile::tempdir().unwrap();
+    let root = t.path();
+    std::fs::write(root.join("a.txt"), b"alpha").unwrap();
+    std::fs::write(root.join("b.txt"), b"beta").unwrap();
+    let dst = root.join("dst");
+    std::fs::create_dir(&dst).unwrap();
+
+    let copied = super::ops::copy_many(&[
+        (root.join("a.txt"), dst.join("a.txt"), false),
+        (root.join("missing.txt"), dst.join("missing.txt"), false),
+        (root.join("b.txt"), dst.join("b.txt"), false),
+    ]);
+    assert_eq!(copied.len(), 3);
+    assert!(copied[0].entry.is_some());
+    assert!(copied[1].error.is_some());
+    assert!(copied[2].entry.is_some());
+    assert_eq!(std::fs::read(dst.join("a.txt")).unwrap(), b"alpha");
+    assert_eq!(std::fs::read(dst.join("b.txt")).unwrap(), b"beta");
+
+    let mv = root.join("mv");
+    std::fs::create_dir(&mv).unwrap();
+    let moved = super::ops::move_many(&[
+        (dst.join("a.txt"), mv.join("a.txt"), false),
+        (dst.join("b.txt"), mv.join("b.txt"), false),
+    ]);
+    assert!(moved.iter().all(|r| r.entry.is_some()));
+    assert!(!dst.join("a.txt").exists());
+    assert!(mv.join("a.txt").exists());
+
+    let removed = super::ops::remove_many(&[mv.join("a.txt"), mv.join("none.txt"), mv.join("b.txt")]);
+    assert_eq!(removed.len(), 3);
+    assert!(removed[0].error.is_none());
+    assert!(removed[1].error.is_some());
+    assert!(removed[2].error.is_none());
+    assert!(!mv.join("a.txt").exists());
+    assert!(!mv.join("b.txt").exists());
+}

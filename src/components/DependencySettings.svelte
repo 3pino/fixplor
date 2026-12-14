@@ -12,8 +12,8 @@
   import StatusLine from '@3pino/ui-kit-web/StatusLine.svelte';
   import { bulkInstallCommand, checkDependency, DEPENDENCIES, installCommand, openLink, type Dependency, type DependencyStatus, type OsName } from '../lib/dependencies';
 
-  // 設定の「依存」: 入れておくと便利な外部のコマンドが入っているかのチェックリスト。
-  // 入っていないものは、入れるコマンド（この OS 向け）をコピーできる。配布元（GitHub）へのリンクと、入っていないものをまとめて入れるコマンドもある。
+  // 設定の「依存」: インストールしておくと便利なコマンドの一覧。
+  // 未インストールのものは、インストールコマンド（この OS 向け）をコピーできる。配布元（GitHub）へのリンクと、一括インストールコマンドもある。
   let { os }: { os: OsName } = $props();
 
   let status = $state<Record<string, DependencyStatus>>({});
@@ -52,7 +52,7 @@
       failed = null;
       copied = id;
       clearTimeout(copyTimer);
-      copyTimer = setTimeout(() => (copied = null), 2000);
+      copyTimer = setTimeout(() => (copied = null), 1000);
     } catch {
       failed = 'コピーできませんでした';
     }
@@ -67,7 +67,7 @@
   }
 </script>
 
-<Section title="チェックリスト" class="deps-list">
+<Section title="インストールしておくと便利なコマンド" class="deps-list">
   {#each DEPENDENCIES as d (d.id)}
     {@const s = status[d.id]}
     {@const cmd = installCommand(d, os)}
@@ -80,9 +80,9 @@
             {:else if s === 'error'}
               確認できませんでした
             {:else if s.found}
-              <Check size={14} />入っています{s.found.version ? `（${s.found.version}）` : ''}
+              <Check size={14} />インストール済み{s.found.version ? `（${s.found.version}）` : ''}
             {:else}
-              <CircleAlert size={14} />入っていません
+              <CircleAlert size={14} />未インストール
             {/if}
           </span>
           <IconButton class="dep-link" label={`${d.name}の配布元（GitHub）を開く`} title="GitHub を開く" onclick={() => void open(d.github)}><ExternalLink size={16} /></IconButton>
@@ -91,29 +91,29 @@
       {#if cmd}
         <div class="dep-install">
           <code class="selectable dep-command">{cmd}</code>
-          <IconButton class="dep-copy" label={`${d.name}を入れるコマンドをコピー`} title="コマンドをコピー" onclick={() => void copy(d.id, cmd)}><Copy size={16} /></IconButton>
-          {#if copied === d.id}<span class="dep-copied" role="status">コピーしました</span>{/if}
+          <IconButton class="dep-copy {copied === d.id ? 'dep-copy-done' : ''}" label={`${d.name}のインストールコマンドをコピー`} title={copied === d.id ? 'コピーしました' : 'コマンドをコピー'} onclick={() => void copy(d.id, cmd)}>
+            {#if copied === d.id}<Check size={16} />{:else}<Copy size={16} />{/if}
+          </IconButton>
         </div>
       {:else}
-        <p class="muted dep-none">この OS 向けの入れ方は、配布元のページを見てください。</p>
+        <p class="muted dep-none">この OS 向けのインストール方法は、配布元のページを見てください。</p>
       {/if}
-      {#if d.note?.[os]}<p class="muted dep-note">{d.note[os]}</p>{/if}
     </div>
   {/each}
 </Section>
 
-<Section title="まとめて入れる" class="deps-bulk">
+<Section title="一括インストール" class="deps-bulk">
   {#if bulk}
-    <p class="muted dep-note">入っていないものを、まとめて入れるコマンドです。ターミナル（{os === 'windows' ? 'PowerShell' : 'シェル'}）に貼り付けて実行します。</p>
     <div class="dep-install">
       <code class="selectable dep-command dep-bulk-command">{bulk}</code>
-      <IconButton class="dep-bulk-copy" label="まとめて入れるコマンドをコピー" title="コマンドをコピー" onclick={() => void copy('', bulk)}><Copy size={16} /></IconButton>
-      {#if copied === ''}<span class="dep-copied" role="status">コピーしました</span>{/if}
+      <IconButton class="dep-bulk-copy {copied === '' ? 'dep-copy-done' : ''}" label="一括インストールコマンドをコピー" title={copied === '' ? 'コピーしました' : 'コマンドをコピー'} onclick={() => void copy('', bulk)}>
+        {#if copied === ''}<Check size={16} />{:else}<Copy size={16} />{/if}
+      </IconButton>
     </div>
   {:else if checking}
     <StatusLine kind="muted" busy>確認しています…</StatusLine>
   {:else}
-    <StatusLine kind="ok">入れるものはありません</StatusLine>
+    <StatusLine kind="ok">すべてインストール済み</StatusLine>
   {/if}
   <div class="dep-actions">
     <Button class="dep-recheck" disabled={checking} icon={RefreshCw} onclick={() => void check()}>もう一度確認</Button>
@@ -154,11 +154,10 @@
     overflow-x: auto;
     white-space: nowrap;
   }
-  .dep-copied {
-    font-size: var(--fs-sm);
-    color: var(--accent);
+  .dep-install :global(.dep-copy-done),
+  .dep-install :global(.dep-copy-done:hover) {
+    color: var(--success);
   }
-  .dep-note,
   .dep-none {
     margin: var(--space-1) 0 0;
     font-size: var(--fs-sm);

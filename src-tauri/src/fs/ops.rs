@@ -110,12 +110,17 @@ fn os_trash_ids(paths: &[PathBuf]) -> Vec<Option<String>> {
             .or_default()
             .push_back(item.id.to_string_lossy().into_owned());
     }
+    let mut parent_cache: std::collections::HashMap<&Path, Option<PathBuf>> =
+        std::collections::HashMap::new();
     paths
         .iter()
         .map(|path| {
             let mut candidates = Vec::with_capacity(2);
             if let (Some(parent), Some(name)) = (path.parent(), path.file_name()) {
-                if let Ok(real_parent) = parent.canonicalize() {
+                let real_parent = parent_cache
+                    .entry(parent)
+                    .or_insert_with(|| parent.canonicalize().ok());
+                if let Some(real_parent) = real_parent {
                     candidates.push(normalize_trash_key(&real_parent.join(name), ci));
                 }
             }
@@ -128,6 +133,97 @@ fn os_trash_ids(paths: &[PathBuf]) -> Vec<Option<String>> {
 #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "android", target_os = "ios")))]
 fn os_trash_ids(paths: &[PathBuf]) -> Vec<Option<String>> {
     vec![None; paths.len()]
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct BatchEntryResult {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub entry: Option<Entry>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct BatchUnitResult {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct BatchPathResult {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+const BATCH_WORKERS: usize = 4;
+
+fn batch_pairs_disjoint(pairs: &[(PathBuf, PathBuf, bool)], is_move: bool) -> bool {
+    let mut dsts = std::collections::HashSet::with_capacity(pairs.len());
+    for (_, to, _) in pairs {
+        if !dsts.insert(to.as_path()) {
+            return false;
+        }
+    }
+    if is_move {
+        let mut srcs = std::collections::HashSet::with_capacity(pairs.len());
+        for (from, _, _) in pairs {
+            if !srcs.insert(from.as_path()) || dsts.contains(from.as_path()) {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+fn run_batch<T: Sync, R: Send>(items: &[T], parallel: bool, f: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    if !parallel || items.len() <= 1 {
+        return items.iter().map(f).collect();
+    }
+    let workers = items.len().min(BATCH_WORKERS);
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let mut slots: Vec<Option<R>> = (0..items.len()).map(|_| None).collect();
+    let slots_ref = &std::sync::Mutex::new(&mut slots);
+    std::thread::scope(|s| {
+        for _ in 0..workers {
+            s.spawn(|| loop {
+                let idx = next.fetch_add(1, Ordering::Relaxed);
+                if idx >= items.len() {
+                    break;
+                }
+                let res = f(&items[idx]);
+                slots_ref.lock().unwrap()[idx] = Some(res);
+            });
+        }
+    });
+    slots.into_iter().map(|r| r.expect("all batch slots populated")).collect()
+}
+
+pub fn copy_many(pairs: &[(PathBuf, PathBuf, bool)]) -> Vec<BatchEntryResult> {
+    run_batch(pairs, batch_pairs_disjoint(pairs, false), |(from, to, overwrite)| {
+        match copy(from, to, *overwrite) {
+            Ok(e) => BatchEntryResult { entry: Some(e), error: None },
+            Err(e) => BatchEntryResult { entry: None, error: Some(e.message) },
+        }
+    })
+}
+
+pub fn move_many(pairs: &[(PathBuf, PathBuf, bool)]) -> Vec<BatchEntryResult> {
+    run_batch(pairs, batch_pairs_disjoint(pairs, true), |(from, to, overwrite)| {
+        match rename(from, to, *overwrite) {
+            Ok(e) => BatchEntryResult { entry: Some(e), error: None },
+            Err(e) => BatchEntryResult { entry: None, error: Some(e.message) },
+        }
+    })
+}
+
+pub fn remove_many(paths: &[PathBuf]) -> Vec<BatchUnitResult> {
+    let unique: std::collections::HashSet<&Path> = paths.iter().map(PathBuf::as_path).collect();
+    run_batch(paths, unique.len() == paths.len(), |path| match remove(path) {
+        Ok(()) => BatchUnitResult { error: None },
+        Err(e) => BatchUnitResult { error: Some(e.message) },
+    })
 }
 
 /// OS のゴミ箱から、元の場所へ戻す。戻したパスを返す。元の場所に同じ名前があれば、戻さない（`exists`）
@@ -146,8 +242,73 @@ pub fn os_trash_restore(id: &str) -> FsResult<String> {
     Ok(path.to_string_lossy().into_owned())
 }
 
+/// 複数の項目を OS のゴミ箱から一括で戻す（ゴミ箱一覧の読み取りは 1 回だけ）
+#[cfg(any(target_os = "windows", target_os = "linux"))]
+pub fn os_trash_restore_many(ids: &[String]) -> FsResult<Vec<BatchPathResult>> {
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let list = trash::os_limited::list()
+        .map_err(|e| FsError::new("io", format!("ゴミ箱を読めませんでした: {e}")))?;
+    let mut by_id: std::collections::HashMap<String, trash::TrashItem> =
+        std::collections::HashMap::with_capacity(list.len());
+    for item in list {
+        by_id.insert(item.id.to_string_lossy().into_owned(), item);
+    }
+    let mut matched: Vec<Option<trash::TrashItem>> = Vec::with_capacity(ids.len());
+    for id in ids {
+        matched.push(by_id.remove(id));
+    }
+    // すべて見つかれば OS の一括復元を 1 回で試す
+    if matched.iter().all(Option::is_some) {
+        let items: Vec<trash::TrashItem> = matched.iter().filter_map(|x| x.clone()).collect();
+        let orig_paths: Vec<String> = items
+            .iter()
+            .map(|i| i.original_path().to_string_lossy().into_owned())
+            .collect();
+        if trash::os_limited::restore_all(items).is_ok() {
+            return Ok(orig_paths
+                .into_iter()
+                .map(|p| BatchPathResult { path: Some(p), error: None })
+                .collect());
+        }
+    }
+    // 一部欠損または衝突時は 1 件ずつ戻して項目ごとの成否を返す（list の再取得はしない）
+    Ok(matched
+        .into_iter()
+        .map(|opt| {
+            let Some(item) = opt else {
+                return BatchPathResult {
+                    path: None,
+                    error: Some("ゴミ箱に見つかりません（空にしたか、ほかで戻したようです）".into()),
+                };
+            };
+            let path = item.original_path().to_string_lossy().into_owned();
+            match trash::os_limited::restore_all([item]) {
+                Ok(()) => BatchPathResult { path: Some(path), error: None },
+                Err(trash::Error::RestoreCollision { .. }) => BatchPathResult {
+                    path: None,
+                    error: Some("元の場所に同じ名前があるので、戻せません".into()),
+                },
+                Err(e) => BatchPathResult {
+                    path: None,
+                    error: Some(format!("ゴミ箱から戻せませんでした: {e}")),
+                },
+            }
+        })
+        .collect())
+}
+
 #[cfg(not(any(target_os = "windows", target_os = "linux")))]
 pub fn os_trash_restore(_id: &str) -> FsResult<String> {
+    Err(FsError::new("unsupported", "この OS のゴミ箱からは、アプリからは戻せません"))
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "linux")))]
+pub fn os_trash_restore_many(ids: &[String]) -> FsResult<Vec<BatchPathResult>> {
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
     Err(FsError::new("unsupported", "この OS のゴミ箱からは、アプリからは戻せません"))
 }
 
@@ -381,7 +542,6 @@ fn copy_any(from: &Path, dst: &Path) -> FsResult<()> {
         if let Ok(t) = meta.modified() {
             let _ = out.set_modified(t);
         }
-        out.sync_all().map_err(|e| FsError::io(&e, dst))?;
         drop(out);
         fs::set_permissions(dst, meta.permissions()).map_err(|e| FsError::io(&e, dst))?;
         return Ok(());

@@ -55,14 +55,14 @@
     padding: var(--space-6);
     border-radius: var(--radius-md);
     background: var(--surface, rgb(24 24 28 / 0.92));
-    color: var(--fg, #f4f4f6);
+    color: var(--text, #f4f4f6);
     border: 1px solid var(--border, rgb(255 255 255 / 0.14));
   }
   .audio-viewer-art {
     width: 220px;
     height: 220px;
     border-radius: var(--radius-sm);
-    background: rgb(255 255 255 / 0.06);
+    background: var(--surface-2, rgb(255 255 255 / 0.06));
     display: flex;
     align-items: center;
     justify-content: center;

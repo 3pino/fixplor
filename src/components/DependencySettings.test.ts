@@ -25,6 +25,7 @@ beforeEach(() => {
   dep.link.mockClear();
 });
 afterEach(() => {
+  vi.useRealTimers();
   if (app) void unmount(app);
   app = undefined;
 });
@@ -36,39 +37,61 @@ const show = async (os: 'windows' | 'linux'): Promise<void> => {
 const row = (id: string): HTMLElement => document.querySelector<HTMLElement>(`[data-dependency="${id}"]`)!;
 
 describe('設定の「依存」', () => {
-  it('入っていないものは「入っていません」と、入れるコマンド（この OS 向け）。コピーできる。まとめて入れるコマンドも出る', async () => {
+  it('未インストールのものは「未インストール」と、インストールコマンド（この OS 向け）。コピーするとチェックに変わり 1 秒後に戻る。一括インストールコマンドも出る', async () => {
     dep.check.mockResolvedValue(null);
     await show('linux');
-    expect(row('fd').textContent).toContain('入っていません');
+    expect(row('fd').textContent).toContain('未インストール');
+    expect(row('fd').textContent).toContain('fd (fdfind)');
+    expect(row('fd').textContent).toContain('フォルダをより高速に検索');
+    expect(row('rg').textContent).toContain('rg (ripgrep)');
+    expect(row('rg').textContent).toContain('ファイル内テキストをより高速に検索');
     expect(row('fd').querySelector('.dep-command')!.textContent).toBe('sudo apt install fd-find');
-    expect(row('fd').textContent).toContain('fdfind');
+    expect(document.querySelector('.dep-note')).toBeNull();
     expect(document.querySelector('.dep-bulk-command')!.textContent).toBe('sudo apt install fd-find && sudo apt install ripgrep');
-    (row('fd').querySelector('.dep-copy') as HTMLElement).click();
-    await settle();
+
+    vi.useFakeTimers();
+    const copyBtn = row('fd').querySelector('.dep-copy') as HTMLElement;
+    copyBtn.click();
+    await vi.advanceTimersByTimeAsync(0);
+    flushSync();
     expect(copied).toEqual(['sudo apt install fd-find']);
-    expect(row('fd').querySelector('.dep-copied')?.textContent).toBe('コピーしました');
-    (document.querySelector('.dep-bulk-copy') as HTMLElement).click();
-    await settle();
+    expect(copyBtn.classList.contains('dep-copy-done')).toBe(true);
+    expect(copyBtn.querySelector('.lucide-check')).not.toBeNull();
+
+    await vi.advanceTimersByTimeAsync(999);
+    flushSync();
+    expect(copyBtn.classList.contains('dep-copy-done')).toBe(true);
+    await vi.advanceTimersByTimeAsync(1);
+    flushSync();
+    expect(copyBtn.classList.contains('dep-copy-done')).toBe(false);
+    expect(copyBtn.querySelector('.lucide-copy')).not.toBeNull();
+
+    const bulkBtn = document.querySelector('.dep-bulk-copy') as HTMLElement;
+    bulkBtn.click();
+    await vi.advanceTimersByTimeAsync(0);
+    flushSync();
     expect(copied).toEqual(['sudo apt install fd-find', 'sudo apt install fd-find && sudo apt install ripgrep']);
+    expect(bulkBtn.classList.contains('dep-copy-done')).toBe(true);
+    expect(bulkBtn.querySelector('.lucide-check')).not.toBeNull();
   });
 
-  it('入っているものは、名前と版を出し、まとめてのコマンドは出さない。GitHub を開ける。もう一度確認できる', async () => {
+  it('fd あるいは fdfind や rg がインストール済みのときは、名前と版を出し、一括インストールコマンドは出さない。GitHub を開ける。もう一度確認できる', async () => {
     dep.check.mockResolvedValue({ command: 'fdfind', version: 'fdfind 10.3.0' });
     await show('windows');
-    expect(row('fd').textContent).toContain('入っています（fdfind 10.3.0）');
+    expect(row('fd').textContent).toContain('インストール済み（fdfind 10.3.0）');
     expect(document.querySelector('.dep-bulk-command')).toBeNull();
-    expect(document.querySelector('.deps-bulk')!.textContent).toContain('入れるものはありません');
+    expect(document.querySelector('.deps-bulk')!.textContent).toContain('すべてインストール済み');
     (row('fd').querySelector('.dep-link') as HTMLElement).click();
     expect(dep.link).toHaveBeenCalledWith('https://github.com/sharkdp/fd');
-    // 入れたあとに、もう一度確認すると、変わる
+    // アンインストールしたあとに、もう一度確認すると、変わる
     dep.check.mockResolvedValue(null);
     (document.querySelector('.dep-recheck') as HTMLElement).click();
     await settle();
-    expect(row('fd').textContent).toContain('入っていません');
+    expect(row('fd').textContent).toContain('未インストール');
     expect(document.querySelector('.dep-bulk-command')!.textContent).toBe('winget install sharkdp.fd; winget install BurntSushi.ripgrep.MSVC');
   });
 
-  it('確かめられなかったときは、そう出す（入っていない扱いにはしない）', async () => {
+  it('確認できなかったときは、そう出す（未インストール扱いにはしない）', async () => {
     dep.check.mockRejectedValue(new Error('x'));
     await show('windows');
     expect(row('fd').textContent).toContain('確認できませんでした');

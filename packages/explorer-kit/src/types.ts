@@ -42,7 +42,7 @@ export type Entry = {
   broken?: boolean;
 };
 
-/** 「アプリを選んで開く」で選べるアプリ（id は、開くときに渡す） */
+/** 「アプリを選択して開く」で選べるアプリ（id は、開くときに渡す） */
 export type OpenApp = { id: string; name: string; /** アイコンの URL（無ければ出さない） */ icon?: string };
 
 export type Size = { size: number; files: number; dirs: number };
@@ -66,6 +66,8 @@ export interface ExplorerApi {
   trashMany?(paths: string[]): Promise<TrashEntry[]>;
   /** ゴミ箱から元の場所へ戻す（caps.restore が真のときだけ呼ぶ） */
   restore(id: string): Promise<Entry>;
+  /** 複数のゴミ箱項目をまとめて元の場所へ戻す（任意） */
+  restoreMany?(ids: string[]): Promise<{ path?: string; error?: string }[]>;
   /** ゴミ箱の項目を完全に消す（caps.restore が真のときだけ呼ぶ） */
   purge(id: string): Promise<void>;
   /**
@@ -73,6 +75,8 @@ export interface ExplorerApi {
    * 確認は呼び出し側が取るので、ここでは取らない
    */
   remove?(path: string): Promise<void>;
+  /** 複数の項目をまとめて完全に削除する（任意） */
+  removeMany?(paths: string[]): Promise<{ error?: string }[]>;
   /**
    * そのパスの項目を、ゴミ箱へ移せるか（任意。省くと移せる）。偽のとき（例: WSL の中は、OS のゴミ箱に入らず消えてしまう）は、
    * 部品は確認を取って、`remove` で完全に削除する（元に戻せない）
@@ -81,7 +85,7 @@ export interface ExplorerApi {
   /** 項目へのショートカットを、同じフォルダに作る（任意。無ければ、右クリックに「ショートカットを作成」を出さない）。作った項目を返す */
   createShortcut?(path: string): Promise<Entry>;
   /**
-   * 「アプリを選んで開く」（任意。無ければ、その操作を出さない）。
+   * 「アプリを選択して開く」（任意。無ければ、その操作を出さない）。
    * list: 選べるアプリの一覧。null は、OS が選ぶ画面を出す環境（run を app = null で呼ぶ）。
    * run: そのアプリ（list の id）で開く。app が null なら、OS が選ぶ画面を出す
    */
@@ -103,7 +107,11 @@ export interface ExplorerApi {
    */
   folderSize?(path: string): Promise<{ size: number; partial: boolean }>;
   move(from: string, to: string, overwrite?: boolean): Promise<Entry>;
+  /** 複数の移動をまとめて行う（任意） */
+  moveMany?(pairs: readonly { from: string; to: string; overwrite?: boolean }[]): Promise<{ entry?: Entry; error?: string }[]>;
   copy(from: string, to: string, overwrite?: boolean): Promise<Entry>;
+  /** 複数のコピーをまとめて行う（任意） */
+  copyMany?(pairs: readonly { from: string; to: string; overwrite?: boolean }[]): Promise<{ entry?: Entry; error?: string }[]>;
   upload(path: string, file: Blob, onProgress?: (ratio: number) => void): UploadHandle;
   /**
    * フォルダの中（サブフォルダも）から、名前に文字を含む項目を探す（任意。持たない置き場所は、サブフォルダの検索を出さない）。

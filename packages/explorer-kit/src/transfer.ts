@@ -133,19 +133,25 @@ export type TransferInput = {
   errorText: (e: unknown) => string;
   /** 上書きの確認。false なら、その項目は何もしない */
   confirm: (c: ReturnType<typeof overwriteConfirm>) => Promise<boolean>;
-  api: Pick<ExplorerApi, 'move' | 'copy'>;
+  api: Pick<ExplorerApi, 'move' | 'moveMany' | 'copy' | 'copyMany'>;
   /** 変わったパスを知らせる（一覧の写しを捨てる） */
   invalidate: (path: string) => void;
+  /** 並列実行の上限（省略時は 1。batch API `moveMany`/`copyMany` がある場合はそちらを優先） */
+  concurrency?: number;
   /** 1 件進んだとき */
   onProgress?: (done: number, total: number, name: string) => void;
 };
 
-/** 項目を順に移動・コピーする。上書きは 1 件ずつ確認する。失敗しても残りは続ける */
+const TRANSFER_CONCURRENCY = 4;
+
+/** 項目を移動・コピーする。上書きは 1 件ずつ確認する。一括 API があればまとめ、なければ並列（最大 4）で送る。失敗しても残りは続ける */
 export async function runTransfer(input: TransferInput): Promise<TransferResult> {
   const result: TransferResult = { done: [], applied: [], failed: [], skipped: [], declined: [] };
   const plans = planTransfer(input.rules, input.op, input.items, input.destDir, input.destEntries);
   const total = plans.length;
   let processed = 0;
+
+  const toRun: { plan: Planned; overwrite: boolean }[] = [];
   for (const p of plans) {
     if (p.kind === 'blocked') {
       result.failed.push({ item: p.item, message: p.message ?? '貼り付けられません' });
@@ -162,17 +168,67 @@ export async function runTransfer(input: TransferInput): Promise<TransferResult>
       input.onProgress?.(++processed, total, p.name);
       continue;
     }
-    try {
-      await input.api[input.op](p.item.path, p.to, p.kind === 'overwrite');
-      result.done.push(p.item);
-      result.applied.push({ op: input.op, from: p.item.path, to: p.to, overwrote: p.kind === 'overwrite' });
-      input.invalidate(p.item.path);
-      input.invalidate(p.to);
-    } catch (e) {
-      result.failed.push({ item: p.item, message: input.errorText(e) });
-    }
-    input.onProgress?.(++processed, total, p.name);
+    toRun.push({ plan: p, overwrite: p.kind === 'overwrite' });
   }
+
+  const changed = new Set<string>();
+  const markChanged = (from: string, to: string): void => {
+    if (!changed.has(from)) {
+      changed.add(from);
+      input.invalidate(from);
+    }
+    if (!changed.has(to)) {
+      changed.add(to);
+      input.invalidate(to);
+    }
+  };
+
+  const batchFn = input.op === 'move' ? input.api.moveMany : input.api.copyMany;
+  if (toRun.length > 1 && batchFn) {
+    try {
+      const res = await batchFn(toRun.map((r) => ({ from: r.plan.item.path, to: r.plan.to, overwrite: r.overwrite })));
+      for (let i = 0; i < toRun.length; i++) {
+        const { plan: p, overwrite } = toRun[i];
+        const r = res[i];
+        if (r?.error) {
+          result.failed.push({ item: p.item, message: r.error });
+        } else {
+          result.done.push(p.item);
+          result.applied.push({ op: input.op, from: p.item.path, to: p.to, overwrote: overwrite });
+          markChanged(p.item.path, p.to);
+        }
+        input.onProgress?.(++processed, total, p.name);
+      }
+      return result;
+    } catch (e) {
+      const msg = input.errorText(e);
+      for (const { plan: p } of toRun) {
+        result.failed.push({ item: p.item, message: msg });
+        input.onProgress?.(++processed, total, p.name);
+      }
+      return result;
+    }
+  }
+
+  const uniqueDests = new Set(toRun.map((r) => r.plan.to)).size === toRun.length;
+  const maxConc = Math.max(1, input.concurrency ?? 1);
+  const concurrency = uniqueDests ? Math.min(maxConc, TRANSFER_CONCURRENCY, toRun.length) : 1;
+  let nextIdx = 0;
+  const worker = async (): Promise<void> => {
+    while (nextIdx < toRun.length) {
+      const { plan: p, overwrite } = toRun[nextIdx++];
+      try {
+        await input.api[input.op](p.item.path, p.to, overwrite);
+        result.done.push(p.item);
+        result.applied.push({ op: input.op, from: p.item.path, to: p.to, overwrote: overwrite });
+        markChanged(p.item.path, p.to);
+      } catch (e) {
+        result.failed.push({ item: p.item, message: input.errorText(e) });
+      }
+      input.onProgress?.(++processed, total, p.name);
+    }
+  };
+  await Promise.all(Array.from({ length: concurrency }, () => worker()));
   return result;
 }
 

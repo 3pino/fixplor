@@ -41,6 +41,7 @@
   import RotateCw from '@lucide/svelte/icons/rotate-cw';
   import SearchIcon from '@lucide/svelte/icons/search';
   import FolderSearch from '@lucide/svelte/icons/folder-search';
+  import { cachedAlphaTone, probeImgTone, type CheckerTone } from './alphaBg';
   import { matchesName, preferPrefix } from './stores/search.svelte';
   import { explorerTasks } from './stores/tasks.svelte';
   import { dirSlideDirection, runSlideTransition } from './slideAnim';
@@ -48,7 +49,7 @@
   import { dropHint, dropName } from './stores/dropHint.svelte';
   import Menu from '@3pino/ui-kit-web/Menu.svelte';
   import MenuItem from '@3pino/ui-kit-web/MenuItem.svelte';
-  import { applyMenuLayout, ENTRY_MENU_ITEMS, HEADER_ITEMS, headerLayout, headerShown, POPUP_MENU_ITEMS, popupLayout, SPACE_MENU_ITEMS, type MenuLayouts } from './menuLayout';
+  import { applyMenuLayout, ENTRY_MENU_ITEMS, entryLayout, HEADER_ITEMS, headerLayout, headerShown, POPUP_MENU_ITEMS, popupLayout, SPACE_MENU_ITEMS, type MenuLayouts } from './menuLayout';
   import { breadcrumbs, entryAction, kindLabel, pathToText, resolveTypedPath, sortEntries, splitExt, type SortKey } from './listing';
   import type { ViewMode } from './stores/view.svelte';
   import { baseName, parentOf } from './path';
@@ -186,6 +187,7 @@
     if (dir !== trashDir && needsLoad(dirIndex.state(trashDir))) untrack(() => dirIndex.ensure(trashDir));
   });
   const now = Date.now();
+  const thumbTones = new SvelteMap<string, CheckerTone>();
 
   $effect(() => {
     const dir = fileExplorer.dir;
@@ -638,16 +640,18 @@
       const old = prevShown;
       prevShown = paths;
       const cur = cursorPath;
-      if (!explorerSelection.desktop || cur === null || paths.includes(cur) || search.filtering || paths.length === 0) return;
-      const i = old.indexOf(cur);
-      if (i < 0) return;
+      if (!explorerSelection.desktop || cur === null || paths.includes(cur) || paths.length === 0) return;
       const live = new Set(paths);
-      const next = old.slice(i + 1).find((p) => live.has(p)) ?? old.slice(0, i).reverse().find((p) => live.has(p));
+      const i = old.indexOf(cur);
+      const next = i >= 0
+        ? (old.slice(i + 1).find((p) => live.has(p)) ?? old.slice(0, i).reverse().find((p) => live.has(p)))
+        : paths[0];
       if (next === undefined) return;
       cursorPath = next;
       void tick().then(() => {
         const a = document.activeElement;
-        if (a && a !== document.body && bodyEl?.contains(a)) return;
+        const activePath = a?.closest?.<HTMLElement>('.file-explorer-item')?.dataset.path;
+        if (a && a !== document.body && bodyEl?.contains(a) && activePath !== undefined && live.has(activePath)) return;
         const el = [...(bodyEl?.querySelectorAll<HTMLElement>('.file-explorer-item') ?? [])].find((x) => x.dataset.path === next);
         el?.querySelector<HTMLElement>('.file-explorer-row')?.focus({ preventScroll: true });
       });
@@ -657,7 +661,8 @@
   const ROW_SELECTOR = '.file-explorer-row, .file-explorer-hit-row';
   /** 矢印で、項目を移る。動かしたら true（端で動かないときも、一覧の中なら true にして、画面のスクロールを止める） */
   function moveCursor(dir: 'up' | 'down' | 'left' | 'right', extend: boolean): boolean {
-    const items = [...(bodyEl?.querySelectorAll<HTMLElement>('.file-explorer-item') ?? [])];
+    const live = new Set(shownEntries.map((e) => e.path));
+    const items = [...(bodyEl?.querySelectorAll<HTMLElement>('.file-explorer-item') ?? [])].filter((el) => el.dataset.path !== undefined && live.has(el.dataset.path));
     if (items.length === 0) return false;
     const grid = dirView.view === 'grid';
     // 詳細の左右は、使わない
@@ -712,12 +717,24 @@
   }
 
   async function runHistory(way: 'undo' | 'redo'): Promise<void> {
+    const pendingLabel = way === 'undo' ? explorerHistory.undoLabel : explorerHistory.redoLabel;
+    const task =
+      pendingLabel !== null && !explorerHistory.busy
+        ? explorerTasks.start(`${way === 'undo' ? '元に戻す' : 'やり直す'}: ${pendingLabel}`, way === 'undo' ? explorerHistory.undoTotal : explorerHistory.redoTotal)
+        : null;
     try {
-      const label = await explorerHistory[way]();
-      if (label === null) host.toast(way === 'undo' ? '元に戻せる操作はありません' : 'やり直せる操作はありません');
-      else host.toast(`${way === 'undo' ? '元に戻しました' : 'やり直しました'}: ${label}`);
+      const label = await explorerHistory[way]((done, total) => task?.progress(done, total));
+      if (label === null) {
+        task?.done();
+        host.toast(way === 'undo' ? '元に戻せる操作はありません' : 'やり直せる操作はありません');
+      } else {
+        task?.done();
+        host.toast(`${way === 'undo' ? '元に戻しました' : 'やり直しました'}: ${label}`);
+      }
     } catch (e) {
-      host.toast(`${way === 'undo' ? '元に戻せませんでした' : 'やり直せませんでした'}: ${host.errorText(e)}`, 'error');
+      const msg = host.errorText(e);
+      task?.fail(msg);
+      host.toast(`${way === 'undo' ? '元に戻せませんでした' : 'やり直せませんでした'}: ${msg}`, 'error');
     }
   }
 
@@ -920,7 +937,7 @@
   }
 
   /** 移動・コピーの API。範囲のあいだだけ呼べる（呼ぶ前と、応答のあとに確かめる） */
-  function scopedTransfer(scope: Scope): Pick<ExplorerApi, 'move' | 'copy'> {
+  function scopedTransfer(scope: Scope): Pick<ExplorerApi, 'move' | 'moveMany' | 'copy' | 'copyMany'> {
     return {
       move: async (from, to, overwrite) => {
         assertScope(scope);
@@ -928,12 +945,32 @@
         assertScope(scope);
         return r;
       },
+      ...(api.moveMany
+        ? {
+            moveMany: async (pairs) => {
+              assertScope(scope);
+              const r = await api.moveMany!(pairs);
+              assertScope(scope);
+              return r;
+            },
+          }
+        : {}),
       copy: async (from, to, overwrite) => {
         assertScope(scope);
         const r = await api.copy(from, to, overwrite);
         assertScope(scope);
         return r;
       },
+      ...(api.copyMany
+        ? {
+            copyMany: async (pairs) => {
+              assertScope(scope);
+              const r = await api.copyMany!(pairs);
+              assertScope(scope);
+              return r;
+            },
+          }
+        : {}),
     };
   }
 
@@ -1603,6 +1640,22 @@
       } catch (err) {
         failed.push(host.errorText(err));
       }
+    } else if (permanent && items.length > 1 && api.removeMany && explorer.caps.trash) {
+      // 完全削除（caps.trash が真で Shift+Delete / trashable が偽のとき api.removeMany を使う。caps.trash=false のときは api.remove を優先する既存互換）
+      try {
+        const res = await api.removeMany(items.map((i) => i.path));
+        for (let idx = 0; idx < items.length; idx++) {
+          const p = items[idx].path;
+          if (res[idx]?.error) failed.push(`${baseName(p)}: ${res[idx].error}`);
+          else {
+            succeeded.push({ id: '', path: p });
+            if (scope.alive()) dirIndex.invalidate(p);
+          }
+        }
+        task.progress(items.length, items.length);
+      } catch (err) {
+        failed.push(host.errorText(err));
+      }
     } else {
       for (let idx = 0; idx < items.length; idx++) {
         const i = items[idx];
@@ -1628,8 +1681,13 @@
     if (failed.length > 0) task.fail(failed[0]);
     else task.done();
     const changed = !scope.alive();
-    // 新しい置き場所の選択には触らない
-    if (!changed) explorerSelection.clear();
+    // 新しい置き場所の選択には触らない。削除処理中に矢印キー等で別の項目へ移っていた場合は、その選択を残す
+    if (!changed) {
+      const removed = new Set(succeeded.map((s) => s.path));
+      const remaining = explorerSelection.paths().filter((p) => !removed.has(p));
+      if (remaining.length > 0) explorerSelection.replace(remaining);
+      else explorerSelection.clear();
+    }
     if (succeeded.length > 0) {
       // ゴミ箱に移した項目をバッファからも除去（cut済み→trash→pasteでnot_foundにならないよう）
       if (!changed) explorerBuffer.remove(succeeded.map((s) => s.path));
@@ -1659,19 +1717,44 @@
    */
   async function restoreBatch(ids: string[], serverUrl: string): Promise<void> {
     const scope: Scope = { url: serverUrl, alive: () => scopeSource.key() === serverUrl };
+    const task = explorerTasks.start(`取り消し: ${ids.length}件を元に戻す`, ids.length);
     const failed: string[] = [];
-    for (const id of ids) {
-      assertScope(scope);
-      try {
-        const restored = await api.restore(id);
+    try {
+      if (ids.length > 1 && api.restoreMany) {
         assertScope(scope);
-        dirIndex.invalidate(restored.path);
-      } catch (err) {
-        if (err instanceof ServerChangedError) throw err;
-        failed.push(host.errorText(err));
+        const res = await api.restoreMany(ids);
+        assertScope(scope);
+        for (let idx = 0; idx < ids.length; idx++) {
+          const r = res[idx];
+          if (r?.error) failed.push(r.error);
+          else if (r?.path) dirIndex.invalidate(r.path);
+        }
+        task.progress(ids.length, ids.length);
+      } else {
+        for (let idx = 0; idx < ids.length; idx++) {
+          const id = ids[idx];
+          assertScope(scope);
+          try {
+            const restored = await api.restore(id);
+            assertScope(scope);
+            dirIndex.invalidate(restored.path);
+          } catch (err) {
+            if (err instanceof ServerChangedError) throw err;
+            failed.push(host.errorText(err));
+          }
+          task.progress(idx + 1, ids.length);
+        }
       }
+      if (failed.length > 0) {
+        const msg = `${failed.length} 件を元に戻せませんでした（${failed[0]}）`;
+        task.fail(msg);
+        throw new Error(msg);
+      }
+      task.done();
+    } catch (err) {
+      if (err instanceof ServerChangedError) task.fail(SERVER_CHANGED);
+      throw err;
     }
-    if (failed.length > 0) throw new Error(`${failed.length} 件を元に戻せませんでした（${failed[0]}）`);
   }
 
   // ---- 行の操作: 長押しで選択モードに入る。選択モードの中では、行を押すと開かずに選び直す ----
@@ -2204,7 +2287,7 @@
     };
   }
 
-  // ---- アプリを選んで開く（置き場所が openWith を持つときだけ） ----
+  // ---- アプリを選択して開く（置き場所が openWith を持つときだけ） ----
   let openWithMenu = $state<{ x: number; y: number; path: string; apps: OpenApp[] } | null>(null);
 
   /** 選べるアプリの一覧を、at の近くに出す。OS が選ぶ画面を出す環境は、その画面を出す */
@@ -3272,9 +3355,20 @@
               {#if dirView.view === 'grid'}
                 {@const isSvg = !!(thumb && isSvgName(e.name, e.mime))}
                 {@const isAlphaImg = !!(thumb && !isSvg && isAlphaImageName(e.name, e.mime))}
-                <span class="file-explorer-thumb" class:file-explorer-thumb-alpha={isSvg}>
+                {@const darkAlpha = !!(thumb && (isSvg || isAlphaImg) && (thumbTones.get(thumb) ?? cachedAlphaTone(thumb)) === 'dark')}
+                <span class="file-explorer-thumb" class:file-explorer-thumb-alpha={isSvg} class:file-explorer-alpha-dark={isSvg && darkAlpha}>
                   {#if thumb}
-                    <img class:file-explorer-img-alpha={isAlphaImg} src={thumb} alt="" loading="lazy" decoding="async" />
+                    <img
+                      class:file-explorer-img-alpha={isAlphaImg}
+                      class:file-explorer-alpha-dark={isAlphaImg && darkAlpha}
+                      src={thumb}
+                      alt=""
+                      loading="lazy"
+                      decoding="async"
+                      onload={(ev) => {
+                        if (isSvg || isAlphaImg) thumbTones.set(thumb, probeImgTone(ev.currentTarget as HTMLImageElement));
+                      }}
+                    />
                   {:else if pdf && PdfThumb}
                     <PdfThumb url={pdf.url} key={pdf.key} />
                   {:else}{@render glyph(look, iconAction, 64)}{/if}
@@ -3476,7 +3570,7 @@
   <div class="file-explorer-context" use:menuKeys style:left="{ctx.x}px" style:top="{ctx.y}px">
     {#if ctx.item}
       {@const only = selectedEntries.length === 1 ? selectedEntries[0] : null}
-      {@const order = applyMenuLayout(ENTRY_IDS, props.menuLayout?.entry)}
+      {@const order = applyMenuLayout(ENTRY_IDS, entryLayout(props.menuLayout?.entry))}
       {#if order.length > 0}
       <Menu class="file-explorer-context-menu file-explorer-menu" label="選んだ項目の操作" onclose={() => (ctx = null)}>
         {#each order as id (id)}
@@ -3506,7 +3600,7 @@
             {/if}
           {:else if id === 'openWith'}
             {#if only && only.kind === 'file' && !only.trash && api.openWith}
-              <MenuItem icon={AppWindow} onclick={() => { const at = { x: ctx?.x ?? 0, y: ctx?.y ?? 0 }; runCtx(() => void openWithEntry(only, at)); }}>アプリを選んで開く</MenuItem>
+              <MenuItem icon={AppWindow} onclick={() => { const at = { x: ctx?.x ?? 0, y: ctx?.y ?? 0 }; runCtx(() => void openWithEntry(only, at)); }}>アプリを選択して開く</MenuItem>
             {/if}
           {:else if id === 'extract'}
             {#if only && only.kind === 'file' && !only.trash && isArchiveName(only.name) && api.extract && writeBlock(fileExplorer.dir) === null}
@@ -3565,11 +3659,11 @@
   </div>
 {/if}
 
-<!-- 「アプリを選んで開く」で選べるアプリの一覧 -->
+<!-- 「アプリを選択して開く」で選べるアプリの一覧 -->
 {#if openWithMenu}
   {@const m = openWithMenu}
   <div class="file-explorer-context" use:menuKeys style:left="{m.x}px" style:top="{m.y}px">
-    <Menu class="file-explorer-context-menu file-explorer-menu" label="アプリを選んで開く" onclose={() => (openWithMenu = null)}>
+    <Menu class="file-explorer-context-menu file-explorer-menu" label="アプリを選択して開く" onclose={() => (openWithMenu = null)}>
       {#each m.apps as a (a.id)}
         <MenuItem onclick={() => void openWithApp(m.path, a.id)}>{#if a.icon}<img class="file-explorer-app-icon" src={a.icon} alt="" width="16" height="16" />{/if}{a.name}</MenuItem>
       {/each}
@@ -4281,12 +4375,17 @@
     color: var(--entry-color, var(--text-muted));
     overflow: hidden;
   }
-  /* SVG・透過 PNG などは白と灰色の市松模様を敷く */
+  /* SVG・透過 PNG などは市松模様を敷く（白要素が多い画像は灰色＋黒） */
   .file-explorer-thumb-alpha,
   .file-explorer-img-alpha {
     background-color: #fff;
     background-image: conic-gradient(#c8c8c8 25%, transparent 0 50%, #c8c8c8 0 75%, transparent 0);
     background-size: 16px 16px;
+  }
+  .file-explorer-thumb-alpha.file-explorer-alpha-dark,
+  .file-explorer-img-alpha.file-explorer-alpha-dark {
+    background-color: #16161a;
+    background-image: conic-gradient(#4a4a52 25%, transparent 0 50%, #4a4a52 0 75%, transparent 0);
   }
   /* 画像は欠けないよう、全体を枠に収める（枠に地の色は付けない） */
   .file-explorer-thumb img {

@@ -8,7 +8,7 @@
   import SegmentedButton from '@3pino/ui-kit-web/SegmentedButton.svelte';
   import Toggle from '@3pino/ui-kit-web/Toggle.svelte';
   import { isAndroid } from '@3pino/app-kit-web/core/platform';
-  import { ENTRY_MENU_ITEMS, HEADER_ITEMS, headerLayout, menuOrder, POPUP_MENU_ITEMS, popupLayout, reorderMenu, setMenuHidden, setShowMode, showModeOf, SPACE_MENU_ITEMS, type MenuItemDef, type MenuLayout, type MenuLayouts, type ShowWhen } from '@3pino/explorer-kit';
+  import { ENTRY_MENU_ITEMS, entryLayout, HEADER_ITEMS, headerLayout, menuOrder, POPUP_MENU_ITEMS, popupLayout, reorderMenu, setMenuHidden, setShowMode, showModeOf, SPACE_MENU_ITEMS, type MenuItemDef, type MenuLayout, type MenuLayouts, type ShowWhen } from '@3pino/explorer-kit';
   import { settings } from '../lib/settings.svelte';
 
   // 設定の「メニュー」: 上端の行の部品と、項目の右クリック・空きの右クリックに出す項目を、並べ替え・出す／出さないの切り替えで決める。
@@ -22,8 +22,8 @@
     { which: 'popup', title: '≡ メニュー', hint: '右端の ≡ を押したときのメニュー', items: POPUP_MENU_ITEMS },
   ];
 
-  /** 上端の行と ≡ は、決めていなければ、既定（出さない項目がある）。右クリックのメニューは、全部出す */
-  const layoutOf = (which: Which): MenuLayout | undefined => (which === 'header' ? headerLayout(settings.menus.header, isAndroid()) : which === 'popup' ? popupLayout(settings.menus.popup) : settings.menus[which]);
+  /** 上端の行・≡・項目の右クリックは、決めていなければ既定（出さない項目がある）。空きの右クリックは、全部出す */
+  const layoutOf = (which: Which): MenuLayout | undefined => (which === 'header' ? headerLayout(settings.menus.header, isAndroid()) : which === 'popup' ? popupLayout(settings.menus.popup) : which === 'entry' ? entryLayout(settings.menus.entry) : settings.menus[which]);
   const defaultsOf = (items: readonly MenuItemDef[]): string[] => items.map((i) => i.id);
   function rows(which: Which, items: readonly MenuItemDef[]): { id: string; label: string; shown: boolean }[] {
     const hidden = new Set(layoutOf(which)?.hidden ?? []);

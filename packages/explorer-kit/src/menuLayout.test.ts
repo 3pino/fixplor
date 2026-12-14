@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyMenuLayout, ENTRY_MENU_ITEMS, HEADER_DEFAULT_HIDDEN, HEADER_ITEMS, headerLayout, headerShown, menuOrder, parseMenuLayouts, reorderMenu, setMenuHidden, setShowMode, showModeOf, SPACE_MENU_ITEMS } from './menuLayout';
+import { applyMenuLayout, ENTRY_DEFAULT_HIDDEN, ENTRY_MENU_ITEMS, entryLayout, HEADER_DEFAULT_HIDDEN, HEADER_ITEMS, headerLayout, headerShown, menuOrder, parseMenuLayouts, reorderMenu, setMenuHidden, setShowMode, showModeOf, SPACE_MENU_ITEMS } from './menuLayout';
 
 const D = ['a', 'b', 'c', 'd'];
 
@@ -29,6 +29,14 @@ describe('右クリックのメニューの並びと表示', () => {
   });
   it('項目の ID に重なりが無い', () => {
     for (const list of [ENTRY_MENU_ITEMS, SPACE_MENU_ITEMS, HEADER_ITEMS]) expect(new Set(list.map((i) => i.id)).size).toBe(list.length);
+  });
+  it('項目の右クリック既定は zip 圧縮・7z 圧縮を隠し、圧縮… のみ出す', () => {
+    const ids = ENTRY_MENU_ITEMS.map((i) => i.id);
+    const shown = applyMenuLayout(ids, entryLayout());
+    expect(ENTRY_DEFAULT_HIDDEN).toEqual(['compressZip', 'compress7z']);
+    expect(shown).toContain('compress');
+    expect(shown).not.toContain('compressZip');
+    expect(shown).not.toContain('compress7z');
   });
 });
 

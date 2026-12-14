@@ -1,4 +1,4 @@
-//! 「アプリを選んで開く」。
+//! 「アプリを選択して開く」。
 //!  - Linux: そのファイルの種類を開けるアプリの一覧を出し、選んだアプリで開く（GIO。`.desktop` の登録から）。
 //!  - Windows: OS の「プログラムから開く」の画面を出す（アプリの一覧は OS が出す）。
 //!  - それ以外（Android）: 使えない（`unsupported`）。
@@ -106,24 +106,57 @@ pub fn open_with_apps(_path: &Path) -> FsResult<Option<Vec<OpenApp>>> {
 }
 
 #[cfg(windows)]
-pub fn open_with(path: &Path, _app: Option<&str>) -> FsResult<()> {
-    use super::error::FsError;
-    std::process::Command::new("rundll32.exe")
-        .arg("shell32.dll,OpenAs_RunDLL")
-        .arg(path)
-        .spawn()
-        .map(|_| ())
-        .map_err(|e| FsError::new("io", format!("開けませんでした: {e}")))
+pub fn open_with(path: &Path, app: Option<&str>) -> FsResult<()> {
+    let _ = open_with_or_fallback(path, app)?;
+    Ok(())
+}
+
+/// Windows: `SHOpenWithDialog` を開き、キャンセル以外の失敗（選択肢がない実行ファイル・未対応形式など）時は
+/// 呼び出し側で通常起動へフォールバックできるよう `Ok(true)` を返す
+#[cfg(windows)]
+pub fn open_with_or_fallback(path: &Path, _app: Option<&str>) -> FsResult<bool> {
+    use windows::core::{HSTRING, PCWSTR};
+    use windows::Win32::Foundation::ERROR_CANCELLED;
+    use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED};
+    use windows::Win32::UI::Shell::{SHOpenWithDialog, OAIF_ALLOW_REGISTRATION, OAIF_EXEC, OPENASINFO};
+
+    let display = super::ops::normalize_trash_key(path, false);
+    let wide = HSTRING::from(display.as_str());
+    // SAFETY: COM をこのスレッドで初期化し、呼び出しの間生存する HSTRING ポインターを渡す
+    let hr = unsafe {
+        let initialized = CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_ok();
+        let info = OPENASINFO {
+            pcszFile: PCWSTR(wide.as_ptr()),
+            pcszClass: PCWSTR::null(),
+            oaifInFlags: OAIF_ALLOW_REGISTRATION | OAIF_EXEC,
+        };
+        let res = SHOpenWithDialog(None, &info);
+        if initialized {
+            CoUninitialize();
+        }
+        res
+    };
+    match hr {
+        Ok(()) => Ok(false),
+        Err(e) if e.code() == ERROR_CANCELLED.to_hresult() => Ok(false),
+        Err(_) => Ok(true),
+    }
+}
+
+#[cfg(not(windows))]
+pub fn open_with_or_fallback(path: &Path, app: Option<&str>) -> FsResult<bool> {
+    open_with(path, app)?;
+    Ok(false)
 }
 
 #[cfg(not(any(target_os = "linux", windows)))]
 pub fn open_with_apps(_path: &Path) -> FsResult<Option<Vec<OpenApp>>> {
-    Err(super::error::FsError::new("unsupported", "このデバイスでは、アプリを選んで開けません"))
+    Err(super::error::FsError::new("unsupported", "このデバイスでは、アプリを選択して開けません"))
 }
 
 #[cfg(not(any(target_os = "linux", windows)))]
 pub fn open_with(_path: &Path, _app: Option<&str>) -> FsResult<()> {
-    Err(super::error::FsError::new("unsupported", "このデバイスでは、アプリを選んで開けません"))
+    Err(super::error::FsError::new("unsupported", "このデバイスでは、アプリを選択して開けません"))
 }
 
 #[cfg(all(test, target_os = "linux"))]
