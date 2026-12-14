@@ -56,27 +56,54 @@ export function runSlideTransition(
   activeCleanups.get(host)?.();
 
   const prevPos = host.style.position;
-  if (getComputedStyle(host).position === 'static') host.style.position = 'relative';
+  const prevOverflowX = host.style.overflowX;
+  const prevOverflowY = host.style.overflowY;
+  const changedPos = getComputedStyle(host).position === 'static';
+  // 一覧の translateX やサブピクセル丸めによる一時的なスクロールバー出現（終了時のガタつき）を防ぐ
+  const lockX = host.scrollWidth <= host.clientWidth;
+  const lockY = host.scrollHeight <= host.clientHeight;
+  if (changedPos) host.style.position = 'relative';
+  if (lockX) host.style.overflowX = 'hidden';
+  if (lockY) host.style.overflowY = 'hidden';
 
   let overlay: HTMLDivElement | null = null;
   let ghostAnim: Animation | undefined;
   let targetAnim: Animation | undefined;
+  let remaining = 0;
+  let cleaned = false;
 
   const cleanup = () => {
+    if (cleaned) return;
+    cleaned = true;
     if (activeCleanups.get(host) === cleanup) activeCleanups.delete(host);
+    if (ghostAnim) {
+      ghostAnim.onfinish = null;
+      ghostAnim.oncancel = null;
+      ghostAnim.cancel?.();
+    }
+    if (targetAnim) {
+      targetAnim.onfinish = null;
+      targetAnim.oncancel = null;
+      targetAnim.cancel?.();
+    }
     overlay?.remove();
     overlay = null;
-    if (prevPos === '') host.style.position = '';
+    if (changedPos) host.style.position = prevPos;
+    if (lockX) host.style.overflowX = prevOverflowX;
+    if (lockY) host.style.overflowY = prevOverflowY;
+  };
+  const finishAnim = () => {
+    remaining -= 1;
+    if (remaining <= 0) cleanup();
   };
   activeCleanups.set(host, cleanup);
 
   if (snapshot) {
     overlay = document.createElement('div');
     overlay.setAttribute('aria-hidden', 'true');
-    const sized = host.clientWidth > 0 || host.clientHeight > 0;
-    overlay.style.cssText = sized
-      ? `position:absolute;top:${host.scrollTop}px;left:${host.scrollLeft}px;width:${host.clientWidth}px;height:${host.clientHeight}px;pointer-events:none;overflow:hidden;z-index:2;`
-      : 'position:absolute;inset:0;pointer-events:none;overflow:hidden;z-index:2;';
+    const leftCss = host.scrollLeft === 0 ? 'left:0;width:100%;' : `left:${host.scrollLeft}px;width:${Math.min(host.clientWidth, Math.max(0, host.scrollWidth - host.scrollLeft))}px;`;
+    const topCss = host.scrollTop === 0 ? 'top:0;height:100%;' : `top:${host.scrollTop}px;height:${Math.min(host.clientHeight, Math.max(0, host.scrollHeight - host.scrollTop))}px;`;
+    overlay.style.cssText = `position:absolute;${topCss}${leftCss}pointer-events:none;overflow:hidden;z-index:2;`;
     const g = snapshot.ghost;
     g.style.position = 'absolute';
     g.style.left = `${snapshot.left}px`;
@@ -94,8 +121,9 @@ export function runSlideTransition(
       ],
       { duration: SLIDE_MS, easing: 'ease-out', fill: 'forwards' },
     );
-    ghostAnim.onfinish = cleanup;
-    ghostAnim.oncancel = cleanup;
+    remaining += 1;
+    ghostAnim.onfinish = finishAnim;
+    ghostAnim.oncancel = finishAnim;
   }
 
   targetAnim = target.animate(
@@ -105,8 +133,7 @@ export function runSlideTransition(
     ],
     { duration: SLIDE_MS, easing: 'ease-out' },
   );
-  if (!ghostAnim) {
-    targetAnim.onfinish = cleanup;
-    targetAnim.oncancel = cleanup;
-  }
+  remaining += 1;
+  targetAnim.onfinish = finishAnim;
+  targetAnim.oncancel = finishAnim;
 }
