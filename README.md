@@ -27,7 +27,7 @@
 
 ## Disnans のプラグイン
 
-Disnans のアプリには、fixplor のエクスプローラー（このリポジトリの `plugins/fixplor`）が、標準のプラグインとして同梱されています。Disnans の共有フォルダを、fixplor と同じ画面で見たり操作できます。
+Disnans のアプリには、Fixplor のエクスプローラー（このリポジトリの `plugins/fixplor`）が、標準のプラグインとして同梱されています。Disnans の共有フォルダを、Fixplor と同じ画面で見たり操作できます。
 
 プラグイン版に無い機能
 - タブ機能, ホームフォルダの閲覧

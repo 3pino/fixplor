@@ -1,6 +1,6 @@
 # @3pino/explorer-kit
 
-ファイルエクスプローラーの共有の部品（Svelte 5）。特定のアプリの言葉は持たず、使うアプリが「置き場所」と「本体から借りる機能」を渡して、自分の画面を作ります（例: [fixplor](https://github.com/3pino/fixplor) は「このデバイス」を、サーバーのアプリは「サーバーのフォルダ」を渡す）。
+ファイルエクスプローラーの共有の部品（Svelte 5）。特定のアプリの言葉は持たず、使うアプリが「置き場所」と「本体から借りる機能」を渡して、自分の画面を作ります（例: [Fixplor](https://github.com/3pino/fixplor) は「このデバイス」を、サーバーのアプリは「サーバーのフォルダ」を渡す）。
 
 - **画面**: `FileExplorer.svelte`（一覧・アイコン表示・選択・コピー／切り取り／貼り付け・ドラッグ・名前の変更・ゴミ箱・外からの取り込み）、`FileProperties.svelte`、`EntryActions.svelte`。ボタン・メニュー・ダイアログなどの小さな部品は [@3pino/ui-kit-web](https://github.com/3pino/ui-kit-web) のもの
 - **決まり**（見た目を持たない）: 名前・同名の扱い（`ops`）、移動とコピーの進め方（`transfer`）、ゴミ箱の仮想フォルダ（`trashFolder`）、並び順（`listing`）、フォルダごとの表示（`dirs`）
@@ -13,7 +13,7 @@
 
 部品は、次の 2 つだけを通して外とやりとりします（`src/types.ts`）。
 
-| 口 | 中身 | 例: サーバーのフォルダ | 例: このデバイス（fixplor） |
+| 口 | 中身 | 例: サーバーのフォルダ | 例: このデバイス（Fixplor） |
 | --- | --- | --- | --- |
 | 置き場所 `ExplorerApi`（＋`EntryUrls`・`Rules`・`ScopeSource`） | 一覧・書き込み・移動・コピー・ゴミ箱・大きさ。パスは、いちばん上からの相対（区切り `/`） | サーバーの API | Rust のコマンド |
 | 本体から借りる機能 `ExplorerHost` | 通知・確認・「戻る」・拡大表示・クリップボード・保存・OS からのドロップ・このデバイスの種類 | アプリの既存の機能 | 自分の実装 |
@@ -29,7 +29,7 @@
 
 ## 使い方
 
-このパッケージは、fixplor リポジトリの npm ワークスペース（`packages/explorer-kit`）。fixplor のアプリとプラグイン（`plugins/fixplor`）は、ワークスペースから取り込む（`"@3pino/explorer-kit": "*"`）。
+このパッケージは、fixplor リポジトリの npm ワークスペース（`packages/explorer-kit`）。Fixplor のアプリとプラグイン（`plugins/fixplor`）は、ワークスペースから取り込む（`"@3pino/explorer-kit": "*"`）。
 別のアプリへ使うときは、このディレクトリのソースをそのまま取り込む（`npm pack` した tgz か、リポジトリのパス指定）。
 
 配布はソースのまま（`.svelte`・`.svelte.ts`・`.ts`）。取り込む側の Vite（`@sveltejs/vite-plugin-svelte`）が変換します。

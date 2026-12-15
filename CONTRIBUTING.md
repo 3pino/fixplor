@@ -1,10 +1,10 @@
 # 開発
 
-fixplor の開発・リリースの手順です。利用の説明は [README.md](README.md) にあります。
+Fixplor の開発・リリースの手順です。利用の説明は [README.md](README.md) にあります。
 
 画面の本体（一覧・選択・コピー／切り取り／貼り付け・ドラッグでの移動・名前の変更・ゴミ箱・プロパティ）は、
 共有の部品 `@3pino/explorer-kit`（このリポジトリの `packages/explorer-kit`。npm のワークスペース）です。
-fixplor は「このデバイス」を置き場所として渡します。設計と進め方は [docs/design.md](docs/design.md)、ファイルの構成は [docs/structure.md](docs/structure.md)。
+Fixplor は「このデバイス」を置き場所として渡します。設計と進め方は [docs/design.md](docs/design.md)、ファイルの構成は [docs/structure.md](docs/structure.md)。
 
 ## 動かす
 

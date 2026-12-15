@@ -16,8 +16,8 @@ explorer-kit（共有の部品）          packages/explorer-kit（このリポ�
 ```
 
 - 共有の部品は、特定のアプリの言葉を持たない。使うアプリは、置き場所と本体の機能を渡して、自分の画面を作る。
-- fixplor は、部品に「このデバイス」を渡し、その外側にファイラーとしての機能（ネットワークドライブなど）を足していくもの。サーバーやアカウントが無くても、ふつうのファイラーとして動く。
-- 共有の部品（`packages/explorer-kit`、名前は `@3pino/explorer-kit`）は、このリポジトリの npm のワークスペース。fixplor のアプリとプラグインは、ここから直接取り込む（タグ指定の取り込みはやめた）。部品の型・試験は `npm run check`・`npm test` が、アプリの分といっしょに走らせる（CI も同じ）。
+- Fixplor は、部品に「このデバイス」を渡し、その外側にファイラーとしての機能（ネットワークドライブなど）を足していくもの。サーバーやアカウントが無くても、ふつうのファイラーとして動く。
+- 共有の部品（`packages/explorer-kit`、名前は `@3pino/explorer-kit`）は、このリポジトリの npm のワークスペース。Fixplor のアプリとプラグインは、ここから直接取り込む（タグ指定の取り込みはやめた）。部品の型・試験は `npm run check`・`npm test` が、アプリの分といっしょに走らせる（CI も同じ）。
 
 ## 2 つの口
 
@@ -28,7 +28,7 @@ explorer-kit（共有の部品）          packages/explorer-kit（このリポ�
 
 ### 置き場所ごとの違いと、揃え方
 
-| こと | サーバーの置き場所（例） | このデバイス（fixplor） | 揃え方 |
+| こと | サーバーの置き場所（例） | このデバイス（Fixplor） | 揃え方 |
 | --- | --- | --- | --- |
 | パス | 置き場所の根からの相対（直下は空文字） | OS の絶対パス（`/a/b`・`C:\a\b`） | 部品のパスは「いちばん上からの相対・区切り `/`」に統一。このデバイスは `src/lib/fs/mapping.ts` で対応させる（POSIX のいちばん上は `/`、Windows はドライブの一覧） |
 | ゴミ箱 | サーバーの `.trash/`（一覧・戻す・完全に消す） | OS のゴミ箱（ここからは戻せない）。WebDAV にはゴミ箱が無い | `caps.restore`（偽なら「取り消す」を出さず、確認の文も変える）。ゴミ箱が無い置き場所は `caps.trash: false` と `api.remove`（確認は「完全に削除します。元に戻せません」） |
@@ -43,16 +43,16 @@ explorer-kit（共有の部品）          packages/explorer-kit（このリポ�
 
 | 段階 | すること | 状態 |
 | --- | --- | --- |
-| 0 | fixplor の土台。Rust のファイル操作と試験 | 済み |
+| 0 | Fixplor の土台。Rust のファイル操作と試験 | 済み |
 | 1 | エクスプローラーを、2 つの口ごしに動く形へ直す（挙動は変えない） | 済み |
 | 2 | 共有の部品を別にし、アプリの言葉を持たせない | 済み（v0.3.0 でアプリの言葉を除いた。のち、別のリポジトリをやめ、このリポジトリのワークスペース `packages/explorer-kit` へ統合） |
-| 3 | fixplor の画面を、共有の部品に置き換える | 済み（このデバイスの一覧・選択・コピー・移動・名前の変更・新しいフォルダ・ゴミ箱・プロパティ） |
+| 3 | Fixplor の画面を、共有の部品に置き換える | 済み（このデバイスの一覧・選択・コピー・移動・名前の変更・新しいフォルダ・ゴミ箱・プロパティ） |
 | 4 | WebDAV の置き場所（Rust・置き場所・追加／直す／外す・つながらない印） | 済み（W0〜W4 と本物のサーバーの結合試験） |
-| 5 | 一般の WebDAV: Basic 認証・資格情報（fixplor 独自の保管先）・画像と PDF の中継・拡大表示・大きいファイルの流し書き・一時ファイルの掃除 | 済み |
+| 5 | 一般の WebDAV: Basic 認証・資格情報（Fixplor 独自の保管先）・画像と PDF の中継・拡大表示・大きいファイルの流し書き・一時ファイルの掃除 | 済み |
 | 5b | 証明書の指紋の固定（自己署名・私的な認証局の https） | 済み（Rust の検証器・確認と信頼の画面。下の「決めたこと」） |
 | 5c | アプリの更新（署名つき。デスクトップ）: Tauri の updater・裏の確認・「バージョン情報」・リリースのワークフロー | 済み（実機での入れ替えも確かめた。`docs/release.md`） |
 | 6 | タブ・検索（下の「タブ・検索」） | 済み（2 画面は、やらない） |
-| 7 | そのほかの fixplor 専用の機能（下の「これから」） | これから |
+| 7 | そのほかの Fixplor 専用の機能（下の「これから」） | これから |
 
 ## 決めたこと
 
@@ -79,7 +79,7 @@ explorer-kit（共有の部品）          packages/explorer-kit（このリポ�
   - できること: 一覧・作成・名前の変更・移動・コピー・削除（ゴミ箱は無いので `caps.trash` を偽にし、確認のうえ完全に削除）・アップロード・開く（一時フォルダへ受け取って既定のアプリで）・画像と PDF の表示・プレビュー・フォルダの大きさ。書き込みは `.名前.fixplor-part` へ書いてから付け替える。共有をまたぐ移動は、コピーして消す。
   - 認証は NTLM だけ（Kerberos は使わない）。ユーザー名・パスワードを付けてつないだのにサーバー側でゲスト扱いになったときは `auth` エラーとして返し、ユーザー名・パスワードの確認か、ゲスト接続用にユーザー名を空にするよう案内する。
   - まだしていない: ネットワークをまたいだ検索。
-- **資格情報は fixplor 独自の保管先に置く**（v0.1.25 から。設定フォルダの `dav-creds.json`、`FileStore`）。**暗号化しない**（ユーザーが決めた。OS のキーチェーンに頼らないので、キーチェーンの無い環境・Android でも同じに動く）。ファイルは所有者だけが読み書きできる権限（Unix 系）で作り、一時のファイルへ書いてから付け替える。
+- **資格情報は Fixplor 独自の保管先に置く**（v0.1.25 から。設定フォルダの `dav-creds.json`、`FileStore`）。**暗号化しない**（ユーザーが決めた。OS のキーチェーンに頼らないので、キーチェーンの無い環境・Android でも同じに動く）。ファイルは所有者だけが読み書きできる権限（Unix 系）で作り、一時のファイルへ書いてから付け替える。
   保管先が使えないとき（設定フォルダが分からない・ファイルが壊れている）は `keychain`（「認証情報の保管先が使えません」。名前は以前のまま）で止め、**壊れたファイルを空として上書きしない**（残っている資格情報を失わないため）。localStorage には書かない。
   置き場所の一覧（localStorage）は、名前と URL だけ（並びもここ）。`dav-creds.json` には置き場所の id をキーに {接続先・ユーザー名・パスワード・（SFTP の）秘密鍵} を 1 件。人が読める JSON。
   - **以前の OS のキーチェーンからの引っ越し**: v0.1.24 までの資格情報は、起動時に画面が置き場所の id を渡して `dav_cred_migrate` を呼び、新しい保管先へ移して、キーチェーンの項目を消す。全部確かめられたら、ファイルに済みの印（`migrated`）を付けて、次からは探さない。置き場所を開くときの読み込み（`Creds::load`）も、無ければ以前のキーチェーンを探して同じく移すので、引っ越しより先に開いても認証が抜けない。キーチェーンが使えない・読めないときは、使うことは止めず（無いものとして扱う）、印を付けずに次の起動でもう一度試す。
@@ -87,8 +87,8 @@ explorer-kit（共有の部品）          packages/explorer-kit（このリポ�
   - ダイアログ（`PlaceDialog.svelte`）: URL の頭（プロトコル）を選び（`https://`・`http://`・`sftp://`・`ftp://`・`ftps://`・`smb://`）、URL ごと貼り付けると頭を選びに移す。`smb://` のときはユーザー名欄に「ゲストの場合は空」のプレースホルダーを出す。編集で開くと、保管してあるユーザー名・パスワード・秘密鍵が入っている（`dav_cred_all` で読む。パスワードを画面へ返すのはこの口だけ）。パスワード・秘密鍵は伏せ字で、目のボタンで見える・伏せるを切り替える。保存するときは、入っている値をそのまま渡す（接続先を変えても、入れ直さなくてよい）。
   - 保管した接続先と違う接続先には、資格情報を使わない（`auth`）。暗号化されていない `http://` へは送らない（保存も断る）。このデバイスの中の `http://`（localhost・127.0.0.1・::1）だけは許す。リダイレクトは辿らないので、別のサーバーへ転送もされない。
   - 認証が通らない（`auth`）と、画面は「認証情報を入れ直す」の案内を出す（`smb://` のときは、ユーザー名とパスワードを確かめるか、ゲストで開く場合はユーザー名を削除するよう案内する）。置き場所を編集・外すときに、保管した資格情報も更新・消す。
-  - **disnans の共有フォルダ**（`lib/disnans.ts`、Rust `disnans.rs`）: 起動で、pinohub が持つサーバー（Android も PC も `plugin:pinohub|server`。tauri-kit の `tauri-plugin-pinohub`。PC は pinohub の設定ファイル `<設定のフォルダ>/pinohub/config.json` の `server_url`）の `/disnans/dav/` を、ネットワークの場所「disnans」として足して（PC で pinohub の設定が無いときは、前の disnans のアプリが保存した接続先 `<設定のフォルダ>/disnans/config.json` の `server_url`、Linux は `$XDG_CONFIG_HOME`、Windows は `%APPDATA%` を読む。移行のあいだだけ）、いちばん上の一覧を読んでおく。足した場所の id とサーバーの URL を `fixplor.disnans` に保存し、接続先が変われば URL も変える。利用者が外したら、もう足さない。pinohub が無い（Android）ときは、足さない。
-  - 応答の href は、base の頭を削った形でも合わせる（`rel_of_href`。disnans の統合サーバーは、`/disnans/dav/` を開いても href が `/dav/…`）。
+  - **Disnans の共有フォルダ**（`lib/disnans.ts`、Rust `disnans.rs`）: 起動で、Pinohub が持つサーバー（Android も PC も `plugin:pinohub|server`。tauri-kit の `tauri-plugin-pinohub`。PC は Pinohub の設定ファイル `<設定のフォルダ>/pinohub/config.json` の `server_url`）の `/disnans/dav/` を、ネットワークの場所「disnans」として足して（PC で Pinohub の設定が無いときは、前の Disnans のアプリが保存した接続先 `<設定のフォルダ>/disnans/config.json` の `server_url`、Linux は `$XDG_CONFIG_HOME`、Windows は `%APPDATA%` を読む。移行のあいだだけ）、いちばん上の一覧を読んでおく。足した場所の id とサーバーの URL を `fixplor.disnans` に保存し、接続先が変われば URL も変える。利用者が外したら、もう足さない。Pinohub が無い（Android）ときは、足さない。
+  - 応答の href は、base の頭を削った形でも合わせる（`rel_of_href`。Disnans の統合サーバーは、`/disnans/dav/` を開いても href が `/dav/…`）。
 - **画像・PDF は Rust の中継で読む**（`fixdav://localhost/…`、Windows・Android は `http://fixdav.localhost/…`）。WebView は認証のヘッダーを付けられず、サーバーの CORS にも頼れないので、Rust が資格情報つきで取りに行く。GET・HEAD・OPTIONS だけ。Range をそのまま渡す（PDF は要る分だけ読む）。メモリに載せるのは 1 回 256 MiB まで。URL に更新日時と大きさを付けて、WebView のキャッシュが古くならないようにする。
   `assetProtocol` は変えない（リモートの中身を asset へ入れない）。
 - **書き込みは、少しずつ流す**: `dav_put_open`（大きさ・ETag）→ `dav_put_chunk`（4 MiB ずつ）→ `dav_put_finish`（サーバーの答え）。全体をメモリに載せない。中止は `dav_cancel`。途中で送れなくなったら、本当の理由は `dav_put_finish` が返す。
@@ -133,7 +133,7 @@ explorer-kit（共有の部品）          packages/explorer-kit（このリポ�
   - Rust（`src-tauri/src/clipboard/`）のコマンド `clipboard_set_files(paths, op, token)`・`clipboard_token()`。Windows: `CF_HDROP`・`Preferred DropEffect`（コピー 1・移動 2）。Linux: GTK のクリップボードをメインのスレッドで使い、`text/uri-list`・`x-special/gnome-copied-files`（先頭行 copy / cut）・`application/x-kde-cutselection`。このアプリが持ち主でいるあいだだけ応える（終わると消える）。
   - **ファイルとしては書かない**: Android・WebDAV・プラグイン版（`host.clipboard.files` が無い）。**コピーした時点のクリップボードの中身を読んで控える**（`clipSnapshot`。文字はその文字、画像は種類と大きさ、空は ''）。貼るときに今の中身と比べて、同じならバッファ、違えばコピーし直したのでクリップボードを貼る。ファイルとして書こうとして失敗したときも同じ。読めなかったときは空として控える。WebDAV をファイルとして OS に渡すことはしていない。
   - まだしていない: エクスプローラー等でコピーしたファイルを、ボタンや右クリックから貼る（Windows の Ctrl+V は WebView がファイルを渡すのでできる。Linux のボタンは読めない）。
-- **上端の行・右クリックのメニューの編集**（設定の「上端の行・右クリックのメニュー」。`MenuSettings.svelte`。`fixplor.menus`。上端の行も、同じやり方で部品を並べ替え・出す出さない）: 項目の右クリックと空きの右クリックの、項目の並びと「出さない」を、共通の `SortableList`（ui-kit-web。disnans の「＋メニュー」と同じ部品）と `Toggle` で決める。本体は `FileExplorer` の `menuLayout` で渡し、項目は ID で呼ぶ（`explorer-kit/src/menuLayout.ts`: 項目 `copy`・`cut`・`pasteInto`・`rename`・`restore`・`delete`・`properties`・`app`（本体が足す項目: ブックマーク）／空き `upload`・`newFile`・`paste`）。出す条件（選んだ数・書けるか・貼れるか）は部品が決め、ここで決めるのは順番と「出さない」だけ。全部を出さないと、メニューは出ない（設定に警告）。決めていない項目は、既定の順で後ろに続く。≡ のメニュー（`popup`）も同じやり方で、上端の行とほぼ同じ項目（`POPUP_MENU_ITEMS`。戻る・進む・上へ・隠しファイルは本体が足す。`menu` のスニペットは項目の ID を受ける）。既定で出すのは隠しファイル・新しいファイル・フォルダ・表示・並び替えで、残りは出さない。項目の右クリックには「アプリを選択して開く」（`openWith`）もある。タブ・左の欄のメニューは対象外。
+- **上端の行・右クリックのメニューの編集**（設定の「上端の行・右クリックのメニュー」。`MenuSettings.svelte`。`fixplor.menus`。上端の行も、同じやり方で部品を並べ替え・出す出さない）: 項目の右クリックと空きの右クリックの、項目の並びと「出さない」を、共通の `SortableList`（ui-kit-web。Disnans の「＋メニュー」と同じ部品）と `Toggle` で決める。本体は `FileExplorer` の `menuLayout` で渡し、項目は ID で呼ぶ（`explorer-kit/src/menuLayout.ts`: 項目 `copy`・`cut`・`pasteInto`・`rename`・`restore`・`delete`・`properties`・`app`（本体が足す項目: ブックマーク）／空き `upload`・`newFile`・`paste`）。出す条件（選んだ数・書けるか・貼れるか）は部品が決め、ここで決めるのは順番と「出さない」だけ。全部を出さないと、メニューは出ない（設定に警告）。決めていない項目は、既定の順で後ろに続く。≡ のメニュー（`popup`）も同じやり方で、上端の行とほぼ同じ項目（`POPUP_MENU_ITEMS`。戻る・進む・上へ・隠しファイルは本体が足す。`menu` のスニペットは項目の ID を受ける）。既定で出すのは隠しファイル・新しいファイル・フォルダ・表示・並び替えで、残りは出さない。項目の右クリックには「アプリを選択して開く」（`openWith`）もある。タブ・左の欄のメニューは対象外。
 - **見た目のルール**（設定の「見た目のルール」。`RuleSettings.svelte`・`lib/rules.ts`・`lib/ruleStyle.ts`・`lib/ruleIcons.ts`。`fixplor.rules`）: 条件に合うファイル・フォルダに、アイコン・色・不透明度を与える。条件は、種類（フォルダ／ファイル）・名前（拡張子を含む／除く）・拡張子・パスに、「と等しい・を含む・で始まる・で終わる・正規表現」（大文字小文字は区別しない。「でない」で逆）を、すべてに合うとき（AND）当てる。ルールは上のものほど優先で、見た目の項目（アイコン・色・不透明度）ごとに、最初に当たったルールの値を使う（色は、色の指定があれば色相より優先）。アイコンは、lucide の全部（約 2000 個）と、共通の独自アイコン（アプリのロゴ `fixplor-logo`・`disnans-logo` など。ui-kit-web の `BRAND_ICONS`、起動時（`main.ts`）に `defineBrandIcons()`）。アイコンを描くのは、共通の登録簿（`@3pino/ui-kit-web/icons`、`Icon` 部品）で、保存するのは名前だけ。`lib/lucideIcons.ts` は、名前の一覧（`lucideNames.json`）と別名での絞り込みだけを持つ。部品には `{ iconName }` で渡す。以前保存したロゴの名前（`logo`・`fixplor`）も `fixplor-logo` として読める。編集のダイアログ（`IconPicker.svelte`）で、「アイコンを設定する」のチェックを入れ、横に出る今のアイコン（初めは `file`）を押して一覧を開き、名前を絞り込んで選ぶ（空白・`-` 区切り。前方一致が先。lucide の別名でも探せる: `lib/lucideAliases.json`、`scripts/gen-lucide-aliases.mjs` で作る）。編集はダイアログで、写しを直して「保存」で反映する（キャンセル・外を押すと捨てる）。条件の「調べるもの・比べ方・値」は横 1 行。色・不透明度は「設定する」のチェックとバー・入力を横 1 行に並べる（初めの値は色相 0・`#777777`）。色相は、アプリの色と同じ明るさ（`--rule-l`）の色にする。本体は `FileExplorer` の `entryStyle(e)` で渡し、部品が、詳細・アイコン表示のアイコンと名前の色・行の不透明度に使う（ゴミ箱の仮想の項目には与えない）。保存した設定が無いときは、初めからのルール（`defaultRules`: Desktop・Downloads（folder-down）・Documents・Pictures・Music（headphones）・Videos・Library（book）・Public（building）・.git・.github のアイコン、隠しファイルを薄く、フォルダ全般は folder・色相 104、ファイルの種類（AI エージェントの指示・Playwright・Markdown・Python・Docker・設定ファイル・動画・音声・アーカイブ・データベース・表計算・CSV・JSON・電子書籍。名前で決まるものを、拡張子で決まるものより前におく）、画像・PDF・そのほかのファイルのアイコン。表示はこの設定に任せる。部品は、ルールが渡されないときのために、従来のアイコンを最後の逃げとして持つ）が入る。「デフォルトに戻す」でこの状態に戻る（ポップアップで確認）。
 - **設定の「依存」**（デスクトップだけ。`DependencySettings.svelte`・`lib/dependencies.ts`）: インストールしておくと便利なコマンド（`fd (fdfind)` と `rg (ripgrep)`）のチェックリスト。Rust `fs_which`（`src-tauri/src/fs/deps.rs`）が、名前の候補（`fd`・`fdfind` や `rg`）を `--version` で起動して確かめる（3 秒で打ち切り。名前は英数字と `-_.` だけ）。未インストールのものがあれば、この OS 向けのインストールコマンド（コピーボタン。押すと `lucide-check`・`var(--success)` で 1 秒示す）・配布元（GitHub）へのリンク・一括インストールコマンド（Windows は `;`、ほかは `&&` でつなぐ）を出す。増やすときは `DEPENDENCIES` に 1 つ足す。
 - **ビューの出す・出さない**（設定の「ビュー」。`lib/views.ts`・`fixplor.views`）: ビューは場所の欄（nav.places）・親フォルダ・プレビューの 3 つ。デスクトップは、トグルで出す・出さない（初めは全部出す）。Android は、右スワイプで引き出す画面を選び、選べるのは引き出せるビュー（`drawer`）= 場所の欄だけ。親フォルダとプレビューは、Android では出さない（部品だけ残してある）。ビューを足すときは、`VIEWS` に足す。
@@ -226,7 +226,7 @@ explorer-kit（共有の部品）          packages/explorer-kit（このリポ�
 - 移動は「同名が無いことを確かめてから付け替える」ので、そのあいだに別のアプリが同名を作ると上書きになる（Linux では `renameat2` で防げる）。
 - CSP は未設定（`null`）。外の内容は読まないので、あとで締める。
 - サムネイルは、縮小版を作らず画像そのものを読む（大きい画像の多いフォルダは重い）。プレビューのテキストは、先頭 64KB だけ読んで打ち切る。
-- 小さな部品（Button・Menu・Modal など）は、共有パッケージ @3pino/ui-kit-web のもの（explorer-kit・fixplor が同じものを使う。写しは無い）。
+- 小さな部品（Button・Menu・Modal など）は、共有パッケージ @3pino/ui-kit-web のもの（explorer-kit・Fixplor が同じものを使う。写しは無い）。
 
 ## SD カード（Android の別の置き場所）
 
