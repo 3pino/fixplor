@@ -375,7 +375,7 @@ describe('ネットワークの場所（SMB：アプリの中でつないで開�
 });
 
 describe('以前のキーチェーンからの引っ越し', () => {
-  it('起動したとき、覆えている置き場所の id を渡して、Rust に引っ越しを頑み、置き場所が無ければ呼ばない', async () => {
+  it('起動したとき、保存している置き場所の id を渡して、Rust に引っ越しを頼み、置き場所が無ければ呼ばない', async () => {
     app = mount(App, { target });
     await settle();
     expect(called('dav_cred_migrate')).toEqual([]);
