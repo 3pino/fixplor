@@ -1307,7 +1307,7 @@
         {/if}
         {#if !activeSettings}
         {#key current}
-          <FileExplorer bind:this={explorerView} {explorer} keepHistory keymap={hotkeys.keymap} columnWidths={settings.columns} oncolumnwidths={(w) => (settings.columns = w)} menuLayout={settings.menus} entryStyle={(e) => entryStyleOf(e, settings.rules)} oncursor={(e) => (cursorEntry = e)}>
+          <FileExplorer bind:this={explorerView} {explorer} keepHistory keymap={hotkeys.keymap} columnWidths={settings.columns} oncolumnwidths={(w) => (settings.columns = w)} menuLayout={settings.menus} entryStyle={(e) => entryStyleOf(e, settings.rules)} oncursor={(e) => (cursorEntry = e)} bannerExplainsError={needAllFiles || (!!current && (!!certIssue[current.id] || !!authFailed[current.id]))}>
             {#snippet statusBanner()}
               {#if needAllFiles}
                 <div class="file-explorer-status file-explorer-error auth-banner" role="alert">

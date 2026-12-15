@@ -82,6 +82,8 @@
     headerItem?: Snippet<[string]>;
     /** 一覧の本文（`.file-explorer-body`）の先頭に差し込む案内（認証・証明書・権限の案内など） */
     statusBanner?: Snippet;
+    /** `statusBanner` が、読み込めない原因を説明して直す操作も出しているとき true。一覧のエラー（読み込めませんでした: …と再読み込み）を重ねて出さない */
+    bannerExplainsError?: boolean;
     /** 一覧の操作のホットキー（`search`・`open`・`rename`・`clearSelection`）。省いたものは、既定（EXPLORER_HOTKEYS） */
     keymap?: Keymap;
     /** 詳細の列の幅（px）。見出しの境目をつまんで変えられる（省いた列は既定） */
@@ -3298,6 +3300,8 @@
     {:else if listing.kind === 'missing'}
       <p class="file-explorer-status muted">このフォルダは見つかりません。</p>
       <div class="file-explorer-retry"><Button onclick={() => fileExplorer.open('')}>{#snippet children()}{labels.root}へ戻る{/snippet}</Button></div>
+    {:else if listing.kind === 'error' && props.bannerExplainsError}
+      <!-- 案内（認証・証明書・権限）が原因と直し方を出している。同じ失敗を 2 度出さない -->
     {:else if listing.kind === 'error'}
       <p class="file-explorer-status file-explorer-error" role="alert">読み込めませんでした: {listing.message}</p>
       <div class="file-explorer-retry"><Button onclick={() => fileExplorer.reload()}>{#snippet children()}再読み込み{/snippet}</Button></div>

@@ -368,7 +368,9 @@ describe('ネットワークの場所（SMB：アプリの中でつないで開�
     app = mount(App, { target });
     await settle();
     await addPlace('共有', 'smb://nas/public');
-    expect(document.body.textContent).toContain('共有にログインできませんでした');
+    // 認証の失敗は案内 1 つだけ（一覧の「読み込めませんでした: SMB […]」と「再読み込み」は重ねない）
+    expect(document.querySelector('.auth-banner')?.textContent).toContain('認証できませんでした');
+    expect(document.body.textContent).not.toContain('再読み込み');
   });
 });
 
@@ -541,6 +543,9 @@ describe('認証（Basic・認証情報は fixplor 独自の保管先）', () =>
     await settle();
     const banner = document.querySelector('.auth-banner')!;
     expect(banner.textContent).toContain('認証できませんでした');
+    // 案内が原因と直し方を出すので、一覧のエラー（読み込めませんでした・再読み込み）は重ねて出さない
+    expect(target.textContent).not.toContain('読み込めませんでした');
+    expect(target.textContent).not.toContain('再読み込み');
     expect(target.querySelector('.place-broken')).not.toBeNull();
     button('認証情報を入れ直す').click();
     await settle();
