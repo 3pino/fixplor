@@ -382,10 +382,16 @@
   });
 
   // 「戻る」は、前に開いていたフォルダへ（履歴が無ければ、パネルの戻る＝閉じるなどに任せる）。
-  // 戻る操作は登録を外してから呼ぶので、履歴が変わるたびに登録し直す
+  // 戻る操作は登録を外してから呼ぶので、履歴が変わるたびに登録し直す。
+  // 登録は履歴の件数ぶん（1 件ずつ戻れる）。Android の戻るは、WebView の履歴を 1 つ戻す操作で、戻ったあとに履歴を積み直すと
+  // （ユーザーの操作の外で積んだ履歴は、WebView が戻るで飛ばす）次の戻るでアプリが終わるため、層の数と WebView の履歴を最初からそろえておく
   $effect(() => {
-    if (fileExplorer.history.length === 0) return;
-    return untrack(() => host.addBack(() => fileExplorer.back()));
+    const count = fileExplorer.history.length;
+    if (count === 0) return;
+    return untrack(() => {
+      const offs = Array.from({ length: count }, () => host.addBack(() => fileExplorer.back()));
+      return () => offs.forEach((off) => off());
+    });
   });
 
   const dirView = $derived(explorerView.of(fileExplorer.dir));

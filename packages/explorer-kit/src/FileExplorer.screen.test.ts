@@ -1176,10 +1176,12 @@ describe('戻る（前に開いていたフォルダへ）', () => {
     flushSync();
     fileExplorer.open('docs');
     flushSync();
-    expect(ui.pluginBack).toHaveLength(1);
+    // 層は履歴の件数ぶん（Android の WebView の履歴と同じ深さにするため）
+    expect(ui.pluginBack).toHaveLength(3);
     ui.back();
     flushSync();
     expect(fileExplorer.dir).toBe('');
+    expect(ui.pluginBack).toHaveLength(2);
     ui.back();
     flushSync();
     expect(fileExplorer.dir).toBe('docs');
