@@ -1,5 +1,7 @@
-// Android の「すべてのファイルへのアクセス」（tauri-plugin-fixplor-storage）。Android 以外では、常に許可されている扱い。
+// Android の「すべてのファイルへのアクセス」。確認は tauri-plugin-fixplor-storage、付けるのは tauri-plugin-shizuku の「直す」。
+// Android 以外では、常に許可されている扱い。
 import { invoke } from '@tauri-apps/api/core';
+import { fixErrorText, shizuku } from '@3pino/app-kit-web/android';
 import { isAndroid } from '@3pino/app-kit-web/core/platform';
 
 export async function allFilesGranted(): Promise<boolean> {
@@ -12,7 +14,12 @@ export async function allFilesGranted(): Promise<boolean> {
   }
 }
 
-/** 設定画面を開く（許可の結果は受け取れない。戻ったあとに allFilesGranted で確認する） */
-export async function openAllFilesSettings(): Promise<void> {
-  await invoke('plugin:fixplor-storage|request');
+/**
+ * Shizuku を通して許可を付ける（設定画面へは案内しない。Shizuku の許可がまだなら、先にその画面が出る）。
+ * 付いたら null、付かなければ、その理由の文
+ */
+export async function fixAllFiles(): Promise<string | null> {
+  const r = await shizuku.fix(['all_files']);
+  const item = r.items.find((i) => i.id === 'all_files');
+  return item?.ok ? null : (fixErrorText(item?.error ?? null) ?? '直せませんでした');
 }

@@ -3,14 +3,11 @@ package dev.fixplor.storage
 import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.Uri
 import android.os.Build
 import android.os.Environment
-import android.provider.Settings
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.webkit.MimeTypeMap
-import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import app.tauri.annotation.Command
@@ -39,17 +36,14 @@ class SecretArgs {
  * 全ファイルへのアクセス（check・request）と、資格情報の箱（secretGet・secretSet・secretDelete）。
  * 資格情報は、Rust（OsStore）からだけ呼ぶ。WebView の JS へは権限を出さない（default.toml に入れない）。
  *
- * 全ファイルへのアクセス: Android 11 以上は「すべてのファイルへのアクセス」の許可（設定画面で与える）。
- * Android 10 以下は、保存領域（読み書き）の許可。最初の 1 回はシステムのダイアログ、拒否したあとは設定画面で与える。
+ * 全ファイルへのアクセス: Android 11 以上は「すべてのファイルへのアクセス」の許可、Android 10 以下は保存領域（読み書き）の許可。
+ * ここは確認だけ。与えるのは tauri-plugin-shizuku の「直す」（all_files。Shizuku の shell で付ける）。
  */
 @TauriPlugin
 class StoragePlugin(private val activity: Activity) : Plugin(activity) {
   companion object {
     private const val KEY_ALIAS = "fixplor-secrets"
     private const val SECRET_DIR = "secrets"
-    private const val PREFS = "fixplor-storage"
-    private const val ASKED_KEY = "legacy-permission-asked"
-    private const val REQUEST_CODE = 4021
   }
 
   private val legacyPermissions = arrayOf(android.Manifest.permission.READ_EXTERNAL_STORAGE, android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
@@ -66,30 +60,6 @@ class StoragePlugin(private val activity: Activity) : Plugin(activity) {
     val ret = JSObject()
     ret.put("granted", granted())
     invoke.resolve(ret)
-  }
-
-  /** 最初の 1 回だけ、システムの許可ダイアログを出せる（拒否のあとは、設定画面で与える） */
-  private fun asked(): Boolean = activity.getSharedPreferences(PREFS, Activity.MODE_PRIVATE).getBoolean(ASKED_KEY, false)
-
-  @Command
-  fun request(invoke: Invoke) {
-    try {
-      if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R && !asked()) {
-        // Android 10 以下: 保存領域の許可のダイアログ（結果は、戻ったあとに check で確認する）
-        activity.getSharedPreferences(PREFS, Activity.MODE_PRIVATE).edit().putBoolean(ASKED_KEY, true).apply()
-        ActivityCompat.requestPermissions(activity, legacyPermissions, REQUEST_CODE)
-        invoke.resolve()
-        return
-      }
-      // Android 11 以上: このアプリの「すべてのファイルへのアクセス」の画面
-      // Android 10 以下（拒否したあと）: アプリの情報
-      val pkg = Uri.parse("package:${activity.packageName}")
-      val action = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION else Settings.ACTION_APPLICATION_DETAILS_SETTINGS
-      activity.startActivity(Intent(action, pkg))
-      invoke.resolve()
-    } catch (e: Exception) {
-      invoke.reject("設定画面を開けませんでした: ${e.message}")
-    }
   }
 
   /**

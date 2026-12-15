@@ -5,7 +5,7 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke: (...a: unknown[]) => invoke(...
 const android = { value: false };
 vi.mock('@3pino/app-kit-web/core/platform', () => ({ isAndroid: () => android.value }));
 
-import { allFilesGranted, openAllFilesSettings } from './allFiles';
+import { allFilesGranted, fixAllFiles } from './allFiles';
 
 describe('allFiles', () => {
   beforeEach(() => {
@@ -13,7 +13,7 @@ describe('allFiles', () => {
     android.value = false;
   });
 
-  it('Android 以外は、確かめずに許可されている扱い', async () => {
+  it('Android 以外は、確認せずに許可されている扱い', async () => {
     expect(await allFilesGranted()).toBe(true);
     expect(invoke).not.toHaveBeenCalled();
   });
@@ -25,15 +25,20 @@ describe('allFiles', () => {
     expect(invoke).toHaveBeenCalledWith('plugin:fixplor-storage|check');
   });
 
-  it('確かめられないときは、許可されていないものとして扱う', async () => {
+  it('確認できないときは、許可されていないものとして扱う', async () => {
     android.value = true;
     invoke.mockRejectedValue(new Error('x'));
     expect(await allFilesGranted()).toBe(false);
   });
 
-  it('設定画面を開く（request）', async () => {
-    invoke.mockResolvedValue(undefined);
-    await openAllFilesSettings();
-    expect(invoke).toHaveBeenCalledWith('plugin:fixplor-storage|request');
+  it('「直す」は、Shizuku の fix に all_files を渡す', async () => {
+    invoke.mockResolvedValue({ state: 'ready', manager: null, items: [{ id: 'all_files', ok: true, error: null }] });
+    expect(await fixAllFiles()).toBeNull();
+    expect(invoke).toHaveBeenCalledWith('plugin:shizuku|fix', { items: ['all_files'] });
+  });
+
+  it('直せなかったときは、理由の文を返す', async () => {
+    invoke.mockResolvedValue({ state: 'not_running', manager: null, items: [{ id: 'all_files', ok: false, error: 'shizuku_not_running' }] });
+    expect(await fixAllFiles()).toContain('Shizuku が動いていません');
   });
 });

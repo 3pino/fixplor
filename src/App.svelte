@@ -48,7 +48,7 @@
   import ParentView from '@3pino/explorer-kit/ParentView.svelte';
   import PreviewPane from '@3pino/explorer-kit/PreviewPane.svelte';
   import DropHint from '@3pino/explorer-kit/DropHint.svelte';
-  import { allFilesGranted, openAllFilesSettings } from './lib/allFiles';
+  import { allFilesGranted, fixAllFiles } from './lib/allFiles';
   import { startBackNav, type BackNav } from '@3pino/app-kit-web/core/backNav';
   import { places as saved, type DavPlace } from './lib/places.svelte';
   import { DISNANS_HUE, readDisnansId, syncDisnansPlace } from './lib/disnans';
@@ -458,6 +458,21 @@
     }
   }
 
+  /** 「直す」: Shizuku を通して許可を付けて、確認し直す */
+  let fixingAllFiles = $state(false);
+  async function fixAllFilesNow(): Promise<void> {
+    fixingAllFiles = true;
+    try {
+      const problem = await fixAllFiles();
+      if (problem) host.toast(problem, 'error');
+    } catch (e) {
+      host.toast(failureText(e), 'error');
+    } finally {
+      fixingAllFiles = false;
+      await checkAllFiles();
+    }
+  }
+
   onMount(() => {
     void initConfigPersistence();
     backNav = startBackNav({ depth: () => host.shell.backDepth(0), back: () => host.back() }, history, window, { depthKey: 'fixplorDepth' });
@@ -471,7 +486,7 @@
         () => {},
       );
     }
-    // 設定画面（許可のダイアログ）から戻ったとき、許可されたかを確認し直す
+    // Shizuku のアプリ（許可の画面）から戻ったとき、許可されたかを確認し直す
     const onFocus = () => void checkAllFiles();
     window.addEventListener('focus', onFocus);
     // アプリの更新を、裏で確認する（対応している環境だけ。新しい版はトーストで 1 度だけ知らせる）
@@ -1294,7 +1309,7 @@
               {#if needAllFiles}
                 <div class="file-explorer-status file-explorer-error auth-banner" role="alert">
                   <p class="auth-banner-text">このデバイスのファイルを見るには、「すべてのファイルへのアクセス」の許可が要ります。</p>
-                  <div class="banner-actions"><Button onclick={() => void openAllFilesSettings().catch((e) => host.toast(failureText(e), 'error'))}>許可する</Button></div>
+                  <div class="banner-actions"><Button variant="primary" disabled={fixingAllFiles} onclick={() => void fixAllFilesNow()}>{fixingAllFiles ? '直しています…' : '直す'}</Button></div>
                 </div>
               {/if}
               {#if current && certIssue[current.id] && saved.get(current.id)}

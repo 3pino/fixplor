@@ -584,9 +584,9 @@ pub fn run() {
         .plugin(tauri_plugin_pinohub::init())
         // デバイスの事実（OS・デスクトップか・Android か）。fixplor はアプリごとの方針を持たないので capabilities は null
         .with_platform(PLATFORM_GLOBAL, &PlatformInfo::detect());
-    // Android の全ファイルへのアクセス（確認と設定画面）
+    // Android の全ファイルへのアクセス（確認）と、Shizuku を通して付ける「直す」
     #[cfg(target_os = "android")]
-    let builder = builder.plugin(tauri_plugin_fixplor_storage::init());
+    let builder = builder.plugin(tauri_plugin_fixplor_storage::init()).plugin(tauri_plugin_shizuku::init());
     #[cfg(target_os = "android")]
     let builder = builder.plugin(tauri_plugin_apk_updater::init());
     // 操作の合図の振動（長押しのメニューなど。Android だけ）

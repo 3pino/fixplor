@@ -16,7 +16,7 @@
 | Windows | `fixplor_*_x64-setup.exe` | 実行してインストールする。「Windows によって PC が保護されました」と出たら「詳細情報」→「実行」 |
 | Linux（Ubuntu / Debian） | `fixplor_*_amd64.deb` | `sudo apt install ./fixplor_*_amd64.deb` |
 | Linux（その他） | `fixplor_*_amd64.AppImage` | `chmod +x` で実行権限を付けて起動する |
-| Android | `fixplor_*_android-arm64.apk` | APK をデバイスにインストールする（「不明なアプリのインストール」を許可）。初回に「すべてのファイルへのアクセス」を許可する |
+| Android | `fixplor_*_android-arm64.apk` | APK をデバイスにインストールする（「不明なアプリのインストール」を許可）。初回に、一覧の上の「直す」で Shizuku から「すべてのファイルへのアクセス」を付ける |
 
 - アンインストール: Windows は「設定」→「アプリ」から。Linux の `.deb` は `sudo apt remove fixplor`。AppImage は、ファイルを消すだけです。
 

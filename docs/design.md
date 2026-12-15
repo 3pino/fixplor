@@ -236,8 +236,7 @@ SD の置き場所は、タブの保存・復元の対象にしない（次に�
 
 ## Android の許可とアイコン
 
-- **ファイルの許可**: Android 11 以上は「すべてのファイルへのアクセス」（`MANAGE_EXTERNAL_STORAGE`。アプリの情報の「権限」の欄には出ず、特別なアクセスの設定画面で与える）。「許可する」で、このアプリの設定画面（`ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION`）を開く。Android 10 以下は、ふつうの保存領域の許可（`READ/WRITE_EXTERNAL_STORAGE`。最初の 1 回はシステムのダイアログ、拒否したあとはアプリの情報）。
-  許可が無いあいだは、一覧の上に案内（「許可する」）を出し続ける。アプリに戻ったとき（focus）に確かめ直し、許可されていれば案内を消して一覧を再読み込みする。
-  GrapheneOS では、設定画面の前に「Allow fixplor access to manage all files?」の確認が出る。ほかのアプリの窓が画面に重なっている（例: Tasker のオーバーレイ）と、この確認のボタンが押せない（OS がタッチを捨てる）。アプリの側では直せないので、重なっている窓を消す。
+- **ファイルの許可**: Android 11 以上は「すべてのファイルへのアクセス」（`MANAGE_EXTERNAL_STORAGE`）、Android 10 以下は、ふつうの保存領域の許可（`READ/WRITE_EXTERNAL_STORAGE`）。アプリの側（storage プラグイン）は確認だけをする。与えるのは tauri-kit の tauri-plugin-shizuku（`all_files`）で、Shizuku の shell から `appops set --uid … MANAGE_EXTERNAL_STORAGE allow`（Android 10 以下は `pm grant`）を実行する。設定画面へは案内しない。
+  許可が無いあいだは、一覧の上に案内（「直す」）を出し続ける。「直す」で Shizuku から許可を付け、付いたら案内を消して一覧を再読み込みする。Shizuku が無い・動作していないときは、その旨をトーストで出す。アプリに戻ったとき（focus）にも確認し直す。
   センサー（`OTHER_SENSORS`）は、アプリが求めているのではなく、Android 17 が全アプリに付けるもの（APK の `uses-permission` には無い。INTERNET・MANAGE_EXTERNAL_STORAGE・REQUEST_INSTALL_PACKAGES と、Android 10 以下の保存領域だけ）。
 - **アイコン**: 元は `icon.svg`。`src-tauri/icons/app-icon*.svg`（色は、アプリの暗い配色の背景・アクセントを、色相 104 で hex にしたもの）から、PNG を作って（Inkscape）、`npm run tauri:icon` で各 OS の分を作る。`gen/android` があれば、Android の分は `gen/android` へ直接書かれる。

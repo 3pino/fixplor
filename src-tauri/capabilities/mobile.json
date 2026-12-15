@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/mobile-schema.json",
   "identifier": "mobile",
-  "description": "Android だけの権限。全ファイルへのアクセスの確認・設定画面、アプリの更新（APK の取得と、インストーラーへの受け渡し）",
+  "description": "Android だけの権限。全ファイルへのアクセスの確認と Shizuku を通した「直す」、アプリの更新（APK の取得と、インストーラーへの受け渡し）",
   "windows": [
     "main"
   ],
@@ -11,6 +11,7 @@
   "permissions": [
     "fixplor-storage:default",
     "apk-updater:default",
-    "haptics:default"
+    "haptics:default",
+    "shizuku:default"
   ]
 }
