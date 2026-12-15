@@ -30,9 +30,10 @@ pub fn icon_cache_name(file: &str, index: i32) -> String {
 /// マスク（黒＝見える、白＝透明）から透明度を作る
 #[cfg_attr(not(windows), allow(dead_code))]
 pub fn rgba_from_bgra(color: &[u8], mask: Option<&[u8]>) -> Vec<u8> {
-    let has_alpha = color.chunks_exact(4).any(|p| p[3] != 0);
+    let (pixels, _) = color.as_chunks::<4>();
+    let has_alpha = pixels.iter().any(|p| p[3] != 0);
     let mut out = Vec::with_capacity(color.len());
-    for (i, p) in color.chunks_exact(4).enumerate() {
+    for (i, p) in pixels.iter().enumerate() {
         let alpha = if has_alpha {
             p[3]
         } else {
