@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DISNANS_KEY, davUrlOf, disnansUrlOf, syncDisnansPlace, type PlaceList } from './disnans';
+import { DISNANS_KEY, davUrlOf, disnansUrlOf, readFileServerId, smbUrlOf, syncDisnansPlace, syncFileServerPlace, type PlaceList } from './disnans';
 import type { DavPlace } from './places.svelte';
 
 function fakePlaces(initial: DavPlace[] = []): PlaceList & { list: DavPlace[] } {
@@ -95,5 +95,56 @@ describe('Disnans の共有フォルダ', () => {
     const nextId = syncDisnansPlace('http://h:8100/disnans', places, store);
     expect(nextId).not.toBeNull();
     expect(places.list).toEqual([{ id: nextId, name: 'Disnans', url: 'http://h:8100/disnans/dav/' }]);
+  });
+});
+
+describe('サーバー機の SMB（ファイルサーバー）', () => {
+  const server = 'http://100.83.29.24:8100/disnans';
+
+  it('接続先は、サーバーと同じホストの smb://', () => {
+    expect(smbUrlOf(server)).toBe('smb://100.83.29.24/');
+    expect(smbUrlOf('https://cucum-ubu24.tail1234.ts.net/disnans')).toBe('smb://cucum-ubu24.tail1234.ts.net/');
+    expect(smbUrlOf(null)).toBeNull();
+    expect(smbUrlOf('not a url')).toBeNull();
+  });
+
+  it('初めてだけ足す。2 回目は足さない', () => {
+    const places = fakePlaces();
+    const store = fakeStore();
+    const id = syncFileServerPlace(server, places, store);
+    expect(places.list).toEqual([{ id: 'p1', name: 'ファイルサーバー', url: 'smb://100.83.29.24/' }]);
+    expect(syncFileServerPlace(server, places, store)).toBe(id);
+    expect(places.list).toHaveLength(1);
+    expect(readFileServerId(store)).toBe(id);
+  });
+
+  it('利用者が外したら、足し直さない', () => {
+    const places = fakePlaces();
+    const store = fakeStore();
+    syncFileServerPlace(server, places, store);
+    places.list = [];
+    expect(syncFileServerPlace(server, places, store)).toBeNull();
+    expect(places.list).toEqual([]);
+  });
+
+  it('サーバーのホストが変われば URL を変える。名前は利用者が変えたまま', () => {
+    const places = fakePlaces();
+    const store = fakeStore();
+    const id = syncFileServerPlace(server, places, store)!;
+    places.update(id, '自宅 NAS', 'smb://100.83.29.24/');
+    syncFileServerPlace('http://100.9.9.9:8100/disnans', places, store);
+    expect(places.list).toEqual([{ id, name: '自宅 NAS', url: 'smb://100.9.9.9/' }]);
+  });
+
+  it('同じ URL を利用者が先に足していれば、それを使う', () => {
+    const places = fakePlaces([{ id: 'mine', name: 'NAS', url: 'smb://100.83.29.24/' }]);
+    expect(syncFileServerPlace(server, places, fakeStore())).toBe('mine');
+    expect(places.list).toHaveLength(1);
+  });
+
+  it('接続先が無ければ何もしない', () => {
+    const places = fakePlaces();
+    expect(syncFileServerPlace(null, places, fakeStore())).toBeNull();
+    expect(places.list).toEqual([]);
   });
 });

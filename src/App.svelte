@@ -51,7 +51,7 @@
   import { allFilesGranted, fixAllFiles } from './lib/allFiles';
   import { startBackNav, type BackNav } from '@3pino/app-kit-web/core/backNav';
   import { places as saved, type DavPlace } from './lib/places.svelte';
-  import { DISNANS_HUE, readDisnansId, syncDisnansPlace } from './lib/disnans';
+  import { DISNANS_HUE, readDisnansId, syncDisnansPlace, syncFileServerPlace } from './lib/disnans';
   import { hueColor } from './lib/rules';
   import { defineBrandIcons } from '@3pino/ui-kit-web/brandIcons';
   import { read, settings, write } from './lib/settings.svelte';
@@ -508,7 +508,10 @@
         places = await localFs.places();
         seedBookmarks();
         // disnans の共有フォルダを、ネットワークの場所に揃える（このデバイスの disnans のアプリの接続先から）
-        disnansId = syncDisnansPlace(await localFs.disnansServer(), saved, { read, write });
+        const server = await localFs.disnansServer();
+        disnansId = syncDisnansPlace(server, saved, { read, write });
+        // 同じサーバー機の SMB（巨大・大量のファイル用）も、初めてだけ足す
+        syncFileServerPlace(server, saved, { read, write });
         const vols = await localFs.volumes();
         sdList = [];
         for (const v of vols) {

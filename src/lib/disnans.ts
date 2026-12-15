@@ -78,3 +78,56 @@ export function syncDisnansPlace(server: string | null, places: PlaceList, store
   if (id) store.write(DISNANS_KEY, JSON.stringify({ id, server }));
   return id;
 }
+
+// 3pino Works のサーバー機の SMB（ファイルサーバー）を、ネットワークの場所として足す。
+// 巨大なファイルや大量のファイルは、WebDAV（Disnans の共有フォルダ）ではなく、同じ機械の SMB に置く。
+// 接続先は、サーバーの URL と同じホストの `smb://<ホスト>/`（共有の一覧が開く）。資格情報は共有のアカウント 1 組で、初めて開くときに利用者が入れる。
+// 足した場所の id と、そのときのサーバーを保存しておく。
+// - サーバーのホストが変わったら（サーバーの移行など）、足した場所の URL も変える
+// - 利用者が足した場所を外したら、もう足さない（Disnans の場所と違い、固定にはしない）
+
+export const FILE_SERVER_KEY = 'fixplor.fileserver';
+export const FILE_SERVER_NAME = 'ファイルサーバー';
+
+/** サーバーの URL から、SMB の接続先（`smb://<ホスト>/`）。ホストが読めなければ null */
+export function smbUrlOf(server: string | null | undefined): string | null {
+  if (!server) return null;
+  try {
+    const host = new URL(server.trim()).hostname;
+    return host ? `smb://${host}/` : null;
+  } catch {
+    return null;
+  }
+}
+
+/** 保存してあるファイルサーバーの場所の id（無ければ null） */
+export function readFileServerId(store: { read(key: string): string | null }): string | null {
+  return parse(store.read(FILE_SERVER_KEY))?.id ?? null;
+}
+
+/**
+ * サーバー機の SMB を、ネットワークの場所に揃える。足した（または前から足してある）場所の id を返す。
+ * 初めてだけ足し、利用者が外したあとは足さない。接続先が無いときは null
+ */
+export function syncFileServerPlace(server: string | null, places: PlaceList, store: { read(key: string): string | null; write(key: string, value: string): void }): string | null {
+  const url = smbUrlOf(server);
+  if (!url || !server) return null;
+  const rec = parse(store.read(FILE_SERVER_KEY));
+  if (rec) {
+    const p = places.get(rec.id);
+    if (!p) return null;
+    if (rec.server !== server) {
+      if (p.url !== url) places.update(p.id, p.name, url);
+      store.write(FILE_SERVER_KEY, JSON.stringify({ id: p.id, server }));
+    }
+    return p.id;
+  }
+  // 利用者が同じ URL を先に足していれば、それを使う
+  const same = places.list.find((p) => p.url === url);
+  const id = same?.id ?? (() => {
+    const r = places.add(FILE_SERVER_NAME, url);
+    return r.ok ? r.place.id : null;
+  })();
+  if (id) store.write(FILE_SERVER_KEY, JSON.stringify({ id, server }));
+  return id;
+}
