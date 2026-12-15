@@ -57,7 +57,7 @@
   import { read, settings, write } from './lib/settings.svelte';
   import { initConfigPersistence, openConfigFile, reloadConfigFile } from './lib/configStore';
   import { APP_COMMANDS, COMMANDS, type CommandId } from './lib/hotkeys';
-  import { MAX_TABS, SETTINGS_PLACE, cycleIndex, indexAfterClose, moveItem, parseSavedTabs, serializeTabs, tabLabel, leafName } from './lib/tabs';
+  import { MAX_TABS, SETTINGS_PLACE, cycleIndex, indexAfterClose, moveItem, parseSavedTabs, serializeTabs, tabLabel, leafName, type SavedTabs } from './lib/tabs';
 
   // 外枠（上のバー・左の場所の一覧）と、エクスプローラーの本体。
   // 本体は共有の部品（@3pino/explorer-kit）に、置き場所（このデバイス、または追加したネットワークの場所）を渡したもの。
@@ -418,7 +418,7 @@
     const list = tabs.flatMap((t) => {
       const b = t.bundles.get(t.currentId);
       if (t.settings) return [{ place: SETTINGS_PLACE, dir: '' }];
-      return b ? [{ place: t.currentId, dir: b.explorer.nav.dir }] : [];
+      return b ? [{ place: t.currentId, dir: b.explorer.nav.dir, back: b.explorer.nav.history, forward: b.explorer.nav.future }] : [];
     });
     if (list.length === 0) return;
     write(TABS_KEY, serializeTabs({ tabs: list, active: Math.max(0, tabs.findIndex((t) => t.id === activeId)) }));
@@ -532,7 +532,7 @@
         // 最初のウィンドウだけ、位置と大きさを保存・復元する
         if (!detached && !secondary && hasWindowControls()) void restoreAndTrackWindow().then((stop) => (stopWindowState = stop)).catch(() => {});
         const restored = own ? { tabs: [own], active: 0 } : parseSavedTabs(read(TABS_KEY), exists);
-        const first = restored ?? { tabs: [{ place: LOCAL, dir: localFs.start }], active: 0 };
+        const first: SavedTabs = restored ?? { tabs: [{ place: LOCAL, dir: localFs.start }], active: 0 };
         const made: Tab[] = [];
         for (const s of first.tabs) {
           const isSettings = s.place === SETTINGS_PLACE;
@@ -543,6 +543,11 @@
           const b = bundleIn(tab, place);
           if (!b) continue;
           b.explorer.nav.dir = isSettings ? localFs.start : s.dir;
+          // 戻る・進むの履歴も、前回のものを戻す
+          if (!isSettings) {
+            b.explorer.nav.history = s.back ?? [];
+            b.explorer.nav.future = s.forward ?? [];
+          }
           made.push(tab);
         }
         tabs = made;

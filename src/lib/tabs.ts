@@ -3,11 +3,23 @@
 /** タブの数の上限（多すぎると、タブの欄に入らない・メモリを食う） */
 export const MAX_TABS = 20;
 
-export type SavedTab = { place: string; dir: string };
+/** 保存する「戻る」「進む」の履歴の長さの上限（古いものから捨てる） */
+export const MAX_SAVED_HISTORY = 200;
+
+/** back・forward は、開いていたフォルダの履歴（「戻る」「進む」で行ける先。古い順に、後ろが直近）。無ければ空 */
+export type SavedTab = { place: string; dir: string; back?: string[]; forward?: string[] };
 export type SavedTabs = { tabs: SavedTab[]; active: number };
 
+const tail = (list: readonly string[] | undefined): string[] | undefined => (list && list.length > 0 ? list.slice(-MAX_SAVED_HISTORY) : undefined);
+
 export function serializeTabs(s: SavedTabs): string {
-  return JSON.stringify({ v: 1, active: s.active, tabs: s.tabs.map((t) => ({ place: t.place, dir: t.dir })) });
+  return JSON.stringify({ v: 1, active: s.active, tabs: s.tabs.map((t) => ({ place: t.place, dir: t.dir, back: tail(t.back), forward: tail(t.forward) })) });
+}
+
+/** 文字だけの並び。それ以外が混ざる・配列でないときは、無いものとして扱う */
+function stringList(v: unknown): string[] | undefined {
+  if (!Array.isArray(v) || !v.every((x) => typeof x === 'string')) return undefined;
+  return v.length > 0 ? v.slice(-MAX_SAVED_HISTORY) : undefined;
 }
 
 /**
@@ -29,10 +41,12 @@ export function parseSavedTabs(raw: string | null, exists: (place: string) => bo
   let activeKept = -1;
   tabs.forEach((t: unknown, i) => {
     if (typeof t !== 'object' || t === null) return;
-    const { place, dir } = t as { place?: unknown; dir?: unknown };
+    const { place, dir, back, forward } = t as { place?: unknown; dir?: unknown; back?: unknown; forward?: unknown };
     if (typeof place !== 'string' || typeof dir !== 'string' || !exists(place) || kept.length >= MAX_TABS) return;
     if (i === active) activeKept = kept.length;
-    kept.push({ place, dir });
+    const savedBack = stringList(back);
+    const savedForward = stringList(forward);
+    kept.push({ place, dir, ...(savedBack ? { back: savedBack } : {}), ...(savedForward ? { forward: savedForward } : {}) });
   });
   if (kept.length === 0) return null;
   return { tabs: kept, active: activeKept >= 0 ? activeKept : 0 };

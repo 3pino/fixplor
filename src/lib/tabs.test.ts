@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_TABS, cycleIndex, indexAfterClose, moveItem, parseSavedTabs, serializeTabs, tabLabel } from './tabs';
+import { MAX_SAVED_HISTORY, MAX_TABS, cycleIndex, indexAfterClose, moveItem, parseSavedTabs, serializeTabs, tabLabel } from './tabs';
 
 const all = (): boolean => true;
 
@@ -27,6 +27,18 @@ describe('タブの保存・復元', () => {
     expect(parseSavedTabs('{"tabs":[{"place":"local","dir":""}],"active":9}', all)!.active).toBe(0);
     const many = { tabs: Array.from({ length: MAX_TABS + 5 }, (_, i) => ({ place: 'local', dir: String(i) })), active: 0 };
     expect(parseSavedTabs(serializeTabs(many), all)!.tabs).toHaveLength(MAX_TABS);
+  });
+
+  it('戻る・進むの履歴も保存して読む。無いときは欄を置かない。上限を超えた分は古い方を捨てる。壊れた履歴は無いものとする', () => {
+    const s = { tabs: [{ place: 'local', dir: 'a/b/c', back: ['', 'a', 'a/b'], forward: ['a/b/c/d'] }, { place: 'p1', dir: '' }], active: 0 };
+    expect(parseSavedTabs(serializeTabs(s), all)).toEqual(s);
+    expect(serializeTabs({ tabs: [{ place: 'local', dir: 'a', back: [], forward: [] }], active: 0 })).not.toContain('back');
+    const long = Array.from({ length: MAX_SAVED_HISTORY + 10 }, (_, i) => String(i));
+    const got = parseSavedTabs(serializeTabs({ tabs: [{ place: 'local', dir: 'x', back: long }], active: 0 }), all)!.tabs[0].back!;
+    expect(got).toHaveLength(MAX_SAVED_HISTORY);
+    expect(got.at(-1)).toBe(String(MAX_SAVED_HISTORY + 9));
+    const broken = parseSavedTabs('{"tabs":[{"place":"local","dir":"a","back":[1,2],"forward":"x"}]}', all)!.tabs[0];
+    expect(broken).toEqual({ place: 'local', dir: 'a' });
   });
 
   it('余計な欄は保存しない', () => {

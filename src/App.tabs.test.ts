@@ -465,7 +465,11 @@ describe('タブ', () => {
     await click(button('新しいタブ'));
     await click(button('自宅'));
     await click(tabEls()[0].querySelector('.tab-main')!);
-    expect(savedTabs()).toEqual({ v: 1, tabs: [{ place: 'local', dir: 'home/me/docs' }, { place: p.place.id, dir: '' }], active: 0 });
+    // 戻るの履歴（開いていたフォルダ）も、一緒に保存する
+    const saved = savedTabs() as { tabs: { place: string; dir: string; back?: string[] }[] };
+    const history = saved.tabs[0].back!;
+    expect(history.length).toBeGreaterThan(0);
+    expect(savedTabs()).toEqual({ v: 1, tabs: [{ place: 'local', dir: 'home/me/docs', back: history }, { place: p.place.id, dir: '' }], active: 0 });
     void unmount(app!);
     app = undefined;
     document.body.innerHTML = '';
@@ -476,6 +480,12 @@ describe('タブ', () => {
     expect(tabLabels()).toEqual(['docs', '自宅']);
     expect(activeLabel()).toBe('docs');
     expect(names()).toEqual(['in.txt']);
+    // 再起動のあとも、「戻る」で前に開いていたフォルダへ戻れる
+    expect((savedTabs() as typeof saved).tabs[0].back).toEqual(history);
+    await click(button('戻る'));
+    expect((savedTabs() as typeof saved).tabs[0].dir).toBe(history.at(-1));
+    await click(button('進む'));
+    expect((savedTabs() as typeof saved).tabs[0].dir).toBe('home/me/docs');
     // ネットワークの場所のタブは、見るまでつながない
     expect(fake.calls.filter((c) => c[0] === 'dav_list')).toEqual([]);
     await click(tabEls()[1].querySelector('.tab-main')!);
