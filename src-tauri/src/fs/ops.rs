@@ -233,7 +233,7 @@ pub fn os_trash_restore(id: &str) -> FsResult<String> {
         .map_err(|e| FsError::new("io", format!("ゴミ箱を読めませんでした: {e}")))?
         .into_iter()
         .find(|i| i.id.to_string_lossy() == id)
-        .ok_or_else(|| FsError::new("not_found", "ゴミ箱に見つかりません（空にしたか、ほかで戻したようです）"))?;
+        .ok_or_else(|| FsError::new("not_found", "ゴミ箱に見つかりません（空にしたか、他で戻したようです）"))?;
     let path = item.original_path();
     trash::os_limited::restore_all([item]).map_err(|e| match e {
         trash::Error::RestoreCollision { .. } => FsError::new("exists", "元の場所に同じ名前があるので、戻せません"),
@@ -280,7 +280,7 @@ pub fn os_trash_restore_many(ids: &[String]) -> FsResult<Vec<BatchPathResult>> {
             let Some(item) = opt else {
                 return BatchPathResult {
                     path: None,
-                    error: Some("ゴミ箱に見つかりません（空にしたか、ほかで戻したようです）".into()),
+                    error: Some("ゴミ箱に見つかりません（空にしたか、他で戻したようです）".into()),
                 };
             };
             let path = item.original_path().to_string_lossy().into_owned();
@@ -423,7 +423,7 @@ fn require_parent(path: &Path) -> FsResult<PathBuf> {
     }
 }
 
-/// 移動・コピーの前の確かめ。宛先へ書いてよいときだけ Ok
+/// 移動・コピーの前の確認。宛先へ書いてよいときだけ Ok
 fn check_target(from: &Path, to: &Path, overwrite: bool) -> FsResult<()> {
     let src = fs::symlink_metadata(from).map_err(|e| FsError::io(&e, from))?;
     let to_parent = require_parent(to)?;
@@ -580,7 +580,7 @@ fn remove_source(from: &Path) -> FsResult<()> {
     r.map_err(|e| FsError::io(&e, from))
 }
 
-/// ファイルを書く（作成・上書き）。同名のファイルは置き換える（呼ぶ側が先に確かめる）。フォルダは置き換えない。
+/// ファイルを書く（作成・上書き）。同名のファイルは置き換える（呼ぶ側が先に確認する）。フォルダは置き換えない。
 /// 一時の名前へ書き終えてから付け替えるので、失敗しても前の中身は残る
 pub fn write_file(path: &Path, body: &[u8]) -> FsResult<Entry> {
     require_parent(path)?;

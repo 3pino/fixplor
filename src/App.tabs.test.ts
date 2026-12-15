@@ -266,7 +266,7 @@ describe('タブ', () => {
     tabEls()[2].dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
     await settle();
     expect(button('右へ移す').disabled).toBe(true);
-    await click(button('ほかのタブを閉じる'));
+    await click(button('他のタブを閉じる'));
     expect(tabLabels()).toEqual(['docs']);
     expect(activeLabel()).toBe('docs');
   });

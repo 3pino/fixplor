@@ -1,6 +1,6 @@
 // サーバーのエラーコード → 表示用の文言（本体の errors.ts と同じ文。本体の画面に合わせる）
 const MESSAGES: Record<string, string> = {
-  unauthorized: '認証できませんでした。Tailscale に接続しているか確かめてください',
+  unauthorized: '認証できませんでした。Tailscale に接続しているか確認してください',
   not_found: '見つかりませんでした',
   internal: 'サーバーでエラーが起きました',
   invalid_attachment: '添付ファイルが見つかりません。もう一度アップロードしてください',

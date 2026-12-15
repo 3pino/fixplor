@@ -1,4 +1,4 @@
-// プラグインが本体（グローバルの `disnans`）から使う口の型。使う分だけを、ここに写してある。
+// プラグインが本体（グローバルの `disnans`）から使う API の型。使う分だけを、ここに写してある。
 // 本体の正は packages/plugin-sdk/index.d.ts（Disnans のリポジトリ。API 19 の形に合わせてある）。食い違いが分かったら、本体側へ知らせる。
 // この型は import しても実行時には何も残らない（型だけ）。
 
@@ -80,7 +80,7 @@ export interface HostUi {
   osDrop: ExplorerHost['osDrop'];
 }
 
-/** `disnans.chat`（本文のファイルリンクの「開く」を任せる口） */
+/** `disnans.chat`（本文のファイルリンクの「開く」を任せる API） */
 export interface HostChat {
   registerLinkOpener(handle: (path: string, alias: string | null) => void): Cleanup;
 }
@@ -120,6 +120,6 @@ export interface HostGlobal {
 
 export function hostGlobal(): HostGlobal {
   const g = (globalThis as { disnans?: HostGlobal }).disnans;
-  if (!g) throw new Error('Disnans（本体の口）がありません。Disnans のプラグインとして読み込んでください');
+  if (!g) throw new Error('Disnans（本体の API）がありません。Disnans のプラグインとして読み込んでください');
   return g;
 }

@@ -1,4 +1,4 @@
-//! SFTP の接続（つなぐ・認証・ホスト鍵の確かめ・使い回し）。
+//! SFTP の接続（つなぐ・認証・ホスト鍵の確認・使い回し）。
 
 use crate::fs::{FsError, FsResult};
 use crate::webdav::commands::Conns;
@@ -19,7 +19,7 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
 /// 1 つの要求の返事を待つ上限（秒）
 const REQUEST_TIMEOUT_SECS: u64 = 60;
 
-/// サーバーのホスト鍵の確かめ。固定（`want`）と同じときだけ受け入れる。示された鍵は、いつも `seen` に残す
+/// サーバーのホスト鍵の確認。固定（`want`）と同じときだけ受け入れる。示された鍵は、いつも `seen` に残す
 struct Check {
     want: Option<Fingerprint>,
     seen: Arc<Mutex<Option<Fingerprint>>>,
@@ -46,7 +46,7 @@ pub struct Conn {
     /// サーバーの絶対パスの根（`/home/me`。いちばん上は空文字）
     pub root: String,
     pub sftp: SftpSession,
-    /// 持っておく（落とすと切れる）。切れたかの確かめにも使う
+    /// 持っておく（落とすと切れる）。切れたかの確認にも使う
     handle: Mutex<client::Handle<Check>>,
 }
 
@@ -120,7 +120,7 @@ async fn open(url: &reqwest::Url, auth: Option<&SshAuth>, want: Option<Fingerpri
     let auth = auth.ok_or_else(|| FsError::new("auth", "ユーザー名とパスワード（または秘密鍵）を設定してください"))?;
     let result = match &auth.key {
         Some(key) => {
-            let pk = decode_secret_key(key, auth.password.as_deref()).map_err(|_| FsError::new("auth", "秘密鍵を読めません（形式か、パスフレーズを確かめてください）"))?;
+            let pk = decode_secret_key(key, auth.password.as_deref()).map_err(|_| FsError::new("auth", "秘密鍵を読めません（形式か、パスフレーズを確認してください）"))?;
             let hash = handle.best_supported_rsa_hash().await.ok().flatten().flatten();
             handle.authenticate_publickey(auth.user.clone(), PrivateKeyWithHashAlg::new(Arc::new(pk), hash)).await
         }
@@ -128,7 +128,7 @@ async fn open(url: &reqwest::Url, auth: Option<&SshAuth>, want: Option<Fingerpri
     }
     .map_err(offline)?;
     if !result.success() {
-        return Err(FsError::new("auth", "認証できませんでした（ユーザー名・パスワード・秘密鍵を確かめてください）"));
+        return Err(FsError::new("auth", "認証できませんでした（ユーザー名・パスワード・秘密鍵を確認してください）"));
     }
     let channel = handle.channel_open_session().await.map_err(offline)?;
     channel.request_subsystem(true, "sftp").await.map_err(|e| FsError::new("unsupported", format!("サーバーが SFTP を使えません: {e}")))?;
@@ -179,7 +179,7 @@ where
     }
 }
 
-/// サーバーのホスト鍵を確かめる。固定が無い状態でつないで、示された鍵の指紋を返す（認証は始めない。パスワードも送らない）
+/// サーバーのホスト鍵を確認する。固定が無い状態でつないで、示された鍵の指紋を返す（認証は始めない。パスワードも送らない）
 pub async fn probe(base: &str) -> FsResult<Probe> {
     let url = parse_any(base)?;
     if url.scheme() != "sftp" {

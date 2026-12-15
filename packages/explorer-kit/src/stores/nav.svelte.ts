@@ -9,7 +9,7 @@ export class ExplorerNav {
   dir = $state('');
   /** 前に開いていたフォルダ（古い順）。「戻る」で 1 つずつ戻る（ブラウザの戻ると同じ） */
   history = $state.raw<string[]>([]);
-  /** 「戻る」で戻る前に開いていたフォルダ（新しい順に、後ろへ積む）。「進む」で 1 つずつ戻る。ほかのフォルダを開くと捨てる */
+  /** 「戻る」で戻る前に開いていたフォルダ（新しい順に、後ろへ積む）。「進む」で 1 つずつ戻る。他のフォルダを開くと捨てる */
   future = $state.raw<string[]>([]);
 
   constructor(private readonly index: DirIndexLike) {}

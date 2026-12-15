@@ -77,7 +77,7 @@ export function parseFoldersFirst(raw: string | null): Partial<Record<SortKey, b
 class Settings {
   #foldersFirst = $state.raw<Partial<Record<SortKey, boolean>>>(parseFoldersFirst(read(KEYS.foldersFirst)));
   #showHidden = $state(read(KEYS.showHidden) === '1');
-  /** フォルダごとの表示（形は共有の部品が確かめる。壊れた値は既定になる） */
+  /** フォルダごとの表示（形は共有の部品が確認する。壊れた値は既定になる） */
   #dirs = $state.raw<unknown>(parse(read(KEYS.dirs)));
 
   #columns = $state.raw<ColumnWidths>(parseColumns(read(KEYS.columns)));

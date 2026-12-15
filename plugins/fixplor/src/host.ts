@@ -42,7 +42,7 @@ export function createHost(disnans: Pick<HostGlobal, 'ui'>, opts: { platform: Ho
       peek: () => ui.clipboard.peek(),
       readText: () => ui.clipboard.readText(),
       readImage,
-      // Linux の代わりの経路は、本体の readImage が先に試す（別の口は要らない）
+      // Linux の代わりの経路は、本体の readImage が先に試す（別の API は要らない）
       readNativeImage: readImage,
       textName: () => ui.clipboard.textName(),
     },

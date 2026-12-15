@@ -36,7 +36,7 @@ export function checkTransfer(rules: Rules, op: TransferOp, item: TransferItem, 
   if (trash?.where === 'root') return fail('ゴミ箱のフォルダは動かせません');
   if (trash?.where === 'inside' && op === 'move') return fail('ゴミ箱の中身は動かせません（コピーしてください）');
   if (trash?.where === 'item' && op === 'move') {
-    // 移動は、元の場所へ戻すことだけ（元のパスぴったり）。ほかの先へは移せない
+    // 移動は、元の場所へ戻すことだけ（元のパスぴったり）。他の先へは移せない
     const back = parentOf(trash.restoreTo);
     return destDir === back ? ok : fail(`ゴミ箱の項目は、元の場所（${back === '' ? `${texts.root}の直下` : back}）へだけ戻せます`);
   }
@@ -236,6 +236,6 @@ export async function runTransfer(input: TransferInput): Promise<TransferResult>
 export function transferFailure(result: TransferResult): string | null {
   if (result.failed.length === 0) return null;
   const first = result.failed[0];
-  const more = result.failed.length > 1 ? `（ほか ${result.failed.length - 1} 件）` : '';
+  const more = result.failed.length > 1 ? `（他 ${result.failed.length - 1} 件）` : '';
   return `「${first.item.name ?? baseName(first.item.path)}」: ${first.message}${more}`;
 }

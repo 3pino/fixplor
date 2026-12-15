@@ -78,7 +78,7 @@ export class DirIndex implements DirIndexLike {
   }
 
   /**
-   * すべての写しを古いものにする（読み方を変えたとき。隠しファイルの切り替えなど）。keep のフォルダだけは見せたまま読み直し、ほかは捨てる
+   * すべての写しを古いものにする（読み方を変えたとき。隠しファイルの切り替えなど）。keep のフォルダだけは見せたまま読み直し、他は捨てる
    */
   invalidateAll(keep: readonly string[]): void {
     for (const dir of [...this.dirs.keys()]) {

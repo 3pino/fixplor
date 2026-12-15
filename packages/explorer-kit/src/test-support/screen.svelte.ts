@@ -153,7 +153,7 @@ export const osDrop = {
 /** 保存（ダウンロード）の依頼の記録 */
 export const downloadFile = vi.fn(async (_req: { url: string; name: string }) => {});
 
-/** ドロップされた入口（FileSystemEntry）を、フォルダの中まで平らにする（親が先） */
+/** ドロップされた項目（FileSystemEntry）を、フォルダの中まで平らにする（親が先） */
 async function flattenDrop(roots: FileSystemEntry[]): Promise<OsDropEntry[]> {
   const out: OsDropEntry[] = [];
   const walk = async (e: FileSystemEntry, rel: string): Promise<void> => {

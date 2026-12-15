@@ -65,7 +65,7 @@ describe('仮想のゴミ箱の場所（印で決める。.trash という名前
     expect(virtualDir('.trash/X--a', undefined, TD)).toBe('unknown');
     expect(virtualDir('.trash', { kind: 'loading' }, TD)).toBe('unknown');
     expect(virtualDir('.trash', { kind: 'error', message: 'x', at: 0 }, TD)).toBe('unknown');
-    expect(writeBlockReason('unknown')).toContain('確かめて');
+    expect(writeBlockReason('unknown')).toContain('確認して');
     expect(writeBlockReason('root')).toContain('中には書き込めません');
   });
 

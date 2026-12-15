@@ -6,7 +6,7 @@
   import { expiryText, formatFingerprint, type Probe } from '../lib/fs/pins';
   import type { DavPlace } from '../lib/places.svelte';
 
-  // ネットワークの場所の証明書を確かめて、信頼するか決めるダイアログ。開くと、すぐ確かめる（握手だけ。要求もパスワードも送らない）。
+  // ネットワークの場所の証明書を確認して、信頼するか決めるダイアログ。開くと、すぐ確認する（握手だけ。要求もパスワードも送らない）。
   // 見せるのは、証明書の指紋（SHA-256）。サーバーの管理者から聞いた指紋と同じときだけ、信頼してもらう。
   // previous があるのは、前に信頼した証明書と変わったとき（前の指紋を並べて、警告する）。
   let {
@@ -24,7 +24,7 @@
     onclose: () => void;
   } = $props();
 
-  // SFTP は、証明書ではなくサーバーのホスト鍵（SSH の身元）を確かめる
+  // SFTP は、証明書ではなくサーバーのホスト鍵（SSH の身元）を確認する
   // svelte-ignore state_referenced_locally
   const ssh = place.url.startsWith('sftp:');
   const subject = ssh ? 'ホスト鍵' : '証明書';
@@ -57,9 +57,9 @@
   <div class="cert">
     <p class="cert-target">{place.name}（{place.url}）</p>
     {#if phase.kind === 'loading'}
-      <p class="cert-note" role="status">確かめています…</p>
+      <p class="cert-note" role="status">確認しています…</p>
     {:else if phase.kind === 'error'}
-      <p class="cert-error" role="alert">確かめられませんでした: {phase.text}</p>
+      <p class="cert-error" role="alert">確認できませんでした: {phase.text}</p>
     {:else if phase.kind === 'trusted'}
       <p class="cert-note" role="status">このサーバーの{subject}は、この PC が信頼しています。固定は要りません（再読み込みしてください）。</p>
     {:else}
@@ -70,7 +70,7 @@
         <p class="cert-label">いま示された指紋</p>
       {:else}
         {#if ssh}
-          <p class="cert-note">初めてつなぐサーバーです。サーバーの管理者から聞いた、ホスト鍵の指紋（SHA-256。サーバーで <code>ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub</code> などで確かめられます）と同じときだけ、信頼してください。</p>
+          <p class="cert-note">初めてつなぐサーバーです。サーバーの管理者から聞いた、ホスト鍵の指紋（SHA-256。サーバーで <code>ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub</code> などで確認できます）と同じときだけ、信頼してください。</p>
         {:else}
           <p class="cert-note">このサーバーの証明書は、公的な認証局では確認できません。サーバーの管理者から聞いた指紋（SHA-256）と同じときだけ、信頼してください。</p>
         {/if}

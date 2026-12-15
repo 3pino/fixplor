@@ -170,7 +170,7 @@ async fn serve_remote(remote: Remote, conns: &Conns, method: &str, place: &str, 
     }
 }
 
-/// 1 件の要求に答える（Tauri に依らない。`lib.rs` のスキームの受け口が呼ぶ）
+/// 1 件の要求に答える（Tauri に依らない。`lib.rs` のスキームハンドラーが呼ぶ）
 pub async fn serve(conns: &Conns, method: &str, uri_path: &str, range: Option<&str>) -> ProxyResponse {
     serve_limited(conns, method, uri_path, range, PROXY_MAX).await
 }

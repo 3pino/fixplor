@@ -1,7 +1,7 @@
 //! 証明書の指紋の固定。自己署名・私的な認証局の証明書の https の置き場所を、置き場所ごとに「この証明書だけ」と決める。
 //!
 //! - 固定するのは、サーバーが示す葉の証明書（DER）の SHA-256。固定のある置き場所は、その証明書だけを受け入れる。
-//!   チェーン・ホスト名・有効期限は見ない（葉の証明書そのものを信頼するため）。ただし、握手の署名（その証明書の鍵を持つ証明）は必ず確かめる。
+//!   チェーン・ホスト名・有効期限は見ない（葉の証明書そのものを信頼するため）。ただし、握手の署名（その証明書の鍵を持つ証明）は必ず確認する。
 //! - 指紋は秘密ではないので、キーチェーンではなく、設定フォルダの JSON（`dav-pins.json`）に置く（キーチェーンの無い環境でも使える）。
 //! - 固定は、固定したときの接続先（URL）にだけ効く。接続先が違えば使わない（URL を変えたら外れる）。
 //! - 確認（`probe`）は、握手の途中で止める。HTTP の要求は 1 つも送らない（資格情報も送らない）。
@@ -74,7 +74,7 @@ pub struct Pins {
 }
 
 impl Pins {
-    /// 保存先から読む。無い・読めない中身は、空として始める（固定が無いだけ。通常の確かめに戻る）
+    /// 保存先から読む。無い・読めない中身は、空として始める（固定が無いだけ。通常の確認に戻る）
     pub fn load(path: Option<PathBuf>) -> Self {
         let map = path
             .as_ref()
@@ -135,7 +135,7 @@ impl Pins {
         Ok(())
     }
 
-    /// 要求に使う固定。固定が無い・別の接続先のものなら `None`（通常の確かめ）
+    /// 要求に使う固定。固定が無い・別の接続先のものなら `None`（通常の確認）
     pub fn for_base(&self, place: &str, base: &Url) -> Option<Fingerprint> {
         let map = self.map.lock().unwrap();
         let rec = map.get(place)?;
@@ -223,7 +223,7 @@ pub fn pinned_client(want: Fingerprint) -> FsResult<Client> {
 /// 確認の結果
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Probe {
-    /// 通常の確かめ（OS の証明書の保管庫）で通る。固定は要らない
+    /// 通常の確認（OS の証明書の保管庫）で通る。固定は要らない
     pub trusted: bool,
     /// 示された証明書の指紋（小文字の 16 進 64 桁）。trusted なら null
     pub fingerprint: Option<String>,
@@ -231,14 +231,14 @@ pub struct Probe {
     pub not_after: Option<String>,
 }
 
-/// 接続先の証明書を確かめる。通常の確かめで通れば `trusted`。通らなければ、握手の途中で止めて、示された証明書の指紋を返す
-/// （HTTP の要求は、通常の確かめが通った後のもの（資格情報なし）を除いて、送らない）
+/// 接続先の証明書を確認する。通常の確認で通れば `trusted`。通らなければ、握手の途中で止めて、示された証明書の指紋を返す
+/// （HTTP の要求は、通常の確認が通った後のもの（資格情報なし）を除いて、送らない）
 pub async fn probe(base: &str) -> FsResult<Probe> {
     let url = parse_base(base)?;
     if url.scheme() != "https" {
         return Err(FsError::new("invalid", "証明書の確認は https の接続先だけです"));
     }
-    // 1. 通常の確かめ（認証なし）。通れば固定は要らない
+    // 1. 通常の確認（認証なし）。通れば固定は要らない
     match super::build_client().head(url.clone()).timeout(Duration::from_secs(20)).send().await {
         Ok(_) => return Ok(Probe { trusted: true, fingerprint: None, not_after: None }),
         Err(e) => {

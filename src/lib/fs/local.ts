@@ -29,7 +29,7 @@ export type LocalOptions = {
   showHidden?: () => boolean;
   /** Android: 置き場所の根（保存領域）。省くと内部ストレージ。SD カードは /storage/<uuid>（ゴミ箱なし・完全に削除だけ） */
   volume?: string;
-  /** Windows: いちばん上（PC）の一覧に、ドライブのほかに出す共有（`\\host\share`。登録した SMB など） */
+  /** Windows: いちばん上（PC）の一覧に、ドライブの他に出す共有（`\\host\share`。登録した SMB など） */
   networkRoots?: () => string[];
 };
 

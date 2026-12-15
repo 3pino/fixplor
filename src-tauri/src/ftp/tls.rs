@@ -1,8 +1,8 @@
-//! FTPS（明示的な TLS）の、サーバーの証明書の確かめ。
+//! FTPS（明示的な TLS）の、サーバーの証明書の確認。
 //!  - 固定（指紋）があれば、その証明書だけを受け入れる（WebDAV の固定と同じ置き場・同じ指紋）。
-//!  - 無ければ、通常の確かめ（OS の証明書の保管庫。Android は同梱の証明書）。通らなければ、`tls` で断って、画面が確認のダイアログを出す。
+//!  - 無ければ、通常の確認（OS の証明書の保管庫。Android は同梱の証明書）。通らなければ、`tls` で断って、画面が確認のダイアログを出す。
 //!
-//! 示された葉の証明書は、確かめの結果と一緒に一時記憶しておく（失敗の理由を、固定の話に直すため・確認のため）。
+//! 示された葉の証明書は、確認の結果と一緒に一時記憶しておく（失敗の理由を、固定の話に直すため・確認のため）。
 
 use crate::webdav::pin::{fingerprint_of, Fingerprint, PIN_MISMATCH};
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
@@ -12,7 +12,7 @@ use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
 use rustls::{ClientConfig, DigitallySignedStruct, Error as TlsError, RootCertStore, SignatureScheme};
 use std::sync::{Arc, Mutex};
 
-/// 握手で示された葉の証明書と、確かめが通ったか
+/// 握手で示された葉の証明書と、確認が通ったか
 #[derive(Debug, Clone)]
 pub struct Seen {
     pub der: Vec<u8>,
@@ -25,7 +25,7 @@ fn provider() -> Arc<CryptoProvider> {
     Arc::new(rustls::crypto::ring::default_provider())
 }
 
-/// 通常の確かめに使う、信頼する認証局（デスクトップは OS の保管庫、Android は同梱の Mozilla のもの）
+/// 通常の確認に使う、信頼する認証局（デスクトップは OS の保管庫、Android は同梱の Mozilla のもの）
 fn roots() -> RootCertStore {
     #[allow(unused_mut)]
     let mut store = RootCertStore::empty();
@@ -43,7 +43,7 @@ fn roots() -> RootCertStore {
 struct Verifier {
     /// 固定。あれば、これだけを見る
     pin: Option<Fingerprint>,
-    /// 固定が無いときの、通常の確かめ。信頼できる認証局が 1 つも無ければ無い（どんな証明書も通らない）
+    /// 固定が無いときの、通常の確認。信頼できる認証局が 1 つも無ければ無い（どんな証明書も通らない）
     normal: Option<Arc<dyn ServerCertVerifier>>,
     seen: SeenSlot,
     algs: WebPkiSupportedAlgorithms,

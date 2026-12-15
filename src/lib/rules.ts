@@ -162,7 +162,7 @@ export function parseRules(raw: string | null): AppearanceRule[] {
 
 /**
  * 初めから入っているルール（「デフォルトに戻す」でこの状態になる）。上のものほど優先:
- * よくあるフォルダ・.git・.github のアイコン → 隠しファイルを薄く → フォルダ全般（folder、色相 104） → ファイルの種類（名前で決まるもの → 拡張子で決まるもの） → 画像・PDF・そのほかのファイル（表示はこの設定に任せる）。
+ * よくあるフォルダ・.git・.github のアイコン → 隠しファイルを薄く → フォルダ全般（folder、色相 104） → ファイルの種類（名前で決まるもの → 拡張子で決まるもの） → 画像・PDF・その他のファイル（表示はこの設定に任せる）。
  * 見た目の項目ごとに最初に当たったものを使うので、Desktop は「monitor で、色相 104」になる
  */
 export function defaultRules(): AppearanceRule[] {

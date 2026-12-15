@@ -34,7 +34,7 @@
   //   動画（mp4 など）: 再生プレイヤーを出す
   //   実行ファイル（exe）: 埋め込みアイコンを表示する
   //   テキスト: 先頭の 100 行（64KB まで）。言語が分かれば色付け（キャッシュして再表示で「読み込み中」に戻さない）
-  //   ほか: 種類・サイズ・更新日時
+  //   他: 種類・サイズ・更新日時
   let { explorer, entry, entryStyle }: { explorer: Explorer; entry: Entry | null; entryStyle?: (e: Entry) => EntryStyle | null } = $props();
 
   // svelte-ignore state_referenced_locally

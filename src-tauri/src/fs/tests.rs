@@ -205,7 +205,7 @@ fn a_failed_copy_leaves_nothing_at_the_destination() {
     write(&src.join("ok"), "ok");
     write(&src.join("locked"), "secret");
     stdfs::set_permissions(src.join("locked"), stdfs::Permissions::from_mode(0o000)).unwrap();
-    // root で動かすと権限で止まらない（そのときは、この確かめは意味を持たない）
+    // root で動かすと権限で止まらない（そのときは、この確認は意味を持たない）
     if stdfs::read(src.join("locked")).is_ok() {
         return;
     }
@@ -436,7 +436,7 @@ mod search_tests {
         assert_eq!(sizes, [50, 50, 20]);
     }
 
-    /// fd が入っているときだけ確かめる（無ければ、何もしない）: fd の結果は、自前と同じ項目になる（並びは違うので、そろえて比べる）
+    /// fd が入っているときだけ確認する（無ければ、何もしない）: fd の結果は、自前と同じ項目になる（並びは違うので、そろえて比べる）
     #[test]
     fn fd_gives_the_same_items_as_the_builtin_when_installed() {
         let d = tempdir().unwrap();

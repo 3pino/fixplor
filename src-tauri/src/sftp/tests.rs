@@ -1,5 +1,5 @@
 //! SFTP の、サーバーに依らない部分の試験（パスの対応・Range・Content-Type・失敗の写し方）。
-//! サーバーへつなぐ部分は、実機で確かめる。
+//! サーバーへつなぐ部分は、実機で確認する。
 
 use super::ops::{err, mime_of, parse_range, remote, Range, Wanted};
 use crate::webdav::secret::{Creds, MemoryStore};

@@ -21,13 +21,13 @@ export type DavOptions = {
   base: string;
   /** 認証が通らなかった（401）とき、利用者に入れ直してもらうために呼ぶ */
   onAuthError?: () => void;
-  /** 証明書を確認できない（tls）・前に信頼したものと変わった（cert_changed）とき、利用者に確かめてもらうために呼ぶ */
+  /** 証明書を確認できない（tls）・前に信頼したものと変わった（cert_changed）とき、利用者に確認してもらうために呼ぶ */
   onCertError?: (code: 'tls' | 'cert_changed') => void;
   /** 中継のスキームの URL にする（試験で差し替える）。既定は Tauri の convertFileSrc */
   proxySrc?: (path: string) => string;
   call?: Call;
   showHidden?: () => boolean;
-  /** Rust のコマンドの種類（`dav_*`・`sftp_*`・`ftp_*`・`smbnet_*`）。省くと、接続先の URL（`sftp://` なら sftp、`ftp://`・`ftps://` なら ftp、`smb://` なら smbnet、ほかは dav）から決める */
+  /** Rust のコマンドの種類（`dav_*`・`sftp_*`・`ftp_*`・`smbnet_*`）。省くと、接続先の URL（`sftp://` なら sftp、`ftp://`・`ftps://` なら ftp、`smb://` なら smbnet、他は dav）から決める */
   proto?: 'dav' | 'sftp' | 'ftp' | 'smbnet';
   /** 進み具合の知らせを受ける（試験で差し替える） */
   onProgress?: (handler: (p: DavProgress) => void) => Promise<() => void>;
@@ -68,7 +68,7 @@ export function createDavFs(options: DavOptions): DavFs {
   const baseRun = runner(options.call ?? tauriCall);
   const sources = createSources();
   const proxySrc = options.proxySrc ?? ((p: string) => convertFileSrc(p, PROXY_SCHEME));
-  /** Rust を呼ぶ。認証が通らなかったら、利用者に知らせる口を呼んでから、そのまま失敗にする */
+  /** Rust を呼ぶ。認証が通らなかったら、利用者に知らせるコールバックを呼んでから、そのまま失敗にする */
   const run: Call = async <T,>(cmd: string, args?: Record<string, unknown> | Uint8Array, headers?: Record<string, string>): Promise<T> => {
     try {
       return await baseRun<T>(cmd, args, headers);

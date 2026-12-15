@@ -8,7 +8,7 @@ const KEY = 'fixplor.hotkeys';
 
 class Hotkeys {
   #over = $state.raw<Overrides>(parseOverrides(read(KEY)));
-  /** 設定で、新しいホットキーを記録しているあいだは、ほかの操作を働かせない */
+  /** 設定で、新しいホットキーを記録しているあいだは、他の操作を働かせない */
   recording = $state(false);
 
   constructor() {

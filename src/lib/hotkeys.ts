@@ -79,7 +79,7 @@ export const COMMANDS: readonly Command[] = [
   { id: 'tab.prev', name: '前のタブ', group: 'タブ', defaults: ['Ctrl+Shift+Tab', 'Ctrl+PageUp'] },
   ...[1, 2, 3, 4, 5, 6, 7, 8].map(gotoTab),
   { id: 'tab.last', name: '最後のタブへ', group: 'タブ', defaults: ['Ctrl+9'] },
-  { id: 'tab.closeOthers', name: 'ほかのタブを閉じる', group: 'タブ', defaults: [] },
+  { id: 'tab.closeOthers', name: '他のタブを閉じる', group: 'タブ', defaults: [] },
   { id: 'tab.moveLeft', name: 'タブを左へ移す', group: 'タブ', defaults: [] },
   { id: 'tab.moveRight', name: 'タブを右へ移す', group: 'タブ', defaults: [] },
 

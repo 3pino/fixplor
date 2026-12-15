@@ -51,7 +51,7 @@ export class HostState {
   }
 }
 
-/** 失敗を、利用者向けの文にする（Rust の code から。ほかはそのままの文） */
+/** 失敗を、利用者向けの文にする（Rust の code から。他はそのままの文） */
 export function failureText(e: unknown): string {
   if (e instanceof FsError) return errorText(e.code);
   return e instanceof Error ? e.message : String(e);

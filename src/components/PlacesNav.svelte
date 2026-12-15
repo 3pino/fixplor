@@ -82,7 +82,7 @@
   }
   let moveInto = $state<string | null>(null);
 
-  // ---- ブックマークの並べ替え（ドラッグ・メニューの「上へ」「下へ」）。タブと同じく、ほかの行がずれて空き、落とすと滑って収まる ----
+  // ---- ブックマークの並べ替え（ドラッグ・メニューの「上へ」「下へ」）。タブと同じく、他の行がずれて空き、落とすと滑って収まる ----
   /** ドラッグしているブックマークの番号 */
   let dragging = $state<number | null>(null);
   let over = $state<number | null>(null);
@@ -237,7 +237,7 @@
   }
   /** Android は、長押しがドラッグの開始になってしまうので、ふだんはドラッグしない。並び替えモードのあいだだけポインターでドラッグできる */
   const touchOnly = isAndroid();
-  /** 並び替えモード（Android）。並び替えボタンを押すと入り、ほかのところを押すと終わる */
+  /** 並び替えモード（Android）。並び替えボタンを押すと入り、他のところを押すと終わる */
   let sortMode = $state(false);
   let touchDrag = $state<{ pointerId: number; index: number; startY: number; dy: number; moved: boolean } | null>(null);
   let suppressSortClick = false;

@@ -76,7 +76,7 @@ pub fn search(root: &Path, text: &str, show_hidden: bool, ignore: &Ignore, limit
     if text.trim().is_empty() {
         return Ok(Outcome { partial: None });
     }
-    // 根が読めなければ、失敗（利用者に理由を見せる）。fd に任せる前に確かめる
+    // 根が読めなければ、失敗（利用者に理由を見せる）。fd に任せる前に確認する
     fs::read_dir(root).map_err(|e| FsError::io(&e, root))?;
     if let Some(done) = search_fd(root, text, show_hidden, ignore, limits, cancel, &mut on_hits) {
         return done;

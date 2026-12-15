@@ -118,7 +118,7 @@
   const LONG_PRESS_MS = 400;
 
   // 置き場所の中身を見るパネル（閲覧だけ。書き込み・削除はしない）。
-  // フォルダは中へ、画像は拡大表示、ほかのファイルはリンクで開く・保存する（明示的に押したときだけ）。
+  // フォルダは中へ、画像は拡大表示、他のファイルはリンクで開く・保存する（明示的に押したときだけ）。
   // 一覧は dirIndex の写し。files.changed で捨てられたら、ここで読み直す。
   const listing = $derived(fileExplorer.state);
   const crumbs = $derived(breadcrumbs(fileExplorer.dir).map((c) => ({ ...c, name: crumbName(c.path, c.name) })));
@@ -174,14 +174,14 @@
     return () => ro.disconnect();
   });
 
-  /** 開いているフォルダが、仮想のゴミ箱の中か（印で決める。直下の一覧が無いときは確かめられない） */
+  /** 開いているフォルダが、仮想のゴミ箱の中か（印で決める。直下の一覧が無いときは確認できない） */
   const vdir = $derived(virtualDir(fileExplorer.dir, dirIndex.state(''), trashDir));
-  /** 書き込みを止める理由（ゴミ箱の中・確かめ中）。ふつうのフォルダなら null */
+  /** 書き込みを止める理由（ゴミ箱の中・確認中）。ふつうのフォルダなら null */
   function writeBlock(dir: string): string | null {
     return writeBlockReason(virtualDir(dir, dirIndex.state(''), trashDir));
   }
 
-  // 仮想のゴミ箱（rules.trashDir の中）を開いたときだけ、その判定に要る直下の一覧（と .trash の一覧）を読む。ほかのフォルダでは読まない
+  // 仮想のゴミ箱（rules.trashDir の中）を開いたときだけ、その判定に要る直下の一覧（と .trash の一覧）を読む。他のフォルダでは読まない
   // 読み直しの状態は読んでいる（無効化されて無くなったら読み直し、その結果で判定と表示を直す）。読むだけの ensure は追わない
   $effect(() => {
     const dir = fileExplorer.dir;
@@ -956,7 +956,7 @@
     if (!scope.alive()) throw new ServerChangedError();
   }
 
-  /** 移動・コピーの API。範囲のあいだだけ呼べる（呼ぶ前と、応答のあとに確かめる） */
+  /** 移動・コピーの API。範囲のあいだだけ呼べる（呼ぶ前と、応答のあとに確認する） */
   function scopedTransfer(scope: Scope): Pick<ExplorerApi, 'move' | 'moveMany' | 'copy' | 'copyMany'> {
     return {
       move: async (from, to, overwrite) => {
@@ -1039,7 +1039,7 @@
 
   /**
    * 1 件を送る。同名があれば確認してから上書きする（確認なしには上書きしない）。送れたらそのパス、送らなかった・失敗は null。
-   * batch が無いときは、宛先の一覧を取り直してから同名を確かめる（クリップボードの 1 件など）。
+   * batch が無いときは、宛先の一覧を取り直してから同名を確認する（クリップボードの 1 件など）。
    */
   async function sendOne(dir: string, file: File, batch?: Batch): Promise<string | null> {
     const why = writeBlock(dir);
@@ -1105,7 +1105,7 @@
 
   let pasting = $state(false);
 
-  /** ほかの置き場所でコピー・切り取りしたものが、自分のバッファより新しければ、それ（貼り付けは、置き場所をまたいで運ぶ） */
+  /** 他の置き場所でコピー・切り取りしたものが、自分のバッファより新しければ、それ（貼り付けは、置き場所をまたいで運ぶ） */
   const foreignPaste = $derived.by((): ForeignPaste | null => {
     const f = explorer.foreign();
     return f && f.items.length > 0 && (explorerBuffer.empty || f.at > explorerBuffer.at) ? f : null;
@@ -1123,7 +1123,7 @@
     }
   }
 
-  /** ほかの置き場所の項目を、このフォルダへ運ぶ（中身を読んで送る。同名は運ばない） */
+  /** 他の置き場所の項目を、このフォルダへ運ぶ（中身を読んで送る。同名は運ばない） */
   async function pasteForeign(f: ForeignPaste, dir: string): Promise<void> {
     if (pasting) return;
     const why = writeBlock(dir);
@@ -1165,7 +1165,7 @@
   // ---- OS のクリップボードとの同期 ----
   // コピー・切り取りは、項目を OS のクリップボードにもファイルとして書く（置き場所ができるとき）。
   // 貼り付けは、クリップボードにこちらが書いた印がまだあればバッファを、
-  // ほかでコピーし直していれば（ファイル・画像・文字）そちらを、開いているフォルダへ送る（文字は .txt のファイルにする）。
+  // 他でコピーし直していれば（ファイル・画像・文字）そちらを、開いているフォルダへ送る（文字は .txt のファイルにする）。
   // OS にファイルとして書けないとき（WebDAV・Android など）は、コピーした時点のクリップボードの中身を控えておき、
   // 貼るときに今の中身と比べる。同じならバッファ、違えばクリップボード
 
@@ -1307,7 +1307,7 @@
             host.toast(UPLOAD_SCOPE_CHANGED, 'error');
             return;
           }
-          if (skipped.length > 0) host.toast(`読み込めなかった項目があります（${skipped[0]}${skipped.length > 1 ? ' ほか' : ''}）`, 'error');
+          if (skipped.length > 0) host.toast(`読み込めなかった項目があります（${skipped[0]}${skipped.length > 1 ? ' 他' : ''}）`, 'error');
           await uploadOsDropEntries(entries, destDir, serverUrl);
         } catch (err) {
           host.toast(`ドロップを処理できませんでした: ${host.errorText(err)}`, 'error');
@@ -1523,7 +1523,7 @@
 
   /**
    * ゴミ箱の項目を、1 件ずつ元へ戻す・完全に削除する（選んだものを押した時点の置き場所で）。
-   * 各項目の前と応答のあとに置き場所が変わっていないか確かめる。変わったら以後は送らず、新しい置き場所の選びや一覧には触らない。
+   * 各項目の前と応答のあとに置き場所が変わっていないか確認する。変わったら以後は送らず、新しい置き場所の選びや一覧には触らない。
    * 成功したものだけ一覧から外す（選びも外す）。失敗したものは選んだまま残す。
    */
   async function wholeBatch(
@@ -1679,7 +1679,7 @@
     } else {
       for (let idx = 0; idx < items.length; idx++) {
         const i = items[idx];
-        // 次の項目を移す前に、置き場所が変わっていないか確かめる（変わったら残りは移さない）
+        // 次の項目を移す前に、置き場所が変わっていないか確認する（変わったら残りは移さない）
         if (!scope.alive()) break;
         try {
           if (permanent) {
@@ -1717,7 +1717,7 @@
       const ids = restorable.map((s) => s.id);
       // 元に戻す（Ctrl+Z）の履歴。ゴミ箱から戻せる置き場所だけ
       if (explorer.caps.restore && restorable.length > 0) explorerHistory.push(trashEntry(api, restorable, (p) => dirIndex.invalidate(p)));
-      // 取り消しは、削除した置き場所へだけ送る（restoreBatch が確かめる）
+      // 取り消しは、削除した置き場所へだけ送る（restoreBatch が確認する）
       const trashServerUrl = scope.url;
       // 「取り消す」は、この部品から元へ戻せる置き場所だけ
       const undo = explorer.caps.restore && ids.length === succeeded.length && !permanent
@@ -1732,7 +1732,7 @@
   /**
    * ゴミ箱の取り消し（削除直後のトーストから呼ぶ）。
    * - このセッションで成功した ID だけを対象にする（スナップショット）
-   * - 戻す直前と応答のあとに、削除した置き場所のままかを確かめる。変わったら、以後は戻さず投げる
+   * - 戻す直前と応答のあとに、削除した置き場所のままかを確認する。変わったら、以後は戻さず投げる
    * - 失敗した項目の ID は undo の対象に入れていないため、失敗は維持される
    */
   async function restoreBatch(ids: string[], serverUrl: string): Promise<void> {
@@ -2119,7 +2119,7 @@
   }
 
   /**
-   * 開く（PC の Enter・ダブルクリック）。フォルダは中へ、画像・PDF は拡大表示、ほかはダウンロード。
+   * 開く（PC の Enter・ダブルクリック）。フォルダは中へ、画像・PDF は拡大表示、他はダウンロード。
    * ダウンロードは、一時のリンクを押して行う（行の押しには届かせない）
    */
   function activateEntry(e: Entry): void {
@@ -2836,7 +2836,7 @@
     if (!fetchedEntries) return; // エラーは fetchDestEntries がトースト通知済み
     const destEntries = fetchedEntries;
 
-    // 上書きを取り消した根のファイル（その 1 件だけ送らない。ほかは続ける）
+    // 上書きを取り消した根のファイル（その 1 件だけ送らない。他は続ける）
     const declined = new Set<string>();
     const rootEntries = entries.filter((e) => !e.rel.includes('/'));
     for (const e of rootEntries) {
@@ -2985,7 +2985,7 @@
       mkdirError = bad;
       return;
     }
-    // write は同名を黙って上書きするので、先に同名がないか確かめる（フォルダも、置き場所ごとの違いに頼らない）
+    // write は同名を黙って上書きするので、先に同名がないか確認する（フォルダも、置き場所ごとの違いに頼らない）
     const st = dirIndex.state(dir);
     if (st?.kind === 'ok' && sameNameEntry(rules, st.entries, dir, name)) {
       mkdirError = '同じ名前のファイルかフォルダがあります';
@@ -3413,7 +3413,7 @@
               <div class="file-explorer-row">{@render row()}</div>
             {:else}
               <!-- 行の要素は、選択モードに入っても作り直さない（長押しの指の下の要素が消えると、ブラウザが指の操作を取り消し、なぞりでの範囲の選択が途切れる）。
-                   ファイルは <a>、ほかは <button>。選択モード（タッチの長押し・PC の常時）の間は、押すと選ぶ・外す（開くのは PC のダブルクリック・Enter）。
+                   ファイルは <a>、他は <button>。選択モード（タッチの長押し・PC の常時）の間は、押すと選ぶ・外す（開くのは PC のダブルクリック・Enter）。
                    選択モードの <a> は、リンクにしない（href を付けない） -->
               {@const sel = explorerSelection.active}
               {@const link = action === 'file'}
@@ -3510,7 +3510,7 @@
             <p class="file-explorer-paste-head">{pastePreview.op === 'move' ? '移動' : 'コピー'}: {pastePreview.total} 件</p>
             <ul>
               {#each pastePreview.names as n (n)}<li>{n}</li>{/each}
-              {#if pastePreview.total > pastePreview.names.length}<li class="muted">ほか {pastePreview.total - pastePreview.names.length} 件</li>{/if}
+              {#if pastePreview.total > pastePreview.names.length}<li class="muted">他 {pastePreview.total - pastePreview.names.length} 件</li>{/if}
             </ul>
           {:else if pastePreview.kind === 'image'}
             <p class="file-explorer-paste-head">画像</p>
@@ -4194,7 +4194,7 @@
     padding: 0 var(--space-4);
     font-size: var(--fs-xs);
   }
-  /* 詳細: 名前の列は残りの幅、ほかは決まった幅。全体の幅は最低 540px（狭いときは横にはみ出す）。
+  /* 詳細: 名前の列は残りの幅、他は決まった幅。全体の幅は最低 540px（狭いときは横にはみ出す）。
      見出しと行は文字の大きさが違うので、全体と名前の幅は px でそろえる */
   .file-explorer-columns,
   .file-explorer-view-details .file-explorer-item .file-explorer-row {

@@ -94,7 +94,7 @@
   let buffersAdded = $state(0);
 
   /**
-   * ほかの置き場所で、いちばん新しくコピー・切り取りしたもの（置き場所をまたいで貼り付ける）。
+   * 他の置き場所で、いちばん新しくコピー・切り取りしたもの（置き場所をまたいで貼り付ける）。
    * OS のクリップボードは使わず、アプリの中で運ぶ
    */
   function foreignFor(id: string): ForeignPaste | null {
@@ -124,7 +124,7 @@
   let places = $state.raw<FsPlace[]>([]);
   let failed = $state('');
   let dialog = $state.raw<{ place?: DavPlace; cred?: CredSecret | null; credError?: string; focusPassword?: boolean; pin?: string | null } | null>(null);
-  /** 証明書を確認できない・変わった置き場所。利用者に確かめてもらうまで、案内を出す */
+  /** 証明書を確認できない・変わった置き場所。利用者に確認してもらうまで、案内を出す */
   let certIssue = $state.raw<Record<string, 'tls' | 'cert_changed'>>({});
   /** アプリ側で固定する Disnans の共有フォルダの id */
   let disnansId = $state<string | null>(readDisnansId({ read }));
@@ -444,7 +444,7 @@
   /** Android: 全ファイルへのアクセスの許可が無い（許可されるまで、一覧の上に案内を出し続ける） */
   let needAllFiles = $state(false);
 
-  /** Android: 全ファイルへのアクセスの許可を確かめる。許可されたら、見ている一覧を読み直す */
+  /** Android: 全ファイルへのアクセスの許可を確認する。許可されたら、見ている一覧を読み直す */
   async function checkAllFiles(): Promise<void> {
     const granted = await allFilesGranted();
     const was = needAllFiles;
@@ -471,10 +471,10 @@
         () => {},
       );
     }
-    // 設定画面（許可のダイアログ）から戻ったとき、許可されたかを確かめ直す
+    // 設定画面（許可のダイアログ）から戻ったとき、許可されたかを確認し直す
     const onFocus = () => void checkAllFiles();
     window.addEventListener('focus', onFocus);
-    // アプリの更新を、裏で確かめる（対応している環境だけ。新しい版はトーストで 1 度だけ知らせる）
+    // アプリの更新を、裏で確認する（対応している環境だけ。新しい版はトーストで 1 度だけ知らせる）
     void updater.loadVersion();
     const stopWatch = startUpdateWatch({
       updater,
@@ -871,7 +871,7 @@
     }
   }
 
-  /** 証明書を確かめるダイアログを開く */
+  /** 証明書を確認するダイアログを開く */
   async function openCert(place: DavPlace): Promise<void> {
     certDialog = { place, previous: await pinOf(place) };
   }
@@ -1300,7 +1300,7 @@
               {#if current && certIssue[current.id] && saved.get(current.id)}
                 {@const issue = certIssue[current.id]}
                 {@const place = saved.get(current.id)!}
-                <!-- SFTP は証明書ではなく、サーバーのホスト鍵を確かめる -->
+                <!-- SFTP は証明書ではなく、サーバーのホスト鍵を確認する -->
                 {@const subject = place.url.startsWith('sftp:') ? 'ホスト鍵' : '証明書'}
                 <div class="file-explorer-status file-explorer-error auth-banner cert-banner" role="alert">
                   <p class="auth-banner-text">{issue === 'cert_changed' ? `${subject}が、前に信頼したものと変わりました。` : `このサーバーの${subject}を確認できません。`}</p>
@@ -1315,8 +1315,8 @@
                 <div class="file-explorer-status file-explorer-error auth-banner" role="alert">
                   <p class="auth-banner-text">
                     {place.url.startsWith('smb://')
-                      ? '認証できませんでした。ユーザー名とパスワードを確かめるか、ゲストで開く場合はユーザー名を削除してください。'
-                      : '認証できませんでした。ユーザー名とパスワードを確かめてください。'}
+                      ? '認証できませんでした。ユーザー名とパスワードを確認するか、ゲストで開く場合はユーザー名を削除してください。'
+                      : '認証できませんでした。ユーザー名とパスワードを確認してください。'}
                   </p>
                   <div class="banner-actions"><Button onclick={() => void openDialog(place, true)}>認証情報を入れ直す</Button></div>
                 </div>

@@ -6,7 +6,7 @@ import { baseName, childPath, parentOf } from './path';
 
 export { childPath };
 
-/** ドラッグで運ぶ項目の印（DataTransfer の種類）。ほかのアプリのドロップ先が、この部品のドラッグかを見分けるのに使う */
+/** ドラッグで運ぶ項目の印（DataTransfer の種類）。他のアプリのドロップ先が、この部品のドラッグかを見分けるのに使う */
 export const EXPLORER_DRAG_TYPE = 'application/x-explorer-kit-items';
 /** ドラッグする項目にフォルダがあるときだけ付ける印（ドロップ先が、落とす前にフォルダかを見分ける） */
 export const EXPLORER_DRAG_DIR_TYPE = 'application/x-explorer-kit-has-dir';

@@ -75,7 +75,7 @@ class StoragePlugin(private val activity: Activity) : Plugin(activity) {
   fun request(invoke: Invoke) {
     try {
       if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R && !asked()) {
-        // Android 10 以下: 保存領域の許可のダイアログ（結果は、戻ったあとに check で確かめる）
+        // Android 10 以下: 保存領域の許可のダイアログ（結果は、戻ったあとに check で確認する）
         activity.getSharedPreferences(PREFS, Activity.MODE_PRIVATE).edit().putBoolean(ASKED_KEY, true).apply()
         ActivityCompat.requestPermissions(activity, legacyPermissions, REQUEST_CODE)
         invoke.resolve()
@@ -93,7 +93,7 @@ class StoragePlugin(private val activity: Activity) : Plugin(activity) {
   }
 
   /**
-   * ファイルを、ほかのアプリで開く（FileProvider の content:// で渡す）。種類は拡張子から決める。
+   * ファイルを、他のアプリで開く（FileProvider の content:// で渡す）。種類は拡張子から決める。
    * APK は、インストーラーを選ぶ画面を出す。Rust（fs_open）からだけ呼ぶ
    */
   @Command

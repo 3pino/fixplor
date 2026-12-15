@@ -1,5 +1,5 @@
 //! Windows: `CF_HDROP`（ファイルの一覧）・`Preferred DropEffect`（コピー = 1・移動 = 2）・印（独自の形式）を書く。
-//! クリップボードは、ほかのアプリが開いていると開けないので、少し待って数回やり直す。
+//! クリップボードは、他のアプリが開いていると開けないので、少し待って数回やり直す。
 
 use super::{check, hdrop_bytes};
 use crate::fs::{FsError, FsResult};
@@ -26,7 +26,7 @@ impl Open {
             }
             std::thread::sleep(std::time::Duration::from_millis(25));
         }
-        Err(io("クリップボードを開けませんでした（ほかのアプリが使っています）"))
+        Err(io("クリップボードを開けませんでした（他のアプリが使っています）"))
     }
 }
 
@@ -76,7 +76,7 @@ fn write(paths: &[String], mv: bool, token: &str) -> FsResult<()> {
     Ok(())
 }
 
-/// 印を読む。クリップボードに無ければ（ほかのアプリがコピーし直した・空になった）None
+/// 印を読む。クリップボードに無ければ（他のアプリがコピーし直した・空になった）None
 fn read_token() -> FsResult<Option<String>> {
     let format = format_of(w!("application/x-fixplor-buffer"));
     if format == 0 || unsafe { IsClipboardFormatAvailable(format) }.is_err() {

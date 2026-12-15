@@ -40,7 +40,7 @@ fn utf16_at(b: &[u8], at: usize) -> Option<String> {
     String::from_utf16(&units).ok()
 }
 
-/// 文字列を、ほかのオフセットのもの（`unicode` が 0 でなければそちらを先に）から読む
+/// 文字列を、他のオフセットのもの（`unicode` が 0 でなければそちらを先に）から読む
 fn string_at(b: &[u8], ansi: usize, unicode: usize) -> Option<String> {
     if unicode != 0 {
         utf16_at(b, unicode)

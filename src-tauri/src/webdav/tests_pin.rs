@@ -200,7 +200,7 @@ async fn the_pinned_certificate_is_accepted_for_listing_and_for_the_proxy() {
     let (c, _m) = conns(pins);
     let entries = c.dav("p1", &s.base()).await.unwrap().list("").await.unwrap();
     assert_eq!(entries.iter().map(|e| e.name.as_str()).collect::<Vec<_>>(), ["a.txt"]);
-    // 表示の中継（fixdav）も、同じ入口を通る
+    // 表示の中継（fixdav）も、同じ接続処理を通る
     let r = serve(&c, "GET", &proxy_path("p1", &s.base(), "a.txt"), None).await;
     assert_eq!((r.status, r.body.as_slice()), (200, b"hello".as_slice()));
     // 固定は置き場所ごと: 別の置き場所は、同じサーバーでも断られる
@@ -226,7 +226,7 @@ async fn a_different_certificate_is_cert_changed_and_nothing_is_sent_not_even_th
     // 信頼し直す（新しい指紋）と通る
     c.pins.set("p1", &s.base(), &to_hex(&fingerprint_of(CERT_B))).unwrap();
     assert!(c.dav("p1", &s.base()).await.unwrap().list("").await.is_ok());
-    // 解除すると、通常の確かめ（自己署名なので断られる）に戻る
+    // 解除すると、通常の確認（自己署名なので断られる）に戻る
     c.pins.clear("p1").unwrap();
     assert_eq!(c.dav("p1", &s.base()).await.unwrap().list("").await.unwrap_err().code, "tls");
 }

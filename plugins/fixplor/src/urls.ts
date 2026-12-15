@@ -2,7 +2,7 @@ import { isImageName, isPdfName, type Entry, type EntryUrls } from '@3pino/explo
 import type { HostFiles, SharedEntry } from './sdk';
 
 /**
- * PDF のサムネイルを作る上限（viewer-kit-web の PDF_THUMB_MAX_BYTES と同じ値。あちらの入口は pdf.js を引き込むので、数字だけ写す。試験で一致を確かめる）
+ * PDF のサムネイルを作る上限（viewer-kit-web の PDF_THUMB_MAX_BYTES と同じ値。あちらのモジュールは pdf.js を引き込むので、数字だけ写す。試験で一致を確認する）
  */
 export const PDF_THUMB_MAX_BYTES = 50 * 1024 * 1024;
 

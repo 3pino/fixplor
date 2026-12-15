@@ -17,7 +17,7 @@ export function entryLabel(e: Entry): string {
 
 /**
  * 表示用の項目。ゴミ箱の直下の項目は、名前だけ元の名前に置き換える（path と name の元の値は、そのまま要求に使う）。
- * ほかの項目は、そのまま返す
+ * 他の項目は、そのまま返す
  */
 export function displayEntry(e: Entry): Entry {
   return e.trash?.kind === 'item' ? { ...e, name: entryLabel(e) } : e;
@@ -43,7 +43,7 @@ export function trashPlace(e: Entry): TrashPlace {
  * - normal: ふつうのフォルダ（同じ名前の実在のフォルダを含む）
  * - root: ゴミ箱のフォルダそのもの
  * - inside: ゴミ箱の中（1 件の中身を含む）
- * - unknown: ゴミ箱の中かもしれないが、まだ確かめられない（書き込みは止める）
+ * - unknown: ゴミ箱の中かもしれないが、まだ確認できない（書き込みは止める）
  * 判定は、いちばん上の直下の一覧にあるゴミ箱の印（trash.kind === 'root'）で決める。
  * root の一覧（rootState）が手元に無いときは、ゴミ箱の下なら unknown。
  */
@@ -60,7 +60,7 @@ export function virtualDir(dir: string, rootState: DirState | undefined, trashDi
 /** 書き込みを止める理由（ふつうのフォルダなら null） */
 export function writeBlockReason(v: VirtualDir): string | null {
   if (v === 'normal') return null;
-  if (v === 'unknown') return 'ゴミ箱の場所を確かめています。もう一度お試しください';
+  if (v === 'unknown') return 'ゴミ箱の場所を確認しています。もう一度お試しください';
   return 'ゴミ箱の中には書き込めません';
 }
 

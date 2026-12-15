@@ -1,7 +1,7 @@
 //! Android の「すべてのファイルへのアクセス」（MANAGE_EXTERNAL_STORAGE）と、資格情報の箱（Android Keystore の鍵で包んだファイル）。
 //! 確認（check）と、設定画面を開く（request）は、WebView から呼べる（default の権限）。
 //! 資格情報（secret_get・secret_set・secret_delete）は Rust（webdav::secret の OsStore）からだけ呼ぶ。権限は WebView へ出さない。
-//! 権限を与えたかどうかは、戻ってきたあとに check で確かめる（設定画面の結果は受け取れない）。
+//! 権限を与えたかどうかは、戻ってきたあとに check で確認する（設定画面の結果は受け取れない）。
 
 use tauri::{
     plugin::{Builder, TauriPlugin},
@@ -33,7 +33,7 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
         .build()
 }
 
-/// ファイルを、ほかのアプリで開く（Kotlin の openFile。APK はインストーラーを選ぶ画面）
+/// ファイルを、他のアプリで開く（Kotlin の openFile。APK はインストーラーを選ぶ画面）
 #[cfg(target_os = "android")]
 pub fn open_file(path: &str) -> Result<(), String> {
     let call = CALL.get().ok_or_else(|| "プラグインが登録されていません".to_string())?;

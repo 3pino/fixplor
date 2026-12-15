@@ -10,7 +10,7 @@
   import type { Explorer } from './explorer';
 
   // 項目のプロパティ（読むだけ）。作成日時は出さない（更新日時だけ）。
-  // 名前とパスは押すとコピーする。ファイルには、本体の操作（host.fileAction。例: アプリの別の機能への入口）を出せる。
+  // 名前とパスは押すとコピーする。ファイルには、本体の操作（host.fileAction。例: アプリの別の機能の呼び出し）を出せる。
   // フォルダのサイズは非同期で取得する
   let { explorer, entry, onclose }: { explorer: Explorer; entry: Entry; onclose: () => void } = $props();
   const fileAction = $derived(explorer.host.fileAction);

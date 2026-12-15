@@ -47,7 +47,7 @@ impl Throttle {
     pub const NONE: Throttle = Throttle { workers: 1, low_priority: false };
 }
 
-/// このスレッドの優先度を下げる（Windows だけ。ほかの OS では何もしない）
+/// このスレッドの優先度を下げる（Windows だけ。他の OS では何もしない）
 fn lower_priority() {
     #[cfg(windows)]
     {
@@ -351,7 +351,7 @@ impl DirIndex {
         found.into_iter().take(limit).map(|(.., i)| dirs[i].clone()).collect()
     }
 
-    /// 根の下を調べて、インデックスを作り直す（呼んだスレッドで、終わるまで。ほかで作っている最中なら、何もしない）。作れたら保存する
+    /// 根の下を調べて、インデックスを作り直す（呼んだスレッドで、終わるまで。他で作っている最中なら、何もしない）。作れたら保存する
     pub fn rebuild(&self, roots: &[PathBuf], skip_mounts: &HashSet<PathBuf>, throttle: Throttle) -> bool {
         if self.building.swap(true, Ordering::SeqCst) {
             return false;
@@ -598,7 +598,7 @@ mod tests {
     }
 
     #[test]
-    fn 隠し_node_modules_ごみ箱などは_入れず_ほかは全部入れる() {
+    fn 隠し_node_modules_ごみ箱などは_入れず_他は全部入れる() {
         let t = tempfile::tempdir().unwrap();
         tree(t.path(), &["docs/in", "pics", ".git/objects", ".cache/x", "app/node_modules/pkg", "app/src", "__pycache__", "$RECYCLE.BIN/s", "lost+found"]);
         std::fs::write(t.path().join("docs/file.txt"), "x").unwrap();

@@ -249,7 +249,7 @@ pub fn part_rel(rel: &str) -> String {
     }
 }
 
-/// 書く前の確かめ。`if_match` が無ければ作成（同名があれば `exists`）、あれば上書き（版が変わっていたら `precondition`）
+/// 書く前の確認。`if_match` が無ければ作成（同名があれば `exists`）、あれば上書き（版が変わっていたら `precondition`）
 async fn check_precondition(c: &Conn, rel: &str, if_match: Option<&str>) -> FsResult<()> {
     let current = lookup(c, rel).await?;
     match (if_match, current) {
@@ -327,7 +327,7 @@ pub async fn put_stream(
         discard(&conns, &place, &base, &tmp_rel).await;
         return Err(e);
     }
-    // 書いている間に、相手が変わっていないか、もう一度確かめてから付け替える
+    // 書いている間に、相手が変わっていないか、もう一度確認してから付け替える
     let done = async {
         check_precondition(&c, &rel, if_match.as_deref()).await?;
         finish_rename(&c, &tmp_rel, &rel).await?;
@@ -446,7 +446,7 @@ async fn upload(c: &Conn, rel: &str, local: &Path) -> FsResult<()> {
     finish_rename(c, &tmp_rel, rel).await
 }
 
-/// 移動・コピーの前の確かめ。同じもの・自分の中へは断る。宛先に同名があれば、上書きのときだけ続ける
+/// 移動・コピーの前の確認。同じもの・自分の中へは断る。宛先に同名があれば、上書きのときだけ続ける
 async fn check_transfer(c: &Conn, from: &str, to: &str, overwrite: bool, moving: bool) -> FsResult<()> {
     let dir_of = |p: &str| format!("{}/", p.trim_end_matches('/'));
     if from == to {

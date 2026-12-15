@@ -7,7 +7,7 @@ pub struct Place {
     /// home / desktop / documents / downloads / pictures / music / videos / root / volume
     pub kind: &'static str,
     pub path: String,
-    /// volume の表示名（マウント先の最後の名前・ドライブ文字）。ほかは空
+    /// volume の表示名（マウント先の最後の名前・ドライブ文字）。他は空
     pub name: String,
 }
 
@@ -202,7 +202,7 @@ fn volumes() -> Vec<Place> {
         path: "/".into(),
         name: String::new(),
     }];
-    // Linux: 取り外せるメディアなどのマウント先。読めなければ（ほかの OS など）ルートだけ
+    // Linux: 取り外せるメディアなどのマウント先。読めなければ（他の OS など）ルートだけ
     if let Ok(text) = std::fs::read_to_string("/proc/self/mounts") {
         for path in removable_mounts(&text) {
             let name = path.rsplit('/').next().unwrap_or(&path).to_string();

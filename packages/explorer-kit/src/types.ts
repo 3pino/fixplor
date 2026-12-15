@@ -54,7 +54,7 @@ export type UploadHandle = { promise: Promise<unknown>; abort: () => void };
 
 /**
  * 置き場所（このデバイス・ネットワークドライブ・サーバーのフォルダなど）。パスは、いちばん上からの相対（`docs/a.txt`）。
- * 同名の決まり: write は黙って上書きする（呼ぶ側が先に確かめる）。move・copy は overwrite が真のときだけ、ファイルを置き換える。
+ * 同名の決まり: write は黙って上書きする（呼ぶ側が先に確認する）。move・copy は overwrite が真のときだけ、ファイルを置き換える。
  */
 export interface ExplorerApi {
   list(path: string): Promise<Entry[]>;
@@ -191,7 +191,7 @@ export type Rules = {
   texts?: RuleTexts;
 };
 
-/** 置き場所が変わったか（接続先を切り替えられるサーバーなど）を見分ける口。操作の途中で変わったら、新しい方へは書かない */
+/** 置き場所が変わったか（接続先を切り替えられるサーバーなど）を見分けるインターフェース。操作の途中で変わったら、新しい方へは書かない */
 export type ScopeSource = {
   /** いまの置き場所の見分け（同じ文字列なら同じ置き場所） */
   key(): string;
@@ -258,9 +258,9 @@ export interface ExplorerHost {
      * OS のファイルとして渡せる項目（このデバイスのファイル）を扱う置き場所だけが持つ。
      */
     files?: {
-      /** 書く。token は、書いたものの印（貼り付けのとき、まだ自分が書いたままかを確かめる）。書けたら true（書けなかったら false） */
+      /** 書く。token は、書いたものの印（貼り付けのとき、まだ自分が書いたままかを確認する）。書けたら true（書けなかったら false） */
       write(paths: string[], op: 'copy' | 'move', token: string): Promise<boolean>;
-      /** クリップボードにある、このアプリが書いた印。無ければ（ほかでコピーし直した・空になった）null */
+      /** クリップボードにある、このアプリが書いた印。無ければ（他でコピーし直した・空になった）null */
       token(): Promise<string | null>;
     };
   };
@@ -280,7 +280,7 @@ export interface ExplorerHost {
   };
   /** PDF のサムネイルを描く部品（無ければ、アイコンを出す） */
   PdfThumb?: Component<{ url: string; key: string }>;
-  /** ファイルのプロパティに出す、本体の操作（例: アプリの別の機能への入口）。無ければ出さない */
+  /** ファイルのプロパティに出す、本体の操作（例: アプリの別の機能の呼び出し）。無ければ出さない */
   fileAction?: { label: string; icon: Component<{ size?: number; class?: string }>; run(entry: Entry, label: string): void };
 }
 
@@ -316,7 +316,7 @@ export type ColumnWidths = Partial<Record<'name' | 'kind' | 'size' | 'modified' 
 
 /** フォルダごとの表示方法を保存する先（本体の設定） */
 export type ViewStore = {
-  /** 保存されている値（形は部品が確かめる） */
+  /** 保存されている値（形は部品が確認する） */
   read(): unknown;
   write(map: Record<string, unknown>): void;
 };

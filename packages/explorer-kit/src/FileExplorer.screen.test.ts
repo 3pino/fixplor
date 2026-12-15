@@ -2178,7 +2178,7 @@ describe('ゴミ箱は、ふつうのフォルダとして開く（.trash）', (
     expect(menuLabels(target!).some((l) => l.includes('新しいファイル'))).toBe(false);
     pick(target!, new File(['x'], 'new.txt'));
     expect(h.upload).not.toHaveBeenCalled();
-    expect(toastTexts().some((t) => t.includes('確かめて'))).toBe(true);
+    expect(toastTexts().some((t) => t.includes('確認して'))).toBe(true);
   });
 
   it('直接開いた空のゴミ箱の中も、書き込みは止める（直下の印で判定する）', async () => {
@@ -2379,7 +2379,7 @@ describe('ゴミ箱の中にいるあいだに .trash が変わったら、直�
     pick(el, new File(['x'], 'new.txt'));
     expect(h.upload).not.toHaveBeenCalled();
     expect(toastTexts().some((t) => t.includes('ゴミ箱の中には書き込めません'))).toBe(true);
-    expect(toastTexts().some((t) => t.includes('確かめて'))).toBe(false);
+    expect(toastTexts().some((t) => t.includes('確認して'))).toBe(false);
   });
 
   it('実在の .trash（印なし）は、無効化のあとも書き込める（仮想に間違えない）', async () => {

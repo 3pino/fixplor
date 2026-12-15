@@ -37,7 +37,7 @@ pub fn err(e: SmbError) -> FsError {
         if msg.contains("Signing may be disabled to allow guest or anonymous logins.") {
             return FsError::new(
                 "auth",
-                "SMB: サーバーにゲストとして扱われました。ユーザー名とパスワードを確かめるか、ゲストで接続する場合はユーザー名を空にしてください",
+                "SMB: サーバーにゲストとして扱われました。ユーザー名とパスワードを確認するか、ゲストで接続する場合はユーザー名を空にしてください",
             );
         }
     }
@@ -402,7 +402,7 @@ async fn rename(conn: &Conn, from: &At, to: &At, replace: bool) -> FsResult<()> 
     res
 }
 
-/// 書く前の確かめ。`if_match` が無ければ作成（同名があれば `exists`）、あれば上書き（版が変わっていたら `precondition`）
+/// 書く前の確認。`if_match` が無ければ作成（同名があれば `exists`）、あれば上書き（版が変わっていたら `precondition`）
 async fn check_precondition(conn: &Conn, at: &At, rel: &str, if_match: Option<&str>) -> FsResult<()> {
     let current = match stat(conn, rel).await {
         Ok(e) => Some(e),
@@ -476,7 +476,7 @@ pub async fn put_stream(conn: &Conn, rel: &str, size: u64, if_match: Option<Stri
         let _ = delete_one(conn, &tmp, false).await;
         return Err(e);
     }
-    // 書いている間に、相手が変わっていないか、もう一度確かめてから付け替える
+    // 書いている間に、相手が変わっていないか、もう一度確認してから付け替える
     if let Err(e) = check_precondition(conn, &dest, rel, if_match.as_deref()).await {
         let _ = delete_one(conn, &tmp, false).await;
         return Err(e);
@@ -543,7 +543,7 @@ fn copy_path<'a>(conn: &'a Conn, src: At, dst: At) -> BoxFuture<'a, FsResult<()>
     })
 }
 
-/// 移動・コピーの前の確かめ。同じもの・自分の中へは断る。宛先に同名があれば、上書きのときだけ続ける
+/// 移動・コピーの前の確認。同じもの・自分の中へは断る。宛先に同名があれば、上書きのときだけ続ける
 async fn check_transfer(conn: &Conn, from: &At, to: &At, overwrite: bool, moving: bool) -> FsResult<()> {
     let norm = |a: &At| format!("{}\\{}", a.share.to_lowercase(), a.path.to_lowercase());
     let dir_of = |a: &At| format!("{}\\", norm(a).trim_end_matches('\\'));

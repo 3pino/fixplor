@@ -12,7 +12,7 @@ function abortedError(): Error {
 /**
  * 共有フォルダ（`this.files`）を、エクスプローラーの置き場所の口（ExplorerApi）にする。
  * 引数は渡されたとおりに送る（省いた引数を足さない）。同名の決まりは本体（サーバー）が決める:
- * 作成・上書きは write（呼ぶ側が先に確かめる）、move・copy は overwrite が真のときだけ上書き。
+ * 作成・上書きは write（呼ぶ側が先に確認する）、move・copy は overwrite が真のときだけ上書き。
  */
 export function createFilesApi(files: HostFiles): ExplorerApi {
   return {

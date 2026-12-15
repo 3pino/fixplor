@@ -1,5 +1,5 @@
 //! FTP の試験。小さな模擬サーバー（メモリの中のファイル木。`MLSD`・`LIST`・`RETR`・`STOR` など、使うものだけ）へ、本物の接続で話しかける。
-//! FTPS（TLS）と、本物のサーバーとの相性は、実機で確かめる。
+//! FTPS（TLS）と、本物のサーバーとの相性は、実機で確認する。
 
 use super::ops::{self, err, part_rel};
 use super::pool::{lease, with};

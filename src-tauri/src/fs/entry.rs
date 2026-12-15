@@ -37,7 +37,7 @@ pub struct Entry {
     pub link_kind: Option<Kind>,
 }
 
-/// 画面から来たパスを確かめる。絶対パスだけを受ける（相対パスは、アプリの作業フォルダに依ってしまう）
+/// 画面から来たパスを確認する。絶対パスだけを受ける（相対パスは、アプリの作業フォルダに依ってしまう）
 pub fn abs(path: &str) -> FsResult<PathBuf> {
     if path.is_empty() || path.contains('\0') {
         return Err(FsError::new("invalid", "パスが空か、使えない文字を含みます"));
@@ -77,7 +77,7 @@ pub fn entry_of(path: &Path) -> FsResult<Entry> {
     })
 }
 
-/// ショートカット（.lnk）の、リンク先の種類。Windows だけで調べる（ほかの OS の .lnk は、ふつうのファイル）。読めなければ None
+/// ショートカット（.lnk）の、リンク先の種類。Windows だけで調べる（他の OS の .lnk は、ふつうのファイル）。読めなければ None
 #[cfg(windows)]
 fn shortcut_kind(path: &Path) -> Option<Kind> {
     use std::io::Read;

@@ -6,8 +6,8 @@
 //!    GTK のクリップボードを使う（X11 でも Wayland でも同じ。GTK の操作はメインのスレッドで行う）。
 //!  - それ以外（Android）: 何もしない（`unsupported`）。アプリの中の切り取り・コピーのバッファだけで貼り付ける。
 //!
-//! ほかに、書いたときの「印」（画面が作った文字）を、独自の形式で一緒に書く。貼り付けのとき、クリップボードにまだこの印があれば
-//! （ほかのアプリでコピーし直していなければ）、アプリの中のバッファを貼る。印だけを読むので、ファイルの一覧は読まない。
+//! 他に、書いたときの「印」（画面が作った文字）を、独自の形式で一緒に書く。貼り付けのとき、クリップボードにまだこの印があれば
+//! （他のアプリでコピーし直していなければ）、アプリの中のバッファを貼る。印だけを読むので、ファイルの一覧は読まない。
 
 use crate::fs::{FsError, FsResult};
 
@@ -95,7 +95,7 @@ pub fn hdrop_bytes(paths: &[String]) -> Vec<u8> {
     b
 }
 
-/// 書く前の確かめ: 空でなく、すべて絶対パス
+/// 書く前の確認: 空でなく、すべて絶対パス
 pub fn check(paths: &[String]) -> FsResult<()> {
     if paths.is_empty() {
         return Err(FsError::new("invalid", "項目がありません"));
@@ -142,7 +142,7 @@ mod tests {
     }
 
     #[test]
-    fn 書く前の確かめは_空と相対パスを断る() {
+    fn 書く前の確認は_空と相対パスを断る() {
         assert_eq!(check(&[]).unwrap_err().code, "invalid");
         assert_eq!(check(&["a/b".to_string()]).unwrap_err().code, "invalid");
         #[cfg(unix)]

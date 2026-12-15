@@ -1,8 +1,8 @@
-//! FTP の接続（つなぐ・ログイン・FTPS の確かめ・使い回し）。
+//! FTP の接続（つなぐ・ログイン・FTPS の確認・使い回し）。
 //!
 //! FTP は、1 本の制御接続で、同時に 1 つの操作しかできない。一覧を見ている間に大きなファイルを送れるように、
 //! 置き場所ごとに、同時に 3 本まで（サーバーの接続数の上限に当たりにくい数）の接続を貸し出す（`Lease`）。
-//! 使い終えて問題がなかった接続は、置いておいて次に使う（古くなっていたら `NOOP` で確かめ、だめなら捨てる）。
+//! 使い終えて問題がなかった接続は、置いておいて次に使う（古くなっていたら `NOOP` で確認し、だめなら捨てる）。
 //! 途中で失敗した・中止した接続は、状態が分からないので、返さずに捨てる。
 
 use super::tls::{self, Seen, SeenSlot};
@@ -26,7 +26,7 @@ pub type Ftp = AsyncRustlsFtpStream;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
 /// 置き場所ごとに、同時に持つ接続の数
 const MAX_CONNS: usize = 3;
-/// これより長く置いた接続は、使う前に `NOOP` で確かめる
+/// これより長く置いた接続は、使う前に `NOOP` で確認する
 const STALE: Duration = Duration::from_secs(5);
 
 /// つないだ 1 本
@@ -161,11 +161,11 @@ fn bare_host(url: &reqwest::Url) -> FsResult<String> {
     Ok(url.host_str().ok_or_else(|| FsError::new("invalid", "URL にホスト名がありません"))?.trim_start_matches('[').trim_end_matches(']').to_string())
 }
 
-/// FTPS の握手の失敗を、固定の話に直す。示された証明書が確かめを通らなかったときだけ
+/// FTPS の握手の失敗を、固定の話に直す。示された証明書が検証を通らなかったときだけ
 fn tls_failure(seen: &SeenSlot, want: Option<Fingerprint>, e: impl std::fmt::Display) -> FsError {
     if let Some(Seen { der, ok: false }) = seen.lock().unwrap().clone() {
         return match want {
-            Some(w) if fingerprint_of(&der) != w => FsError::new("cert_changed", "証明書が、前に信頼したものと変わりました。サーバーの管理者に確かめてください"),
+            Some(w) if fingerprint_of(&der) != w => FsError::new("cert_changed", "証明書が、前に信頼したものと変わりました。サーバーの管理者に確認してください"),
             _ => FsError::new("tls", "このサーバーの証明書を確認できません"),
         };
     }
@@ -215,7 +215,7 @@ async fn open(conns: &Conns, place: &str, url: &reqwest::Url) -> FsResult<Conn> 
         Err(_) => return Err(FsError::new("offline", "ログインがタイムアウトしました")),
         Ok(Err(e)) => {
             let fe = super::ops::err(e);
-            return Err(if fe.code == "auth" { FsError::new("auth", "ログインできませんでした（ユーザー名・パスワードを確かめてください）") } else { fe });
+            return Err(if fe.code == "auth" { FsError::new("auth", "ログインできませんでした（ユーザー名・パスワードを確認してください）") } else { fe });
         }
         Ok(Ok(())) => {}
     }
@@ -229,7 +229,7 @@ async fn open(conns: &Conns, place: &str, url: &reqwest::Url) -> FsResult<Conn> 
     Ok(Conn { ftp: tokio::sync::Mutex::new(ftp), root: root_of(url), mlst, broken: AtomicBool::new(false) })
 }
 
-/// FTPS の証明書を確かめる。通常の確かめで通れば `trusted`。通らなければ、示された証明書の指紋を返す
+/// FTPS の証明書を確認する。通常の確認で通れば `trusted`。通らなければ、示された証明書の指紋を返す
 /// （握手のあとは、ログインしない。パスワードも送らない）
 pub async fn probe(base: &str) -> FsResult<Probe> {
     let url = parse_any(base)?;

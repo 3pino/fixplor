@@ -60,7 +60,7 @@ export function breadcrumbs(dir: string): { name: string; path: string }[] {
   return out;
 }
 
-/** パス欄に出す文字。ドライブ（`C:`）・ネットワーク（`\\nas\share`）のほかは、先頭に `/` を付ける */
+/** パス欄に出す文字。ドライブ（`C:`）・ネットワーク（`\\nas\share`）の他は、先頭に `/` を付ける */
 export function pathToText(dir: string): string {
   return /^[A-Za-z]:|^\\\\/.test(dir) ? dir : `/${dir}`;
 }
@@ -82,7 +82,7 @@ export function textToPath(text: string): string {
  * パス欄に打った文字を、移る先の画面のパスにする。`textToPath` に加えて、次を解く。
  * - `~`・`~/docs`（`~\docs`）: ホーム（`home`。無い置き場所では、そのまま `textToPath` に渡す）から
  * - `.`・`..`・`./a`・`../a`: 今いるフォルダ（`cwd`）から
- * 先頭が `/`・`\`・ドライブ・`\\`・ほかの名前なら、いちばん上からのパス
+ * 先頭が `/`・`\`・ドライブ・`\\`・他の名前なら、いちばん上からのパス
  */
 export function resolveTypedPath(text: string, cwd: string, home?: string): string {
   const t = text.trim();

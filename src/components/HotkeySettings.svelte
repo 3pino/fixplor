@@ -5,7 +5,7 @@
   import { hotkeys } from '../lib/hotkeys.svelte';
 
   // 設定の「ホットキー」: 画面は土台の部品。ここは、このアプリの操作の一覧（lib/hotkeys.ts）と保存（lib/hotkeys.svelte.ts）を渡すだけ。
-  // 記録のあいだは、アプリのほかのホットキーを働かせない（hotkeys.recording）。Android には、ウィンドウの操作が無いので出さない。
+  // 記録のあいだは、アプリの他のホットキーを働かせない（hotkeys.recording）。Android には、ウィンドウの操作が無いので出さない。
 
   const android = isAndroid();
   const shown = COMMANDS.filter((c) => !(android && c.desktopOnly));

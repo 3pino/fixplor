@@ -11,7 +11,7 @@ const PROTOCOLS = ['http:', 'https:', 'sftp:', 'ftp:', 'ftps:', 'smb:'];
 
 export type UrlCheck = { ok: true; url: string } | { ok: false; reason: string };
 
-/** 利用者が打った URL を確かめて、正しい形（末尾の / つき・検索語と # なし）にする */
+/** 利用者が打った URL を確認して、正しい形（末尾の / つき・検索語と # なし）にする */
 export function checkUrl(raw: string): UrlCheck {
   const text = raw.trim();
   if (text === '') return { ok: false, reason: 'URL を入力してください' };

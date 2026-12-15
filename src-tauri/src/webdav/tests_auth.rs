@@ -218,7 +218,7 @@ fn an_unreadable_stored_value_counts_as_no_credentials() {
 #[tokio::test]
 async fn every_kind_of_request_carries_the_basic_header_when_credentials_exist() {
     let s = MockServer::start().await;
-    // PROPFIND は、聞かれたパス自身をフォルダとして答える（書いた・動かしたあとの確かめが通るように）
+    // PROPFIND は、聞かれたパス自身をフォルダとして答える（書いた・動かしたあとの確認が通るように）
     Mock::given(method("PROPFIND"))
         .and(header("authorization", BASIC))
         .respond_with(|req: &wiremock::Request| {
@@ -474,7 +474,7 @@ fn old_downloads_in_the_temp_folder_are_cleaned_and_recent_ones_stay() {
 // ---- OS のキーチェーン（手で動かす） ----
 
 /// 本物の OS のキーチェーンで、保管・読み・消すを通す。キーチェーン（Linux は Secret Service）が要る。
-/// 実行: `cargo test --lib os_keychain -- --ignored --nocapture`。使えない環境では、`keychain` の失敗になることを確かめる
+/// 実行: `cargo test --lib os_keychain -- --ignored --nocapture`。使えない環境では、`keychain` の失敗になることを確認する
 #[test]
 #[ignore = "OS のキーチェーンが要る"]
 fn os_keychain_round_trip_or_a_clear_error() {

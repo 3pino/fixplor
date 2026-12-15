@@ -481,7 +481,7 @@ async fn fs_open_with(app_handle: tauri::AppHandle, path: String, app: Option<St
     Ok(())
 }
 
-/// ファイルを、OS の既定のアプリで開く（Android は、ほかのアプリへ content:// で渡す。APK はインストーラーを選ぶ画面）
+/// ファイルを、OS の既定のアプリで開く（Android は、他のアプリへ content:// で渡す。APK はインストーラーを選ぶ画面）
 #[tauri::command]
 fn fs_open(app: tauri::AppHandle, path: String) -> FsResult<()> {
     let p = fs::abs(&path)?;
@@ -497,14 +497,14 @@ fn fs_open(app: tauri::AppHandle, path: String) -> FsResult<()> {
         .map_err(|e| FsError::new("io", format!("開けませんでした: {e}")))
 }
 
-/// コピー・切り取りしたファイルを、OS のクリップボードへ書く（ほかのアプリに貼り付けられる）。
-/// `op` は copy か move。`token` は、書いたものの印（貼り付けのとき、まだ自分が書いたままかを確かめる）。Windows・Linux だけ
+/// コピー・切り取りしたファイルを、OS のクリップボードへ書く（他のアプリに貼り付けられる）。
+/// `op` は copy か move。`token` は、書いたものの印（貼り付けのとき、まだ自分が書いたままかを確認する）。Windows・Linux だけ
 #[tauri::command]
 async fn clipboard_set_files(app: tauri::AppHandle, paths: Vec<String>, op: String, token: String) -> FsResult<()> {
     clipboard::set_files(&app, paths, op == "move", token).await
 }
 
-/// クリップボードに、アプリが書いた印がまだあるか（あればその印）。ほかでコピーし直した・対応しない OS なら null
+/// クリップボードに、アプリが書いた印がまだあるか（あればその印）。他でコピーし直した・対応しない OS なら null
 #[tauri::command]
 async fn clipboard_token(app: tauri::AppHandle) -> FsResult<Option<String>> {
     clipboard::token(&app).await
@@ -592,7 +592,7 @@ pub fn run() {
     // 操作の合図の振動（長押しのメニューなど。Android だけ）
     #[cfg(target_os = "android")]
     let builder = builder.plugin(tauri_plugin_haptics::init());
-    // アプリの更新（デスクトップだけ）: 公式の updater（latest.json の署名を、tauri.conf.json の公開鍵で確かめる）と、入れ替えたあとの再起動
+    // アプリの更新（デスクトップだけ）: 公式の updater（latest.json の署名を、tauri.conf.json の公開鍵で確認する）と、入れ替えたあとの再起動
     builder
         .with_updater()
         .invoke_handler(tauri::generate_handler![

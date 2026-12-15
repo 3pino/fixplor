@@ -96,7 +96,7 @@ impl Conns {
         Ok(c)
     }
 
-    /// 置き場所（id と接続先）への入り口。保管してある資格情報があれば付ける。
+    /// 置き場所（id と接続先）のクライアントを作る。保管してある資格情報があれば付ける。
     /// キーチェーンへの問い合わせは待つことがあるので、別のスレッドで行う
     pub async fn dav(&self, place: &str, base: &str) -> FsResult<Dav> {
         let client = self.client_for(place, &super::url::parse_base(base)?)?;
@@ -200,7 +200,7 @@ pub async fn dav_put_open(
     Ok(())
 }
 
-/// 書き込みの送信を始める（`jobs` に、中止の取っ手を登録する）。返す送り口へ中身を流し込む
+/// 書き込みの送信を始める（`jobs` に、中止の取っ手を登録する）。返す送信チャネルへ中身を流し込む
 pub fn start_put(
     jobs: &Jobs,
     dav: Dav,
@@ -319,7 +319,7 @@ pub fn temp_root() -> PathBuf {
 }
 
 /// 一時のフォルダの下の、古い受け取りを消す（`max_age` より前に作ったもの。開いている最中のファイルを消さないよう、起動のときだけ呼ぶ）。
-/// 消せたフォルダの数を返す。失敗しても、ほかは続ける
+/// 消せたフォルダの数を返す。失敗しても、他は続ける
 pub fn clean_temp(root: &std::path::Path, max_age: std::time::Duration) -> usize {
     let Ok(rd) = std::fs::read_dir(root) else { return 0 };
     let now = std::time::SystemTime::now();
@@ -371,10 +371,10 @@ pub async fn dav_cred_clear(conns: State<'_, Conns>, place: String) -> FsResult<
     tokio::task::spawn_blocking(move || creds.clear(&place)).await.map_err(|e| FsError::new("io", e.to_string()))?
 }
 
-/// 証明書を確かめる。通常の確かめで通れば `trusted`。通らなければ、示された証明書の指紋（握手だけ。要求は送らない）
+/// 証明書を確認する。通常の確認で通れば `trusted`。通らなければ、示された証明書の指紋（握手だけ。要求は送らない）
 #[tauri::command]
 pub async fn dav_cert_probe(base: String) -> FsResult<Probe> {
-    // sftp:// は、証明書ではなくホスト鍵の指紋を確かめる。ftps:// は、FTP の制御接続の TLS の証明書
+    // sftp:// は、証明書ではなくホスト鍵の指紋を確認する。ftps:// は、FTP の制御接続の TLS の証明書
     if base.trim_start().starts_with("sftp:") {
         return crate::sftp::probe(&base).await;
     }
@@ -396,7 +396,7 @@ pub async fn dav_pin_set(conns: State<'_, Conns>, place: String, base: String, f
     conns.pins.set(&place, &base, &fingerprint)
 }
 
-/// 固定を解除する（通常の確かめに戻る）
+/// 固定を解除する（通常の確認に戻る）
 #[tauri::command]
 pub async fn dav_pin_clear(conns: State<'_, Conns>, place: String) -> FsResult<()> {
     conns.pins.clear(&place)

@@ -40,7 +40,7 @@ export type FsSize = { size: number; files: number; dirs: number; partial: boole
 export type FsPlace = {
   kind: 'home' | 'desktop' | 'documents' | 'downloads' | 'pictures' | 'music' | 'videos' | 'root' | 'volume';
   path: string;
-  /** volume の表示名。ほかは空（画面が kind から名前を決める） */
+  /** volume の表示名。他は空（画面が kind から名前を決める） */
   name: string;
 };
 

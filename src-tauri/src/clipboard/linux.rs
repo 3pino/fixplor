@@ -1,5 +1,5 @@
 //! Linux: GTK のクリップボードに、ファイルの一覧（`text/uri-list`・`x-special/gnome-copied-files`・`application/x-kde-cutselection`）と印を載せる。
-//! 中身は、貼り付けた側が求めたときに渡す（GTK が、このアプリが持ち主のあいだ応える）。ほかのアプリがコピーし直すと、持ち主ではなくなる。
+//! 中身は、貼り付けた側が求めたときに渡す（GTK が、このアプリが持ち主のあいだ応える）。他のアプリがコピーし直すと、持ち主ではなくなる。
 //! GTK の操作は、メインのスレッドで行う（`run_on_main_thread`）。
 
 use super::{check, file_uri, gnome_list, uri_list, TOKEN_FORMAT};

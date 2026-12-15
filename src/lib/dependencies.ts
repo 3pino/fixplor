@@ -9,7 +9,7 @@ export type Dependency = {
   name: string;
   /** 何のために使うか（無くても動くものは、そう書く） */
   description: string;
-  /** コマンドの名前の候補（`--version` で確かめる。OS・配布によって名前が違うものは、並べる） */
+  /** コマンドの名前の候補（`--version` で確認する。OS・配布によって名前が違うものは、並べる） */
   commands: readonly string[];
   install: Partial<Record<OsName, string>>;
   github: string;
@@ -41,7 +41,7 @@ export function installCommand(dep: Dependency, os: OsName): string | null {
 }
 
 /**
- * 未インストールの依存を一括インストールするコマンド（1 行）。シェルの違い: Windows の PowerShell は `;` でつなぎ、ほかは `&&`。
+ * 未インストールの依存を一括インストールするコマンド（1 行）。シェルの違い: Windows の PowerShell は `;` でつなぎ、他は `&&`。
  * この OS 向けのコマンドが無いものは、含めない。すべてインストール済みなら null
  */
 export function bulkInstallCommand(deps: readonly Dependency[], os: OsName): string | null {

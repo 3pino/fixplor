@@ -22,7 +22,7 @@ export type PluginDeps = { plugin: HostPluginBase; disnans: HostGlobal; shelf?: 
 
 /**
  * 共有フォルダのエクスプローラー（本体のパネルの中身）。画面と決まりは共有の部品（@3pino/explorer-kit）。
- * ここは、その 2 つの口へ本体の実装（`this.files`・`disnans.ui`）を渡して、`containerEl` に載せるだけ。
+ * ここは、その 2 つのインターフェースへ本体の実装（`this.files`・`disnans.ui`）を渡して、`containerEl` に載せるだけ。
  */
 export function createExplorerView({ plugin, disnans, shelf = createShelf() }: PluginDeps): HostView & { explorer: Explorer | null } {
   const persisted = createViewStore(plugin, () => plugin.legacyData);

@@ -11,10 +11,10 @@ export class HostError extends Error {
 type Node = { kind: 'file' | 'dir'; body: string; modified: number; file_id?: string };
 
 export type FakeFiles = HostFiles & {
-  /** 呼ばれた口と引数 */
+  /** 呼ばれたメソッドと引数 */
   calls: [string, ...unknown[]][];
   tree: Map<string, Node>;
-  /** サーバーの側の変更（ほかのデバイス）を知らせる */
+  /** サーバーの側の変更（他のデバイス）を知らせる */
   external(path: string, change: () => void): void;
   listeners: number;
   /** upload を、解くまで止めておく */

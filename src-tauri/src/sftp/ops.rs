@@ -60,7 +60,7 @@ fn child(dir: &str, name: &str) -> String {
     format!("{}/{}", dir.trim_end_matches('/'), name)
 }
 
-/// 一覧で渡す「版」（上書きの確かめに使う）
+/// 一覧で渡す「版」（上書きの確認に使う）
 fn etag_of(m: &Metadata) -> String {
     format!("{}-{}", m.mtime.unwrap_or(0), m.len())
 }
@@ -198,7 +198,7 @@ async fn finish_rename(sftp: &SftpSession, tmp: &str, dest: &str) -> FsResult<()
     sftp.rename(tmp.to_string(), dest.to_string()).await.map_err(err)
 }
 
-/// 書く前の確かめ。`if_match` が無ければ作成（同名があれば `exists`）、あれば上書き（版が変わっていたら `precondition`）
+/// 書く前の確認。`if_match` が無ければ作成（同名があれば `exists`）、あれば上書き（版が変わっていたら `precondition`）
 async fn check_precondition(sftp: &SftpSession, dest: &str, if_match: Option<&str>) -> FsResult<()> {
     let current = match sftp.metadata(dest.to_string()).await {
         Ok(m) => Some(m),
@@ -251,7 +251,7 @@ pub async fn put_stream(
         let _ = sftp.remove_file(tmp).await;
         return Err(e);
     }
-    // 書いている間に、相手が変わっていないか、もう一度確かめてから付け替える
+    // 書いている間に、相手が変わっていないか、もう一度確認してから付け替える
     if let Err(e) = check_precondition(sftp, &dest, if_match.as_deref()).await {
         let _ = sftp.remove_file(tmp).await;
         return Err(e);
@@ -298,7 +298,7 @@ fn copy_path(sftp: &SftpSession, src: String, dst: String) -> BoxFuture<'_, FsRe
     })
 }
 
-/// 移動・コピーの前の確かめ。同じもの・自分の中へは断る。宛先に同名があれば、上書きのときだけ続ける
+/// 移動・コピーの前の確認。同じもの・自分の中へは断る。宛先に同名があれば、上書きのときだけ続ける
 async fn check_transfer(sftp: &SftpSession, from: &str, to: &str, overwrite: bool, moving: bool) -> FsResult<()> {
     let dir_of = |p: &str| format!("{}/", p.trim_end_matches('/'));
     if from == to {
@@ -449,7 +449,7 @@ pub async fn download(sftp: &SftpSession, root: &str, rel: &str, dest: &Path, pr
     res
 }
 
-/// 表示の中継が返す Content-Type（名前の拡張子から。表示に使うものだけ。ほかは `application/octet-stream`）
+/// 表示の中継が返す Content-Type（名前の拡張子から。表示に使うものだけ。他は `application/octet-stream`）
 pub fn mime_of(name: &str) -> &'static str {
     let ext = name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
     match ext.as_str() {

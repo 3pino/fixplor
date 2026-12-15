@@ -51,7 +51,7 @@ export default defineConfig({
   plugins: [svelte(), pdfjsAssetsPlugin()],
   clearScreen: false,
   server: {
-    // ほかの開発サーバー（既定の 5173）と同時に動かせるよう、別の番号にする
+    // 他の開発サーバー（既定の 5173）と同時に動かせるよう、別の番号にする
     port: 1420,
     strictPort: true,
     host: host || false,

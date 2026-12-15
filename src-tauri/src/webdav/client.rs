@@ -76,7 +76,7 @@ pub fn status_error(status: StatusCode, ctx: Ctx) -> FsError {
         _ => "server",
     };
     let message = match (code, status.as_u16()) {
-        ("server", 300..=399) => format!("別の場所へ移されています（HTTP {status}）。URL を確かめてください"),
+        ("server", 300..=399) => format!("別の場所へ移されています（HTTP {status}）。URL を確認してください"),
         _ => format!("サーバーが {status} を返しました"),
     };
     FsError::new(code, message)
@@ -96,7 +96,7 @@ pub fn net_error(e: &reqwest::Error) -> FsError {
     };
     // 固定した証明書と違うものが示された（固定は、利用者が解除するか、信頼し直すまで変えない）
     if chain.contains(super::pin::PIN_MISMATCH) {
-        return FsError::new("cert_changed", "証明書が、前に信頼したものと変わりました。サーバーの管理者に確かめてください");
+        return FsError::new("cert_changed", "証明書が、前に信頼したものと変わりました。サーバーの管理者に確認してください");
     }
     let lower = chain.to_ascii_lowercase();
     if lower.contains("certificate") || lower.contains("unknownissuer") || lower.contains("invalid peer") {
@@ -125,7 +125,7 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
 /// フォルダの大きさを数えるとき、読むフォルダの数の上限（超えたら、途中までの値で打ち切る）
 pub const SIZE_DIR_LIMIT: usize = 500;
 
-/// 入れ物の共通の設定（通常のものも、証明書を固定したものも）。リダイレクトは辿らない（URL の確かめを、利用者に任せる）
+/// 入れ物の共通の設定（通常のものも、証明書を固定したものも）。リダイレクトは辿らない（URL の確認を、利用者に任せる）
 pub fn client_builder() -> reqwest::ClientBuilder {
     Client::builder()
         .redirect(reqwest::redirect::Policy::none())
@@ -134,7 +134,7 @@ pub fn client_builder() -> reqwest::ClientBuilder {
         .user_agent(concat!("fixplor/", env!("CARGO_PKG_VERSION")))
 }
 
-/// HTTP の入れ物を作る（通常の証明書の確かめ）
+/// HTTP の入れ物を作る（通常の証明書の確認）
 pub fn build_client() -> Client {
     client_builder().build().expect("HTTP の入れ物を作れませんでした")
 }
@@ -184,7 +184,7 @@ impl Dav {
     }
 
     async fn propfind(&self, rel: &str, depth: &str) -> FsResult<Vec<Resource>> {
-        // 一覧の対象はフォルダ（終わりに `/`）。深さ 0 の確かめは、種類が分からないので、まず `/` なしで聞き、
+        // 一覧の対象はフォルダ（終わりに `/`）。深さ 0 の確認は、種類が分からないので、まず `/` なしで聞き、
         // 「別の場所へ移された」（フォルダに `/` を付けさせるサーバー）なら `/` を付けてもう一度聞く
         let mut dir = depth == "1";
         loop {
@@ -391,7 +391,7 @@ impl Dav {
         Ok((size, files, dirs, false))
     }
 
-    /// ファイルの中身を、そのまま取りに行く（表示の中継用）。`range` はそのまま渡す。200・206 のほかの成功（416 など）も、応答のまま返す
+    /// ファイルの中身を、そのまま取りに行く（表示の中継用）。`range` はそのまま渡す。200・206 の他の成功（416 など）も、応答のまま返す
     pub async fn get_raw(&self, rel: &str, range: Option<&str>) -> FsResult<Response> {
         let mut rb = self.req(Method::GET, join(&self.base, rel, false)?);
         if let Some(r) = range {

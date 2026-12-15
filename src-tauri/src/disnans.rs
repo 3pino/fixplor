@@ -1,7 +1,7 @@
 //! disnans のアプリが保存した接続先（サーバーの URL）を読む。共有フォルダ（WebDAV）を、ネットワークの場所として自動で足すため。
 //! disnans のクライアントは、設定を `<設定のフォルダ>/disnans/config.json`（`{"schema_version":1,"server_url":"http://…"}`）に置く。
 //! 設定のフォルダは、Linux は `$XDG_CONFIG_HOME`（無ければ `~/.config`）、Windows は `%APPDATA%`。`DISNANS_CLIENT_CONFIG_DIR` があれば、そのフォルダ。
-//! Android は、ほかのアプリの領域を読めないので、読まない。
+//! Android は、他のアプリの領域を読めないので、読まない。
 
 use std::path::{Path, PathBuf};
 

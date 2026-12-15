@@ -15,8 +15,8 @@
   import { menuHaptic } from '../lib/haptics.svelte';
 
   // タブの欄。タブは「置き場所 + フォルダ」（中身の状態は App が持つ）。ここは見せて、押された・動かされたことを知らせるだけ。
-  //  - 押す: 切り替え。× ボタン: 閉じる（最後の 1 つでも出す。閉じたあとの扱いは App）。右クリック: メニュー（複製・左右へ移す・閉じる・ほかを閉じる）。
-  //  - 並べ替え: タブをドラッグして、ほかのタブの上へ落とす。動かしている間、ほかのタブは空きの分だけずれて、落とすと滑って収まる。
+  //  - 押す: 切り替え。× ボタン: 閉じる（最後の 1 つでも出す。閉じたあとの扱いは App）。右クリック: メニュー（複製・左右へ移す・閉じる・他を閉じる）。
+  //  - 並べ替え: タブをドラッグして、他のタブの上へ落とす。動かしている間、他のタブは空きの分だけずれて、落とすと滑って収まる。
   //  - フォルダをドラッグして、この欄へ落とすと、そのフォルダを新しいタブで開く（ondropfolders）。落とす前に、できる場所に点線のタブ（名前つき）を見せる。
   //  - タブをウィンドウの外までドラッグして離すと、別のウィンドウで開く（ondetach）。デスクトップだけ。
   //  - タブが多いときは、欄の中を横にスクロールする（バーは出さず、続きがある側の端に影を出す）。狭い画面も、同じ表示。
@@ -179,7 +179,7 @@
     const dirs = (explorerDragItems() ?? []).filter((i) => i.kind === 'dir');
     if (dirs.length === 0) return '新しいタブ';
     const first = baseName(dirs[0].path) || dirs[0].path;
-    return dirs.length === 1 ? first : `${first} ほか ${dirs.length - 1} 件`;
+    return dirs.length === 1 ? first : `${first} 他 ${dirs.length - 1} 件`;
   }
 
   /**
@@ -378,7 +378,7 @@
         <MenuItem icon={ArrowLeft} disabled={i <= 0} onclick={() => pick(() => onmove(i, i - 1))}>左へ移す</MenuItem>
         <MenuItem icon={ArrowRight} disabled={i < 0 || i >= tabs.length - 1} onclick={() => pick(() => onmove(i, i + 1))}>右へ移す</MenuItem>
         <MenuItem icon={X} onclick={() => pick(() => onclose(id))}>閉じる</MenuItem>
-        <MenuItem disabled={only} onclick={() => pick(() => oncloseothers(id))}>ほかのタブを閉じる</MenuItem>
+        <MenuItem disabled={only} onclick={() => pick(() => oncloseothers(id))}>他のタブを閉じる</MenuItem>
       </Menu>
     </div>
   {/if}
