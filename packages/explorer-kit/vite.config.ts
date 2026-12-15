@@ -10,6 +10,6 @@ export default defineConfig({
     include: ['src/**/*.test.ts'],
     environment: 'node',
     // 共有の小さな部品（Svelte のソース）と Lucide の Svelte 部品は、Vite で変換する（Node にそのまま読ませない）
-    server: { deps: { inline: [/@3pino\/ui-kit-web/, /@lucide\/svelte/] } },
+    server: { deps: { inline: [/@3pino\/(ui-kit-web|viewer-kit-web)/, /@lucide\/svelte/] } },
   },
 });

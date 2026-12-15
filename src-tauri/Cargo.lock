@@ -1581,7 +1581,7 @@ checksum = "1c66915cc5391097de7a2b0b972e8505aa33c0df401fd3a6811dbdb32881ba48"
 
 [[package]]
 name = "fixplor"
-version = "0.1.50"
+version = "0.1.51"
 dependencies = [
  "bytes",
  "dirs 6.0.0",
@@ -6084,7 +6084,7 @@ dependencies = [
 [[package]]
 name = "tauri-kit"
 version = "0.1.0"
-source = "git+https://github.com/3pino/tauri-kit?tag=v0.6.0#ef9bdd87dc6001f97a1a9b06c6f15f0933bb8142"
+source = "git+https://github.com/3pino/tauri-kit?tag=v0.6.1#02a03b1bfa861ab32248878705689cd1fd2770ee"
 dependencies = [
  "serde",
  "serde_json",
@@ -6127,7 +6127,7 @@ dependencies = [
 [[package]]
 name = "tauri-plugin-apk-updater"
 version = "0.1.0"
-source = "git+https://github.com/3pino/tauri-kit?tag=v0.6.0#ef9bdd87dc6001f97a1a9b06c6f15f0933bb8142"
+source = "git+https://github.com/3pino/tauri-kit?tag=v0.6.1#02a03b1bfa861ab32248878705689cd1fd2770ee"
 dependencies = [
  "serde",
  "tauri",
@@ -6146,7 +6146,7 @@ dependencies = [
 [[package]]
 name = "tauri-plugin-haptics"
 version = "0.1.0"
-source = "git+https://github.com/3pino/tauri-kit?tag=v0.6.0#ef9bdd87dc6001f97a1a9b06c6f15f0933bb8142"
+source = "git+https://github.com/3pino/tauri-kit?tag=v0.6.1#02a03b1bfa861ab32248878705689cd1fd2770ee"
 dependencies = [
  "tauri",
  "tauri-plugin",
@@ -6177,13 +6177,15 @@ dependencies = [
 [[package]]
 name = "tauri-plugin-pinohub"
 version = "0.1.0"
-source = "git+https://github.com/3pino/tauri-kit?tag=v0.6.0#ef9bdd87dc6001f97a1a9b06c6f15f0933bb8142"
+source = "git+https://github.com/3pino/tauri-kit?tag=v0.6.1#02a03b1bfa861ab32248878705689cd1fd2770ee"
 dependencies = [
  "dirs 6.0.0",
  "serde",
  "serde_json",
  "tauri",
  "tauri-plugin",
+ "tokio",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

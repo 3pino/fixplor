@@ -44,6 +44,9 @@
   import { cachedAlphaTone, probeImgTone, type CheckerTone } from './alphaBg';
   import { matchesName, preferPrefix } from './stores/search.svelte';
   import { explorerTasks } from './stores/tasks.svelte';
+  import { isTextCandidate } from '@3pino/viewer-kit-web/viewers/textKinds';
+  import { scrollVertically } from './scrollVertical';
+  import { isKnownBinary } from './textVerdict';
   import { watchDirSlide } from './slideAnim.svelte';
   import { needsLoad } from './types';
   import { dropHint, dropName } from './stores/dropHint.svelte';
@@ -345,7 +348,8 @@
   function revealItem(path: string): void {
     const el = [...(bodyEl?.querySelectorAll<HTMLElement>('.file-explorer-item') ?? [])].find((x) => x.dataset.path === path);
     if (!el) return;
-    el.scrollIntoView?.({ block: 'center' });
+    // 上下にだけ（scrollIntoView は、幅のある行を見せようとして、一覧を横にずらす）
+    scrollVertically(bodyEl, el, 'center');
     if (!explorerSelection.desktop) return;
     cursorPath = path;
     explorerSelection.replace([path]);
@@ -532,12 +536,18 @@
   const sortKeys = $derived<readonly SortKey[]>(hasCreated ? ['name', 'kind', 'modified', 'created', 'size'] : ['name', 'kind', 'modified', 'size']);
 
   const previewKindOf = (e: Entry): string | null => (host.previewKind ?? host.viewerKind)(e.name, e.mime);
+  /**
+   * 拡大表示で開く種類。種類が決まらない拡張子（.ahk など）も、バイナリと分かっていなければ、文字として開いてみる
+   * （中身を読んで文字かを決めるのは、ビューアー。文字でなければ、そう知らせる）。拡大表示の前後の一覧には入れない。
+   * プレビューの欄がすでに読んでバイナリと分かっているファイルは、開かない（Space は、これまでどおり選ぶ）
+   */
+  const openKindOf = (e: Entry): string | null => previewKindOf(e) ?? (host.previewKind && isTextCandidate(e.name, e.mime) && !isKnownBinary(e) ? 'text' : null);
 
   /** 画像・PDF・テキスト・音声・動画などの拡大表示。前後の項目は、このフォルダで拡大表示できるものを今の並び順で渡す */
   function openViewer(e: Entry, pool?: readonly Entry[]): void {
     const item = (x: Entry): ViewerItem => {
       const src = urls.readUrl(x);
-      return { src, alt: entryLabel(x), downloadUrl: src, kind: previewKindOf(x) ?? undefined };
+      return { src, alt: entryLabel(x), downloadUrl: src, kind: openKindOf(x) ?? undefined };
     };
     const viewable = () =>
       pool
@@ -707,7 +717,7 @@
 
   /** 項目を見える位置へスクロールする。詳細の見出し（上端に残る）に隠れないようにする */
   function scrollIntoViewBelowHeader(el: HTMLElement): void {
-    el.scrollIntoView?.({ block: 'nearest' });
+    scrollVertically(bodyEl, el, 'nearest');
     const head = bodyEl?.querySelector<HTMLElement>('.file-explorer-columns');
     if (!bodyEl || !head) return;
     const hide = head.getBoundingClientRect().bottom - el.getBoundingClientRect().top;
@@ -2137,7 +2147,7 @@
 
   /** プレビュー（拡大表示）。画像・PDF・テキスト・音声・動画など、拡大表示できるファイルだけ。できたら true */
   function previewEntry(e: Entry): boolean {
-    if (e.kind !== 'file' || e.trash || previewKindOf(e) === null) return false;
+    if (e.kind !== 'file' || e.trash || openKindOf(e) === null) return false;
     openViewer(e);
     return true;
   }

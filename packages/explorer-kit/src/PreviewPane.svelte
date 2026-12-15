@@ -12,11 +12,15 @@
   import { loadAudioCover } from './audioCover';
   import { cachedAlphaTone, probeImgTone, type CheckerTone } from './alphaBg';
   import { formatSize, formatStamp } from './format';
-  import { highlightCode } from './highlight';
+  import CodeBlock from '@3pino/viewer-kit-web/viewers/CodeBlock.svelte';
+  import { highlightCode } from '@3pino/viewer-kit-web/viewers/highlight';
+  import { isSmallImage, pixelScale } from '@3pino/viewer-kit-web/viewers/smallImage';
+  import { decodeTextBytes, headOf, readHead } from '@3pino/viewer-kit-web/viewers/textDecode';
+  import { isOpaqueName } from '@3pino/viewer-kit-web/viewers/textKinds';
   import { isAlphaImageName, isAudioName, isExeName, isSvgName, isVideoName } from './kinds';
   import { kindLabel, pathToText, sortEntries } from './listing';
-  import { decodeTextBytes, headOf, readHead } from './preview';
   import { watchDirSlide } from './slideAnim.svelte';
+  import { noteVerdict } from './textVerdict';
   import { displayEntry, entryLabel } from './trashFolder';
   import type { Explorer } from './explorer';
   import type { Entry, EntryStyle } from './types';
@@ -36,9 +40,6 @@
   // svelte-ignore state_referenced_locally
   const { api, index, host, urls, view, nav } = explorer;
   const PdfThumb = host.PdfThumb;
-
-  /** 中身を読まない拡張子（書庫・バイナリ文書など。動画・音声・exe は専用プレビューで見せる） */
-  const OPAQUE = /\.(zip|7z|rar|gz|bz2|xz|zst|tar|tgz|iso|dmg|dll|so|dylib|bin|apk|jar|class|woff2?|ttf|otf|psd|docx?|xlsx?|pptx?|odt|ods|odp)$/i;
 
   // フォルダへのショートカット（.lnk）は、開いた先のフォルダを見せる
   const isLink = $derived(entry !== null && entry.kind === 'file' && (entry.iconKind === 'dir' || entry.shortcut === true) && api.linkTarget !== undefined);
@@ -64,7 +65,7 @@
   const isAudio = $derived(entry !== null && entry.kind === 'file' && !entry.trash && !isImage && pdf === null && isAudioName(entry.name, entry.mime));
   const isVideo = $derived(entry !== null && entry.kind === 'file' && !entry.trash && !isImage && pdf === null && !isAudio && isVideoName(entry.name, entry.mime));
   const isExe = $derived(entry !== null && entry.kind === 'file' && !entry.trash && isExeName(entry.name));
-  const textual = $derived(entry !== null && entry.kind === 'file' && !entry.trash && !isImage && pdf === null && !isAudio && !isVideo && !isExe && !isLink && !OPAQUE.test(entry.name));
+  const textual = $derived(entry !== null && entry.kind === 'file' && !entry.trash && !isImage && pdf === null && !isAudio && !isVideo && !isExe && !isLink && !isOpaqueName(entry.name, entry.mime));
 
   const cacheKeyOf = (e: Entry): string => `${e.path}:${e.modified}:${e.size}`;
 
@@ -101,6 +102,7 @@
           const s = decodeTextBytes(bytes, more);
           if (s === null) {
             textCache.set(ck, 'binary');
+            noteVerdict(e, 'binary');
             textState = 'binary';
             return;
           }
@@ -113,6 +115,7 @@
             if (oldest !== undefined) textCache.delete(oldest);
           }
           textCache.set(ck, val);
+          noteVerdict(e, 'text');
           text = val;
           textState = 'ready';
         } catch {
@@ -128,6 +131,28 @@
 
   const imgSrc = $derived(isImage && entry ? urls.readUrl(entry) : '');
   const isAlpha = $derived(entry !== null && isImage && isAlphaImageName(entry.name, entry.mime));
+
+  // A small image (128 px or less: most likely pixel art) is enlarged by a whole number and drawn without smoothing.
+  // An SVG has no pixels of its own, so it is left alone
+  let naturalSize = $state<{ w: number; h: number } | null>(null);
+  let imageBox = $state<HTMLElement | undefined>();
+  let imageBoxWidth = $state(0);
+  $effect(() => {
+    void imgSrc;
+    naturalSize = null;
+  });
+  $effect(() => {
+    const el = imageBox;
+    if (!el) return;
+    imageBoxWidth = el.clientWidth;
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => (imageBoxWidth = el.clientWidth));
+    ro.observe(el);
+    return () => ro.disconnect();
+  });
+  const smallImage = $derived(entry !== null && naturalSize !== null && !isSvgName(entry.name, entry.mime) && isSmallImage(naturalSize.w, naturalSize.h));
+  /** The pane has 12 px of padding on both sides of the image */
+  const imageScale = $derived(smallImage && naturalSize ? pixelScale(naturalSize.w, naturalSize.h, Math.max(0, imageBoxWidth - 24), Math.max(0, imageBoxWidth - 24)) : 1);
   let alphaTone = $state<CheckerTone>('light');
   $effect(() => {
     alphaTone = isAlpha && imgSrc ? (cachedAlphaTone(imgSrc) ?? 'light') : 'light';
@@ -231,15 +256,20 @@
         {/if}
         <MiniList {explorer} entries={children} {dropAll} listKey={listPath} label="フォルダの中身" {entryStyle} onpress={press} />
       {:else if isImage}
-        <div class="preview-image">
+        <div class="preview-image" bind:this={imageBox}>
           <img
             class:preview-svg={isSvgName(entry.name, entry.mime)}
             class:preview-alpha={isAlpha}
             class:preview-alpha-dark={isAlpha && alphaTone === 'dark'}
+            class:preview-pixelated={smallImage}
             src={imgSrc}
             alt={entry.name}
+            style:width={smallImage && naturalSize && imageScale > 1 ? `${naturalSize.w * imageScale}px` : undefined}
+            style:height={smallImage && naturalSize && imageScale > 1 ? `${naturalSize.h * imageScale}px` : undefined}
             onload={(ev) => {
-              if (isAlpha) alphaTone = probeImgTone(ev.currentTarget as HTMLImageElement);
+              const img = ev.currentTarget as HTMLImageElement;
+              naturalSize = { w: img.naturalWidth, h: img.naturalHeight };
+              if (isAlpha) alphaTone = probeImgTone(img);
             }}
           />
         </div>
@@ -275,7 +305,7 @@
         {#if text.text === ''}
           <p class="preview-note muted">空のファイルです</p>
         {:else}
-          <pre class="preview-code"><code>{#if text.html !== null}{@html text.html}{:else}{text.text}{/if}</code></pre>
+          <div class="preview-code"><CodeBlock text={text.text} html={text.html} /></div>
           {#if text.truncated}<p class="preview-note muted">…（先頭だけを表示しています）</p>{/if}
         {/if}
       {:else if textState === 'loading'}
@@ -285,7 +315,7 @@
       {:else}
         <div class="preview-info" style:--entry-color={look?.color}>
           <span class="preview-big"><EntryGlyph {look} kind={glyphKind(entry)} size={48} /></span>
-          <p class="preview-note muted">{textState === 'binary' || OPAQUE.test(entry.name) ? 'プレビューできません' : ''}</p>
+          <p class="preview-note muted">{textState === 'binary' || isOpaqueName(entry.name, entry.mime) ? 'プレビューできません' : ''}</p>
           {#if entry.modified}<p class="preview-note muted">{formatStamp(entry.modified, Date.now())}</p>{/if}
         </div>
       {/if}
@@ -344,6 +374,10 @@
     height: auto;
     object-fit: contain;
   }
+  /* A small image (pixel art) is not smoothed */
+  .preview-image img.preview-pixelated {
+    image-rendering: pixelated;
+  }
   /* SVG・透過 PNG などは市松模様を敷く（白要素が多い画像は灰色＋黒）。大きさを持たない SVG だけ幅いっぱいに */
   .preview-alpha {
     background-color: #fff;
@@ -400,72 +434,8 @@
     display: inline-flex;
     color: var(--entry-color, var(--text-muted));
   }
+  /* The text and its colours are CodeBlock's (viewer-kit-web); the pane only pads it */
   .preview-code {
-    margin: 0;
     padding: var(--space-3) var(--space-4);
-    font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
-    font-size: 0.85em;
-    line-height: 1.5;
-    white-space: pre;
-    tab-size: 4;
-    color: var(--text);
-  }
-  /* 色付け（暗い背景向け。色相は、アプリの色に合わせず、読みやすさを優先） */
-  .preview-code :global(.hljs-comment),
-  .preview-code :global(.hljs-quote) {
-    color: #7f8a6a;
-    font-style: italic;
-  }
-  .preview-code :global(.hljs-keyword),
-  .preview-code :global(.hljs-selector-tag),
-  .preview-code :global(.hljs-doctag),
-  .preview-code :global(.hljs-meta .hljs-keyword) {
-    color: #d98cc5;
-  }
-  .preview-code :global(.hljs-string),
-  .preview-code :global(.hljs-regexp),
-  .preview-code :global(.hljs-addition),
-  .preview-code :global(.hljs-meta .hljs-string) {
-    color: #9fc66a;
-  }
-  .preview-code :global(.hljs-number),
-  .preview-code :global(.hljs-literal),
-  .preview-code :global(.hljs-symbol),
-  .preview-code :global(.hljs-bullet) {
-    color: #e0a15a;
-  }
-  .preview-code :global(.hljs-title),
-  .preview-code :global(.hljs-section),
-  .preview-code :global(.hljs-function .hljs-title) {
-    color: #6fb4e8;
-  }
-  .preview-code :global(.hljs-built_in),
-  .preview-code :global(.hljs-type),
-  .preview-code :global(.hljs-class .hljs-title) {
-    color: #5fc9c0;
-  }
-  .preview-code :global(.hljs-attr),
-  .preview-code :global(.hljs-attribute),
-  .preview-code :global(.hljs-variable),
-  .preview-code :global(.hljs-template-variable),
-  .preview-code :global(.hljs-params) {
-    color: #e6c07b;
-  }
-  .preview-code :global(.hljs-tag),
-  .preview-code :global(.hljs-name),
-  .preview-code :global(.hljs-selector-id),
-  .preview-code :global(.hljs-selector-class),
-  .preview-code :global(.hljs-deletion) {
-    color: #e5766f;
-  }
-  .preview-code :global(.hljs-meta),
-  .preview-code :global(.hljs-link) {
-    color: #a0a0b8;
-  }
-  .preview-code :global(.hljs-emphasis) {
-    font-style: italic;
-  }
-  .preview-code :global(.hljs-strong) {
-    font-weight: bold;
   }
 </style>

@@ -4,7 +4,6 @@
   import { cachedAlphaTone, isAlphaImageName, probeAlphaUrlTone, type CheckerTone } from '@3pino/explorer-kit';
   import { failureText, type HostState } from '../lib/host.svelte';
   import FixplorPdfViewer from './FixplorPdfViewer.svelte';
-  import TextViewer from './TextViewer.svelte';
   import AudioViewer from './AudioViewer.svelte';
   import VideoViewer from './VideoViewer.svelte';
 
@@ -15,7 +14,6 @@
   const viewers = {
     ...defaultViewers,
     pdf: FixplorPdfViewer,
-    text: TextViewer,
     audio: AudioViewer,
     video: VideoViewer,
   };

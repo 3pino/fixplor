@@ -3,6 +3,7 @@
   import MiniList from './MiniList.svelte';
   import { kindLabel, sortEntries } from './listing';
   import { parentOf } from './path';
+  import { scrollVertically } from './scrollVertical';
   import { watchDirSlide } from './slideAnim.svelte';
   import { displayEntry } from './trashFolder';
   import type { Explorer } from './explorer';
@@ -37,7 +38,9 @@
   $effect(() => {
     void rows;
     void dir;
-    el?.querySelector<HTMLElement>('[aria-current="true"]')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    // 上下にだけ（横にもずれると、名前の左側が切れたままになる）
+    const current = el?.querySelector<HTMLElement>('[aria-current="true"]');
+    if (el && current) scrollVertically(el, current, 'nearest');
   });
   watchDirSlide({
     dir: () => dir,

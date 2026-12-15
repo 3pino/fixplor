@@ -60,7 +60,11 @@ export default defineConfig({
   },
   envPrefix: ['VITE_', 'TAURI_ENV_'],
   // 共有の部品（エクスプローラー）は TypeScript と Svelte のソースのまま配られる。開発サーバーの依存の事前バンドルには載せない
-  optimizeDeps: { exclude: ['@3pino/explorer-kit', '@3pino/ui-kit-web', '@3pino/app-kit-web', '@3pino/viewer-kit-web'] },
+  // highlight.js is read by viewer-kit-web (excluded above, so its imports are not found by the scan): name it here, or the dev server serves its CommonJS as it is
+  optimizeDeps: {
+    exclude: ['@3pino/explorer-kit', '@3pino/ui-kit-web', '@3pino/app-kit-web', '@3pino/viewer-kit-web'],
+    include: ['highlight.js/lib/core', 'highlight.js/lib/languages/*'],
+  },
   build: {
     target: 'es2022',
   },

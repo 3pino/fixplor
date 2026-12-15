@@ -1,4 +1,4 @@
-import { readHead } from './preview';
+import { readHead } from '@3pino/viewer-kit-web/viewers/textDecode';
 
 /** 音声ファイルの先頭バイト列から埋め込みジャケット画像を取り出す（ID3v2 APIC/PIC・FLAC PICTURE・MP4 covr） */
 
