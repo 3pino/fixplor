@@ -189,7 +189,7 @@
   });
 </script>
 
-<div class="pdf-viewer scroll" class:pdf-viewer-zoomed={zoomed} bind:this={scroller} bind:clientWidth={scrollerWidth} use:zoomGesture={gesture}>
+<div class="pdf-viewer scroll scroll-x" class:pdf-viewer-zoomed={zoomed} bind:this={scroller} bind:clientWidth={scrollerWidth} use:zoomGesture={gesture}>
   {#if error}
     <p class="pdf-viewer-status" role="alert">PDF を開けませんでした: {error}</p>
   {:else if !doc}
@@ -220,7 +220,6 @@
   .pdf-viewer {
     position: absolute;
     inset: calc(env(safe-area-inset-top) + 52px) 0 0;
-    overflow: auto;
     overscroll-behavior: contain;
     touch-action: pan-y;
   }

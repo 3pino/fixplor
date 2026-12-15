@@ -39,7 +39,7 @@
   </div>
   {#if open}
     <TextInput class="icon-picker-search" type="search" bind:value={query} placeholder="名前で絞り込み" aria-label="アイコンを絞り込む" autocomplete="off" spellcheck={false} />
-    <div class="icon-picker-grid" role="listbox" aria-label="アイコン">
+    <div class="icon-picker-grid scroll" role="listbox" aria-label="アイコン">
       {#each shown as name (name)}
         {@const aliases = lucideAliases(name)}
         <button type="button" class="icon-picker-item" class:icon-picker-item-on={name === value} role="option" aria-selected={name === value} aria-label={name} title={aliases.length > 0 ? `${name}（別名: ${aliases.join('・')}）` : name} onclick={() => pick(name)}>
@@ -94,7 +94,6 @@
     grid-template-columns: repeat(auto-fill, minmax(40px, 1fr));
     gap: var(--space-2);
     max-height: 220px;
-    overflow-y: auto;
     padding: var(--space-2);
     border: 1px solid var(--border);
     border-radius: var(--radius-md, 6px);

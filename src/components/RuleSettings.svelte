@@ -163,7 +163,7 @@
 {#if draft}
   {@const d = draft}
   <Modal title={isNew ? 'ルールを足す' : 'ルールの編集'} width={720} onclose={() => (draft = null)}>
-    <div class="rule-editor">
+    <div class="rule-editor scroll">
       <SettingRow name="名前（省略できます）">
         {#snippet control()}
           <TextInput class="rule-name" value={d.name} aria-label="ルールの名前" oninput={(ev) => (d.name = ev.currentTarget.value)} />
@@ -257,7 +257,6 @@
   }
   .rule-editor {
     max-height: 75vh;
-    overflow-y: auto;
   }
   .rule-sub {
     margin: var(--space-4) 0 var(--space-2);

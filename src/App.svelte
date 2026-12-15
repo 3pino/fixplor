@@ -1405,7 +1405,6 @@
     flex-direction: column;
     flex: none;
     padding: var(--space-3);
-    overflow-y: auto;
   }
   .places-resizer {
     flex: none;

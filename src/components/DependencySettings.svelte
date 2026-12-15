@@ -90,7 +90,7 @@
       </SettingRow>
       {#if cmd}
         <div class="dep-install">
-          <code class="selectable dep-command">{cmd}</code>
+          <code class="selectable dep-command scroll-x">{cmd}</code>
           <IconButton class="dep-copy {copied === d.id ? 'dep-copy-done' : ''}" label={`${d.name}のインストールコマンドをコピー`} title={copied === d.id ? 'コピーしました' : 'コマンドをコピー'} onclick={() => void copy(d.id, cmd)}>
             {#if copied === d.id}<Check size={16} />{:else}<Copy size={16} />{/if}
           </IconButton>
@@ -105,7 +105,7 @@
 <Section title="一括インストール" class="deps-bulk">
   {#if bulk}
     <div class="dep-install">
-      <code class="selectable dep-command dep-bulk-command">{bulk}</code>
+      <code class="selectable dep-command dep-bulk-command scroll-x">{bulk}</code>
       <IconButton class="dep-bulk-copy {copied === '' ? 'dep-copy-done' : ''}" label="一括インストールコマンドをコピー" title={copied === '' ? 'コピーしました' : 'コマンドをコピー'} onclick={() => void copy('', bulk)}>
         {#if copied === ''}<Check size={16} />{:else}<Copy size={16} />{/if}
       </IconButton>
@@ -151,7 +151,6 @@
     border-radius: var(--radius-sm);
     background: var(--surface-2);
     font-size: var(--fs-sm);
-    overflow-x: auto;
     white-space: nowrap;
   }
   .dep-install :global(.dep-copy-done),

@@ -554,9 +554,9 @@ describe('タブ', () => {
     await settle();
     await key('t'); // 「新しいタブ」と同じ
     await commitKey();
-    expect(row('tab.prev').textContent).toContain('同じキーが、ほかの操作にもあります');
+    expect(row('tab.prev').textContent).toContain('同じキーが、他の操作にもあります');
     expect(row('tab.prev').textContent).toContain('新しいタブ');
-    expect(row('tab.new').textContent).toContain('同じキーが、ほかの操作にもあります');
+    expect(row('tab.new').textContent).toContain('同じキーが、他の操作にもあります');
     // Esc も記録できる（「選択解除」の既定と同じなので、警告が出る）
     (row('tab.next').querySelector('button[aria-label="次のタブのキーを追加"]') as HTMLElement).click();
     await settle();

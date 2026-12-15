@@ -3053,7 +3053,7 @@
           {#if explorerTasks.list.length === 0}
             <p class="file-explorer-tasks-empty muted">実行中のタスクはありません</p>
           {:else}
-            <ul class="file-explorer-tasks-list">
+            <ul class="file-explorer-tasks-list scroll">
               {#each explorerTasks.list as t (t.id)}
                 <li class="file-explorer-task">
                   <span class="file-explorer-task-icon" class:task-done={t.status === 'done'} class:task-err={t.status === 'error'}>
@@ -3191,6 +3191,7 @@
     class="scroll file-explorer-body"
     class:file-explorer-body-banding={band !== null}
     class:file-explorer-body-details={dirView.view === 'details'}
+    class:scroll-x={dirView.view === 'details'}
     class:file-explorer-body-drag-target={dragTarget === ''}
     class:file-explorer-body-external-drop={externalDragOver}
     role="presentation"
@@ -3698,7 +3699,7 @@
   {@const st = dirIndex.state(crumbMenu.path)}
   {@const here = crumbNext(crumbMenu.path)}
   <div class="file-explorer-context" use:menuKeys style:left="{crumbMenu.x}px" style:top="{crumbMenu.y}px">
-    <Menu class="file-explorer-context-menu file-explorer-menu file-explorer-crumb-menu" label="フォルダの一覧" onclose={() => (crumbMenu = null)}>
+    <Menu class="file-explorer-context-menu file-explorer-menu file-explorer-crumb-menu scroll" label="フォルダの一覧" onclose={() => (crumbMenu = null)}>
       {#if st?.kind === 'ok'}
         {@const dirs = sortEntries([...st.entries.values()].filter((x) => x.kind === 'dir'))}
         {#each dirs as d (d.path)}
@@ -3929,7 +3930,6 @@
   /* パンくずの ▸ の一覧は、多ければ縦にスクロールする */
   .file-explorer-context > :global(.file-explorer-crumb-menu) {
     max-height: min(60vh, 24em);
-    overflow-y: auto;
   }
   .file-explorer-footer {
     flex: none;
@@ -3996,7 +3996,6 @@
   }
   /* 詳細: 狭い画面では、列を縮めずに横へはみ出させ、スワイプで見る（右の余白は無くし、右端に固定した「…」の外に列が覗かないようにする） */
   .file-explorer-body-details {
-    overflow-x: auto;
     padding-right: 0;
   }
   .file-explorer-status {
@@ -4634,7 +4633,6 @@
     margin: 0;
     padding: var(--space-1) 0;
     list-style: none;
-    overflow-y: auto;
   }
   .file-explorer-task {
     display: flex;

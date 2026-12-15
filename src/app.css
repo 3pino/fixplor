@@ -1,4 +1,6 @@
 @import '@3pino/design-system';
+/* 画面の文字は、選んでコピーできなくてよい。入力欄と、読んで写したいもの（.selectable。版・更新の説明など）は選べる */
+@import '@3pino/design-system/no-select.css';
 
 /* アプリの色味（中立色とアクセントの色相） */
 :root {
@@ -20,20 +22,6 @@ body,
 #app {
   height: 100%;
   margin: 0;
-}
-
-/* 画面の文字は、選んでコピーできなくてよい。入力欄と、読んで写したいもの（.selectable。版・更新の説明など）は選べる */
-body {
-  user-select: none;
-  -webkit-user-select: none;
-}
-input,
-textarea,
-[contenteditable='true'],
-.selectable,
-.selectable * {
-  user-select: text;
-  -webkit-user-select: text;
 }
 
 /* スクロールバー: どこでも、デザインシステムの .scroll と同じ細い見た目（OS 既定の太いバーを出さない）。

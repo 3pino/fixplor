@@ -147,7 +147,7 @@
 <Modal {title} {onclose} width={480}>
   <TextInput bind:value={query} aria-label={title} autocomplete="off" spellcheck={false} onkeydown={onKey} />
   {#if hits.length > 0}
-    <SuggestList bind:this={list} items={hits} bind:index label={title} key={(e) => e.key} class="bookmark-search-list" onpick={(e) => pick(e)} {onclose}>
+    <SuggestList bind:this={list} items={hits} bind:index label={title} key={(e) => e.key} class="bookmark-search-list scroll" onpick={(e) => pick(e)} {onclose}>
       {#snippet item(e)}
         <span class="bookmark-search-name">{e.label}</span>
         {#if e.title}<span class="muted bookmark-search-path">{e.title}</span>{/if}
@@ -170,7 +170,6 @@
   :global(.bookmark-search-list) {
     position: static;
     max-height: 50vh;
-    overflow-y: auto;
     margin-top: var(--space-3);
   }
   .bookmark-search-name {

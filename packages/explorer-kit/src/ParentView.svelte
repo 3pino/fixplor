@@ -60,7 +60,7 @@
   }
 </script>
 
-<nav class="parent-view" aria-label="親フォルダ" bind:this={el}>
+<nav class="parent-view scroll" aria-label="親フォルダ" bind:this={el}>
   {#if listed?.kind === 'error'}
     <p class="parent-note muted">読み込めませんでした</p>
   {:else if listed?.kind === 'missing'}
@@ -79,7 +79,6 @@
     min-height: 0;
     height: 100%;
     overflow-x: hidden;
-    overflow-y: auto;
     font-size: var(--fs-sm, 0.9em);
   }
   .parent-note {

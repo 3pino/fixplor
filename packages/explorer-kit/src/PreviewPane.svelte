@@ -242,7 +242,7 @@
       <span class="preview-title" title={entry.name}>{entryLabel(entry)}</span>
       <span class="preview-meta muted">{entry.kind === 'file' && !listPath ? `${kindLabel(entry, host.isImage)} ${formatSize(entry.size)}` : 'フォルダ'}</span>
     </header>
-    <div class="preview-body" bind:this={bodyEl}>
+    <div class="preview-body scroll" bind:this={bodyEl}>
       {#if listPath !== null}
         {#if entry.kind === 'file'}<p class="preview-note preview-path">{pathToText(listPath)}</p>{/if}
         {#if childState?.kind === 'error'}
@@ -353,7 +353,6 @@
     flex: 1;
     min-height: 0;
     overflow-x: hidden;
-    overflow-y: auto;
   }
   .preview-note {
     margin: 0;

@@ -318,7 +318,7 @@
     <img class="app-logo" src="/icon.svg" alt="" width="18" height="18" draggable="false" data-tauri-drag-region />
   {/if}
   <div class="tabs-wrap">
-    <div class="tabs" class:tabs-settling={settling} role="tablist" tabindex="-1" aria-label="タブ" bind:this={scroller} onscroll={measureScroll} onwheel={onWheel}>
+    <div class="tabs scroll-x" class:tabs-settling={settling} role="tablist" tabindex="-1" aria-label="タブ" bind:this={scroller} onscroll={measureScroll} onwheel={onWheel}>
       {#each tabs as t, i (t.id)}
         {#if ghostAt === i}
           {@render ghost()}
@@ -414,7 +414,6 @@
     align-items: center;
     gap: var(--space-1);
     min-width: 0;
-    overflow-x: auto;
     /* 縦には動かさない（アクティブなタブの下の 1px のはみ出しで、縦にスクロールできてしまうので、その分を中に取る） */
     overflow-y: hidden;
     padding-bottom: 1px;

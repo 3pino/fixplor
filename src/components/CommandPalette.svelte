@@ -73,7 +73,7 @@
   <TextInput bind:value={query} placeholder="操作・グループ・キー名で絞り込み…" aria-label="コマンドパレット" autocomplete="off" spellcheck={false} onkeydown={onKey} />
   {#if hits.length > 0}
     <div bind:this={listEl}>
-      <SuggestList bind:this={list} items={hits} bind:index label="コマンド一覧" key={(a) => a.id} class="command-palette-list" onpick={(a) => pick(a)} {onclose}>
+      <SuggestList bind:this={list} items={hits} bind:index label="コマンド一覧" key={(a) => a.id} class="command-palette-list scroll" onpick={(a) => pick(a)} {onclose}>
         {#snippet item(a)}
           <div class="command-palette-row">
             <div class="command-palette-main">
@@ -104,7 +104,6 @@
   :global(.command-palette-list) {
     position: static;
     max-height: 55vh;
-    overflow-y: auto;
     margin-top: var(--space-3);
   }
   .command-palette-row {
