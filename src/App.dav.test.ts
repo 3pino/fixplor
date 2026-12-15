@@ -325,8 +325,9 @@ describe('Disnans の共有フォルダ', () => {
     fake.state.disnans = 'http://100.1.2.3:8100/disnans';
     app = mount(App, { target });
     await settle();
-    expect(sideNames()).toEqual(['me', 'Disnans']);
-    expect(places.list.map((p) => p.url)).toEqual(['http://100.1.2.3:8100/disnans/dav/']);
+    // 同じサーバー機の SMB（ファイルサーバー）も、初めてだけ足す
+    expect(sideNames()).toEqual(['me', 'Disnans', 'ファイルサーバー']);
+    expect(places.list.map((p) => p.url)).toEqual(['http://100.1.2.3:8100/disnans/dav/', 'smb://100.1.2.3/']);
     // Disnans のドライブ行には編集ボタンを出さない
     const disnansRow = [...target.querySelectorAll('.place-row')].find((r) => r.textContent?.includes('Disnans'))!;
     expect(disnansRow.querySelector('button[title="編集"]')).toBeNull();
