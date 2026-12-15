@@ -1,6 +1,6 @@
 [package]
 name = "fixplor"
-version = "0.1.51"
+version = "0.1.52"
 description = "fixplor: ファイルエクスプローラー"
 edition = "2021"
 publish = false
@@ -16,9 +16,9 @@ tauri-build = { version = "2", features = [] }
 # protocol-asset: 画像のサムネイルを、ファイルから直接読む（asset の URL）
 tauri = { version = "2", features = ["devtools", "protocol-asset"] }
 # 共通の定型（デバイスの事実の注入・更新の登録）。https://github.com/3pino/tauri-kit
-tauri-kit = { git = "https://github.com/3pino/tauri-kit", tag = "v0.7.0" }
+tauri-kit = { git = "https://github.com/3pino/tauri-kit", tag = "v0.8.0" }
 # pinohub が持つサーバーのアドレス（disnans の共有フォルダをネットワークの場所に足す）。PC は設定ファイル、Android は pinohub に尋ねる
-tauri-plugin-pinohub = { git = "https://github.com/3pino/tauri-kit", tag = "v0.7.0" }
+tauri-plugin-pinohub = { git = "https://github.com/3pino/tauri-kit", tag = "v0.8.0" }
 # ファイルを既定のアプリで開く
 tauri-plugin-opener = "2"
 serde = { version = "1", features = ["derive"] }
@@ -67,8 +67,10 @@ keyring = "4"
 [target.'cfg(target_os = "linux")'.dependencies]
 gtk = "0.18"
 [target.'cfg(windows)'.dependencies]
-# Win32_NetworkManagement_WNet は、SMB の共有へ資格情報つきでつなぐ（smb/）。Win32_Storage_FileSystem は、ドライブの種類（フォルダのインデックスの根）。Win32_System_Threading は、インデックスを作るスレッドの優先度。Win32_System_Com・Win32_UI_Shell は、ショートカット（.lnk）を作る
-windows = { version = "0.62", features = ["Win32_Foundation", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_NetworkManagement_WNet", "Win32_Storage_FileSystem", "Win32_System_Threading", "Win32_System_Com", "Win32_UI_Shell"] }
+# Win32_NetworkManagement_WNet は、SMB の共有へ資格情報つきでつなぐ（smb/）。Win32_Storage_FileSystem は、ドライブの種類（フォルダのインデックスの根）。Win32_System_Threading は、インデックスを作るスレッドの優先度。Win32_System_Com・Win32_UI_Shell は、ショートカット（.lnk）を作る。Win32_System_Environment・Win32_Graphics_Gdi・Win32_UI_WindowsAndMessaging は、「アプリを選択して開く」の一覧のアイコン
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_NetworkManagement_WNet", "Win32_Storage_FileSystem", "Win32_System_Threading", "Win32_System_Com", "Win32_UI_Shell", "Win32_System_Environment", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging"] }
+# 「アプリを選択して開く」のアイコン（HICON）を PNG にする（fs/openwith_win.rs）。tauri が使っているものと同じ
+png = "0.18"
 
 [dev-dependencies]
 tempfile = "3"
@@ -81,11 +83,11 @@ tokio-rustls = { version = "0.26", default-features = false, features = ["ring",
 # Android の全ファイルへのアクセス（確認。与えるのは tauri-plugin-shizuku の「直す」）。Android だけ
 [target.'cfg(target_os = "android")'.dependencies]
 tauri-plugin-fixplor-storage = { path = "plugins/storage" }
-tauri-plugin-apk-updater = { git = "https://github.com/3pino/tauri-kit", tag = "v0.7.0" }
+tauri-plugin-apk-updater = { git = "https://github.com/3pino/tauri-kit", tag = "v0.8.0" }
 # 操作の合図の振動（共通。長押しでも WebView に拒否されない。設定・サイレント・集中モードで止める）
-tauri-plugin-haptics = { git = "https://github.com/3pino/tauri-kit", tag = "v0.7.0" }
+tauri-plugin-haptics = { git = "https://github.com/3pino/tauri-kit", tag = "v0.8.0" }
 # 全ファイルへのアクセスを、Shizuku を通して付ける（「直す」）
-tauri-plugin-shizuku = { git = "https://github.com/3pino/tauri-kit", tag = "v0.7.0" }
+tauri-plugin-shizuku = { git = "https://github.com/3pino/tauri-kit", tag = "v0.8.0" }
 # Android には、rustls が読める OS の証明書の置き場所が無い（native-roots は何も見つけない）ので、同梱の証明書（Mozilla）も使う。これが無いと、公開の CA の https が、すべて証明書で失敗する
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-webpki-roots", "stream"] }
 # FTPS の通常の証明書の確かめにも、同じ同梱の証明書を使う

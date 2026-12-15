@@ -45,7 +45,7 @@ export async function openTabInNewWindow(tab: { place: string; dir: string }, at
   const query = new URLSearchParams({ place: tab.place, dir: tab.dir });
   new WebviewWindow(`win-${Date.now().toString(36)}-${++windowSeq}`, {
     url: `index.html?${query}`,
-    title: 'fixplor',
+    title: 'Fixplor',
     width: 1100,
     height: 720,
     minWidth: 360,

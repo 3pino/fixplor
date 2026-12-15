@@ -1,6 +1,6 @@
 //! 「アプリを選択して開く」。
 //!  - Linux: そのファイルの種類を開けるアプリの一覧を出し、選んだアプリで開く（GIO。`.desktop` の登録から）。
-//!  - Windows: OS の「プログラムから開く」の画面を出す（アプリの一覧は OS が出す）。
+//!  - Windows: ファイルの種類に結び付いたアプリの一覧を出し、選んだアプリで開く（`openwith_win.rs`）。一覧が空のときは、OS の「プログラムから開く」の画面を出す。
 //!  - それ以外（Android）: 使えない（`unsupported`）。
 
 use super::error::FsResult;
@@ -15,6 +15,35 @@ pub struct OpenApp {
     /// アイコンのファイルのパス（見つからなければ省く）
     #[serde(skip_serializing_if = "Option::is_none")]
     pub icon: Option<String>,
+}
+
+/// アイコンの PNG を置くファイル名。アイコンの場所（ファイルと番号）が同じなら同じ名前
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn icon_cache_name(file: &str, index: i32) -> String {
+    use sha2::{Digest, Sha256};
+    let digest = Sha256::digest(format!("{}\n{index}", file.to_lowercase()).as_bytes());
+    let hex: String = digest.iter().take(8).map(|b| format!("{b:02x}")).collect();
+    format!("{hex}.png")
+}
+
+/// `GetDIBits` の BGRA を RGBA にする。色のビットマップにアルファが無い古いアイコン（すべてのアルファが 0）は、
+/// マスク（黒＝見える、白＝透明）から透明度を作る
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn rgba_from_bgra(color: &[u8], mask: Option<&[u8]>) -> Vec<u8> {
+    let has_alpha = color.chunks_exact(4).any(|p| p[3] != 0);
+    let mut out = Vec::with_capacity(color.len());
+    for (i, p) in color.chunks_exact(4).enumerate() {
+        let alpha = if has_alpha {
+            p[3]
+        } else {
+            match mask.and_then(|m| m.get(i * 4)) {
+                Some(&m) if m != 0 => 0,
+                _ => 255,
+            }
+        };
+        out.extend_from_slice(&[p[2], p[1], p[0], alpha]);
+    }
+    out
 }
 
 /// テーマのアイコン名から、アイコンのファイルを探す（`hicolor` と、よくあるテーマ。小さめの大きさから）。`/` を含む名前はパスとしてそのまま
@@ -101,8 +130,8 @@ pub fn open_with(path: &Path, app: Option<&str>) -> FsResult<()> {
 }
 
 #[cfg(windows)]
-pub fn open_with_apps(_path: &Path) -> FsResult<Option<Vec<OpenApp>>> {
-    Ok(None)
+pub fn open_with_apps(path: &Path) -> FsResult<Option<Vec<OpenApp>>> {
+    super::openwith_win::list(path)
 }
 
 #[cfg(windows)]
@@ -111,10 +140,14 @@ pub fn open_with(path: &Path, app: Option<&str>) -> FsResult<()> {
     Ok(())
 }
 
-/// Windows: `SHOpenWithDialog` を開き、キャンセル以外の失敗（選択肢がない実行ファイル・未対応形式など）時は
-/// 呼び出し側で通常起動へフォールバックできるよう `Ok(true)` を返す
+/// Windows: アプリを選んでいればそのアプリで開く。選んでいない（一覧が空）ときは `SHOpenWithDialog` を開き、
+/// キャンセル以外の失敗（選択肢がない実行ファイル・未対応形式など）時は呼び出し側で通常起動へフォールバックできるよう `Ok(true)` を返す
 #[cfg(windows)]
-pub fn open_with_or_fallback(path: &Path, _app: Option<&str>) -> FsResult<bool> {
+pub fn open_with_or_fallback(path: &Path, app: Option<&str>) -> FsResult<bool> {
+    if let Some(id) = app {
+        super::openwith_win::open(path, id)?;
+        return Ok(false);
+    }
     use windows::core::{HSTRING, PCWSTR};
     use windows::Win32::Foundation::ERROR_CANCELLED;
     use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED};
@@ -177,6 +210,25 @@ mod tests {
         assert_eq!(find_icon("old", &dirs), Some(base.join("pixmaps").join("old.xpm")));
         assert_eq!(find_icon("none", &dirs), None);
         assert_eq!(find_icon(dir.join("editor.png").to_str().unwrap(), &[]), Some(dir.join("editor.png")));
+    }
+
+    #[test]
+    fn アイコンは_色の並びを直し_アルファが無いときはマスクを使う() {
+        // アルファあり: そのまま
+        assert_eq!(rgba_from_bgra(&[1, 2, 3, 200], None), vec![3, 2, 1, 200]);
+        // アルファがすべて 0: マスクが黒（0）なら見える、白なら透明
+        let color = [1, 2, 3, 0, 4, 5, 6, 0];
+        let mask = [0, 0, 0, 0, 255, 255, 255, 0];
+        assert_eq!(rgba_from_bgra(&color, Some(&mask)), vec![3, 2, 1, 255, 6, 5, 4, 0]);
+        assert_eq!(rgba_from_bgra(&color, None), vec![3, 2, 1, 255, 6, 5, 4, 255]);
+    }
+
+    #[test]
+    fn アイコンのファイル名は_場所が同じなら同じ() {
+        let a = icon_cache_name(r"C:\Windows\System32\notepad.exe", 0);
+        assert_eq!(a, icon_cache_name(r"c:\windows\system32\NOTEPAD.EXE", 0));
+        assert_ne!(a, icon_cache_name(r"C:\Windows\System32\notepad.exe", 1));
+        assert!(a.ends_with(".png") && a.len() == 16 + 4);
     }
 
     #[test]

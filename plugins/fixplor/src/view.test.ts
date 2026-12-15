@@ -193,7 +193,9 @@ describe('URL・拡大表示・PDF', () => {
     const lb = d.ui.lightbox.at(-1);
     expect(lb?.item.alt).toBe('b.png');
     expect(lb?.item.src).toBe('https://srv.test/shared/b.png');
-    expect(lb?.gallery.map((i) => i.alt)).toEqual(['a.png', 'b.png', 'd.pdf']);
+    // 前後に送れるのは、拡大表示できるもの（写真・PDF・文字）
+    expect(lb?.gallery.map((i) => i.alt)).toEqual(['a.png', 'b.png', 'c.txt', 'd.pdf']);
+    expect(lb?.gallery.find((i) => i.alt === 'c.txt')?.kind).toBe('text');
     expect(view.explorer!.host.viewerKind('d.pdf')).toBe('pdf');
     expect(view.explorer!.host.viewerKind('c.txt')).toBeNull();
   });

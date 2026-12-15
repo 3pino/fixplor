@@ -42,6 +42,16 @@ describe('拡大表示・種類', () => {
     expect(host.isImage('a.txt')).toBe(false);
   });
 
+  it('Spaceのプレビューは、本体の拡大表示が出せる写真・PDF・文字だけ（音声・動画は除く）', () => {
+    const { host } = make();
+    expect(host.previewKind?.('a.png')).toBe('image');
+    expect(host.previewKind?.('a.pdf')).toBe('pdf');
+    expect(host.previewKind?.('readme.txt')).toBe('text');
+    expect(host.previewKind?.('a.mp3')).toBeNull();
+    expect(host.previewKind?.('a.mp4')).toBeNull();
+    expect(host.previewKind?.('a.docx')).toBeNull();
+  });
+
   it('OS からのドロップは、本体の口をそのまま使う', () => {
     const { ui, host } = make();
     expect(host.osDrop).toBe(ui.osDrop);

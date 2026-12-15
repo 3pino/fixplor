@@ -203,7 +203,7 @@
         </Section>
 
         <Section title="アプリについて">
-          <UpdateSettings {updater} appName="fixplor" {notify} />
+          <UpdateSettings {updater} appName="Fixplor" {notify} />
         </Section>
       {/if}
     </div>

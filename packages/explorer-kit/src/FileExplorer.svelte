@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onDestroy, onMount, tick, untrack, type Snippet } from 'svelte';
   import { SvelteMap } from 'svelte/reactivity';
+  import { fade, type TransitionConfig } from 'svelte/transition';
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import ArrowDownIcon from '@lucide/svelte/icons/arrow-down';
   import ArrowUpIcon from '@lucide/svelte/icons/arrow-up';
@@ -235,6 +236,17 @@
     }
   });
   onDestroy(() => clearTimeout(tasksDoneTimer));
+  const tasksIcon = $derived<'running' | 'done' | 'idle'>(explorerTasks.runningCount > 0 ? 'running' : tasksJustDone ? 'done' : 'idle');
+  // アイコンの切り替え全体の時間。消える 3 割、現れる 7 割（動きを減らす設定では即座に切り替える）
+  const TASKS_ICON_MS = 250;
+  const reduceMotion = typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  const tasksIconOutMs = Math.round(TASKS_ICON_MS * 0.3);
+  const tasksIconInMs = TASKS_ICON_MS - tasksIconOutMs;
+  /** Web Animations が無い環境（試験）や、動きを減らす設定では、動かさずに切り替える */
+  function tasksFade(node: Element, params: { delay?: number; duration: number }): TransitionConfig {
+    if (reduceMotion || typeof node.animate !== 'function') return { duration: 0 };
+    return fade(node, params);
+  }
 
   // ---- 再読み込みアイコンの回転（押したら最低 1 回転 + ロード中はずっと回す） ----
   const isDirLoading = $derived(listing === undefined || listing.kind === 'loading' || (listing.kind === 'ok' && listing.stale === true));
@@ -3031,14 +3043,21 @@
         aria-expanded={tasksOpen}
         onclick={() => (tasksOpen = !tasksOpen)}
       >
-        {#if explorerTasks.runningCount > 0}
-          <span class="file-explorer-spin"><LoaderCircle size={18} /></span>
-          <span class="file-explorer-tasks-badge">{explorerTasks.runningCount}</span>
-        {:else if tasksJustDone}
-          <span class="file-explorer-tasks-done"><Check size={18} /></span>
-        {:else}
-          <ListChecks size={18} />
-        {/if}
+        <!-- アイコンが変わるときはフェードスルー: 全体の 3 割で消え、残りの 7 割で現れる（両方を同じマスに重ね、現れる側は消え終わってから始める） -->
+        <span class="file-explorer-tasks-icons">
+          {#key tasksIcon}
+            <span class="file-explorer-tasks-state" in:tasksFade={{ delay: tasksIconOutMs, duration: tasksIconInMs }} out:tasksFade={{ duration: tasksIconOutMs }}>
+              {#if tasksIcon === 'running'}
+                <span class="file-explorer-spin"><LoaderCircle size={18} /></span>
+                <span class="file-explorer-tasks-badge">{explorerTasks.runningCount}</span>
+              {:else if tasksIcon === 'done'}
+                <span class="file-explorer-tasks-done"><CircleCheck size={18} /></span>
+              {:else}
+                <ListChecks size={18} />
+              {/if}
+            </span>
+          {/key}
+        </span>
       </IconButton>
       {#if tasksOpen}
         <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
@@ -4562,6 +4581,16 @@
   .file-explorer-tasks-done {
     display: inline-flex;
     color: var(--success);
+  }
+  /* 切り替え中の新旧のアイコンを、同じマスに重ねる */
+  .file-explorer-tasks-icons {
+    display: inline-grid;
+  }
+  .file-explorer-tasks-state {
+    grid-area: 1 / 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
   }
   @keyframes file-explorer-spin {
     from { transform: rotate(0deg); }

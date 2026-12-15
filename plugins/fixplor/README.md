@@ -1,4 +1,4 @@
-# fixplor プラグイン（Disnans 用）
+# Fixplor プラグイン（Disnans 用）
 
 Disnans の共有フォルダを、fixplor と同じエクスプローラーの部品（`@3pino/explorer-kit`）で見る・操作するプラグイン。
 Disnans の標準のプラグイン（コアプラグイン）で、Disnans のアプリが、固定した版を同梱している（利用者は無効にできない。入口は、ナビバーへ利用者が足す）。

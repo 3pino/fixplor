@@ -1,4 +1,4 @@
-# リリースの手順（fixplor v X.Y.Z）
+# リリースの手順（Fixplor v X.Y.Z）
 
 3 アプリ共通の形（流れ・名前・鍵・「最新」の決まり）は [3pino/works の docs/release.md](https://github.com/3pino/works/blob/main/docs/release.md)。ここには fixplor の手順を書く。
 

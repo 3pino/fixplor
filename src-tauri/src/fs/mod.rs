@@ -14,6 +14,8 @@ mod places;
 mod search;
 mod launch;
 mod openwith;
+#[cfg(windows)]
+mod openwith_win;
 mod shortcut;
 pub mod trash;
 

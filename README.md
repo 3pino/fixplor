@@ -1,4 +1,4 @@
-# fixplor
+# Fixplor
 
 ファイルエクスプローラー（Windows のエクスプローラー・Ubuntu の Nautilus にあたるもの）。Tauri 2 + Svelte 5。
 アカウントやサーバーは要りません（このデバイスのファイルだけでも動きます）。

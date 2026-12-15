@@ -1,5 +1,5 @@
 import Search from '@lucide/svelte/icons/search';
-import { basicViewerKind, isImageName, type ExplorerHost } from '@3pino/explorer-kit';
+import { basicPreviewKind, basicViewerKind, isImageName, type ExplorerHost } from '@3pino/explorer-kit';
 import { errorText } from './errors';
 import PdfThumb from './PdfThumb.svelte';
 import { bridge } from './pdfThumbBridge';
@@ -23,6 +23,11 @@ export function createHost(disnans: Pick<HostGlobal, 'ui'>, opts: { platform: Ho
     addBack: (run) => ui.onBack(run),
     openViewer: (item, gallery) => ui.openLightbox(item, gallery),
     viewerKind: (name, mime) => basicViewerKind(name, mime),
+    // Space・Ctrl+Enter のプレビュー。Disnans の拡大表示が出せる種類（写真・PDF・文字）だけ。音声と動画は、本体の拡大表示に無いので除く
+    previewKind: (name, mime) => {
+      const kind = basicPreviewKind(name, mime);
+      return kind === 'audio' || kind === 'video' ? null : kind;
+    },
     isImage: (name, mime) => isImageName(name, mime),
     errorText,
     log: (level, text) => console[level](`[fixplor] ${text}`),

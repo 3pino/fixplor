@@ -593,8 +593,10 @@ pub fn run() {
     #[cfg(target_os = "android")]
     let builder = builder.plugin(tauri_plugin_haptics::init());
     // アプリの更新（デスクトップだけ）: 公式の updater（latest.json の署名を、tauri.conf.json の公開鍵で確認する）と、入れ替えたあとの再起動
+    // メインのウィンドウは、前に終わったときの大きさ・位置・最大化で開く（デスクトップだけ）。「新しいウィンドウで開く」のウィンドウは覚えない
     builder
         .with_updater()
+        .with_window_state()
         .invoke_handler(tauri::generate_handler![
             fs_list,
             fs_stat,
