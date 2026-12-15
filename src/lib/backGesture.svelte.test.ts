@@ -2,7 +2,7 @@
 import { flushSync, untrack } from 'svelte';
 import { describe, expect, it } from 'vitest';
 import { startBackNav } from '@3pino/app-kit-web/core';
-import { ExplorerNav } from '@3pino/explorer-kit/stores/nav.svelte';
+import { ExplorerNav } from '@3pino/explorer-kit';
 import { HostState } from './host.svelte';
 
 // Android の戻るジェスチャーと、フォルダの履歴のつなぎ（App.svelte と FileExplorer.svelte の $effect の写し）
