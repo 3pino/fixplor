@@ -59,9 +59,13 @@ const fake = vi.hoisted(() => {
         if (state.offline) throw { code: 'offline', message: '接続できません: connection refused' };
         return [...dav.keys()].filter((p) => parent(p) === args!.path && p !== '').map(rawOf);
       }
-      case 'smbnet_list':
+      case 'smbnet_list': {
         if (state.smbFail) throw { code: 'auth', message: '共有にログインできませんでした' };
-        return args!.path === '' ? [{ name: 'public', path: 'public', kind: 'dir', size: null, modified: 0, hidden: false, mime: null, etag: null }] : [];
+        const share = (name: string) => ({ name, path: name, kind: 'dir', size: null, modified: 0, hidden: false, mime: null, etag: null });
+        if (args!.path === '') return args!.indexOnly ? [share('private'), share('public')] : [share('public')];
+        if (args!.path === 'private') throw { code: 'denied', message: '共有を読めません' };
+        return args!.path === 'public' && dav.has('public/indexed.txt') ? [rawOf('public/indexed.txt')] : [];
+      }
       case 'dav_remove': dav.delete(args!.path); return null;
       case 'fs_write': {
         const path = decodeURIComponent(opt!.headers!['x-path']);
@@ -138,6 +142,14 @@ const submit = (): void => {
   flushSync();
 };
 const sideNames = (): string[] => [...target.querySelectorAll('.places .menu-item')].map((b) => b.textContent?.replace('!', '').trim() ?? '');
+const key = (k: string, ctrlKey = false) => window.dispatchEvent(new KeyboardEvent('keydown', { key: k, ctrlKey, bubbles: true, cancelable: true }));
+const openJump = () => key('j', true);
+const query = (text: string) => {
+  const input = document.querySelector<HTMLInputElement>('input[aria-label="ジャンプ"]')!;
+  input.value = text;
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+  return input;
+};
 
 async function addPlace(name = '自宅', url = 'https://nas.example/dav'): Promise<void> {
   button('ネットワークの場所を追加').click();
@@ -179,13 +191,6 @@ describe('ネットワークの場所（WebDAV）', () => {
     expect(places.list.map((p) => p.jumpIndex)).toEqual([true, undefined]);
     expect(called('dav_list')).toEqual([]);
 
-    const openJump = () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'j', ctrlKey: true, bubbles: true, cancelable: true }));
-    const query = (text: string) => {
-      const input = document.querySelector<HTMLInputElement>('input[aria-label="ジャンプ"]')!;
-      input.value = text;
-      input.dispatchEvent(new Event('input', { bubbles: true }));
-      return input;
-    };
     openJump();
     await settle();
     const input = query('pro');
@@ -388,6 +393,33 @@ describe('Disnans の共有フォルダ', () => {
     expect(names()).toEqual(['local.txt']);
   });
 
+  it('固定の Disnans も設定から検索対象にでき、接続設定は変えない', async () => {
+    fake.state.disnans = 'http://100.1.2.3:8100/disnans';
+    app = mount(App, { target });
+    await settle();
+    const [place] = places.list;
+    key(',', true);
+    await settle();
+    target.querySelector<HTMLButtonElement>('.settings-link-network')!.click();
+    await settle();
+    const opt = target.querySelector<HTMLInputElement>('.network-index input')!;
+    expect(opt.checked).toBe(false);
+    opt.click();
+    await settle();
+    places.reload();
+    await settle();
+    expect(places.get(place.id)).toEqual({ ...place, jumpIndex: true });
+    expect(called('dav_cred_set')).toEqual([]);
+    expect(called('dav_cred_clear')).toEqual([]);
+
+    openJump();
+    await settle();
+    query('in.txt');
+    await vi.waitFor(() => expect(document.querySelector('.bookmark-search-list')?.textContent).toContain('Disnans: docs/in.txt'));
+    expect(called('dav_list')).toContainEqual({ place: place.id, base: place.url, path: 'docs', indexOnly: true });
+    expect(called('smbnet_list')).toEqual([]);
+  });
+
   it('Disnans のアプリが無ければ、何も足さない', async () => {
     app = mount(App, { target });
     await settle();
@@ -413,6 +445,33 @@ describe('ネットワークの場所（SMB：アプリの中でつないで開�
     await addPlace('ホスト', 'smb://nas');
     expect(called('smbnet_list')).toEqual([{ place: places.list[0].id, base: 'smb://nas/', path: '' }]);
     expect(names()).toEqual(['public']);
+  });
+
+  it('共有名の無い SMB を検索対象にし、読めない共有を飛ばしてファイルを選べる', async () => {
+    places.add('ホスト', 'smb://nas');
+    fake.dav.set('public/indexed.txt', { kind: 'file', etag: 'smb-file' });
+    app = mount(App, { target });
+    await settle();
+    button('「ホスト」を編集').click();
+    await settle();
+    document.querySelector<HTMLInputElement>('.place-index input')!.click();
+    submit();
+    await settle();
+    const [place] = places.list;
+    expect(place.jumpIndex).toBe(true);
+    openJump();
+    await settle();
+    const input = query('indexed.txt');
+    await vi.waitFor(() => expect(document.querySelector('.bookmark-search-list')?.textContent).toContain('ホスト: public/indexed.txt'));
+    expect(called('smbnet_list')).toEqual(['', 'private', 'public'].map((path) => ({ place: place.id, base: place.url, path, indexOnly: true })));
+    query('private');
+    await settle();
+    expect(document.querySelector('.bookmark-search-list')?.textContent ?? '').not.toContain('private');
+    query('indexed.txt');
+    await settle();
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    await settle();
+    expect(target.querySelector('[data-path="public/indexed.txt"].file-explorer-item-selected')).not.toBeNull();
   });
 
   it('つなげなければ、理由を出して、開いたままにする', async () => {

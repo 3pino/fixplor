@@ -6,7 +6,7 @@
   import IconButton from '@3pino/ui-kit-web/IconButton.svelte';
   import TextInput from '@3pino/ui-kit-web/TextInput.svelte';
   import { formatFingerprint } from '../lib/fs/pins';
-  import { canIndexPlace, type DavPlace } from '../lib/places.svelte';
+  import { checkUrl, type DavPlace } from '../lib/places.svelte';
 
   // ネットワークの置き場所（WebDAV・SFTP・FTP・SMB）を追加・編集するダイアログ。URL の頭（プロトコル）は選び、名前・認証（ユーザー名・パスワード。SFTP は秘密鍵も）を入れる。
   // パスワード・秘密鍵は、fixplor 独自の保管先（設定フォルダのファイル。暗号化しない）に保管している。編集するときは、保管してある値を入れて開く。目のボタンで、見える・伏せるを切り替える。
@@ -83,7 +83,7 @@
 
   const sftp = $derived(url.toLowerCase().startsWith('sftp:'));
   const plainFtp = $derived(/^ftp:/i.test(url));
-  const indexAvailable = $derived(!fixed && canIndexPlace(url));
+  const indexAvailable = $derived(!fixed && checkUrl(url).ok);
   // 鍵を使うとき、パスワードは鍵のパスフレーズ（無くてよい）
   const useKey = $derived(sftp && keyText.trim() !== '');
 

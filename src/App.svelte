@@ -205,7 +205,7 @@
   /** 「ジャンプ」を開いているか */
   let jumpOpen = $state(false);
   $effect(() => {
-    const targets = saved.list.filter((p) => p.jumpIndex && p.id !== disnansId && p.id !== networkSaving && !authFailed[p.id] && !certIssue[p.id]);
+    const targets = saved.list.filter((p) => p.jumpIndex && p.id !== networkSaving && !authFailed[p.id] && !certIssue[p.id]);
     const open = jumpOpen;
     untrack(() => {
       networkIndex.setTargets(targets);

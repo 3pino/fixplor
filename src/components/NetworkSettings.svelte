@@ -25,7 +25,7 @@
     onremove: (place: DavPlace) => void;
     /** 保存してある場所を、新しいタブで開く */
     onopen?: (place: DavPlace) => void;
-    /** アプリ側で固定する場所（編集・削除させない） */
+    /** アプリ側で固定する場所（接続先の編集・削除はさせない） */
     isFixed?: (place: DavPlace) => boolean;
   } = $props();
 </script>
@@ -41,7 +41,12 @@
         <SettingRow name={p.name} description={p.url} class="network-row">
           {#snippet control()}
             {#if onopen}<IconButton class="network-open" label={`「${p.name}」を新しいタブで開く`} title="新しいタブで開く" onclick={() => onopen(p)}><ExternalLink size={16} /></IconButton>{/if}
-            {#if !fixed}
+            {#if fixed}
+              <label class="network-index">
+                <input type="checkbox" checked={p.jumpIndex === true} onchange={(e) => saved.update(p.id, p.name, p.url, e.currentTarget.checked)} />
+                ジャンプの検索対象にする
+              </label>
+            {:else}
               <IconButton class="network-edit" label={`「${p.name}」を編集`} title="編集" onclick={() => onedit(p)}><Pencil size={16} /></IconButton>
               <IconButton class="network-remove" label={`「${p.name}」を外す`} title="一覧から外す" onclick={() => onremove(p)}><Trash size={16} /></IconButton>
             {/if}
@@ -58,6 +63,11 @@
 <style>
   .network-empty {
     margin: var(--space-3) 0;
+  }
+  .network-index {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
   }
   .network-actions {
     display: flex;

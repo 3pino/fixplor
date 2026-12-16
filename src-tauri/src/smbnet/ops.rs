@@ -252,9 +252,6 @@ async fn read_dir(conn: &Conn, at: &At, index_only: bool) -> FsResult<Vec<(Strin
 
 /// フォルダの中身（並び順は決めない）。フォルダ自身は含めない。いちばん上（共有名なし）は、共有の一覧
 pub async fn list(conn: &Conn, rel: &str, index_only: bool) -> FsResult<Vec<DavEntry>> {
-    if index_only && conn.root.is_empty() {
-        return Err(FsError::new("invalid", "共有名がありません"));
-    }
     let Some(at) = locate(&conn.root, rel)? else { return list_shares(conn).await };
     Ok(read_dir(conn, &at, index_only).await?.into_iter().map(|(name, dir, size, modified, hidden)| entry(&join_rel(rel, &name), &name, dir, size, modified, hidden)).collect())
 }

@@ -30,15 +30,7 @@ export function checkUrl(raw: string): UrlCheck {
   return { ok: true, url: u.toString() };
 }
 
-/** SMB は共有名のある URL に限る。サーバーの共有一覧からは走査しない。 */
-export function canIndexPlace(raw: string): boolean {
-  const c = checkUrl(raw);
-  if (!c.ok) return false;
-  const u = new URL(c.url);
-  return u.protocol !== 'smb:' || u.pathname.split('/').some(Boolean);
-}
-
-const indexSetting = (enabled: boolean, url: string): Pick<DavPlace, 'jumpIndex'> => (enabled && canIndexPlace(url) ? { jumpIndex: true } : {});
+const indexSetting = (enabled: boolean): Pick<DavPlace, 'jumpIndex'> => (enabled ? { jumpIndex: true } : {});
 
 function load(): DavPlace[] {
   const raw = read(KEY);
@@ -50,7 +42,7 @@ function load(): DavPlace[] {
       const p = x as Partial<DavPlace> | null;
       if (!p || typeof p.id !== 'string' || typeof p.name !== 'string' || typeof p.url !== 'string') return [];
       const c = checkUrl(p.url);
-      return c.ok && p.name.trim() !== '' ? [{ id: p.id, name: p.name, url: c.url, ...indexSetting(p.jumpIndex === true, c.url) }] : [];
+      return c.ok && p.name.trim() !== '' ? [{ id: p.id, name: p.name, url: c.url, ...indexSetting(p.jumpIndex === true) }] : [];
     });
   } catch {
     return [];
@@ -82,7 +74,7 @@ class Places {
   add(name: string, rawUrl: string, jumpIndex = false): { ok: true; place: DavPlace } | { ok: false; reason: string } {
     const c = checkUrl(rawUrl);
     if (!c.ok) return c;
-    const place: DavPlace = { id: newId(), name: name.trim() || new URL(c.url).host, url: c.url, ...indexSetting(jumpIndex, c.url) };
+    const place: DavPlace = { id: newId(), name: name.trim() || new URL(c.url).host, url: c.url, ...indexSetting(jumpIndex) };
     this.save([...this.list, place]);
     return { ok: true, place };
   }
@@ -92,7 +84,7 @@ class Places {
     if (!old) return { ok: false, reason: '置き場所が見つかりません' };
     const c = checkUrl(rawUrl);
     if (!c.ok) return c;
-    const place: DavPlace = { id, name: name.trim() || new URL(c.url).host, url: c.url, ...indexSetting(jumpIndex ?? (old.jumpIndex === true && old.url === c.url), c.url) };
+    const place: DavPlace = { id, name: name.trim() || new URL(c.url).host, url: c.url, ...indexSetting(jumpIndex ?? (old.jumpIndex === true && old.url === c.url)) };
     this.save(this.list.map((p) => (p.id === id ? place : p)));
     return { ok: true, place };
   }

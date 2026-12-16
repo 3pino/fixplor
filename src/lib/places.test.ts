@@ -66,16 +66,16 @@ describe('置き場所の保存', () => {
     expect(places.update('missing', 'x', 'https://h/').ok).toBe(false);
   });
 
-  it('検索対象は場所ごとに保存し、SMB の共有一覧は対象にしない', () => {
-    const a = places.add('対象', 'smb://nas.example/share/folder', true);
-    places.add('対象外', 'smb://nas.example/', true);
+  it('検索対象は場所ごとに保存し、SMB は共有名が無くても対象にできる', () => {
+    const a = places.add('ホスト', 'smb://nas.example/', true);
+    places.add('共有', 'smb://nas.example/share/folder', true);
     places.add('手動', 'https://nas.example/dav');
     places.reload();
-    expect(places.list.map((p) => p.jumpIndex)).toEqual([true, undefined, undefined]);
+    expect(places.list.map((p) => p.jumpIndex)).toEqual([true, true, undefined]);
     if (!a.ok) throw new Error(a.reason);
-    places.update(a.place.id, '対象', a.place.url, false);
+    places.update(a.place.id, a.place.name, a.place.url, false);
     places.reload();
-    expect(places.list.every((p) => p.jumpIndex === undefined)).toBe(true);
+    expect(places.list.map((p) => p.jumpIndex)).toEqual([undefined, true, undefined]);
   });
 
   it('資格情報は保存しない（保存する値に、URL の名前・パスワード以外が無い）', () => {
