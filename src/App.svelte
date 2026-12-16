@@ -87,7 +87,7 @@
   let current = $state.raw<Bundle | null>(null);
   /** このデバイスの置き場所（タブで共有）。ネットワークの置き場所は置き場所ごとに 1 つ（読んだ ETag を、タブのあいだで共有する） */
   let localFs: LocalFs | null = null;
-  /** フォルダのインデックスを持つこのデバイスの置き場所（デスクトップ。設定に「フォルダのインデックス」を出す） */
+  /** このデバイスのインデックス（デスクトップ。設定に「インデックス」を出す） */
   let indexFs = $state.raw<LocalFs | null>(null);
   const davFsOf = new Map<string, ReturnType<typeof createDavFs>>();
   const networkIndex = createNetworkJumpIndex((target, dir) => davFsFor(target).indexEntries(dir), () => {
@@ -542,7 +542,7 @@
     void (async () => {
       try {
         localFs = await createLocalFs({ showHidden: () => settings.showHidden });
-        // ディスク全体のフォルダのインデックス（デスクトップだけ）。入れないものを変えていれば、起動時の作り直しに使うよう渡す
+        // ディスク全体のインデックス（デスクトップだけ）。入れないものを変えていれば、起動時の作り直しに使うよう渡す
         if (!isAndroid()) {
           indexFs = localFs;
           if (indexIgnore.custom) void localFs.dirIndexConfigure(indexIgnore.custom, false).catch(() => {});

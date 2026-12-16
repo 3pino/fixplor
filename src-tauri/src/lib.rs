@@ -68,8 +68,13 @@ async fn fs_link_dir(path: String) -> FsResult<Option<String>> {
 
 /// 項目へのショートカットを、同じフォルダに作る（Windows: .lnk、Linux: シンボリックリンク）。作った項目を返す
 #[tauri::command]
-async fn fs_create_shortcut(path: String) -> FsResult<Entry> {
-    blocking("fs_create_shortcut", move || fs::entry_of(&fs::create_shortcut(&fs::abs(&path)?)?)).await
+async fn fs_create_shortcut(index: tauri::State<'_, Index>, path: String) -> FsResult<Entry> {
+    let index = index.inner().clone();
+    blocking("fs_create_shortcut", move || {
+        let created = fs::create_shortcut(&fs::abs(&path)?)?;
+        index.changed(&created);
+        fs::entry_of(&created)
+    }).await
 }
 
 #[tauri::command]
@@ -88,7 +93,7 @@ type Index = std::sync::Arc<fs::dirindex::DirIndex>;
 
 /// ファイルを書く。中身は生のバイト列で受ける（JSON にしない）。パスはヘッダー `x-path`（URL の形に符号化）
 #[tauri::command]
-async fn fs_write(request: tauri::ipc::Request<'_>) -> FsResult<Entry> {
+async fn fs_write(index: tauri::State<'_, Index>, request: tauri::ipc::Request<'_>) -> FsResult<Entry> {
     let tauri::ipc::InvokeBody::Raw(body) = request.body() else {
         return Err(FsError::new("invalid", "中身がバイト列ではありません"));
     };
@@ -102,7 +107,13 @@ async fn fs_write(request: tauri::ipc::Request<'_>) -> FsResult<Entry> {
         .map_err(|_| FsError::new("invalid", "パスを読めません"))?
         .into_owned();
     let body = body.clone();
-    blocking("fs_write", move || fs::write_file(&fs::abs(&path)?, &body)).await
+    let index = index.inner().clone();
+    blocking("fs_write", move || {
+        let path = fs::abs(&path)?;
+        let entry = fs::write_file(&path, &body)?;
+        index.changed(&path);
+        Ok(entry)
+    }).await
 }
 
 #[tauri::command]

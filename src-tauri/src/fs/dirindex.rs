@@ -286,7 +286,7 @@ impl DirIndex {
 
     /// 探すときの様子と、探せる件数
     pub fn note(&self) -> (IndexState, usize) {
-        let done = self.dirs.read().unwrap().len();
+        let done = self.dirs.read().unwrap().len() + self.files.read().unwrap().len();
         if !self.building.load(Ordering::Relaxed) {
             return (if done == 0 { IndexState::None } else { IndexState::Ready }, done);
         }
@@ -405,7 +405,7 @@ impl DirIndex {
         let building = self.building.load(Ordering::Relaxed);
         #[cfg(any(windows, target_os = "linux"))]
         let building = building || self.work.rebuild.load(Ordering::Relaxed);
-        Status { building, count: self.dirs.read().unwrap().len(), updated: self.updated.load(Ordering::Relaxed), took_ms: self.took_ms.load(Ordering::Relaxed) }
+        Status { building, count: self.dirs.read().unwrap().len() + self.files.read().unwrap().len(), updated: self.updated.load(Ordering::Relaxed), took_ms: self.took_ms.load(Ordering::Relaxed) }
     }
 
     /// 作り直すべきか（まだ作っていない・保存が古い）
@@ -461,7 +461,7 @@ impl DirIndex {
             let priority: Vec<PathBuf> = self.priority.lock().unwrap().iter().filter(|p| {
                 !roots.contains(p) && roots.iter().any(|r| p.starts_with(r) && !ignore.skips_under(r, p)) && !p.ancestors().any(|a| skip_mounts.contains(a)) && p.ancestors().all(|a| std::fs::symlink_metadata(a).is_ok_and(|m| is_local_dir(&m)))
             }).cloned().collect();
-            let on_batch: Option<&(dyn Fn(&[String]) + Sync)> = if first { Some(&publish) } else { None };
+            let on_batch: Option<&Publish<'_>> = if first { Some(&publish) } else { None };
             let (mut scanned, mut failed) = if priority.is_empty() { (Vec::new(), HashSet::new()) } else { scan_with(&priority, skip_mounts, &ignore, throttle, on_batch, Some(&files), &[]) };
             let (rest, unread) = scan_with(roots, skip_mounts, &ignore, throttle, on_batch, Some(&files), &priority);
             scanned.extend(rest);
@@ -737,10 +737,12 @@ fn scan(roots: &[PathBuf], skip_mounts: &HashSet<PathBuf>, ignore: &Ignore, thro
     scan_with(roots, skip_mounts, ignore, throttle, None, None, &[]).0
 }
 
-/// 見つけた分をまとまりごとに `on_batch` へ渡しながら、根の下を読む（`scan` と同じ。渡した分は、返す一覧にも入る）
-#[allow(clippy::type_complexity)]
 #[cfg(any(test, windows, target_os = "linux"))]
-fn scan_with(roots: &[PathBuf], skip_mounts: &HashSet<PathBuf>, ignore: &Ignore, throttle: Throttle, on_batch: Option<&(dyn Fn(&[String]) + Sync)>, files: Option<&Mutex<Files>>, visited: &[PathBuf]) -> (Vec<String>, HashSet<PathBuf>) {
+type Publish<'a> = dyn Fn(&[String]) + Sync + 'a;
+
+/// 見つけた分をまとまりごとに `on_batch` へ渡しながら、根の下を読む（`scan` と同じ。渡した分は、返す一覧にも入る）
+#[cfg(any(test, windows, target_os = "linux"))]
+fn scan_with(roots: &[PathBuf], skip_mounts: &HashSet<PathBuf>, ignore: &Ignore, throttle: Throttle, on_batch: Option<&Publish<'_>>, files: Option<&Mutex<Files>>, visited: &[PathBuf]) -> (Vec<String>, HashSet<PathBuf>) {
     let mut first = Vec::new();
     let mut stack: Vec<PathBuf> = Vec::new();
     for root in roots {

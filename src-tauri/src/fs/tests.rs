@@ -367,7 +367,7 @@ mod search_tests {
         assert_eq!(rel(d.path(), &run(d.path(), "docs/notes", false, limits).0), ["docs/notes"]);
         let cancel = AtomicBool::new(false);
         let mut got = Vec::new();
-        search(d.path(), "notes", false, &Ignore::default(), limits, &cancel, |batch| got.extend(batch)).unwrap();
+        search(d.path(), "notes", false, &Ignore::default(), limits, &cancel, |batch| got.extend(batch.into_iter().map(|e| e.path))).unwrap();
         let mut paths = rel(d.path(), &got);
         paths.sort();
         assert_eq!(paths, ["docs/notes", "other/notes"]);

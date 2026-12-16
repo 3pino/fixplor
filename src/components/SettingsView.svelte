@@ -45,7 +45,7 @@
   }: {
     /** 手で確認して最新だったときの知らせ（トースト） */
     notify?: (text: string) => void;
-    /** 「フォルダのインデックス」の設定（このデバイスのドライブ全体のインデックス。デスクトップだけ）。無ければ、この項目は出さない */
+    /** 「インデックス」の設定（このデバイスのドライブ全体のインデックス。デスクトップだけ）。無ければ、この項目は出さない */
     index?: ComponentProps<typeof IndexSettings>;
     /** 「ネットワークの場所」の設定（追加・直す・外すはアプリ本体のダイアログ）。無ければ、この項目は出さない */
     network?: ComponentProps<typeof NetworkSettings>;
@@ -98,7 +98,7 @@
     {#if sub}
       <IconButton label="設定へ戻る" title="戻る" onclick={() => (sub = null)}><ArrowLeft size={18} /></IconButton>
     {/if}
-    <span class="settings-title">{sub === 'hotkeys' ? 'ホットキー' : sub === 'menus' ? 'メニュー' : sub === 'rules' ? '見た目のルール' : sub === 'folders' ? 'フォルダを先に並べる' : sub === 'network' ? 'ネットワークの場所' : sub === 'index' ? 'フォルダのインデックス' : sub === 'dependencies' ? '依存' : '設定'}</span>
+    <span class="settings-title">{sub === 'hotkeys' ? 'ホットキー' : sub === 'menus' ? 'メニュー' : sub === 'rules' ? '見た目のルール' : sub === 'folders' ? 'フォルダを先に並べる' : sub === 'network' ? 'ネットワークの場所' : sub === 'index' ? 'インデックス' : sub === 'dependencies' ? '依存' : '設定'}</span>
   </PanelBar>
   <div class="scroll settings-body">
     <div class="settings-content">
@@ -146,7 +146,7 @@
             </SettingRow>
           {/if}
           {#if index}
-            <SettingRow name="フォルダのインデックス" description="入れないものと、作り直し" class="settings-operation-row settings-link-index" onclick={() => (sub = 'index')}>
+            <SettingRow name="インデックス" description="入れないものと、作り直し" class="settings-operation-row settings-link-index" onclick={() => (sub = 'index')}>
               {#snippet control()}
                 <span class="settings-operation-icon" aria-hidden="true"><FolderSearch size={16} /><ChevronRight size={18} /></span>
               {/snippet}

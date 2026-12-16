@@ -144,7 +144,8 @@ export class ExplorerSearch {
             if (ctl.signal.aborted) return;
             const room = SEARCH_MAX_HITS - this.hits.length;
             if (room <= 0) return;
-            this.hits = preferPrefix([...this.hits, ...entries.slice(0, room)], text);
+            const matching = dirsOnly ? entries.filter((entry) => entry.kind === 'dir') : entries;
+            this.hits = preferPrefix([...this.hits, ...matching.slice(0, room)], text);
             // 画面の上限に達したら、止める（置き場所の上限より先に）
             if (this.hits.length >= SEARCH_MAX_HITS) {
               this.outcome = { partial: 'hits' };

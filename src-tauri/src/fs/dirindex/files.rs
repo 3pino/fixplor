@@ -20,6 +20,10 @@ pub(super) struct Files {
 }
 
 impl Files {
+    pub(super) fn len(&self) -> usize {
+        self.count
+    }
+
     pub(super) fn paths(&self) -> impl Iterator<Item = &String> {
         self.by_parent.values().flat_map(|items| items.iter())
     }
