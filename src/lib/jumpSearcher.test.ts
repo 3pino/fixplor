@@ -27,7 +27,6 @@ function setup(over: Partial<JumpDeps> = {}) {
     anchors: () => [{ place: 'local', dir: 'home/me', kind: 'here' }],
     here: () => ({ place: 'local', dir: 'home/me' }),
     foundEntry: (dir) => entry(`index:${dir}`, dir.split('/').at(-1)),
-    gone: () => new Set(),
     limit: 100,
     ...over,
   };
@@ -121,11 +120,10 @@ describe('探索', () => {
     expect(t.answers.at(-1)?.done).toBe(true);
   });
 
-  it('無いとわかった場所は、候補からも・インデックスの結果からも外す', async () => {
-    const t = setup({ gone: () => new Set(['local\nhome/me/old']) });
+  it('候補のフォルダといま見ているフォルダは、インデックスの結果から外すよう依頼する', async () => {
+    const t = setup();
     t.run(['o'], [entry('visit:home/me/old'), entry('visit:home/me/other')]);
-    expect(t.searches[0].req.items.map((i) => i.key)).toEqual(['visit:home/me/other']);
-    expect(t.searches[1].req.exclude).toContain('home/me/old');
+    expect(t.searches[1].req.exclude).toEqual(['home/me/old', 'home/me/other', 'home/me']);
   });
 
   it('Rust が返さなかった候補・置き場所の外のフォルダは出さない', async () => {
@@ -158,7 +156,7 @@ describe('現在のフォルダ以下を探す', () => {
     t4.searches[0].resolve({ hits: [item('visit:a', 3, 1)], index: ready });
     await flush();
     // 走査の途中は、その案内を出し、まだ終わらない
-    expect(t4.answers.at(-1)?.note).toContain('探しています');
+    expect(t4.answers.at(-1)?.note).toBe('検索中');
     expect(t4.answers.at(-1)?.done).toBe(false);
     t4.searches[1].resolve({ hits: [item('visit:a', 3, 1)], index: ready });
     t4.scans[0].resolve({ hits: [found('home/me/x/a', 2, 1), found('home/me/y/a', 3, 0)], stopped: 'time', visited: 10 });
@@ -166,7 +164,7 @@ describe('現在のフォルダ以下を探す', () => {
     const last = t4.answers.at(-1)!;
     expect(keys(last)).toEqual(['index:home/me/x/a', 'visit:a', 'index:home/me/y/a']);
     expect(last.done).toBe(true);
-    expect(last.note).toContain('時間の上限');
+    expect(last.note).toBe('検索停止中');
   });
 
   it('走査も中止できる', async () => {
@@ -182,18 +180,18 @@ describe('現在のフォルダ以下を探す', () => {
 });
 
 describe('案内の文', () => {
-  it('インデックス: 初めて作っている最中・まだ無いときだけ。Android は別の案内', () => {
+  it('インデックス: 初めて作っている最中・まだ無いときだけ。Android にはインデックスが無いので、案内は出さない', () => {
     expect(indexNote('ready', false)).toBe('');
     expect(indexNote('rebuilding', false)).toBe('');
     expect(indexNote('first', false)).toContain('作成中');
     expect(indexNote('none', false)).toContain('まだありません');
-    expect(indexNote('none', true)).toContain('チェック');
+    expect(indexNote('none', true)).toBe('');
   });
 
-  it('走査: 途中・上限で止めた・最後まで', () => {
-    expect(deepNote(null, true)).toContain('探しています');
-    expect(deepNote('time', false)).toContain('時間');
-    expect(deepNote('dirs', false)).toContain('フォルダ数');
+  it('走査: 途中・上限で止めた・最後まで（上限の種類は出さない）', () => {
+    expect(deepNote(null, true)).toBe('検索中');
+    expect(deepNote('time', false)).toBe('検索停止中');
+    expect(deepNote('dirs', false)).toBe('検索停止中');
     expect(deepNote(null, false)).toBe('');
   });
 });

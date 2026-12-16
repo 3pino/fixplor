@@ -85,26 +85,6 @@ describe('このデバイスの置き場所（POSIX）', () => {
     expect(calls.at(-1)).toEqual(['fs_search_cancel', { job: 'j1' }]);
   });
 
-  it('開く直前の確認: 無い・フォルダではないは missing。権限・読み込みの失敗は、無いとは区別して error。いちばん上はいつも開ける', async () => {
-    const answers: Record<string, FsEntry | FsError> = {
-      '/home/me/ok': raw('/home/me/ok', { kind: 'dir' }),
-      '/home/me/file': raw('/home/me/file'),
-      '/home/me/gone': new FsError('not_found', 'x'),
-      '/home/me/locked': new FsError('denied', 'no access'),
-    };
-    const call: Call = async (cmd, args) => {
-      if (cmd === 'fs_start_dir') return '/home/me' as never;
-      const a = answers[(args as { path: string }).path];
-      if (a instanceof FsError) throw a;
-      return a as never;
-    };
-    const fs = await createLocalFs({ call });
-    expect(await fs.checkDir('home/me/ok')).toEqual({ state: 'ok' });
-    expect(await fs.checkDir('home/me/file')).toEqual({ state: 'missing' });
-    expect(await fs.checkDir('home/me/gone')).toEqual({ state: 'missing' });
-    expect(await fs.checkDir('home/me/locked')).toMatchObject({ state: 'error', message: expect.stringContaining('no access') });
-  });
-
   it('gitRoot: .git があるいちばん近いフォルダ（自分自身も含む）を返す。無ければ null。読めないところは「無い」とする', async () => {
     const stats: string[] = [];
     const make = (hasGit: string[]) => {

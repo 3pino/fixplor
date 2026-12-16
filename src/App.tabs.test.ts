@@ -15,8 +15,6 @@ const fake = vi.hoisted(() => {
   const calls: [string, unknown][] = [];
   /** フォルダのインデックス（Rust）の中身と様子 */
   const index = { dirs: [] as string[], building: false };
-  /** 確認できない（権限エラーになる）パス */
-  const denied = new Set<string>();
   const parent = (p: string): string => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) || '/' : '');
   const entry = (path: string): FsEntry => ({
     name: path.slice(path.lastIndexOf('/') + 1), path, kind: tree.get(path)!, size: tree.get(path) === 'dir' ? null : 4, modified: 1_700_000_000_000,
@@ -29,11 +27,6 @@ const fake = vi.hoisted(() => {
       case 'fs_start_dir': return '/home/me';
       case 'fs_places': return [{ kind: 'home', path: '/home/me', name: '' }];
       case 'fs_list': return [...tree.keys()].filter((p) => p !== '/' && parent(p) === args!.path).map(entry);
-      case 'fs_stat': {
-        if (denied.has(args!.path)) throw { code: 'denied', message: 'permission denied' };
-        if (!tree.has(args!.path)) throw { code: 'not_found', message: args!.path };
-        return entry(args!.path);
-      }
       case 'fs_search_cancel': return false;
       // Rust の「フォルダへジャンプ」（照合・並べ替え。本物は src-tauri/src/fs/jump.rs で試す）のごく簡単な偉物: 開いたことがあるものを先に、点数の高い順。インデックスの候補は、後ろ
       case 'fs_jump_search': {
@@ -56,7 +49,7 @@ const fake = vi.hoisted(() => {
       default: throw { code: 'unsupported', message: cmd };
     }
   };
-  return { tree, dav, calls, invoke, index, denied };
+  return { tree, dav, calls, invoke, index };
 });
 vi.mock('@tauri-apps/api/core', () => ({ invoke: fake.invoke, convertFileSrc: (p: string, proto = 'asset') => `${proto}://localhost/${encodeURIComponent(p)}` }));
 // 作ったエクスプローラーが受け取ったバッファを記録する（タブのあいだで共有されるかを見る）
@@ -95,7 +88,6 @@ beforeEach(() => {
   visits.reload();
   fake.index.dirs = [];
   fake.index.building = false;
-  fake.denied.clear();
   fake.calls.length = 0;
   made.buffers.length = 0;
   fake.tree.clear();
@@ -1016,48 +1008,6 @@ describe('左の欄: ブックマークとドライブ・戻る／進む', () =>
     // 開いたことがある music が先、開いたことが無いインデックスの music が後（同じ名前でも、別のフォルダなので重ならない）
     expect([...document.querySelectorAll('[role="dialog"] [role="option"] .bookmark-search-name')].map((o) => o.textContent)).toEqual(['music', 'music']);
     expect([...document.querySelectorAll('[role="dialog"] [role="option"] .bookmark-search-path')].map((o) => o.textContent)).toEqual(['/home/me/music', '/srv/music']);
-    await key('Escape', {});
-  });
-
-  it('フォルダへジャンプ: 選んだフォルダが無くなっていたら、開かずに候補を外し（履歴からも消す）、同じ入力のまま選び直せる。権限エラーは、無いとは区別して候補を残す', async () => {
-    const t = Date.now() - 1000;
-    visits.record('local', 'home/me/gone', t);
-    visits.record('local', 'home/me/gone', t);
-    visits.record('local', 'home/me/locked', t);
-    fake.tree.set('/home/me/locked', 'dir');
-    fake.denied.add('/home/me/locked');
-    await start();
-    await goTo('/home/me/docs');
-    await key('j');
-    const options = (): string[] => [...document.querySelectorAll('[role="dialog"] [role="option"] .bookmark-search-name')].map((o) => o.textContent ?? '');
-    const problem = (): string => document.querySelector('.bookmark-search-problem')?.textContent ?? '';
-    const input = document.querySelector<HTMLInputElement>('[role="dialog"] input')!;
-    const enter = async (): Promise<void> => {
-      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
-      await settle();
-    };
-    input.value = 'gone';
-    input.dispatchEvent(new Event('input', { bubbles: true }));
-    await settle();
-    expect(options()).toEqual(['gone']);
-    await enter();
-    // 開かない。この画面のまま、候補から外れ、履歴からも消える
-    expect(document.querySelector('[role="dialog"]')).not.toBeNull();
-    expect(problem()).toContain('見つかりません');
-    expect(options()).toEqual([]);
-    expect(visits.list.some((v) => v.dir === 'home/me/gone')).toBe(false);
-    // 同じ入力のまま、別の候補を選び直せる
-    input.value = 'locked';
-    input.dispatchEvent(new Event('input', { bubbles: true }));
-    await settle();
-    expect(problem()).toBe('');
-    expect(options()).toEqual(['locked']);
-    await enter();
-    expect(document.querySelector('[role="dialog"]')).not.toBeNull();
-    expect(problem()).toContain('確認できません');
-    expect(problem()).not.toContain('見つかりません');
-    expect(options()).toEqual(['locked']);
-    expect(visits.list.some((v) => v.dir === 'home/me/locked')).toBe(true);
     await key('Escape', {});
   });
 

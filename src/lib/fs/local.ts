@@ -59,8 +59,6 @@ export type LocalFs = {
   jumpScan(req: JumpScanRequest, job: string): Promise<JumpScanResult>;
   /** `jumpSearch` / `jumpScan` / 検索を止める（動いていなければ何もしない） */
   cancelJob(job: string): Promise<void>;
-  /** フォルダが開けるか（開く直前の確認）。無い・フォルダでない = missing。権限・読み込みの失敗は、無いのとは区別して error（理由つき） */
-  checkDir(dir: string): Promise<{ state: 'ok' } | { state: 'missing' } | { state: 'error'; message: string }>;
   /** 起動のときに渡されたフォルダ（ファイルマネージャーとして「開く」で起動されたとき）を画面のパスで。無ければ null（Android も null） */
   launchDir(): Promise<string | null>;
   /** すでに別の fixplor が動いているときの起動か（Android はいつも false） */
@@ -488,18 +486,6 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
     },
     cancelJob: async (job) => {
       await run<boolean>('fs_search_cancel', { job }).catch(() => false);
-    },
-    checkDir: async (dir) => {
-      const abs = toOsPath(dir);
-      // いちばん上（Windows の PC の一覧）は、いつも開ける
-      if (abs === null || abs === '') return { state: 'ok' };
-      try {
-        const st = await run<FsEntry>('fs_stat', { path: abs });
-        return st.kind === 'dir' ? { state: 'ok' } : { state: 'missing' };
-      } catch (e) {
-        if (e instanceof FsError && (e.code === 'not_found' || e.code === 'not_dir' || e.code === 'parent_missing')) return { state: 'missing' };
-        return { state: 'error', message: e instanceof Error ? e.message : String(e) };
-      }
     },
     gitRoot: async (dir) => {
       if (android) return null;

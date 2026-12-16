@@ -22,7 +22,7 @@
   import { indexIgnore } from './lib/indexIgnore.svelte';
   import type { JumpAnchor, JumpItem } from './lib/jump';
   import { createJumpSearcher } from './lib/jumpSearcher';
-  import BookmarkSearch, { type Verdict } from './components/BookmarkSearch.svelte';
+  import BookmarkSearch from './components/BookmarkSearch.svelte';
   import CommandPalette, { type PaletteAction } from './components/CommandPalette.svelte';
   import CertDialog from './components/CertDialog.svelte';
   import SettingsView from './components/SettingsView.svelte';
@@ -746,11 +746,6 @@
       return { key: e.key, ...t, names: [...new Set([e.label, leafName(t.dir)].filter((n) => n !== ''))], freq: freq.get(`${t.place}\n${t.dir}`) ?? null };
     });
   }
-  /** 開く直前の確認で、無いとわかった場所（置き場所 + 改行 + フォルダ）。ジャンプを開いているあいだだけ覆える */
-  const jumpGone = new Set<string>();
-  $effect(() => {
-    if (jumpOpen) jumpGone.clear();
-  });
   /** 「フォルダへジャンプ」に出す候補の数の上限 */
   const JUMP_HITS = 100;
   /** 「現在のフォルダ以下を探す」を出せるか（このデバイスのフォルダを見ているときだけ。Windows の PC の一覧は除く） */
@@ -768,28 +763,8 @@
     anchors: jumpAnchors,
     here: hereOf,
     foundEntry: (dir) => placeEntry(`index:${dir}`, LOCAL, dir),
-    gone: () => jumpGone,
     limit: JUMP_HITS,
   });
-
-  /**
-   * 「フォルダへジャンプ」で選んだ候補を開く直前に、まだあるか確かめる（全候補をあらかじめ確かめることはしない）。
-   * このデバイスのフォルダ・SD カードだけ確かめる。無いとわかったら、候補を無効にして履歴からも消す。権限・読み込みの失敗は、無いことにはしない。
-   * ネットワークの置き場所は、開いたときの実際の接続に任せる（ここでつながない）。置き場所ごとの規則に従い、同じパスでも置き場所が違うものは別の項目とする
-   */
-  async function verifyJump(e: NavEntry): Promise<Verdict> {
-    const t = jumpTargetOf(e.key, new Map(bookmarks.list.map((b) => [b.id, `${b.place}\n${b.dir}`])));
-    const fs = t.place === LOCAL ? localFs : t.place.startsWith(SD) ? sdFsOf.get(t.place) : undefined;
-    if (!fs) return { ok: true };
-    const r = await fs.checkDir(t.dir);
-    if (r.state === 'ok') return { ok: true };
-    if (r.state === 'missing') {
-      jumpGone.add(`${t.place}\n${t.dir}`);
-      visits.remove(t.place, t.dir);
-      return { ok: false, gone: true, message: `「${e.label}」は見つかりません（削除・移動された可能性があります）。候補から外しました` };
-    }
-    return { ok: false, gone: false, message: `「${e.label}」を確認できません（権限・読み込みの失敗）: ${r.message}` };
-  }
 
   /** ブックマークを並べ替える（key は、ブックマークの id。toIndex は、左の欄に出ているブックマークの中での、動かしたあとの番号） */
   function moveBookmark(key: string, toIndex: number): void {
@@ -1590,8 +1565,7 @@
     title="フォルダへジャンプ"
     none="まだ、ジャンプできるフォルダがありません（フォルダを開くと、ここに溜まります）"
     search={jumpSearcher}
-    deepLabel={jumpDeepAvailable() ? '現在のフォルダ以下を探す（インデックスの外も）' : undefined}
-    verify={verifyJump}
+    deepLabel={jumpDeepAvailable() ? '現在のフォルダ以下を探す' : undefined}
     onclose={() => (jumpOpen = false)}
   />
 {/if}

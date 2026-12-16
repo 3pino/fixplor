@@ -3,8 +3,6 @@
   export type SearchAnswer = { hits: NavEntry[]; note?: string; done?: boolean };
   /** 打つたびに呼ばれる非同期の探索。答えが出るたびに publish を呼ぶ。返す関数は、次の入力・閉じたときに呼ばれる中止 */
   export type Searcher = (query: { words: string[]; entries: NavEntry[]; deep: boolean }, publish: (answer: SearchAnswer) => void) => () => void;
-  /** 開く直前の確認の答え。gone が真なら、無くなっている（候補から外す）。偽なら、権限・接続の失敗など（候補は残す） */
-  export type Verdict = { ok: true } | { ok: false; gone: boolean; message: string };
 </script>
 
 <script lang="ts">
@@ -27,7 +25,6 @@
     none = 'ブックマークがありません',
     search,
     deepLabel,
-    verify,
   }: {
     entries: readonly NavEntry[];
     /** 新しいウィンドウで開けるか（デスクトップだけ） */
@@ -39,10 +36,8 @@
     none?: string;
     /** 打つたびに呼ばれる探索（絞り込み済みの候補と語を渡す）。無ければ、渡された順に絞り込むだけ */
     search?: Searcher;
-    /** 「索引の外まで探す」チェックボックスの名前。省くと、チェックボックスは出さない */
+    /** 「現在のフォルダ以下を探す」チェックボックスの名前。省くと、チェックボックスは出さない */
     deepLabel?: string;
-    /** 開く直前に、選んだ候補が開けるかを確かめる。省くと、確かめずに開く */
-    verify?: (entry: NavEntry) => Promise<Verdict>;
   } = $props();
 
   /** 一度に出す候補の数の上限（履歴が多いときの表示を軽くする。絞り込めば、この外のものも出る） */
@@ -78,17 +73,13 @@
   let list: { keydown(e: KeyboardEvent): boolean } | undefined = $state();
 
   const words = $derived(query.trim().toLowerCase().split(/\s+/).filter(Boolean));
-  /** 開く直前の確認で「無い」とわかった候補（この画面を開いているあいだ、出さない） */
-  let gone = $state.raw<ReadonlySet<string>>(new Set());
-  /** 開けなかった理由（同じ入力のまま、選び直せる） */
-  let problem = $state('');
 
   /** 全部の語が、名前かパスに含まれるか */
   const fits = (e: NavEntry, ws: readonly string[]): boolean => {
     const text = `${e.label}\n${e.title ?? ''}`.toLowerCase();
     return ws.every((w) => text.includes(w));
   };
-  const matched = $derived(entries.filter((e) => !gone.has(e.key) && fits(e, words)));
+  const matched = $derived(entries.filter((e) => fits(e, words)));
 
   // 探索の答え（`search` があるとき）。入力のたびに、前の探索を止めて、新しく始める。古い答えは捨てる。
   // 答えが来るまでは、前の答えのうち、いまの入力にも合うものだけを出す（前の入力にしか合わない項目は、Enter で開けない）
@@ -116,13 +107,7 @@
       stop();
     };
   });
-  // 入力を変えたら、前の「開けなかった」の知らせは消す
-  $effect(() => {
-    void words;
-    problem = '';
-  });
-
-  const hits = $derived<NavEntry[]>(search ? shown.filter((e) => !gone.has(e.key)) : matched.slice(0, MAX_HITS));
+  const hits = $derived<NavEntry[]>(search ? shown : matched.slice(0, MAX_HITS));
 
   // 選び方: 先頭のままなら、答えが変わっても先頭に付く。↑↓・マウスで選んだら、答えが変わっても同じ候補（同じキー）を選び続ける（消えたら先頭へ）
   let pinned: string | null = null;
@@ -158,27 +143,7 @@
     queueMicrotask(() => document.querySelector<HTMLElement>('.bookmark-search-list [aria-selected="true"]')?.scrollIntoView?.({ block: 'nearest' }));
   });
 
-  let checking = false;
-  async function pick(e: NavEntry, how: How = 'here'): Promise<void> {
-    if (verify) {
-      if (checking) return;
-      checking = true;
-      let v: Verdict;
-      try {
-        v = await verify(e);
-      } catch (err) {
-        v = { ok: false, gone: false, message: err instanceof Error ? err.message : String(err) };
-      } finally {
-        checking = false;
-      }
-      if (!v.ok) {
-        if (v.gone) gone = new Set([...gone, e.key]);
-        problem = v.message;
-        return;
-      }
-      // 確かめているあいだに入力が変わって、もう合わなくなったときは、開かない
-      if (!fits(e, words)) return;
-    }
+  function pick(e: NavEntry, how: How = 'here'): void {
     onclose();
     if (how === 'tab') e.openTab();
     else if (how === 'stay') (e.openTabStay ?? e.openTab)();
@@ -193,7 +158,7 @@
       for (const h of hints) {
         if (matchesHotkey(ev, h.keys)) {
           ev.preventDefault();
-          void pick(hit, h.how);
+          pick(hit, h.how);
           return;
         }
       }
@@ -208,7 +173,7 @@
     <label class="bookmark-search-deep"><input type="checkbox" bind:checked={deep} /> {deepLabel}</label>
   {/if}
   {#if hits.length > 0}
-    <SuggestList bind:this={list} items={hits} bind:index label={title} key={(e) => e.key} class="bookmark-search-list scroll" onpick={(e) => void pick(e)} {onclose}>
+    <SuggestList bind:this={list} items={hits} bind:index label={title} key={(e) => e.key} class="bookmark-search-list scroll" onpick={(e) => pick(e)} {onclose}>
       {#snippet item(e)}
         <span class="bookmark-search-name">{e.label}</span>
         {#if e.title}<span class="muted bookmark-search-path">{e.title}</span>{/if}
@@ -217,7 +182,6 @@
   {:else if !search || settled}
     <p class="muted bookmark-search-none">{entries.length === 0 && !search ? none : '見つかりません'}</p>
   {/if}
-  {#if problem}<p class="bookmark-search-problem" role="alert">{problem}</p>{/if}
   {#if note}<p class="muted bookmark-search-note">{note}</p>{/if}
   {#if hints.length > 0}
     <p class="muted bookmark-search-hints">
@@ -255,11 +219,6 @@
     margin: var(--space-2) 0 0;
     font-size: var(--fs-sm);
     white-space: pre-line;
-  }
-  .bookmark-search-problem {
-    margin: var(--space-2) 0 0;
-    font-size: var(--fs-sm);
-    color: var(--danger);
   }
   .bookmark-search-deep {
     display: block;

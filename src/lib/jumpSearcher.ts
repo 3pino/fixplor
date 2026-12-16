@@ -21,8 +21,6 @@ export type JumpDeps = {
   here(): { place: string; dir: string } | null;
   /** インデックス・走査で見つけたこのデバイスのフォルダの候補 */
   foundEntry(dir: string): NavEntry;
-  /** 開く直前の確認で、無いとわかった場所（置き場所 + 改行 + フォルダ）。探索から除く */
-  gone(): ReadonlySet<string>;
   /** 出す数の上限 */
   limit: number;
 };
@@ -31,16 +29,15 @@ const idOf = (f: JumpFound): string => (f.dir === null ? f.key : `index:${f.dir}
 
 /** インデックスの様子の案内（普通に使えるときは無し） */
 export function indexNote(state: IndexState, android: boolean): string {
-  if (state === 'first') return 'インデックスを作成中です（読めた分だけで探しています）';
-  if (state === 'none') return android ? 'このデバイス全体のインデックスはありません（下のチェックで、いまのフォルダ以下を探せます）' : 'インデックスはまだありません';
+  if (state === 'first') return 'インデックスを作成中です';
+  // Android にはインデックスが無いので、案内は出さない
+  if (state === 'none') return android ? '' : 'インデックスはまだありません';
   return '';
 }
 
 export function deepNote(stopped: JumpScanResult['stopped'], running: boolean): string {
-  if (running) return 'いまのフォルダ以下を探しています…';
-  if (stopped === 'time') return 'いまのフォルダ以下を、時間の上限まで探しました（まだ残りがあるかもしれません）';
-  if (stopped === 'dirs') return 'いまのフォルダ以下を、フォルダ数の上限まで探しました（まだ残りがあるかもしれません）';
-  return '';
+  if (running) return '検索中';
+  return stopped === 'time' || stopped === 'dirs' ? '検索停止中' : '';
 }
 
 let jobs = 0;
@@ -63,15 +60,12 @@ export function createJumpSearcher(deps: JumpDeps): Searcher {
       );
     };
 
-    const gone = deps.gone();
-    const all = deps.items(entries);
-    const live = entries.filter((_, i) => !gone.has(`${all[i].place}\n${all[i].dir}`));
-    const items = all.filter((i) => !gone.has(`${i.place}\n${i.dir}`));
-    const byKey = new Map(live.map((e) => [e.key, e]));
+    const items = deps.items(entries);
+    const byKey = new Map(entries.map((e) => [e.key, e]));
     const anchors = deps.anchors();
     const here = deps.here();
     const hereLocal = here !== null && here.place === deps.local ? here : null;
-    const exclude = [...items.filter((i) => i.place === deps.local).map((i) => i.dir), ...(hereLocal ? [hereLocal.dir] : []), ...[...gone].flatMap((g) => (g.startsWith(`${deps.local}\n`) ? [g.slice(deps.local.length + 1)] : []))];
+    const exclude = [...items.filter((i) => i.place === deps.local).map((i) => i.dir), ...(hereLocal ? [hereLocal.dir] : [])];
     const base = { words, anchors, local: deps.local, exclude, limit: deps.limit };
 
     const searching = words.length > 0;

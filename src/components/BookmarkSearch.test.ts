@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushSync, mount, unmount } from 'svelte';
-import BookmarkSearch, { type SearchAnswer, type Searcher, type Verdict } from './BookmarkSearch.svelte';
+import BookmarkSearch, { type SearchAnswer, type Searcher } from './BookmarkSearch.svelte';
 import type { NavEntry } from './PlacesNav.svelte';
 
 let app: ReturnType<typeof mount> | undefined;
@@ -156,35 +156,6 @@ describe('探索（フォルダへジャンプ）', () => {
     await settle();
     expect(document.body.textContent).toContain('見つかりません');
     expect(document.body.textContent).toContain('作成中です');
-  });
-
-  it('開く直前の確認: 無いとわかった候補は開かずに外し、同じ入力のまま選び直せる。失敗（権限など）は候補を残す。確かめて OK なら閉じて開く', async () => {
-    const open = { a: vi.fn(), b: vi.fn(), c: vi.fn() };
-    const onclose = vi.fn();
-    const { runs, search } = mountSearch();
-    const list = [named('a', 'alpha', open.a), named('b', 'beta', open.b), named('c', 'gamma', open.c)];
-    const verify = vi.fn(async (e: NavEntry): Promise<Verdict> => (e.key === 'a' ? { ok: false, gone: true, message: '見つかりません' } : e.key === 'b' ? { ok: false, gone: false, message: '確認できません' } : { ok: true }));
-    app = mount(BookmarkSearch, { target: document.body, props: { entries: list, canWindow: false, onclose, search, verify } });
-    await settle();
-    runs[0].publish({ hits: list, done: true });
-    await settle();
-    await press('Enter');
-    expect(open.a).not.toHaveBeenCalled();
-    expect(onclose).not.toHaveBeenCalled();
-    expect(document.querySelector('.bookmark-search-problem')?.textContent).toBe('見つかりません');
-    // 無い候補は外れ、探索はやり直される
-    expect(runs.length).toBe(2);
-    runs[1].publish({ hits: [list[1], list[2]], done: true });
-    await settle();
-    expect(shown()).toEqual(['beta', 'gamma']);
-    await press('Enter');
-    expect(open.b).not.toHaveBeenCalled();
-    expect(document.querySelector('.bookmark-search-problem')?.textContent).toBe('確認できません');
-    expect(shown()).toEqual(['beta', 'gamma']);
-    await press('ArrowDown');
-    await press('Enter');
-    expect(open.c).toHaveBeenCalledOnce();
-    expect(onclose).toHaveBeenCalledOnce();
   });
 
   it('「索引の外も探す」チェックボックスは、名前を渡したときだけ出し、入れたら探索をやり直す', async () => {
