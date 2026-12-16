@@ -1,7 +1,7 @@
 //! このデバイスのフォルダのインデックス（「フォルダへジャンプ」の、いちばん優先度の低い候補）。Tauri には依らない（`lib.rs` が、起動と、コマンドから使う）。
 //!
 //! - フォルダの絶対パスだけを、メモリに持つ（ファイルは入れない）。保存は、アプリのキャッシュの `dir-index.txt`（1 行に 1 パス。先頭行は版と作った時刻）。起動したら、保存があれば、すぐ使える。
-//! - 作り直しは、起動したらすぐ、裏のスレッドで 1 回。保存が `MAX_AGE` より古い・無いときだけ。作っている間も、前のインデックスで探せる。
+//! - 起動時に古い保存を作り直す。起動後は、`maintenance` が操作・変更通知の検査と定期・手動の作り直しを扱う。作っている間も、前のインデックスで探せる。
 //! - **邪魔をしない**: 数フォルダ読むごとに少し眠る（`Throttle`）。根の中は 1 つのスレッドで、順に深さ優先で下りる。
 //! - 入れないもの（`Ignore`。利用者が設定で編集できる。既定は `default_ignore`）: 名前（`*`・`?` が使える。`.*` は `.` で始まるもの）か、パス（`/` か `\` を含む。その下も入れない）。
 //!   これとは別に、いつも入れないもの: OS が作る仮想・ネットワークのマウント先（`/proc/self/mounts` の種類で見分ける）・シンボリックリンク・ジャンクション。Windows は、固定ドライブと取り外せるドライブだけ。
@@ -9,15 +9,21 @@
 //! - 名前に改行を含むものは入れない。読めないフォルダは飛ばす。
 //! - 探すのは、大文字小文字を区別しない部分一致（全部の語を含むもの）。並べ方は `jump.rs`（名前の当たり方・頻度・基準点からの近さ）。`search` は、名前・浅さ・短さだけの簡易な並べ方。
 //! - 初めて作るとき（保存が無い）は、ホームなど先に読むフォルダ（`set_priority`）を読み終えた分から、続けて読んだ分も少しずつ、探せるようにする（`partial`）。全部読めたら、完全なものに入れ替える。
-//!   作り直すときは、前のインデックスで探し続け、読めた根だけを新しいものに入れ替える（読めなかった根は、前の中身を残す）。
+//!   作り直すときは、前のインデックスで探し続ける。読み切れなかったフォルダの下は、除外対象を除き、前の中身を残す。
 
 use super::places::unescape_mount;
 use std::collections::HashSet;
+#[cfg(any(test, windows, target_os = "linux"))]
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+#[cfg(any(test, windows, target_os = "linux"))]
+use std::time::Instant;
+
+#[cfg(any(windows, target_os = "linux"))]
+mod maintenance;
 
 /// 保存したインデックスが、これより古ければ作り直す
 pub const MAX_AGE: Duration = Duration::from_secs(12 * 60 * 60);
@@ -58,12 +64,14 @@ pub struct Throttle {
 
 impl Throttle {
     /// 裏で作るとき: 複数のスレッドで、優先度を下げて読む
+    #[cfg(any(windows, target_os = "linux"))]
     pub const GENTLE: Throttle = Throttle { workers: 4, low_priority: true };
     #[cfg(test)]
     pub const NONE: Throttle = Throttle { workers: 1, low_priority: false };
 }
 
 /// このスレッドの優先度を下げる（Windows だけ。他の OS では何もしない）
+#[cfg(any(test, windows, target_os = "linux"))]
 fn lower_priority() {
     #[cfg(windows)]
     {
@@ -74,6 +82,7 @@ fn lower_priority() {
 }
 
 pub struct DirIndex {
+    #[cfg(any(test, windows, target_os = "linux"))]
     file: Option<PathBuf>,
     dirs: RwLock<Arc<Vec<String>>>,
     updated: AtomicU64,
@@ -83,20 +92,13 @@ pub struct DirIndex {
     ignore: RwLock<Vec<String>>,
     /// 持っているインデックスを作ったときの、入れないものの印
     built_sig: AtomicU64,
-    /// 保存の書き込みが重ならないように
-    saving: Mutex<()>,
-    /// 入れないマウント先（`observe` が使う）
-    skip: Mutex<HashSet<PathBuf>>,
-    /// 最後に保存した時刻（ms）。`observe` の保存を間引く
-    saved_at: AtomicU64,
+    #[cfg(any(windows, target_os = "linux"))]
+    work: Arc<maintenance::Work>,
     /// 初めて作っている間の、読めた分（まとまりごと。探すときは、まとまりの一覧だけを写す）
     partial: RwLock<Vec<Arc<Vec<String>>>>,
     /// 初めて作るとき、先に読むフォルダ
     priority: Mutex<Vec<PathBuf>>,
 }
-
-/// `observe` が保存を書き直す間隔
-const OBSERVE_SAVE_MS: u64 = 30_000;
 
 /// 入れないものの一覧の印（FNV-1a。一覧が変わったかを見分けるだけ）
 fn signature(list: &[String]) -> u64 {
@@ -255,6 +257,7 @@ impl DirIndex {
     pub fn load_from(file: Option<PathBuf>, other: Option<PathBuf>) -> Self {
         let (dirs, updated, sig, took) = file.as_deref().and_then(read_saved).or_else(|| other.as_deref().and_then(read_saved)).unwrap_or_default();
         Self {
+            #[cfg(any(test, windows, target_os = "linux"))]
             file,
             dirs: RwLock::new(Arc::new(dirs)),
             updated: AtomicU64::new(updated),
@@ -262,9 +265,8 @@ impl DirIndex {
             building: AtomicBool::new(false),
             ignore: RwLock::new(default_ignore()),
             built_sig: AtomicU64::new(sig),
-            saving: Mutex::new(()),
-            skip: Mutex::new(HashSet::new()),
-            saved_at: AtomicU64::new(now_ms()),
+            #[cfg(any(windows, target_os = "linux"))]
+            work: Arc::default(),
             partial: RwLock::new(Vec::new()),
             priority: Mutex::new(Vec::new()),
         }
@@ -327,79 +329,53 @@ impl DirIndex {
         out
     }
 
-    /// 入れないマウント先を決める
-    pub fn set_skip(&self, mounts: HashSet<PathBuf>) {
-        *self.skip.lock().unwrap() = mounts;
-    }
-
     /// 現在の除外設定から照合器を返す（`fd` / `rg` / 組み込み検索でも同じ基準を使う）
     pub fn ignore(&self) -> Ignore {
         Ignore::new(&self.ignore.read().unwrap())
     }
 
-    /// 見たフォルダ `dir` の直下のフォルダ（`listed`。シンボリックリンクを除く）で、インデックスを合わせる。
-    /// 新しくできたフォルダを足し、無くなったフォルダ（とその下）を消す。`dir` 自身がインデックスに無いとき（入れないもの・根の外）や、作っている最中は何もしない。
-    /// フォルダを開くときに呼ぶ（開いたところが、いつも最新になる）
-    pub fn observe(&self, dir: &Path, listed: &[PathBuf]) {
-        let Some(dir_s) = dir.to_str() else { return };
-        if self.building.load(Ordering::Relaxed) {
-            return;
-        }
-        let sep = std::path::MAIN_SEPARATOR;
-        let prefix = if dir_s.ends_with(sep) { dir_s.to_string() } else { format!("{dir_s}{sep}") };
-        let current = self.dirs.read().unwrap().clone();
-        if current.binary_search_by(|p| p.as_str().cmp(dir_s)).is_err() {
-            return;
-        }
-        // 直下のフォルダ（`dir/` で始まるものは、並びの中で連続する）
-        let start = current.partition_point(|p| p.as_str() < prefix.as_str());
-        let have: Vec<&str> = current[start..]
-            .iter()
-            .take_while(|p| p.starts_with(&prefix))
-            .filter(|p| !p[prefix.len()..].contains(sep))
-            .map(String::as_str)
-            .collect();
-        let ignore = Ignore::new(&self.ignore.read().unwrap());
-        let mut want: Vec<String> = {
-            let skip = self.skip.lock().unwrap();
-            listed
-                .iter()
-                .filter_map(|p| {
-                    let name = p.file_name()?.to_str()?;
-                    let s = p.to_str()?;
-                    (!name.contains('\n') && !ignore.skips(name, s) && !skip.contains(p)).then(|| s.to_string())
-                })
-                .collect()
-        };
-        want.sort_unstable();
-        want.dedup();
-        if want.iter().map(String::as_str).eq(have.iter().copied()) {
-            return;
-        }
-        let gone: Vec<String> = have.iter().filter(|h| want.binary_search_by(|w| w.as_str().cmp(h)).is_err()).map(|h| (*h).to_string()).collect();
-        let added: Vec<String> = want.iter().filter(|w| have.binary_search(&w.as_str()).is_err()).cloned().collect();
-        let gone_prefixes: Vec<String> = gone.iter().map(|g| format!("{g}{sep}")).collect();
-        let mut next: Vec<String> = current
-            .iter()
-            .filter(|p| !(gone.binary_search(p).is_ok() || gone_prefixes.iter().any(|g| p.starts_with(g.as_str()))))
-            .cloned()
-            .collect();
-        next.extend(added);
-        next.sort_unstable();
-        *self.dirs.write().unwrap() = Arc::new(next);
-        // 保存は間引く（大きいファイルなので、毎回は書かない）
-        if now_ms().saturating_sub(self.saved_at.load(Ordering::Relaxed)) > OBSERVE_SAVE_MS {
-            self.save();
-        }
+    /// 開いたフォルダは裏で監視し、直下を再検査する。一覧の表示を待たせない。
+    pub fn observe(&self, dir: &Path) {
+        #[cfg(any(windows, target_os = "linux"))]
+        self.work.add(dir, true);
+        let _ = dir;
     }
 
-    /// 入れないものを決める（作り直しは、別に呼ぶ）
+    /// 操作した項目の親を裏で再検査する（親の監視は増やさない）。
+    pub fn changed(&self, path: &Path) {
+        #[cfg(any(windows, target_os = "linux"))]
+        if let Some(parent) = path.parent() {
+            self.work.add(parent, false);
+        }
+        let _ = path;
+    }
+
+    pub fn request_rebuild(&self) {
+        #[cfg(any(windows, target_os = "linux"))]
+        self.work.rebuild.store(true, Ordering::Relaxed);
+    }
+
+    #[cfg(test)]
+    fn reconcile(&self, dir: &Path, listed: Vec<String>) -> Option<Vec<String>> {
+        let old = self.dirs.read().unwrap().clone();
+        let mut next = std::borrow::Cow::Borrowed(old.as_slice());
+        let added = reconcile(&mut next, dir, listed)?;
+        *self.dirs.write().unwrap() = Arc::new(next.into_owned());
+        Some(added)
+    }
+
+    /// 入れないものを決め、保存と違っていれば裏で作り直す。
     pub fn configure(&self, list: &[String]) {
         *self.ignore.write().unwrap() = clean_ignore(list);
+        #[cfg(any(windows, target_os = "linux"))]
+        self.work.check.store(true, Ordering::Relaxed);
     }
 
     pub fn status(&self) -> Status {
-        Status { building: self.building.load(Ordering::Relaxed), count: self.dirs.read().unwrap().len(), updated: self.updated.load(Ordering::Relaxed), took_ms: self.took_ms.load(Ordering::Relaxed) }
+        let building = self.building.load(Ordering::Relaxed);
+        #[cfg(any(windows, target_os = "linux"))]
+        let building = building || self.work.rebuild.load(Ordering::Relaxed);
+        Status { building, count: self.dirs.read().unwrap().len(), updated: self.updated.load(Ordering::Relaxed), took_ms: self.took_ms.load(Ordering::Relaxed) }
     }
 
     /// 作り直すべきか（まだ作っていない・保存が古い）
@@ -432,10 +408,12 @@ impl DirIndex {
     }
 
     /// 根の下を調べて、インデックスを作り直す（呼んだスレッドで、終わるまで。他で作っている最中なら、何もしない）。作れたら保存する
+    #[cfg(any(test, windows, target_os = "linux"))]
     pub fn rebuild(&self, roots: &[PathBuf], skip_mounts: &HashSet<PathBuf>, throttle: Throttle) -> bool {
-        if self.building.swap(true, Ordering::SeqCst) {
+        if roots.is_empty() || self.building.swap(true, Ordering::SeqCst) {
             return false;
         }
+        let mut updated = false;
         loop {
             let list = self.ignore.read().unwrap().clone();
             let sig = signature(&list);
@@ -447,19 +425,22 @@ impl DirIndex {
             let publish = |batch: &[String]| self.partial.write().unwrap().push(Arc::new(batch.to_vec()));
             if first {
                 self.partial.write().unwrap().clear();
-                let priority: Vec<PathBuf> = self.priority.lock().unwrap().iter().filter(|p| p.is_dir()).cloned().collect();
+                let priority: Vec<PathBuf> = self.priority.lock().unwrap().iter().filter(|p| {
+                    roots.iter().any(|r| p.starts_with(r) && !ignore.skips_under(r, p)) && !p.ancestors().any(|a| skip_mounts.contains(a)) && p.ancestors().all(|a| std::fs::symlink_metadata(a).is_ok_and(|m| is_local_dir(&m)))
+                }).cloned().collect();
                 if !priority.is_empty() {
                     scan_with(&priority, skip_mounts, &ignore, throttle, Some(&publish));
                 }
             }
-            let scanned = scan_with(roots, skip_mounts, &ignore, throttle, if first { Some(&publish) } else { None });
-            // 読めた根だけを新しいものに入れ替える。読めなかった根は、前の中身を残す。どの根も読めなかったとき（ディスクが読めないときなど）は、作り直さない
-            let (dirs, all_failed) = merge_failed_roots(&old, scanned, roots);
-            if all_failed {
+            let (scanned, failed) = scan_with(roots, skip_mounts, &ignore, throttle, if first { Some(&publish) } else { None });
+            // 空のフォルダと読めないフォルダは別。読み切れなかった範囲は、前の中身を残す。
+            if roots.iter().all(|r| failed.contains(r)) {
                 self.partial.write().unwrap().clear();
                 break;
             }
+            let dirs = retain_unread(&old, scanned, &failed, skip_mounts, &ignore);
             *self.dirs.write().unwrap() = Arc::new(dirs);
+            updated = true;
             self.partial.write().unwrap().clear();
             self.took_ms.store(started.elapsed().as_millis() as u64, Ordering::Relaxed);
             self.updated.store(now_ms(), Ordering::Relaxed);
@@ -471,14 +452,13 @@ impl DirIndex {
             }
         }
         self.building.store(false, Ordering::SeqCst);
-        true
+        updated
     }
 
     /// 保存する（書けなくても、インデックスは使える）
+    #[cfg(any(test, windows, target_os = "linux"))]
     fn save(&self) {
         let Some(path) = &self.file else { return };
-        let _guard = self.saving.lock().unwrap();
-        self.saved_at.store(now_ms(), Ordering::Relaxed);
         let dirs = self.dirs.read().unwrap().clone();
         let at = self.updated.load(Ordering::Relaxed);
         let write = || -> std::io::Result<()> {
@@ -499,51 +479,103 @@ impl DirIndex {
     }
 }
 
+/// 読み切れた直下の一覧で差分を反映し、新しく見つけたフォルダを返す。
+/// まとめて更新する間、索引の複製は最初の変更時の一度だけ。
+#[cfg(any(test, windows, target_os = "linux"))]
+fn reconcile(current: &mut std::borrow::Cow<'_, [String]>, dir: &Path, mut want: Vec<String>) -> Option<Vec<String>> {
+    let dir = dir.to_str()?;
+    current.binary_search_by(|p| p.as_str().cmp(dir)).ok()?;
+    let sep = std::path::MAIN_SEPARATOR;
+    let prefix = if dir.ends_with(sep) { dir.to_string() } else { format!("{dir}{sep}") };
+    let start = current.partition_point(|p| p.as_str() <= prefix.as_str());
+    let mut i = start;
+    let mut have = Vec::new();
+    while let Some(path) = current.get(i).and_then(|p| p.strip_prefix(&prefix)) {
+        if let Some((child, _)) = path.split_once(sep) {
+            // 並び順でひとまとまりになっている子孫を飛ばす。
+            let end = prefix.len() + child.len() + sep.len_utf8();
+            i += current[i..].partition_point(|p| p.starts_with(&current[i][..end]));
+        } else {
+            have.push(i);
+            i += 1;
+        }
+    }
+    want.sort_unstable();
+    want.dedup();
+    let mut remove = Vec::new();
+    for i in have.iter().copied().filter(|&i| want.binary_search(&current[i]).is_err()) {
+        remove.push(i..i + 1);
+        let child_prefix = format!("{}{sep}", current[i]);
+        let from = current.partition_point(|p| p < &child_prefix);
+        let len = current[from..].partition_point(|p| p.starts_with(&child_prefix));
+        if len != 0 {
+            remove.push(from..from + len);
+        }
+    }
+    let added: Vec<_> = want.into_iter().filter(|p| have.binary_search_by(|&i| current[i].cmp(p)).is_err()).collect();
+    if remove.is_empty() && added.is_empty() {
+        return None;
+    }
+    let next = current.to_mut();
+    if !remove.is_empty() {
+        remove.sort_unstable_by_key(|r| r.start);
+        let mut ranges = remove.into_iter().peekable();
+        let mut i = 0;
+        next.retain(|_| {
+            while ranges.peek().is_some_and(|r| r.end <= i) {
+                ranges.next();
+            }
+            let keep = ranges.peek().is_none_or(|r| !r.contains(&i));
+            i += 1;
+            keep
+        });
+    }
+    next.extend(added.iter().cloned());
+    next.sort_unstable();
+    Some(added)
+}
+
 /// `list`（並んでいる）のうち、`root` の下（root 自身を除く）
+#[cfg(any(test, windows, target_os = "linux"))]
 fn under<'a>(list: &'a [String], root: &str) -> &'a [String] {
     let prefix = if root.ends_with(std::path::MAIN_SEPARATOR) || root.ends_with('/') { root.to_string() } else { format!("{root}{}", std::path::MAIN_SEPARATOR) };
     let start = list.partition_point(|p| p.as_str() < prefix.as_str());
-    let len = list[start..].iter().take_while(|p| p.starts_with(&prefix)).count();
+    let len = list[start..].partition_point(|p| p.starts_with(&prefix));
     let slice = &list[start..start + len];
     // 根自身（`C:\\` や `/`）は、下に数えない
     let skip = slice.iter().take_while(|p| p.len() == prefix.len()).count();
     &slice[skip..]
 }
 
-/// 作り直した結果 `new` のうち、中身が一つも読めなかった根は、前のインデックス `old` の中身を残す。
-/// 返すのは（合わせた一覧・どの根も読めず、前の中身で埋めただけか）
-fn merge_failed_roots(old: &[String], mut new: Vec<String>, roots: &[PathBuf]) -> (Vec<String>, bool) {
-    let mut keep: Vec<String> = Vec::new();
-    let mut ok = 0usize;
-    for root in roots {
-        let Some(r) = root.to_str() else { continue };
-        if !under(&new, r).is_empty() {
-            ok += 1;
-        } else {
-            // 中身が読めなかった（前も空だった根は、何も残らない）
-            keep.extend(under(old, r).iter().cloned());
-        }
+/// 読み切れなかったフォルダ以下だけ、前の内容を残す。新しい除外設定は適用する。
+#[cfg(any(test, windows, target_os = "linux"))]
+fn retain_unread(old: &[String], mut new: Vec<String>, failed: &HashSet<PathBuf>, skip: &HashSet<PathBuf>, ignore: &Ignore) -> Vec<String> {
+    for dir in failed {
+        let Some(path) = dir.to_str() else { continue };
+        new.extend(under(old, path).iter().filter(|p| {
+            let p = Path::new(p);
+            !ignore.skips_under(dir, p) && !p.ancestors().any(|a| skip.contains(a))
+        }).cloned());
     }
-    if !keep.is_empty() {
-        new.extend(keep);
-        new.sort_unstable();
-        new.dedup();
-    }
-    // どの根も読めず、前には根より多く入っていた（根だけの結果にはしない）
-    let all_failed = ok == 0 && old.len() > roots.len();
-    (new, all_failed)
+    new.sort_unstable();
+    new.dedup();
+    new
 }
 
 fn read_saved(path: &Path) -> Option<(Vec<String>, u64, u64, u64)> {
     let text = std::fs::read_to_string(path).ok()?;
     let mut lines = text.lines();
-    let head = lines.next()?.strip_prefix(HEADER)?;
+    let head = lines.next()?.strip_prefix(HEADER)?.strip_prefix(' ')?;
     let mut f = head.split_whitespace();
     let at = f.next()?.parse::<u64>().ok()?;
     let sig = f.next()?.parse::<u64>().ok()?;
     // かかった時間は、無い保存も読める
     let took = f.next().and_then(|t| t.parse::<u64>().ok()).unwrap_or(0);
-    Some((lines.filter(|l| !l.is_empty()).map(str::to_string).collect(), at, sig, took))
+    let dirs: Vec<String> = lines.map(str::to_string).collect();
+    if dirs.iter().any(|p| !Path::new(p).is_absolute()) || dirs.windows(2).any(|p| p[0] >= p[1]) {
+        return None;
+    }
+    Some((dirs, at, sig, took))
 }
 
 /// `hay` が `needle`（小文字にそろえた語）を、大文字小文字を区別せずに含むか。ASCII だけなら、確保なしで比べる
@@ -580,27 +612,69 @@ pub fn skipped_mounts(text: &str) -> HashSet<PathBuf> {
     out
 }
 
+#[cfg(any(test, windows, target_os = "linux"))]
+fn is_local_dir(meta: &std::fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        // Reparse point（ジャンクションなど）を辿らない。
+        if meta.file_attributes() & 0x400 != 0 {
+            return false;
+        }
+    }
+    meta.is_dir()
+}
+
+/// 直下のフォルダを読む。途中のエラーでも一覧全体を失敗とし、削除の根拠にはしない。
+#[cfg(any(test, windows, target_os = "linux"))]
+fn read_children(dir: &Path, skip: &HashSet<PathBuf>, ignore: &Ignore) -> std::io::Result<Vec<String>> {
+    if !is_local_dir(&std::fs::symlink_metadata(dir)?) {
+        return Err(std::io::Error::from(std::io::ErrorKind::NotADirectory));
+    }
+    let mut dirs = Vec::new();
+    for entry in std::fs::read_dir(dir)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        let Some(name) = name.to_str().filter(|n| !n.contains(['\r', '\n'])) else { continue };
+        let path = entry.path();
+        let Some(text) = path.to_str() else { continue };
+        if skip.contains(&path) || ignore.skips(name, text) || !entry.file_type()?.is_dir() {
+            continue;
+        }
+        #[cfg(windows)]
+        if !is_local_dir(&entry.metadata()?) {
+            continue;
+        }
+        dirs.push(text.to_string());
+    }
+    Ok(dirs)
+}
+
 /// 読んでいる途中の結果を、探せるようにするまとまりの大きさ
+#[cfg(any(test, windows, target_os = "linux"))]
 const BATCH: usize = 1024;
 
 /// 根の下のフォルダを、全部集める（根も含める）。複数のスレッドで読む（共有のスタックから取る）。結果はパスの順に並べる
-pub fn scan(roots: &[PathBuf], skip_mounts: &HashSet<PathBuf>, ignore: &Ignore, throttle: Throttle) -> Vec<String> {
-    scan_with(roots, skip_mounts, ignore, throttle, None)
+#[cfg(test)]
+fn scan(roots: &[PathBuf], skip_mounts: &HashSet<PathBuf>, ignore: &Ignore, throttle: Throttle) -> Vec<String> {
+    scan_with(roots, skip_mounts, ignore, throttle, None).0
 }
 
 /// 見つけた分をまとまりごとに `on_batch` へ渡しながら、根の下を読む（`scan` と同じ。渡した分は、返す一覧にも入る）
 #[allow(clippy::type_complexity)]
-pub fn scan_with(roots: &[PathBuf], skip_mounts: &HashSet<PathBuf>, ignore: &Ignore, throttle: Throttle, on_batch: Option<&(dyn Fn(&[String]) + Sync)>) -> Vec<String> {
+#[cfg(any(test, windows, target_os = "linux"))]
+fn scan_with(roots: &[PathBuf], skip_mounts: &HashSet<PathBuf>, ignore: &Ignore, throttle: Throttle, on_batch: Option<&(dyn Fn(&[String]) + Sync)>) -> (Vec<String>, HashSet<PathBuf>) {
     let mut first = Vec::new();
     let mut stack: Vec<PathBuf> = Vec::new();
     for root in roots {
-        if let Some(s) = root.to_str().filter(|s| !s.contains('\n')) {
+        if let Some(s) = root.to_str().filter(|s| !s.contains(['\r', '\n'])) {
             first.push(s.to_string());
         }
         stack.push(root.clone());
     }
     // これから読むフォルダ（スタック）と、読んでいる最中の数。どちらも空になったら終わり
     let shared = Mutex::new(stack);
+    let failed = Mutex::new(HashSet::new());
     let busy = std::sync::atomic::AtomicUsize::new(0);
     let workers = throttle.workers.max(1);
     if let Some(f) = on_batch {
@@ -616,6 +690,7 @@ pub fn scan_with(roots: &[PathBuf], skip_mounts: &HashSet<PathBuf>, ignore: &Ign
                     let mut out: Vec<String> = Vec::new();
                     // `on_batch` へ渡し済みの数
                     let mut sent = 0usize;
+                    let mut processed = 0usize;
                     loop {
                         let next = {
                             let mut s = shared.lock().unwrap();
@@ -632,32 +707,21 @@ pub fn scan_with(roots: &[PathBuf], skip_mounts: &HashSet<PathBuf>, ignore: &Ign
                             std::thread::sleep(Duration::from_millis(1));
                             continue;
                         };
-                        let mut found = Vec::new();
-                        if let Ok(read) = std::fs::read_dir(&dir) {
-                            for entry in read.flatten() {
-                                let Ok(ft) = entry.file_type() else { continue };
-                                // シンボリックリンク・ジャンクションは、is_dir が偽になる（辿らない）
-                                if !ft.is_dir() {
-                                    continue;
-                                }
-                                let name = entry.file_name();
-                                let Some(name) = name.to_str() else { continue };
-                                if name.contains('\n') {
-                                    continue;
-                                }
-                                let path = entry.path();
-                                if ignore.skips(name, &path.to_string_lossy()) || skip_mounts.contains(&path) {
-                                    continue;
-                                }
-                                if let Some(s) = path.to_str() {
-                                    out.push(s.to_string());
-                                }
-                                found.push(path);
+                        match read_children(&dir, skip_mounts, ignore) {
+                            Ok(found) => {
+                                // 見つけたフォルダを積んでから、このフォルダを読み終えたことにする
+                                shared.lock().unwrap().extend(found.iter().map(PathBuf::from));
+                                out.extend(found);
+                            }
+                            Err(_) => {
+                                failed.lock().unwrap().insert(dir);
                             }
                         }
-                        // 見つけたフォルダを積んでから、このフォルダを読み終えたことにする
-                        shared.lock().unwrap().extend(found);
                         busy.fetch_sub(1, Ordering::SeqCst);
+                        processed += 1;
+                        if throttle.low_priority && processed.is_multiple_of(32) {
+                            std::thread::sleep(Duration::from_millis(2));
+                        }
                         if let Some(f) = on_batch {
                             if out.len() - sent >= BATCH {
                                 f(&out[sent..]);
@@ -681,7 +745,7 @@ pub fn scan_with(roots: &[PathBuf], skip_mounts: &HashSet<PathBuf>, ignore: &Ign
         out.append(p);
     }
     out.sort_unstable();
-    out
+    (out, failed.into_inner().unwrap())
 }
 
 /// インデックスを作る根: Windows は固定・取り外せるドライブ、Linux は `/`。Android などは、作らない
@@ -697,7 +761,8 @@ pub fn default_roots() -> Vec<PathBuf> {
                 let w: Vec<u16> = std::ffi::OsStr::new(p).encode_wide().chain(std::iter::once(0)).collect();
                 // SAFETY: 終わりが 0 の UTF-16 で、この呼び出しのあいだ生きている。2 = 取り外せる、3 = 固定
                 let kind = unsafe { GetDriveTypeW(PCWSTR(w.as_ptr())) };
-                (kind == 2 || kind == 3) && Path::new(p).is_dir()
+                // 読み込みに失敗しても、ドライブが外れたとはみなさない。
+                kind == 2 || kind == 3
             })
             .map(PathBuf::from)
             .collect()
@@ -724,17 +789,11 @@ pub fn default_skip_mounts() -> HashSet<PathBuf> {
     }
 }
 
-/// 起動したらすぐ、保存が古ければ、裏で作り直す（`Throttle::GENTLE`）
-pub fn spawn_background(index: Arc<DirIndex>) {
-    let roots = default_roots();
-    if roots.is_empty() {
-        return;
-    }
-    let _ = std::thread::Builder::new().name("dir-index".into()).spawn(move || {
-        if index.stale(MAX_AGE) {
-            index.rebuild(&roots, &default_skip_mounts(), Throttle::GENTLE);
-        }
-    });
+/// 起動時の確認・変更通知・設定からの作り直しを、同じ裏のスレッドで扱う。
+pub fn spawn_background(index: &Arc<DirIndex>) {
+    #[cfg(any(windows, target_os = "linux"))]
+    maintenance::spawn(index, || (default_roots(), default_skip_mounts()));
+    let _ = index;
 }
 
 #[cfg(test)]
@@ -856,8 +915,10 @@ mod tests {
         let again = DirIndex::load(Some(file.clone()));
         assert_eq!(again.status(), st);
         assert_eq!(again.search(&q(&["two"]), 5).len(), 1);
-        // 壊れた保存は、空から
+        // ヘッダーかパスが壊れていたら、空から。
         std::fs::write(&file, "not an index\nx").unwrap();
+        assert_eq!(DirIndex::load(Some(file.clone())).status().count, 0);
+        std::fs::write(&file, format!("{HEADER} 1 1 1\nrelative\n")).unwrap();
         assert_eq!(DirIndex::load(Some(file)).status().count, 0);
     }
 
@@ -869,19 +930,25 @@ mod tests {
         // 根・a・a/b・a/b/c・a/x・z
         assert_eq!(count(&idx), 6);
         // 取り除く: b（と、その下の c）が無くなり、new ができた
-        idx.observe(&a, &[a.join("x"), a.join("new")]);
+        let listed = || [a.join("x"), a.join("new")].iter().map(|p| p.to_str().unwrap().to_string()).collect();
+        assert_eq!(idx.reconcile(&a, listed()), Some(vec![a.join("new").to_str().unwrap().to_string()]));
         assert_eq!(count(&idx), 5);
         let sep = std::path::MAIN_SEPARATOR;
         assert_eq!(idx.search(&q(&[&format!("{sep}a{sep}new")]), 5).len(), 1);
         assert!(idx.search(&q(&[&format!("{sep}a{sep}b")]), 5).is_empty());
-        // 同じ中身では何も変わらない（重複もしない）
-        idx.observe(&a, &[a.join("x"), a.join("new")]);
+        // 同じ中身では何も変わらない（重複もしない）。インデックスに無いフォルダも変更しない。
+        assert_eq!(idx.reconcile(&a, listed()), None);
         assert_eq!(count(&idx), 5);
-        // 隠しフォルダは足さない。インデックスに無いフォルダを見ても何もしない
-        idx.observe(&a, &[a.join("x"), a.join("new"), a.join(".hid")]);
+        assert_eq!(idx.reconcile(&t.path().join("outside"), Vec::new()), None);
         assert_eq!(count(&idx), 5);
-        idx.observe(&t.path().join("outside"), &[t.path().join("outside").join("k")]);
-        assert_eq!(count(&idx), 5);
+    }
+
+    #[test]
+    fn 差分更新で似た名前の隣のフォルダは消さない() {
+        let (t, idx) = built(&["a/x", "a-1/y", "aa/z"]);
+        let keep = ["a-1", "aa"].map(|p| t.path().join(p).to_str().unwrap().to_string());
+        assert_eq!(idx.reconcile(t.path(), keep.to_vec()), Some(Vec::new()));
+        assert_eq!(rel(t.path(), &idx.dirs.read().unwrap()), vec!["", "/a-1", "/a-1/y", "/aa", "/aa/z"]);
     }
 
     #[test]
@@ -1008,23 +1075,41 @@ mod tests {
     }
 
     #[test]
-    fn 読めた根だけ入れ替える_読めなかった根は前の中身を残す() {
-        let roots = [PathBuf::from("/a"), PathBuf::from("/b")];
-        let old: Vec<String> = ["/a", "/a/old", "/b", "/b/old", "/b/old/deep"].iter().map(|s| s.to_string()).collect();
-        // /a は読めて（新しい中身）、/b は根だけ（読めなかった）
-        let new: Vec<String> = ["/a", "/a/new", "/b"].iter().map(|s| s.to_string()).collect();
-        let (got, all_failed) = merge_failed_roots(&old, new, &roots);
-        assert_eq!(got, vec!["/a", "/a/new", "/b", "/b/old", "/b/old/deep"]);
-        assert!(!all_failed);
-        // どれも読めなかった
-        let (_, all_failed) = merge_failed_roots(&old, vec!["/a".into(), "/b".into()], &roots);
-        assert!(all_failed);
-        // 前も空だった根は、空のまま
-        let (got, all_failed) = merge_failed_roots(&["/a".to_string(), "/a/x".to_string(), "/b".to_string()], vec!["/a".into(), "/a/y".into(), "/b".into()], &roots);
-        assert_eq!(got, vec!["/a", "/a/y", "/b"]);
-        assert!(!all_failed);
-        // 根自身を区切りとするとき（/）も、下に数えない
-        assert_eq!(under(&["/".to_string(), "/a".to_string()], "/"), &["/a".to_string()]);
+    fn 読めなかった範囲だけ前の中身を残す_新しい除外は反映する() {
+        let t = tempfile::tempdir().unwrap();
+        let paths = |paths: &[&str]| paths.iter().map(|p| t.path().join(p).to_str().unwrap().to_string()).collect::<Vec<_>>();
+        let old = paths(&["a", "a/old", "b", "b/old", "b/skip", "b/skip/deep"]);
+        let new = paths(&["a", "b"]);
+        let got = retain_unread(&old, new, &HashSet::from([t.path().join("b")]), &HashSet::new(), &ign(&["skip"]));
+        assert_eq!(got, paths(&["a", "b", "b/old"]));
+    }
+
+    #[test]
+    fn 読めて空になった根は古い子を残さない() {
+        let (t, idx) = built(&["child/deep"]);
+        std::fs::remove_dir_all(t.path().join("child")).unwrap();
+        assert!(idx.rebuild(&[t.path().to_path_buf()], &HashSet::new(), Throttle::NONE));
+        assert_eq!(idx.status().count, 1);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn 権限を失った子の下だけ残し_読み直せたら削除を反映する() {
+        use std::os::unix::fs::PermissionsExt;
+        let (t, idx) = built(&["locked/child", "other/child"]);
+        let locked = t.path().join("locked");
+        std::fs::remove_dir_all(locked.join("child")).unwrap();
+        std::fs::remove_dir_all(t.path().join("other/child")).unwrap();
+        let mode = std::fs::metadata(&locked).unwrap().permissions();
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
+        let blocked = std::fs::read_dir(&locked).is_err();
+        let roots = [t.path().to_path_buf()];
+        let rebuilt = idx.rebuild(&roots, &HashSet::new(), Throttle::NONE);
+        std::fs::set_permissions(&locked, mode).unwrap();
+        assert!(rebuilt);
+        assert_eq!(idx.status().count, if blocked { 4 } else { 3 });
+        assert!(idx.rebuild(&roots, &HashSet::new(), Throttle::NONE));
+        assert_eq!(idx.status().count, 3);
     }
 
     #[test]
@@ -1058,7 +1143,7 @@ mod tests {
         // 読んだ分は、結果と同じものを、まとまりで渡す
         let batches = Mutex::new(Vec::<String>::new());
         let push = |b: &[String]| batches.lock().unwrap().extend(b.iter().cloned());
-        let mut full = scan_with(&[t.path().to_path_buf()], &HashSet::new(), &Ignore::new(&default_ignore()), Throttle::NONE, Some(&push));
+        let (mut full, _) = scan_with(&[t.path().to_path_buf()], &HashSet::new(), &Ignore::new(&default_ignore()), Throttle::NONE, Some(&push));
         let mut sent = batches.into_inner().unwrap();
         full.sort();
         sent.sort();

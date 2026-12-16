@@ -49,9 +49,7 @@ async fn fs_list(index: tauri::State<'_, std::sync::Arc<fs::dirindex::DirIndex>>
     blocking("fs_list", move || {
         let dir = fs::abs(&path)?;
         let entries = fs::list(&dir)?;
-        // 開いたフォルダの中身で、フォルダのインデックスを最新にする
-        let subdirs: Vec<std::path::PathBuf> = entries.iter().filter(|e| e.kind == fs::Kind::Dir && !e.symlink).map(|e| std::path::PathBuf::from(&e.path)).collect();
-        index.observe(&dir, &subdirs);
+        index.observe(&dir);
         Ok(entries)
     })
     .await
@@ -75,9 +73,18 @@ async fn fs_create_shortcut(path: String) -> FsResult<Entry> {
 }
 
 #[tauri::command]
-async fn fs_mkdir(path: String) -> FsResult<Entry> {
-    blocking("fs_mkdir", move || fs::mkdir(&fs::abs(&path)?)).await
+async fn fs_mkdir(index: tauri::State<'_, Index>, path: String) -> FsResult<Entry> {
+    let index = index.inner().clone();
+    blocking("fs_mkdir", move || {
+        let path = fs::abs(&path)?;
+        let entry = fs::mkdir(&path)?;
+        index.changed(&path);
+        Ok(entry)
+    })
+    .await
 }
+
+type Index = std::sync::Arc<fs::dirindex::DirIndex>;
 
 /// ファイルを書く。中身は生のバイト列で受ける（JSON にしない）。パスはヘッダー `x-path`（URL の形に符号化）
 #[tauri::command]
@@ -99,13 +106,28 @@ async fn fs_write(request: tauri::ipc::Request<'_>) -> FsResult<Entry> {
 }
 
 #[tauri::command]
-async fn fs_move(from: String, to: String, overwrite: Option<bool>) -> FsResult<Entry> {
-    blocking("fs_move", move || fs::rename(&fs::abs(&from)?, &fs::abs(&to)?, overwrite.unwrap_or(false))).await
+async fn fs_move(index: tauri::State<'_, Index>, from: String, to: String, overwrite: Option<bool>) -> FsResult<Entry> {
+    let index = index.inner().clone();
+    blocking("fs_move", move || {
+        let (from, to) = (fs::abs(&from)?, fs::abs(&to)?);
+        let result = fs::rename(&from, &to, overwrite.unwrap_or(false));
+        index.changed(&from);
+        index.changed(&to);
+        result
+    })
+    .await
 }
 
 #[tauri::command]
-async fn fs_copy(from: String, to: String, overwrite: Option<bool>) -> FsResult<Entry> {
-    blocking("fs_copy", move || fs::copy(&fs::abs(&from)?, &fs::abs(&to)?, overwrite.unwrap_or(false))).await
+async fn fs_copy(index: tauri::State<'_, Index>, from: String, to: String, overwrite: Option<bool>) -> FsResult<Entry> {
+    let index = index.inner().clone();
+    blocking("fs_copy", move || {
+        let to = fs::abs(&to)?;
+        let result = fs::copy(&fs::abs(&from)?, &to, overwrite.unwrap_or(false));
+        index.changed(&to);
+        result
+    })
+    .await
 }
 
 #[derive(serde::Deserialize)]
@@ -117,41 +139,64 @@ struct FsBatchPair {
 }
 
 #[tauri::command]
-async fn fs_move_many(pairs: Vec<FsBatchPair>) -> FsResult<Vec<fs::BatchEntryResult>> {
+async fn fs_move_many(index: tauri::State<'_, Index>, pairs: Vec<FsBatchPair>) -> FsResult<Vec<fs::BatchEntryResult>> {
+    let index = index.inner().clone();
     blocking("fs_move_many", move || {
         let resolved: Vec<(std::path::PathBuf, std::path::PathBuf, bool)> = pairs
             .into_iter()
             .map(|p| Ok((fs::abs(&p.from)?, fs::abs(&p.to)?, p.overwrite)))
             .collect::<FsResult<_>>()?;
-        Ok(fs::move_many(&resolved))
+        let result = fs::move_many(&resolved);
+        for (from, to, _) in resolved {
+            index.changed(&from);
+            index.changed(&to);
+        }
+        Ok(result)
     })
     .await
 }
 
 #[tauri::command]
-async fn fs_copy_many(pairs: Vec<FsBatchPair>) -> FsResult<Vec<fs::BatchEntryResult>> {
+async fn fs_copy_many(index: tauri::State<'_, Index>, pairs: Vec<FsBatchPair>) -> FsResult<Vec<fs::BatchEntryResult>> {
+    let index = index.inner().clone();
     blocking("fs_copy_many", move || {
         let resolved: Vec<(std::path::PathBuf, std::path::PathBuf, bool)> = pairs
             .into_iter()
             .map(|p| Ok((fs::abs(&p.from)?, fs::abs(&p.to)?, p.overwrite)))
             .collect::<FsResult<_>>()?;
-        Ok(fs::copy_many(&resolved))
+        let result = fs::copy_many(&resolved);
+        for (_, to, _) in resolved {
+            index.changed(&to);
+        }
+        Ok(result)
     })
     .await
 }
 
 /// ゴミ箱へ入れる。戻すときの印（OS のゴミ箱の id。Android は、アプリ内のゴミ箱を `fs_trash_list` で見るので無し）
 #[tauri::command]
-async fn fs_trash(path: String) -> FsResult<Option<String>> {
-    blocking("fs_trash", move || fs::trash(&fs::abs(&path)?)).await
+async fn fs_trash(index: tauri::State<'_, Index>, path: String) -> FsResult<Option<String>> {
+    let index = index.inner().clone();
+    blocking("fs_trash", move || {
+        let path = fs::abs(&path)?;
+        let result = fs::trash(&path);
+        index.changed(&path);
+        result
+    })
+    .await
 }
 
 /// 複数の項目をまとめてゴミ箱へ入れる（高速な一括操作）。各項目の戻す用 id（見つけられなければ null）を同じ順で返す
 #[tauri::command]
-async fn fs_trash_many(paths: Vec<String>) -> FsResult<Vec<Option<String>>> {
+async fn fs_trash_many(index: tauri::State<'_, Index>, paths: Vec<String>) -> FsResult<Vec<Option<String>>> {
+    let index = index.inner().clone();
     blocking("fs_trash_many", move || {
         let abs_paths: Vec<std::path::PathBuf> = paths.iter().map(|p| fs::abs(p)).collect::<FsResult<_>>()?;
-        fs::trash_many(&abs_paths)
+        let result = fs::trash_many(&abs_paths);
+        for path in abs_paths {
+            index.changed(&path);
+        }
+        result
     })
     .await
 }
@@ -190,6 +235,7 @@ async fn fs_archive_compress(
 #[tauri::command]
 async fn fs_archive_extract(
     jobs: tauri::State<'_, Searches>,
+    index: tauri::State<'_, Index>,
     archive: String,
     dest_parent: Option<String>,
     job: String,
@@ -199,10 +245,15 @@ async fn fs_archive_extract(
     let abs_parent = dest_parent.as_deref().map(fs::abs).transpose()?;
     let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     jobs.0.lock().unwrap().insert(job.clone(), cancel.clone());
+    let index = index.inner().clone();
     let result = blocking("fs_archive_extract", move || {
-        fs::archive::extract(&abs_archive, abs_parent.as_deref(), &cancel, |p| {
+        let result = fs::archive::extract(&abs_archive, abs_parent.as_deref(), &cancel, |p| {
             let _ = on_progress.send(p);
-        })
+        });
+        if let Ok(entry) = &result {
+            index.changed(std::path::Path::new(&entry.path));
+        }
+        result
     })
     .await;
     jobs.0.lock().unwrap().remove(&job);
@@ -279,26 +330,52 @@ fn config_open(app: tauri::AppHandle, cfg: tauri::State<'_, std::sync::Arc<setti
 
 /// OS のゴミ箱から、元の場所へ戻す（元に戻す・Ctrl+Z）。戻したパスを返す
 #[tauri::command]
-async fn fs_os_trash_restore(id: String) -> FsResult<String> {
-    blocking("fs_os_trash_restore", move || fs::os_trash_restore(&id)).await
+async fn fs_os_trash_restore(index: tauri::State<'_, Index>, id: String) -> FsResult<String> {
+    let index = index.inner().clone();
+    blocking("fs_os_trash_restore", move || {
+        let path = fs::os_trash_restore(&id)?;
+        index.changed(std::path::Path::new(&path));
+        Ok(path)
+    })
+    .await
 }
 
 #[tauri::command]
-async fn fs_os_trash_restore_many(ids: Vec<String>) -> FsResult<Vec<fs::BatchPathResult>> {
-    blocking("fs_os_trash_restore_many", move || fs::os_trash_restore_many(&ids)).await
+async fn fs_os_trash_restore_many(index: tauri::State<'_, Index>, ids: Vec<String>) -> FsResult<Vec<fs::BatchPathResult>> {
+    let index = index.inner().clone();
+    blocking("fs_os_trash_restore_many", move || {
+        let result = fs::os_trash_restore_many(&ids)?;
+        for path in result.iter().filter_map(|entry| entry.path.as_deref()) {
+            index.changed(std::path::Path::new(path));
+        }
+        Ok(result)
+    })
+    .await
 }
 
 /// 完全に削除する（Android だけ。ゴミ箱の無い場所の確認つきの削除）
 #[tauri::command]
-async fn fs_remove(path: String) -> FsResult<()> {
-    blocking("fs_remove", move || fs::remove(&fs::abs(&path)?)).await
+async fn fs_remove(index: tauri::State<'_, Index>, path: String) -> FsResult<()> {
+    let index = index.inner().clone();
+    blocking("fs_remove", move || {
+        let path = fs::abs(&path)?;
+        let result = fs::remove(&path);
+        index.changed(&path);
+        result
+    })
+    .await
 }
 
 #[tauri::command]
-async fn fs_remove_many(paths: Vec<String>) -> FsResult<Vec<fs::BatchUnitResult>> {
+async fn fs_remove_many(index: tauri::State<'_, Index>, paths: Vec<String>) -> FsResult<Vec<fs::BatchUnitResult>> {
+    let index = index.inner().clone();
     blocking("fs_remove_many", move || {
         let abs_paths: Vec<std::path::PathBuf> = paths.iter().map(|p| fs::abs(p)).collect::<FsResult<_>>()?;
-        Ok(fs::remove_many(&abs_paths))
+        let result = fs::remove_many(&abs_paths);
+        for path in abs_paths {
+            index.changed(&path);
+        }
+        Ok(result)
     })
     .await
 }
@@ -411,18 +488,12 @@ fn fs_dir_index_defaults() -> Vec<String> {
     fs::dirindex::default_ignore()
 }
 
-/// 入れないものを決める。`rebuild` が真なら、すぐ裏で作り直す（設定で変えたとき）。偽なら、起動時の作り直しに任せる（起動で保存の設定を渡すとき）
+/// 除外設定を更新する。`rebuild` が真なら、保存の状態にかかわらず作り直す。
 #[tauri::command]
 fn fs_dir_index_configure(index: tauri::State<'_, std::sync::Arc<fs::dirindex::DirIndex>>, ignore: Vec<String>, rebuild: bool) {
     index.configure(&ignore);
     if rebuild {
-        let index = index.inner().clone();
-        let _ = std::thread::Builder::new().name("dir-index".into()).spawn(move || {
-            let roots = fs::dirindex::default_roots();
-            if !roots.is_empty() {
-                index.rebuild(&roots, &fs::dirindex::default_skip_mounts(), fs::dirindex::Throttle::GENTLE);
-            }
-        });
+        index.request_rebuild();
     }
 }
 
@@ -581,11 +652,10 @@ pub fn run() {
                 app.path().app_data_dir().ok().map(|d| d.join("dir-index.txt")),
                 app.path().app_cache_dir().ok().map(|d| d.join("dir-index.txt")),
             ));
-            index.set_skip(fs::dirindex::default_skip_mounts());
             // 初めて作るときは、ホームを先に読んで、読めた分から探せるようにする
             index.set_priority(dirs::home_dir().into_iter().collect());
             app.manage(index.clone());
-            fs::dirindex::spawn_background(index);
+            fs::dirindex::spawn_background(&index);
             Ok(())
         })
         .register_asynchronous_uri_scheme_protocol("fixdav", |ctx, request, responder| {
