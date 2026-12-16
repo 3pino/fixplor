@@ -12,8 +12,8 @@ function fakePlaces(initial: DavPlace[] = []): PlaceList & { list: DavPlace[] } 
       me.list = [...me.list, place];
       return { ok: true as const, place };
     },
-    update(id: string, name: string, url: string) {
-      const place = { id, name, url };
+    update(id: string, name: string, url: string, jumpIndex?: boolean) {
+      const place = { id, name, url, ...(jumpIndex === undefined ? {} : { jumpIndex }) };
       me.list = me.list.map((p) => (p.id === id ? place : p));
       return { ok: true as const, place };
     },
@@ -68,13 +68,13 @@ describe('Disnans の共有フォルダ', () => {
     expect(places.list).toHaveLength(1);
   });
 
-  it('Disnans の接続先が変わったら、足した場所の URL も変える（名前はそのまま）', () => {
+  it('Disnans の接続先が変わっても、名前と検索の設定は保つ', () => {
     const places = fakePlaces();
     const store = fakeStore();
     const id = syncDisnansPlace('http://h:8080', places, store)!;
-    places.update(id, '家の共有', places.get(id)!.url);
+    places.update(id, '家の共有', places.get(id)!.url, false);
     expect(syncDisnansPlace('http://h:8100/disnans', places, store)).toBe(id);
-    expect(places.get(id)).toEqual({ id, name: '家の共有', url: 'http://h:8100/disnans/dav/' });
+    expect(places.get(id)).toEqual({ id, name: '家の共有', url: 'http://h:8100/disnans/dav/', jumpIndex: false });
     expect(JSON.parse(store.map.get(DISNANS_KEY)!)).toEqual({ id, server: 'http://h:8100/disnans' });
   });
 

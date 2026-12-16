@@ -43,7 +43,7 @@
             {#if onopen}<IconButton class="network-open" label={`「${p.name}」を新しいタブで開く`} title="新しいタブで開く" onclick={() => onopen(p)}><ExternalLink size={16} /></IconButton>{/if}
             {#if fixed}
               <label class="network-index">
-                <input type="checkbox" checked={p.jumpIndex === true} onchange={(e) => saved.update(p.id, p.name, p.url, e.currentTarget.checked)} />
+                <input type="checkbox" checked={p.jumpIndex !== false} onchange={(e) => saved.update(p.id, p.name, p.url, e.currentTarget.checked)} />
                 ジャンプの検索対象にする
               </label>
             {:else}

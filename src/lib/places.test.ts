@@ -75,6 +75,9 @@ describe('置き場所の保存', () => {
     if (!a.ok) throw new Error(a.reason);
     places.update(a.place.id, a.place.name, a.place.url, false);
     places.reload();
+    expect(places.list.map((p) => p.jumpIndex)).toEqual([false, true, undefined]);
+    places.update(a.place.id, a.place.name, a.place.url, null);
+    places.reload();
     expect(places.list.map((p) => p.jumpIndex)).toEqual([undefined, true, undefined]);
   });
 

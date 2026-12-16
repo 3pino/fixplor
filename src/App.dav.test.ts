@@ -391,10 +391,17 @@ describe('Disnans の共有フォルダ', () => {
     // 開かなくても、いちばん上を読んでおく
     expect(called('dav_list')).toEqual([{ place: places.list[0].id, base: 'http://100.1.2.3:8100/disnans/dav/', path: '' }]);
     expect(names()).toEqual(['local.txt']);
+    openJump();
+    await settle();
+    query('in.txt');
+    await vi.waitFor(() => expect(document.querySelector('.bookmark-search-list')?.textContent).toContain('Disnans: docs/in.txt'));
+    expect(called('dav_list')).toContainEqual({ place: places.list[0].id, base: places.list[0].url, path: 'docs', indexOnly: true });
+    expect(called('smbnet_list')).toEqual([]);
   });
 
-  it('固定の Disnans も設定から検索対象にでき、接続設定は変えない', async () => {
+  it('以前に保存した Disnans も既定で検索対象にし、オフにした設定は保存する', async () => {
     fake.state.disnans = 'http://100.1.2.3:8100/disnans';
+    places.add('Disnans', `${fake.state.disnans}/dav/`);
     app = mount(App, { target });
     await settle();
     const [place] = places.list;
@@ -403,20 +410,22 @@ describe('Disnans の共有フォルダ', () => {
     target.querySelector<HTMLButtonElement>('.settings-link-network')!.click();
     await settle();
     const opt = target.querySelector<HTMLInputElement>('.network-index input')!;
-    expect(opt.checked).toBe(false);
+    expect(opt.checked).toBe(true);
     opt.click();
     await settle();
     places.reload();
     await settle();
-    expect(places.get(place.id)).toEqual({ ...place, jumpIndex: true });
+    expect(opt.checked).toBe(false);
+    expect(places.get(place.id)).toEqual({ ...place, jumpIndex: false });
     expect(called('dav_cred_set')).toEqual([]);
     expect(called('dav_cred_clear')).toEqual([]);
 
     openJump();
     await settle();
     query('in.txt');
-    await vi.waitFor(() => expect(document.querySelector('.bookmark-search-list')?.textContent).toContain('Disnans: docs/in.txt'));
-    expect(called('dav_list')).toContainEqual({ place: place.id, base: place.url, path: 'docs', indexOnly: true });
+    await settle();
+    expect(called('dav_list')).toEqual([{ place: place.id, base: place.url, path: '' }]);
+    expect(document.querySelector('.bookmark-search-list')?.textContent ?? '').not.toContain('Disnans: docs/in.txt');
     expect(called('smbnet_list')).toEqual([]);
   });
 

@@ -47,7 +47,7 @@ export type PlaceList = {
   list: readonly DavPlace[];
   get(id: string): DavPlace | undefined;
   add(name: string, url: string): { ok: true; place: DavPlace } | { ok: false; reason: string };
-  update(id: string, name: string, url: string): { ok: true; place: DavPlace } | { ok: false; reason: string };
+  update(id: string, name: string, url: string, jumpIndex?: boolean): { ok: true; place: DavPlace } | { ok: false; reason: string };
 };
 
 /**
@@ -63,7 +63,7 @@ export function syncDisnansPlace(server: string | null, places: PlaceList, store
     if (p) {
       const name = p.name === OLD_DISNANS_NAME ? DISNANS_NAME : p.name;
       if (rec.server !== server || name !== p.name || p.url !== url) {
-        if (!places.update(p.id, name, url).ok) return null;
+        if (!places.update(p.id, name, url, p.jumpIndex).ok) return null;
         store.write(DISNANS_KEY, JSON.stringify({ id: p.id, server }));
       }
       return p.id;

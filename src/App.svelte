@@ -204,8 +204,9 @@
   let bookmarkSearchOpen = $state(false);
   /** 「ジャンプ」を開いているか */
   let jumpOpen = $state(false);
+  const networkJumpEnabled = (p: DavPlace): boolean => p.jumpIndex ?? (p.id === disnansId);
   $effect(() => {
-    const targets = saved.list.filter((p) => p.jumpIndex && p.id !== networkSaving && !authFailed[p.id] && !certIssue[p.id]);
+    const targets = saved.list.filter((p) => networkJumpEnabled(p) && p.id !== networkSaving && !authFailed[p.id] && !certIssue[p.id]);
     const open = jumpOpen;
     untrack(() => {
       networkIndex.setTargets(targets);
@@ -807,7 +808,7 @@
     void networkRevision;
     const { place, dir } = jumpTargetOf(entry.key, new Map());
     const p = saved.get(place);
-    return p?.jumpIndex === true && networkIndex.has(place, p.url, dir, entry.file);
+    return !!p && networkJumpEnabled(p) && networkIndex.has(place, p.url, dir, entry.file);
   }
 
   const jumpSearcher = createJumpSearcher({
@@ -988,7 +989,9 @@
   async function saveDialog(name: string, url: string, cred: { user: string; password: string | null; key: string | null } | null, jumpIndex: boolean): Promise<string | null> {
     const editing = dialog?.place;
     const hadCred = dialog?.cred != null;
-    const r = editing ? saved.update(editing.id, name, url, jumpIndex) : saved.add(name, url, jumpIndex);
+    const r = editing
+      ? saved.update(editing.id, name, url, editing.id === disnansId ? editing.jumpIndex ?? null : jumpIndex || null)
+      : saved.add(name, url, jumpIndex);
     if (!r.ok) return r.reason;
     networkSaving = r.place.id;
     networkIndex.forget(r.place.id);
@@ -999,7 +1002,7 @@
       else if (hadCred) await creds.clear(r.place.id);
     } catch (e) {
       // 資格情報を保管できなかったので、置き場所の保存も元に戻す（認証のない置き場所に見えてしまわないように）
-      if (editing) saved.update(editing.id, editing.name, editing.url, editing.jumpIndex === true);
+      if (editing) saved.update(editing.id, editing.name, editing.url, editing.jumpIndex ?? null);
       else saved.remove(r.place.id);
       return errorMessage(e);
     } finally {
