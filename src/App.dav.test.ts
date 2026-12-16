@@ -166,6 +166,7 @@ describe('ネットワークの場所（WebDAV）', () => {
     places.add('自宅', 'https://nas.example/dav/');
     places.add('職場', 'https://work.example/dav/');
     fake.dav.set('docs/project', { kind: 'dir', etag: 'folder' });
+    fake.dav.set('docs/project/found.txt', { kind: 'file', etag: 'file' });
     app = mount(App, { target });
     await settle();
     button('「自宅」を編集').click();
@@ -195,7 +196,8 @@ describe('ネットワークの場所（WebDAV）', () => {
     expect(called('dav_list')).toHaveLength(3);
     input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
     await settle();
-    expect(called('dav_list').at(-1)).toMatchObject({ place: places.list[0].id, path: 'docs/project' });
+    expect(called('dav_list')).toContainEqual({ place: places.list[0].id, base: places.list[0].url, path: 'docs/project' });
+    expect(names()).toEqual(['found.txt']);
   });
 
   it('正しくない URL は、理由を出して、保存しない', async () => {
