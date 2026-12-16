@@ -87,7 +87,7 @@ export function createNetworkJumpIndex(
           publish(new Set());
           return;
         }
-        // 読めない範囲の以前の候補も出さない。ほかの範囲は読み続ける。
+        // 読めない範囲の以前の候補も出さない。他の範囲は読み続ける。
         if (cache.dirs.has(dir)) publish(new Set([...cache.dirs].filter((p) => p !== dir && !p.startsWith(`${dir}/`))));
       }
       if (first && fresh.size > publishedCount && Date.now() - publishedAt >= PUBLISH_EVERY) {

@@ -8,17 +8,23 @@ use crate::sftp::commands::SftpSize;
 use crate::webdav::commands::{reporter, run_job, temp_dest, Conns, Jobs, Puts};
 use crate::webdav::DavEntry;
 use futures_util::future::abortable;
+use std::time::Duration;
 use tauri::State;
 
 #[tauri::command]
 pub async fn ftp_list(conns: State<'_, Conns>, place: String, base: String, path: String, index_only: Option<bool>) -> FsResult<Vec<DavEntry>> {
-    with(&conns, &place, &base, |c| {
+    let list = with(&conns, &place, &base, |c| {
         let path = path.clone();
         async move {
             if index_only == Some(true) { ops::index_dirs(&c, &path).await } else { ops::list(&c, &path).await }
         }
-    })
-    .await
+    });
+    if index_only != Some(true) {
+        return list.await;
+    }
+    // データ接続の返事が来ないとき、他の置き場所のインデックスを待たせない。
+    // タイムアウトで借りた接続はプールに戻らない。
+    tokio::time::timeout(Duration::from_secs(20), list).await.map_err(|_| FsError::new("offline", "接続がタイムアウトしました"))?
 }
 
 #[tauri::command]

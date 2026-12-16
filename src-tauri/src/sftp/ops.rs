@@ -172,7 +172,7 @@ pub async fn size(sftp: &SftpSession, root: &str, rel: &str) -> FsResult<(u64, u
             return Ok((size, files, dirs, true));
         }
         visited += 1;
-        for e in list(sftp, root, &dir).await? {
+        for e in list(sftp, root, &dir, false).await? {
             match e.kind {
                 Kind::Dir => {
                     dirs += 1;

@@ -367,7 +367,7 @@ pub async fn size(conn: &Conn, rel: &str) -> FsResult<(u64, u64, u64, bool)> {
             return Ok((size, files, dirs, true));
         }
         visited += 1;
-        for e in list(conn, &dir).await? {
+        for e in list(conn, &dir, false).await? {
             match e.kind {
                 Kind::Dir => {
                     dirs += 1;
