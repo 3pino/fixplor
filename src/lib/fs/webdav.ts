@@ -21,6 +21,8 @@ export type DavOptions = {
   base: string;
   /** 認証が通らなかった（401）とき、利用者に入れ直してもらうために呼ぶ */
   onAuthError?: () => void;
+  /** 一覧や操作で接続が切れたとき、検索用の候補を破棄する */
+  onOffline?: () => void;
   /** 証明書を確認できない（tls）・前に信頼したものと変わった（cert_changed）とき、利用者に確認してもらうために呼ぶ */
   onCertError?: (code: 'tls' | 'cert_changed') => void;
   /** 中継のスキームの URL にする（試験で差し替える）。既定は Tauri の convertFileSrc */
@@ -43,6 +45,8 @@ export type DavFs = {
   /** ファイルを、このデバイスの一時のフォルダへ受け取ってから、既定のアプリで開く */
   open(path: string): Promise<void>;
   isMissing(e: unknown): boolean;
+  /** 前面の一覧や ETag に触れず、索引用の直下のフォルダを読む */
+  indexDirs(path: string): Promise<string[]>;
 };
 
 const tauriProgress: NonNullable<DavOptions['onProgress']> = (handler) => listen<DavProgress>('dav-progress', (ev) => handler(ev.payload));
@@ -74,6 +78,7 @@ export function createDavFs(options: DavOptions): DavFs {
       return await baseRun<T>(cmd, args, headers);
     } catch (e) {
       if (e instanceof FsError && e.code === 'auth') options.onAuthError?.();
+      if (e instanceof FsError && e.code === 'offline') options.onOffline?.();
       if (e instanceof FsError && (e.code === 'tls' || e.code === 'cert_changed')) options.onCertError?.(e.code);
       throw e;
     }
@@ -204,6 +209,10 @@ export function createDavFs(options: DavOptions): DavFs {
     async open(path) {
       const local = await run<string>(`${proto}_download`, { ...at, path, job: newJob('dl') });
       await run<void>('fs_open', { path: local });
+    },
+    async indexDirs(path) {
+      const all = await baseRun<DavEntry[]>(`${proto}_list`, { ...at, path, indexOnly: true });
+      return all.filter((e) => e.kind === 'dir' && !e.hidden).map((e) => e.path);
     },
     isMissing: (e) => e instanceof FsError && (e.code === 'not_found' || e.code === 'not_dir'),
   };

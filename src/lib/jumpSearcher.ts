@@ -21,6 +21,8 @@ export type JumpDeps = {
   here(): { place: string; dir: string } | null;
   /** インデックス・走査で見つけたこのデバイスのフォルダの候補 */
   foundEntry(dir: string): NavEntry;
+  /** 検索するだけ。走査の開始は画面側で管理する。 */
+  network?: { entries(): NavEntry[]; building(): boolean; subscribe(listen: () => void): () => void };
   /** 出す数の上限 */
   limit: number;
 };
@@ -51,8 +53,7 @@ export function createJumpSearcher(deps: JumpDeps): Searcher {
     }
     let alive = true;
     const pending = new Set<string>();
-    const start = <T>(run: (job: string) => Promise<T>): Promise<T | null> => {
-      const job = `jump-${++jobs}`;
+    const start = <T>(run: (job: string) => Promise<T>, job = `jump-${++jobs}`): Promise<T | null> => {
       pending.add(job);
       return run(job).then(
         (r) => (pending.delete(job), r),
@@ -72,6 +73,10 @@ export function createJumpSearcher(deps: JumpDeps): Searcher {
     const scanning = deep && searching && hereLocal !== null && hereLocal.dir !== '';
     let main: JumpFound[] = [];
     let scanned: JumpFound[] = [];
+    let networkHits: JumpFound[] = [];
+    let networkDone = true;
+    let networkJob: string | null = null;
+    let networkEntries = new Map<string, NavEntry>();
     let mainFull = false;
     let state: IndexState = 'ready';
     let mainDone = false;
@@ -80,13 +85,15 @@ export function createJumpSearcher(deps: JumpDeps): Searcher {
 
     const emit = (): void => {
       if (!alive) return;
-      const merged = mergeRanked([main, scanned], idOf, deps.limit);
+      const merged = mergeRanked([main, scanned, networkHits], idOf, deps.limit);
       const hits = merged.flatMap((f) => {
-        const e = f.dir === null ? byKey.get(f.key) : deps.foundEntry(f.dir);
+        const e = f.dir === null ? byKey.get(f.key) ?? networkEntries.get(f.key) : deps.foundEntry(f.dir);
         return e ? [e] : [];
       });
-      const note = [deepNote(stopped, !scanDone), searching && mainDone ? indexNote(state, deps.android) : ''].filter(Boolean).join('\n');
-      publish({ hits, note, done: mainDone && scanDone });
+      const building = searching && deps.network?.building() === true;
+      const index = building ? 'first' : state;
+      const note = [deepNote(stopped, !scanDone), searching && (mainDone || building) ? indexNote(index, deps.android) : ''].filter(Boolean).join('\n');
+      publish({ hits, note, done: mainDone && scanDone && networkDone && !building });
     };
 
     // 1. 候補だけ（すぐ）
@@ -110,6 +117,45 @@ export function createJumpSearcher(deps: JumpDeps): Searcher {
         emit();
       });
     }
+    // ネットワークの読み取りが進んでも、ローカルの検索・走査はやり直さない。
+    const network = deps.network;
+    let unsubscribe: (() => void) | undefined;
+    if (searching && network) {
+      const keyOf = ({ place, dir }: { place: string; dir: string }) => `${place}\n${dir}`;
+      const seen = new Set([...items.map(keyOf), ...(here ? [keyOf(here)] : [])]);
+      const searchNetwork = (updated: boolean) => {
+        const entries = network.entries();
+        const candidates = deps.items(entries).filter((item) => !seen.has(keyOf(item)));
+        const keys = new Set(candidates.map((item) => item.key));
+        const changed = keys.size !== networkEntries.size || [...keys].some((key) => !networkEntries.has(key));
+        networkEntries = new Map(entries.filter((e) => keys.has(e.key)).map((e) => [e.key, e]));
+        if (!changed) {
+          if (updated) emit();
+          return;
+        }
+        if (networkJob) {
+          pending.delete(networkJob);
+          void fs.cancelJob(networkJob);
+        }
+        networkJob = null;
+        networkHits = networkHits.filter((hit) => keys.has(hit.key));
+        networkDone = candidates.length === 0;
+        if (updated) emit();
+        if (networkDone) return;
+        const job = `jump-${++jobs}`;
+        networkJob = job;
+        void start((id) => fs.jumpSearch({ ...base, items: candidates, index: false }, id), job).then((r) => {
+          if (!alive || networkJob !== job) return;
+          networkJob = null;
+          networkDone = true;
+          networkHits = r?.hits ?? [];
+          emit();
+        });
+      };
+      unsubscribe = network.subscribe(() => searchNetwork(true));
+      searchNetwork(false);
+    }
+
     // 3. いまのフォルダ以下
     if (scanning && hereLocal) {
       void start((job) => fs.jumpScan({ words, anchors, local: deps.local, root: hereLocal.dir, exclude, limit: deps.limit }, job)).then((r) => {
@@ -125,6 +171,7 @@ export function createJumpSearcher(deps: JumpDeps): Searcher {
 
     return () => {
       alive = false;
+      unsubscribe?.();
       for (const job of pending) void fs.cancelJob(job);
       pending.clear();
     };

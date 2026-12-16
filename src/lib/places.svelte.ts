@@ -1,9 +1,9 @@
 import { read, write } from './settings.svelte';
 
-// 追加したネットワークの置き場所（WebDAV・SFTP・FTP・SMB）。名前と URL だけを、各デバイスに保存する（資格情報は、まだ持たない）。
+// 追加したネットワークの置き場所（WebDAV・SFTP・FTP・SMB）。名前・URL・検索の設定を各デバイスに保存する（資格情報は別に保管する）。
 // 置き場所を消しても、サーバーのファイルは消えない（一覧から外すだけ）。
 
-export type DavPlace = { id: string; name: string; url: string };
+export type DavPlace = { id: string; name: string; url: string; jumpIndex?: true };
 
 const KEY = 'fixplor.places';
 
@@ -30,6 +30,16 @@ export function checkUrl(raw: string): UrlCheck {
   return { ok: true, url: u.toString() };
 }
 
+/** SMB は共有名のある URL に限る。サーバーの共有一覧からは走査しない。 */
+export function canIndexPlace(raw: string): boolean {
+  const c = checkUrl(raw);
+  if (!c.ok) return false;
+  const u = new URL(c.url);
+  return u.protocol !== 'smb:' || u.pathname.split('/').some(Boolean);
+}
+
+const indexSetting = (enabled: boolean, url: string): Pick<DavPlace, 'jumpIndex'> => (enabled && canIndexPlace(url) ? { jumpIndex: true } : {});
+
 function load(): DavPlace[] {
   const raw = read(KEY);
   if (raw === null) return [];
@@ -40,7 +50,7 @@ function load(): DavPlace[] {
       const p = x as Partial<DavPlace> | null;
       if (!p || typeof p.id !== 'string' || typeof p.name !== 'string' || typeof p.url !== 'string') return [];
       const c = checkUrl(p.url);
-      return c.ok && p.name.trim() !== '' ? [{ id: p.id, name: p.name, url: c.url }] : [];
+      return c.ok && p.name.trim() !== '' ? [{ id: p.id, name: p.name, url: c.url, ...indexSetting(p.jumpIndex === true, c.url) }] : [];
     });
   } catch {
     return [];
@@ -69,20 +79,20 @@ class Places {
   }
 
   /** 追加する。名前が空なら、URL のホスト名を名前にする。URL が正しくなければ理由を返す */
-  add(name: string, rawUrl: string): { ok: true; place: DavPlace } | { ok: false; reason: string } {
+  add(name: string, rawUrl: string, jumpIndex = false): { ok: true; place: DavPlace } | { ok: false; reason: string } {
     const c = checkUrl(rawUrl);
     if (!c.ok) return c;
-    const place = { id: newId(), name: name.trim() || new URL(c.url).host, url: c.url };
+    const place: DavPlace = { id: newId(), name: name.trim() || new URL(c.url).host, url: c.url, ...indexSetting(jumpIndex, c.url) };
     this.save([...this.list, place]);
     return { ok: true, place };
   }
 
-  update(id: string, name: string, rawUrl: string): { ok: true; place: DavPlace } | { ok: false; reason: string } {
+  update(id: string, name: string, rawUrl: string, jumpIndex?: boolean): { ok: true; place: DavPlace } | { ok: false; reason: string } {
     const old = this.get(id);
     if (!old) return { ok: false, reason: '置き場所が見つかりません' };
     const c = checkUrl(rawUrl);
     if (!c.ok) return c;
-    const place = { id, name: name.trim() || new URL(c.url).host, url: c.url };
+    const place: DavPlace = { id, name: name.trim() || new URL(c.url).host, url: c.url, ...indexSetting(jumpIndex ?? (old.jumpIndex === true && old.url === c.url), c.url) };
     this.save(this.list.map((p) => (p.id === id ? place : p)));
     return { ok: true, place };
   }

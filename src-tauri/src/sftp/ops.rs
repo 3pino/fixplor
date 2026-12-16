@@ -99,13 +99,20 @@ async fn exists(sftp: &SftpSession, full: &str) -> FsResult<bool> {
 }
 
 /// フォルダの中身（並び順は決めない）。フォルダ自身は含めない
-pub async fn list(sftp: &SftpSession, root: &str, rel: &str) -> FsResult<Vec<DavEntry>> {
+pub async fn list(sftp: &SftpSession, root: &str, rel: &str, index_only: bool) -> FsResult<Vec<DavEntry>> {
     let dir = remote(root, rel)?;
     let mut out = Vec::new();
     for e in sftp.read_dir(dir.clone()).await.map_err(err)? {
         let name = e.file_name();
-        let full = child(&dir, &name);
-        let m = resolve(sftp, &full, e.metadata()).await;
+        let m = e.metadata();
+        let m = if index_only {
+            if !is_dir(&m) || name.starts_with('.') {
+                continue;
+            }
+            m
+        } else {
+            resolve(sftp, &child(&dir, &name), m).await
+        };
         let kind = if is_dir(&m) { Kind::Dir } else { Kind::File };
         let path = if rel.is_empty() { name } else { format!("{rel}/{name}") };
         out.push(entry_at(&path, &m, kind));

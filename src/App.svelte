@@ -22,6 +22,7 @@
   import { indexIgnore } from './lib/indexIgnore.svelte';
   import type { JumpAnchor, JumpItem } from './lib/jump';
   import { createJumpSearcher } from './lib/jumpSearcher';
+  import { createNetworkJumpIndex } from './lib/networkJumpIndex';
   import BookmarkSearch from './components/BookmarkSearch.svelte';
   import CommandPalette, { type PaletteAction } from './components/CommandPalette.svelte';
   import CertDialog from './components/CertDialog.svelte';
@@ -89,6 +90,11 @@
   /** フォルダのインデックスを持つこのデバイスの置き場所（デスクトップ。設定に「フォルダのインデックス」を出す） */
   let indexFs = $state.raw<LocalFs | null>(null);
   const davFsOf = new Map<string, ReturnType<typeof createDavFs>>();
+  const networkIndex = createNetworkJumpIndex((target, dir) => davFsFor(target).indexDirs(dir), () => {
+    networkRevision = untrack(() => networkRevision + 1);
+  });
+  let networkRevision = $state(0);
+  let networkSaving = $state<string | null>(null);
   /** 切り取り・コピーのバッファは、同じ置き場所のタブで共有する（別の置き場所とは共有しない。パスが別のものになる） */
   const bufferOf = new Map<string, ExplorerBuffer>();
   /** bufferOf に加えた回数（bufferOf は反応しない入れ物なので、加えたことを知らせる） */
@@ -198,6 +204,18 @@
   let bookmarkSearchOpen = $state(false);
   /** 「フォルダへジャンプ」を開いているか */
   let jumpOpen = $state(false);
+  $effect(() => {
+    const targets = saved.list.filter((p) => p.jumpIndex && p.id !== disnansId && p.id !== networkSaving && !authFailed[p.id] && !certIssue[p.id]);
+    const open = jumpOpen;
+    untrack(() => {
+      networkIndex.setTargets(targets);
+      if (open) networkIndex.refresh();
+    });
+    if (open && targets.length > 0) {
+      const timer = setInterval(() => networkIndex.refresh(), 60_000);
+      return () => clearInterval(timer);
+    }
+  });
   /** コマンドパレットを開いているか */
   let commandPaletteOpen = $state(false);
   /** いま表示している FileExplorer の参照（コマンドパレットからの操作委譲に使う） */
@@ -252,11 +270,7 @@
     } else {
       const p = saved.get(id);
       if (!p) return null;
-      let fs = davFsOf.get(id);
-      if (!fs) {
-        fs = createDavFs({ id: p.id, base: p.url, showHidden: () => settings.showHidden, onAuthError: () => (authFailed = { ...authFailed, [p.id]: true }), onCertError: (code) => (certIssue = { ...certIssue, [p.id]: code }) });
-        davFsOf.set(id, fs);
-      }
+      const fs = davFsFor(p);
       // ゴミ箱は無い。削除は、確認のうえ完全に削除する
       const made = makeBundle(p.id, fs, { caps: { restore: false, trash: false }, labels: { root: p.name } });
       b = { id: p.id, explorer: made, open: externalOpener(host, fs), dav: { base: p.url } };
@@ -264,6 +278,32 @@
     tab.bundles.set(id, b);
     known = { ...known, [id]: b };
     return b;
+  }
+
+  function davFsFor(p: Pick<DavPlace, 'id' | 'url'>): ReturnType<typeof createDavFs> {
+    const cached = davFsOf.get(p.id);
+    if (cached?.base === p.url) return cached;
+    const currentConnection = (): boolean => davFsOf.get(p.id) === fs && saved.get(p.id)?.url === p.url;
+    const fs = createDavFs({
+      id: p.id,
+      base: p.url,
+      showHidden: () => settings.showHidden,
+      onAuthError: () => {
+        if (!currentConnection()) return;
+        authFailed = { ...authFailed, [p.id]: true };
+        networkIndex.forget(p.id);
+      },
+      onCertError: (code) => {
+        if (!currentConnection()) return;
+        certIssue = { ...certIssue, [p.id]: code };
+        networkIndex.forget(p.id);
+      },
+      onOffline: () => {
+        if (currentConnection()) networkIndex.suspend(p.id);
+      },
+    });
+    davFsOf.set(p.id, fs);
+    return fs;
   }
 
   /** タブの中の置き場所のエクスプローラー（無ければ作る） */
@@ -568,6 +608,7 @@
       backNav = null;
       stopWatch();
       stopWindowState?.();
+      networkIndex.setTargets([]);
     };
   });
 
@@ -690,6 +731,7 @@
       return { place: id.slice(0, i), dir: id.slice(i + 1) };
     };
     if (key.startsWith('visit:')) return split(key.slice('visit:'.length));
+    if (key.startsWith('network-index:')) return split(key.slice('network-index:'.length));
     if (key.startsWith('index:')) return { place: LOCAL, dir: key.slice('index:'.length) };
     if (key.startsWith('drive:')) return { place: LOCAL, dir: key.slice('drive:'.length) };
     if (key.startsWith('sd:')) return { place: SD + key.slice('sd:'.length), dir: '' };
@@ -753,6 +795,14 @@
     const here = hereOf();
     return localFs !== null && here !== null && here.place === LOCAL && here.dir !== '';
   }
+  function jumpAvailable(entry: NavEntry): boolean {
+    if (!entry.key.startsWith('network-index:')) return true;
+    void networkRevision;
+    const { place, dir } = jumpTargetOf(entry.key, new Map());
+    const p = saved.get(place);
+    return p?.jumpIndex === true && networkIndex.has(place, p.url, dir);
+  }
+
   const jumpSearcher = createJumpSearcher({
     get fs() {
       return localFs;
@@ -763,6 +813,11 @@
     anchors: jumpAnchors,
     here: hereOf,
     foundEntry: (dir) => placeEntry(`index:${dir}`, LOCAL, dir),
+    network: {
+      entries: () => networkIndex.folders().map(({ place, dir }) => placeEntry(`network-index:${place}\n${dir}`, place, dir)),
+      building: networkIndex.building,
+      subscribe: networkIndex.subscribe,
+    },
     limit: JUMP_HITS,
   });
 
@@ -836,6 +891,7 @@
 
   /** 置き場所の保存内容を変えたとき、作ってあった置き場所を捨てる（URL・名前が変わったので、作り直す） */
   function forget(id: string): void {
+    networkIndex.forget(id);
     davFsOf.delete(id);
     bufferOf.delete(id);
     sizeCacheOf.delete(id);
@@ -912,6 +968,7 @@
 
   /** 固定が変わった置き場所の案内を消して、読み直す（つながるか、また案内が出る） */
   function reloadAfterPin(id: string): void {
+    networkIndex.forget(id);
     const { [id]: _cert, ...rest } = certIssue;
     certIssue = rest;
     for (const t of tabs) t.bundles.get(id)?.explorer.nav.reload();
@@ -921,11 +978,13 @@
     return e instanceof FsError && (e.code === 'keychain' || e.code === 'invalid') ? e.message : failureText(e);
   }
 
-  async function saveDialog(name: string, url: string, cred: { user: string; password: string | null; key: string | null } | null): Promise<string | null> {
+  async function saveDialog(name: string, url: string, cred: { user: string; password: string | null; key: string | null } | null, jumpIndex: boolean): Promise<string | null> {
     const editing = dialog?.place;
     const hadCred = dialog?.cred != null;
-    const r = editing ? saved.update(editing.id, name, url) : saved.add(name, url);
+    const r = editing ? saved.update(editing.id, name, url, jumpIndex) : saved.add(name, url, jumpIndex);
     if (!r.ok) return r.reason;
+    networkSaving = r.place.id;
+    networkIndex.forget(r.place.id);
     // 接続先を変えたら、前の接続先への固定は使わない（残さない）
     if (editing && editing.url !== r.place.url) await pins.clear(editing.id).catch(() => {});
     try {
@@ -933,9 +992,11 @@
       else if (hadCred) await creds.clear(r.place.id);
     } catch (e) {
       // 資格情報を保管できなかったので、置き場所の保存も元に戻す（認証のない置き場所に見えてしまわないように）
-      if (editing) saved.update(editing.id, editing.name, editing.url);
+      if (editing) saved.update(editing.id, editing.name, editing.url, editing.jumpIndex === true);
       else saved.remove(r.place.id);
       return errorMessage(e);
+    } finally {
+      networkSaving = null;
     }
     dialog = null;
     if (editing) {
@@ -1389,7 +1450,7 @@
 <ConfirmDialog request={host.shell.confirmReq} />
 <Lightbox {host} open={(req) => current?.open(req) ?? Promise.resolve()} />
 {#if dialog}
-  <PlaceDialog place={dialog.place} saved={dialog.cred} savedError={dialog.credError} focusPassword={dialog.focusPassword} pin={dialog.pin} onunpin={dialog.place ? () => void unpin(dialog!.place!) : undefined} onsave={saveDialog} onremove={dialog.place ? () => void removeDialog() : undefined} onclose={() => (dialog = null)} />
+  <PlaceDialog place={dialog.place} saved={dialog.cred} savedError={dialog.credError} focusPassword={dialog.focusPassword} fixed={dialog.place?.id === disnansId} pin={dialog.pin} onunpin={dialog.place ? () => void unpin(dialog!.place!) : undefined} onsave={saveDialog} onremove={dialog.place ? () => void removeDialog() : undefined} onclose={() => (dialog = null)} />
 {/if}
 
 <style>
@@ -1565,6 +1626,7 @@
     title="フォルダへジャンプ"
     none="まだ、ジャンプできるフォルダがありません（フォルダを開くと、ここに溜まります）"
     search={jumpSearcher}
+    available={jumpAvailable}
     deepLabel={jumpDeepAvailable() ? '現在のフォルダ以下を探す' : undefined}
     onclose={() => (jumpOpen = false)}
   />

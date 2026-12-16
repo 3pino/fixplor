@@ -163,8 +163,12 @@ fn header(request: &tauri::ipc::Request<'_>, name: &str) -> Option<String> {
 }
 
 #[tauri::command]
-pub async fn dav_list(conns: State<'_, Conns>, place: String, base: String, path: String) -> FsResult<Vec<DavEntry>> {
-    conns.dav(&place, &base).await?.list(&path).await
+pub async fn dav_list(conns: State<'_, Conns>, place: String, base: String, path: String, index_only: Option<bool>) -> FsResult<Vec<DavEntry>> {
+    let mut entries = conns.dav(&place, &base).await?.list(&path).await?;
+    if index_only == Some(true) {
+        entries.retain(|e| e.kind == crate::fs::Kind::Dir && !e.hidden);
+    }
+    Ok(entries)
 }
 
 #[tauri::command]

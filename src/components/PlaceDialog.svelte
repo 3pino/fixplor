@@ -6,7 +6,7 @@
   import IconButton from '@3pino/ui-kit-web/IconButton.svelte';
   import TextInput from '@3pino/ui-kit-web/TextInput.svelte';
   import { formatFingerprint } from '../lib/fs/pins';
-  import type { DavPlace } from '../lib/places.svelte';
+  import { canIndexPlace, type DavPlace } from '../lib/places.svelte';
 
   // ネットワークの置き場所（WebDAV・SFTP・FTP・SMB）を追加・編集するダイアログ。URL の頭（プロトコル）は選び、名前・認証（ユーザー名・パスワード。SFTP は秘密鍵も）を入れる。
   // パスワード・秘密鍵は、fixplor 独自の保管先（設定フォルダのファイル。暗号化しない）に保管している。編集するときは、保管してある値を入れて開く。目のボタンで、見える・伏せるを切り替える。
@@ -16,6 +16,7 @@
     saved = null,
     savedError = '',
     focusPassword = false,
+    fixed = false,
     pin = null,
     onunpin,
     onsave,
@@ -29,11 +30,12 @@
     savedError?: string;
     /** 開いたとき、パスワード欄から始める（認証が通らなかったとき） */
     focusPassword?: boolean;
+    fixed?: boolean;
     /** 信頼した証明書（固定）の指紋（16 進 64 桁）。無ければ null */
     pin?: string | null;
     /** 固定を解除する（押したら、ダイアログは閉じる） */
     onunpin?: () => void;
-    onsave: (name: string, url: string, cred: { user: string; password: string | null; key: string | null } | null) => Promise<string | null>;
+    onsave: (name: string, url: string, cred: { user: string; password: string | null; key: string | null } | null, jumpIndex: boolean) => Promise<string | null>;
     onremove?: () => void;
     onclose: () => void;
   } = $props();
@@ -51,6 +53,8 @@
 
   // svelte-ignore state_referenced_locally
   const first = split(place?.url ?? '');
+  // svelte-ignore state_referenced_locally
+  let jumpIndex = $state(place?.jumpIndex === true);
   let scheme = $state(first.scheme);
   let rest = $state(first.rest);
   // URL ごと貼り付けたとき、プロトコルを選びに移す
@@ -79,6 +83,7 @@
 
   const sftp = $derived(url.toLowerCase().startsWith('sftp:'));
   const plainFtp = $derived(/^ftp:/i.test(url));
+  const indexAvailable = $derived(!fixed && canIndexPlace(url));
   // 鍵を使うとき、パスワードは鍵のパスフレーズ（無くてよい）
   const useKey = $derived(sftp && keyText.trim() !== '');
 
@@ -92,7 +97,7 @@
     busy = true;
     try {
       const key = !sftp ? null : keyText.trim() !== '' ? `${keyText.trim()}\n` : '';
-      error = (await onsave(name, url, u === '' ? null : { user: u, password, key })) ?? '';
+      error = (await onsave(name, url, u === '' ? null : { user: u, password, key }, indexAvailable && jumpIndex)) ?? '';
     } finally {
       busy = false;
     }
@@ -136,6 +141,9 @@
         {#if onunpin}<Button class="place-unpin" onclick={onunpin}>信頼を解除</Button>{/if}
       </div>
     {/if}
+    {#if indexAvailable}
+      <label class="place-index"><input type="checkbox" bind:checked={jumpIndex} /> フォルダへジャンプの検索対象にする</label>
+    {/if}
     {#if savedError}<p class="place-error" role="alert">認証情報を読めません: {savedError}</p>{/if}
     {#if error}<p class="place-error" role="alert">{error}</p>{/if}
     <div class="modal-actions">
@@ -156,6 +164,12 @@
     display: flex;
     align-items: center;
     gap: var(--space-2);
+  }
+  .place-index {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    font-size: var(--fs-base);
   }
   .place-row-top {
     align-items: flex-start;

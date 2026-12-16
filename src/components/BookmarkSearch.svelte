@@ -24,6 +24,7 @@
     title = 'ブックマークから検索',
     none = 'ブックマークがありません',
     search,
+    available,
     deepLabel,
   }: {
     entries: readonly NavEntry[];
@@ -36,6 +37,8 @@
     none?: string;
     /** 打つたびに呼ばれる探索（絞り込み済みの候補と語を渡す）。無ければ、渡された順に絞り込むだけ */
     search?: Searcher;
+    /** 探索済みでも、置き場所の変更などで使えなくなった候補は出さない */
+    available?: (entry: NavEntry) => boolean;
     /** 「現在のフォルダ以下を探す」チェックボックスの名前。省くと、チェックボックスは出さない */
     deepLabel?: string;
   } = $props();
@@ -107,7 +110,7 @@
       stop();
     };
   });
-  const hits = $derived<NavEntry[]>(search ? shown : matched.slice(0, MAX_HITS));
+  const hits = $derived<NavEntry[]>(search ? (available ? shown.filter(available) : shown) : matched.slice(0, MAX_HITS));
 
   // 選び方: 先頭のままなら、答えが変わっても先頭に付く。↑↓・マウスで選んだら、答えが変わっても同じ候補（同じキー）を選び続ける（消えたら先頭へ）
   let pinned: string | null = null;
@@ -144,6 +147,7 @@
   });
 
   function pick(e: NavEntry, how: How = 'here'): void {
+    if (available && !available(e)) return;
     onclose();
     if (how === 'tab') e.openTab();
     else if (how === 'stay') (e.openTabStay ?? e.openTab)();

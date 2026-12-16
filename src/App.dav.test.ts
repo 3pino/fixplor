@@ -20,6 +20,11 @@ const fake = vi.hoisted(() => {
     switch (cmd) {
       case 'fs_start_dir': return '/home/me';
       case 'disnans_server': return state.disnans;
+      case 'fs_jump_search': {
+        const { req: { items, words } } = args as unknown as { req: { items: { key: string; names: string[]; dir: string }[]; words: string[] } };
+        return { index: { state: 'ready', count: 0 }, hits: items.filter((e) => words.every((w) => [...e.names, e.dir].join('\n').toLowerCase().includes(w))).map((e) => ({ key: e.key, path: '', tier: 2, score: 0 })) };
+      }
+      case 'fs_search_cancel': return false;
       case 'fs_places': return [{ kind: 'home', path: '/home/me', name: '' }];
       case 'fs_list': return [{ name: 'local.txt', path: '/home/me/local.txt', kind: 'file', size: 1, modified: 0, hidden: false, readonly: false, symlink: false }];
       case 'dav_cred_info':
@@ -155,6 +160,42 @@ describe('ネットワークの場所（WebDAV）', () => {
     expect(names()).toEqual(['docs', 'a.txt']);
     // 保存するのは名前と URL だけ
     expect(JSON.parse(localStorage.getItem('fixplor.places')!)).toEqual([{ id: places.list[0].id, name: '自宅', url: 'https://nas.example/dav/' }]);
+  });
+
+  it('編集で検索対象にした場所だけ、訪れていないフォルダを Ctrl+J で開ける', async () => {
+    places.add('自宅', 'https://nas.example/dav/');
+    places.add('職場', 'https://work.example/dav/');
+    fake.dav.set('docs/project', { kind: 'dir', etag: 'folder' });
+    app = mount(App, { target });
+    await settle();
+    button('「自宅」を編集').click();
+    await settle();
+    const opt = document.querySelector<HTMLInputElement>('.place-index input')!;
+    expect(opt.checked).toBe(false);
+    opt.click();
+    submit();
+    await settle();
+    expect(places.list.map((p) => p.jumpIndex)).toEqual([true, undefined]);
+    expect(called('dav_list')).toEqual([]);
+
+    const openJump = () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'j', ctrlKey: true, bubbles: true, cancelable: true }));
+    const query = (text: string) => {
+      const input = document.querySelector<HTMLInputElement>('input[aria-label="フォルダへジャンプ"]')!;
+      input.value = text;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      return input;
+    };
+    openJump();
+    await settle();
+    const input = query('pro');
+    await vi.waitFor(() => expect(document.querySelector('.bookmark-search-list')?.textContent).toContain('自宅: docs/project'));
+    expect(called('dav_list')).toEqual(['', 'docs', 'docs/project'].map((path) => ({ place: places.list[0].id, base: places.list[0].url, path, indexOnly: true })));
+    query('project');
+    await settle();
+    expect(called('dav_list')).toHaveLength(3);
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    await settle();
+    expect(called('dav_list').at(-1)).toMatchObject({ place: places.list[0].id, path: 'docs/project' });
   });
 
   it('正しくない URL は、理由を出して、保存しない', async () => {

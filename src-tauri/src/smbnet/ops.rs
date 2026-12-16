@@ -224,7 +224,7 @@ async fn list_shares(conn: &Conn) -> FsResult<Vec<DavEntry>> {
 }
 
 /// フォルダの中の（名前, フォルダか, 大きさ, 更新, 隠しか）
-async fn read_dir(conn: &Conn, at: &At) -> FsResult<Vec<(String, bool, u64, i64, bool)>> {
+async fn read_dir(conn: &Conn, at: &At, index_only: bool) -> FsResult<Vec<(String, bool, u64, i64, bool)>> {
     let res = open(conn, at, &FileCreateArgs::make_open_existing(DirAccessMask::new().with_list_directory(true).with_synchronize(true).into())).await?;
     let Resource::Directory(dir) = res else {
         close(&res).await;
@@ -237,7 +237,7 @@ async fn read_dir(conn: &Conn, at: &At) -> FsResult<Vec<(String, bool, u64, i64,
         while let Some(item) = stream.next().await {
             let i = item.map_err(err)?;
             let name = i.file_name.to_string();
-            if name == "." || name == ".." {
+            if name == "." || name == ".." || (index_only && (!i.file_attributes.directory() || i.file_attributes.hidden() || i.file_attributes.reparse_point())) {
                 continue;
             }
             out.push((name, i.file_attributes.directory(), i.end_of_file, ms(i.last_write_time), i.file_attributes.hidden()));
@@ -251,9 +251,12 @@ async fn read_dir(conn: &Conn, at: &At) -> FsResult<Vec<(String, bool, u64, i64,
 }
 
 /// フォルダの中身（並び順は決めない）。フォルダ自身は含めない。いちばん上（共有名なし）は、共有の一覧
-pub async fn list(conn: &Conn, rel: &str) -> FsResult<Vec<DavEntry>> {
+pub async fn list(conn: &Conn, rel: &str, index_only: bool) -> FsResult<Vec<DavEntry>> {
+    if index_only && conn.root.is_empty() {
+        return Err(FsError::new("invalid", "共有名がありません"));
+    }
     let Some(at) = locate(&conn.root, rel)? else { return list_shares(conn).await };
-    Ok(read_dir(conn, &at).await?.into_iter().map(|(name, dir, size, modified, hidden)| entry(&join_rel(rel, &name), &name, dir, size, modified, hidden)).collect())
+    Ok(read_dir(conn, &at, index_only).await?.into_iter().map(|(name, dir, size, modified, hidden)| entry(&join_rel(rel, &name), &name, dir, size, modified, hidden)).collect())
 }
 
 pub async fn stat(conn: &Conn, rel: &str) -> FsResult<DavEntry> {
@@ -326,7 +329,7 @@ async fn delete_one(conn: &Conn, at: &At, dir: bool) -> FsResult<()> {
 fn remove_path<'a>(conn: &'a Conn, at: At) -> BoxFuture<'a, FsResult<()>> {
     Box::pin(async move {
         if is_dir(conn, &at).await? {
-            for (name, dir, ..) in read_dir(conn, &at).await? {
+            for (name, dir, ..) in read_dir(conn, &at, false).await? {
                 let child = at.child(&name);
                 if dir {
                     remove_path(conn, child).await?;
@@ -533,7 +536,7 @@ fn copy_path<'a>(conn: &'a Conn, src: At, dst: At) -> BoxFuture<'a, FsResult<()>
     Box::pin(async move {
         if is_dir(conn, &src).await? {
             make_dir(conn, &dst).await?;
-            for (name, ..) in read_dir(conn, &src).await? {
+            for (name, ..) in read_dir(conn, &src, false).await? {
                 copy_path(conn, src.child(&name), dst.child(&name)).await?;
             }
             Ok(())

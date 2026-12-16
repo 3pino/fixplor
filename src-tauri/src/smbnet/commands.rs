@@ -10,10 +10,10 @@ use futures_util::future::abortable;
 use tauri::State;
 
 #[tauri::command]
-pub async fn smbnet_list(conns: State<'_, Conns>, place: String, base: String, path: String) -> FsResult<Vec<DavEntry>> {
+pub async fn smbnet_list(conns: State<'_, Conns>, place: String, base: String, path: String, index_only: Option<bool>) -> FsResult<Vec<DavEntry>> {
     with(&conns, &place, &base, |c| {
         let path = path.clone();
-        async move { ops::list(&c, &path).await }
+        async move { ops::list(&c, &path, index_only == Some(true)).await }
     })
     .await
 }

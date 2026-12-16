@@ -126,6 +126,15 @@ describe('SFTP（接続先が sftp:// なら、sftp_* のコマンド。書き�
   });
 });
 
+describe('ネットワークのフォルダのインデックス', () => {
+  it.each([['https', 'dav'], ['sftp', 'sftp'], ['ftp', 'ftp'], ['ftps', 'ftp'], ['smb', 'smbnet']])('%s の接続を使い、隠し項目とファイルを除く', async (scheme, proto) => {
+    const base = `${scheme}://nas.example/share/`;
+    const { fs, calls } = make(() => [raw('file'), raw('dir', { kind: 'dir' }), raw('hidden', { kind: 'dir', hidden: true })], { base, showHidden: () => true });
+    await expect(fs.indexDirs('')).resolves.toEqual(['dir']);
+    expect(calls).toEqual([{ cmd: `${proto}_list`, args: { place: ID, base, path: '', indexOnly: true }, headers: undefined }]);
+  });
+});
+
 describe('書き込み（黙って上書きしない）', () => {
   const opens = (calls: Rec[]) => calls.filter((c) => c.cmd === 'dav_put_open').map((c) => c.args as { ifMatch: string | null; size: number; job: string; path: string });
 
