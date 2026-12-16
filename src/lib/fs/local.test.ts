@@ -46,16 +46,63 @@ describe('このデバイスの置き場所（POSIX）', () => {
     expect(await c.launchDir()).toBeNull();
   });
 
-  it('フォルダのインデックス: 語を渡して探し、OS のパスを画面のパスに戻す。様子はそのまま', async () => {
+  it('フォルダのインデックスの様子は、そのまま', async () => {
     const status = { building: true, count: 12, updated: 0, tookMs: 0 };
-    const { call, calls } = fake({ fs_dir_index_search: ['/home/me/docs', '/srv/x'], fs_dir_index_status: status });
+    const { call, calls } = fake({ fs_dir_index_status: status });
     const fs = await createLocalFs({ call });
-    expect(await fs.dirSearch(['doc'], 20)).toEqual(['home/me/docs', 'srv/x']);
     expect(await fs.dirIndexStatus()).toEqual(status);
+    expect(calls.slice(1)).toEqual([['fs_dir_index_status', undefined]]);
+  });
+
+  it('ジャンプの探索: 依頼を Rust へ渡し、見つけたフォルダは OS のパス → 画面のパスに戻す（候補はキーのまま）', async () => {
+    const hits = [
+      { key: 'visit:a', path: '', tier: 1, score: 2 },
+      { key: '', path: '/home/me/docs', tier: 4, score: 1.5 },
+    ];
+    const { call, calls } = fake({ fs_jump_search: { hits, index: { state: 'first', count: 3 } }, fs_jump_scan: { hits: [{ key: '', path: '/srv/x', tier: 8, score: 0 }], stopped: 'time', visited: 9 } });
+    const fs = await createLocalFs({ call });
+    const req = { words: ['doc'], items: [], anchors: [], local: 'local', index: true, exclude: [], limit: 10 };
+    expect(await fs.jumpSearch(req, 'j1')).toEqual({
+      hits: [
+        { key: 'visit:a', dir: null, tier: 1, score: 2 },
+        { key: '', dir: 'home/me/docs', tier: 4, score: 1.5 },
+      ],
+      index: { state: 'first', count: 3 },
+    });
+    // 走査の根は、OS のパスで渡す
+    const scan = { words: ['doc'], anchors: [], local: 'local', root: 'home/me', exclude: [], limit: 10 };
+    expect(await fs.jumpScan(scan, 'j2')).toEqual({ hits: [{ key: '', dir: 'srv/x', tier: 8, score: 0 }], stopped: 'time', visited: 9 });
     expect(calls.slice(1)).toEqual([
-      ['fs_dir_index_search', { words: ['doc'], limit: 20 }],
-      ['fs_dir_index_status', undefined],
+      ['fs_jump_search', { job: 'j1', req }],
+      ['fs_jump_scan', { job: 'j2', req: { ...scan, root: '/home/me' } }],
     ]);
+  });
+
+  it('中止は、動いていなくても失敗にしない', async () => {
+    const { call, calls } = fake({ fs_search_cancel: new FsError('io', 'x') });
+    const fs = await createLocalFs({ call });
+    await expect(fs.cancelJob('j1')).resolves.toBeUndefined();
+    expect(calls.at(-1)).toEqual(['fs_search_cancel', { job: 'j1' }]);
+  });
+
+  it('開く直前の確認: 無い・フォルダではないは missing。権限・読み込みの失敗は、無いとは区別して error。いちばん上はいつも開ける', async () => {
+    const answers: Record<string, FsEntry | FsError> = {
+      '/home/me/ok': raw('/home/me/ok', { kind: 'dir' }),
+      '/home/me/file': raw('/home/me/file'),
+      '/home/me/gone': new FsError('not_found', 'x'),
+      '/home/me/locked': new FsError('denied', 'no access'),
+    };
+    const call: Call = async (cmd, args) => {
+      if (cmd === 'fs_start_dir') return '/home/me' as never;
+      const a = answers[(args as { path: string }).path];
+      if (a instanceof FsError) throw a;
+      return a as never;
+    };
+    const fs = await createLocalFs({ call });
+    expect(await fs.checkDir('home/me/ok')).toEqual({ state: 'ok' });
+    expect(await fs.checkDir('home/me/file')).toEqual({ state: 'missing' });
+    expect(await fs.checkDir('home/me/gone')).toEqual({ state: 'missing' });
+    expect(await fs.checkDir('home/me/locked')).toMatchObject({ state: 'error', message: expect.stringContaining('no access') });
   });
 
   it('gitRoot: .git があるいちばん近いフォルダ（自分自身も含む）を返す。無ければ null。読めないところは「無い」とする', async () => {

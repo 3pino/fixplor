@@ -7,6 +7,7 @@ pub mod dirindex;
 mod entry;
 mod error;
 pub mod grep;
+pub mod jump;
 mod lnk;
 mod ops;
 pub mod pe_icon;

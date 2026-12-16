@@ -20,8 +20,9 @@
   import { bookmarks } from './lib/bookmarks.svelte';
   import { visits, visitScore } from './lib/visits.svelte';
   import { indexIgnore } from './lib/indexIgnore.svelte';
-  import { rankJump, STRENGTH, type Anchor } from './lib/jumpRank';
-  import BookmarkSearch from './components/BookmarkSearch.svelte';
+  import type { JumpAnchor, JumpItem } from './lib/jump';
+  import { createJumpSearcher } from './lib/jumpSearcher';
+  import BookmarkSearch, { type Verdict } from './components/BookmarkSearch.svelte';
   import CommandPalette, { type PaletteAction } from './components/CommandPalette.svelte';
   import CertDialog from './components/CertDialog.svelte';
   import SettingsView from './components/SettingsView.svelte';
@@ -722,60 +723,73 @@
   });
 
   /**
-   * 「フォルダへジャンプ」の並べ替え（lib/jumpRank.ts）を、いまの履歴・ブックマーク・いま見ているフォルダで作る。
-   * 開いたことがあるか・名前の当たり方で段を決め、同じ段の中は「開いた頻度 + 基準点（いま見ているフォルダ・git の根・ブックマーク・ホーム・ドライブ）からの近さ」の高い順
+   * 「フォルダへジャンプ」の探索（lib/jumpSearcher.ts）。照合・点数・並べ方は Rust（fs/jump.rs）。ここでは、いまの履歴・ブックマーク・いま見ているフォルダを、Rust に渡す形にする。
+   * 基準点（いま見ているフォルダ・git の根・ブックマーク・ホーム・ドライブ）と、開いた頻度（visitScore）を渡し、近さと頻度の点数を Rust が付ける
    */
-  function jumpRanker(): (entries: NavEntry[], words: string[]) => NavEntry[] {
+  function jumpAnchors(): JumpAnchor[] {
+    const anchors: JumpAnchor[] = [];
+    const here = hereOf();
+    if (here && here.dir !== '') anchors.push({ ...here, kind: 'here' });
+    if (jumpGit !== null) anchors.push({ place: LOCAL, dir: jumpGit, kind: 'git' });
+    for (const b of bookmarks.list) if (b.dir !== '' && placeExists(b.place)) anchors.push({ place: b.place, dir: b.dir, kind: 'bookmark' });
+    const home = localFs?.start ?? '';
+    if (home !== '') anchors.push({ place: LOCAL, dir: home, kind: 'home' });
+    for (const p of places) if ((p.kind === 'volume' || p.kind === 'root') && p.path !== '') anchors.push({ place: LOCAL, dir: p.path, kind: 'root' });
+    return anchors;
+  }
+  function jumpItems(entries: NavEntry[]): JumpItem[] {
     const now = Date.now();
     const freq = new Map(visits.list.map((v) => [`${v.place}\n${v.dir}`, visitScore(v, now)]));
     const bookmarkAt = new Map(bookmarks.list.map((b) => [b.id, `${b.place}\n${b.dir}`]));
-    const anchors: Anchor[] = [];
-    const here = hereOf();
-    if (here && here.dir !== '') anchors.push({ ...here, strength: STRENGTH.here });
-    if (jumpGit !== null) anchors.push({ place: LOCAL, dir: jumpGit, strength: STRENGTH.git });
-    for (const b of bookmarks.list) if (b.dir !== '' && placeExists(b.place)) anchors.push({ place: b.place, dir: b.dir, strength: STRENGTH.bookmark });
-    const home = localFs?.start ?? '';
-    if (home !== '') anchors.push({ place: LOCAL, dir: home, strength: STRENGTH.home });
-    for (const p of places) if ((p.kind === 'volume' || p.kind === 'root') && p.path !== '') anchors.push({ place: LOCAL, dir: p.path, strength: STRENGTH.root });
-    const cand = (e: NavEntry) => {
+    return entries.map((e) => {
       const t = jumpTargetOf(e.key, bookmarkAt);
-      return { ...t, names: [e.label, leafName(t.dir)].filter((n) => n !== ''), freq: freq.get(`${t.place}\n${t.dir}`) ?? null };
-    };
-    return (entries, words) => rankJump(entries, cand, words, anchors);
+      return { key: e.key, ...t, names: [...new Set([e.label, leafName(t.dir)].filter((n) => n !== ''))], freq: freq.get(`${t.place}\n${t.dir}`) ?? null };
+    });
   }
-  const jumpRank = (entries: NavEntry[], words: string[]): NavEntry[] => jumpRanker()(entries, words);
+  /** 開く直前の確認で、無いとわかった場所（置き場所 + 改行 + フォルダ）。ジャンプを開いているあいだだけ覆える */
+  const jumpGone = new Set<string>();
+  $effect(() => {
+    if (jumpOpen) jumpGone.clear();
+  });
+  /** 「フォルダへジャンプ」に出す候補の数の上限 */
+  const JUMP_HITS = 100;
+  /** 「現在のフォルダ以下を探す」を出せるか（このデバイスのフォルダを見ているときだけ。Windows の PC の一覧は除く） */
+  function jumpDeepAvailable(): boolean {
+    const here = hereOf();
+    return localFs !== null && here !== null && here.place === LOCAL && here.dir !== '';
+  }
+  const jumpSearcher = createJumpSearcher({
+    get fs() {
+      return localFs;
+    },
+    local: LOCAL,
+    android: isAndroid(),
+    items: jumpItems,
+    anchors: jumpAnchors,
+    here: hereOf,
+    foundEntry: (dir) => placeEntry(`index:${dir}`, LOCAL, dir),
+    gone: () => jumpGone,
+    limit: JUMP_HITS,
+  });
 
   /**
-   * 「フォルダへジャンプ」のいちばん優先度の低い候補: このデバイスのフォルダのインデックス（Rust。ファイルシステム全体）から。絞り込みの語があるときだけ探し、
-   * 履歴・ブックマーク・いま見ているフォルダと重なるものは除く
+   * 「フォルダへジャンプ」で選んだ候補を開く直前に、まだあるか確かめる（全候補をあらかじめ確かめることはしない）。
+   * このデバイスのフォルダ・SD カードだけ確かめる。無いとわかったら、候補を無効にして履歴からも消す。権限・読み込みの失敗は、無いことにはしない。
+   * ネットワークの置き場所は、開いたときの実際の接続に任せる（ここでつながない）。置き場所ごとの規則に従い、同じパスでも置き場所が違うものは別の項目とする
    */
-  async function jumpMore(words: string[]): Promise<NavEntry[]> {
-    const fs = localFs;
-    if (!fs) return [];
-    const dirs = await fs.dirSearch(words, JUMP_INDEX_CANDIDATES);
-    const have = new Set<string>([...visits.list, ...bookmarks.list].filter((x) => x.place === LOCAL).map((x) => x.dir));
-    const here = hereOf();
-    if (here?.place === LOCAL) have.add(here.dir);
-    // インデックスの順（名前に当たるもの・浅いもの・短いもの）を、他の候補と同じ基準で並べ直し、上から JUMP_INDEX_HITS 件（全体でもう一度並べる）
-    const found = dirs.filter((d) => !have.has(d)).map((d) => placeEntry(`index:${d}`, LOCAL, d));
-    return jumpRank(found, words).slice(0, JUMP_INDEX_HITS);
+  async function verifyJump(e: NavEntry): Promise<Verdict> {
+    const t = jumpTargetOf(e.key, new Map(bookmarks.list.map((b) => [b.id, `${b.place}\n${b.dir}`])));
+    const fs = t.place === LOCAL ? localFs : t.place.startsWith(SD) ? sdFsOf.get(t.place) : undefined;
+    if (!fs) return { ok: true };
+    const r = await fs.checkDir(t.dir);
+    if (r.state === 'ok') return { ok: true };
+    if (r.state === 'missing') {
+      jumpGone.add(`${t.place}\n${t.dir}`);
+      visits.remove(t.place, t.dir);
+      return { ok: false, gone: true, message: `「${e.label}」は見つかりません（削除・移動された可能性があります）。候補から外しました` };
+    }
+    return { ok: false, gone: false, message: `「${e.label}」を確認できません（権限・読み込みの失敗）: ${r.message}` };
   }
-  /** インデックスから引く候補の数（並べ直すための、多い目の数）と、出す数 */
-  const JUMP_INDEX_CANDIDATES = 500;
-  const JUMP_INDEX_HITS = 100;
-  /** 「フォルダへジャンプ」の下に出す、インデックスの案内（作成中・まだ無いときだけ） */
-  let jumpNote = $state('');
-  $effect(() => {
-    if (!jumpOpen) return;
-    jumpNote = '';
-    void localFs
-      ?.dirIndexStatus()
-      .then((s) => {
-        if (!s) return;
-        jumpNote = s.building ? 'インデックスを作成中です' : s.count === 0 ? 'インデックスはまだありません' : '';
-      })
-      .catch(() => {});
-  });
 
   /** ブックマークを並べ替える（key は、ブックマークの id。toIndex は、左の欄に出ているブックマークの中での、動かしたあとの番号） */
   function moveBookmark(key: string, toIndex: number): void {
@@ -1570,7 +1584,16 @@
   <BookmarkSearch entries={bookmarkSearchEntries} canWindow={windowControls} onclose={() => (bookmarkSearchOpen = false)} />
 {/if}
 {#if jumpOpen}
-  <BookmarkSearch entries={jumpEntries()} more={jumpMore} note={jumpNote} canWindow={windowControls} title="フォルダへジャンプ" none="まだ、ジャンプできるフォルダがありません（フォルダを開くと、ここに溜まります）" rank={jumpRank} onclose={() => (jumpOpen = false)} />
+  <BookmarkSearch
+    entries={jumpEntries()}
+    canWindow={windowControls}
+    title="フォルダへジャンプ"
+    none="まだ、ジャンプできるフォルダがありません（フォルダを開くと、ここに溜まります）"
+    search={jumpSearcher}
+    deepLabel={jumpDeepAvailable() ? '現在のフォルダ以下を探す（インデックスの外も）' : undefined}
+    verify={verifyJump}
+    onclose={() => (jumpOpen = false)}
+  />
 {/if}
 {#if commandPaletteOpen}
   {@const appIds = new Set(APP_COMMANDS.map((c) => c.id))}

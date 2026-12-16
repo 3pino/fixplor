@@ -7,7 +7,9 @@
 //!   これとは別に、いつも入れないもの: OS が作る仮想・ネットワークのマウント先（`/proc/self/mounts` の種類で見分ける）・シンボリックリンク・ジャンクション。Windows は、固定ドライブと取り外せるドライブだけ。
 //! - 入れないものを変えたら、保存のインデックスは古い扱い（保存に、作ったときのリストの印を持つ）。設定から、すぐ作り直せる。
 //! - 名前に改行を含むものは入れない。読めないフォルダは飛ばす。
-//! - 探すのは、大文字小文字を区別しない部分一致（全部の語を含むもの）。名前に当たるものを先に、浅いものを先に、短いものを先に並べる。
+//! - 探すのは、大文字小文字を区別しない部分一致（全部の語を含むもの）。並べ方は `jump.rs`（名前の当たり方・頻度・基準点からの近さ）。`search` は、名前・浅さ・短さだけの簡易な並べ方。
+//! - 初めて作るとき（保存が無い）は、ホームなど先に読むフォルダ（`set_priority`）を読み終えた分から、続けて読んだ分も少しずつ、探せるようにする（`partial`）。全部読めたら、完全なものに入れ替える。
+//!   作り直すときは、前のインデックスで探し続け、読めた根だけを新しいものに入れ替える（読めなかった根は、前の中身を残す）。
 
 use super::places::unescape_mount;
 use std::collections::HashSet;
@@ -31,6 +33,20 @@ pub struct Status {
     pub updated: u64,
     /// 最後に作ったときにかかった時間（ミリ秒。わからなければ 0）
     pub took_ms: u64,
+}
+
+/// 探すときのインデックスの様子
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum IndexState {
+    /// 使える（作っている最中ではない）
+    Ready,
+    /// 前のインデックスで探している。裏で作り直し中
+    Rebuilding,
+    /// 初めて作っている最中。読めた分だけで探している（見つからなくても、まだ無いだけかもしれない）
+    First,
+    /// まだ無い・作っていない（Android など）
+    None,
 }
 
 /// 読むときの使い方: 同時に読むスレッドの数と、優先度を下げるか
@@ -73,6 +89,10 @@ pub struct DirIndex {
     skip: Mutex<HashSet<PathBuf>>,
     /// 最後に保存した時刻（ms）。`observe` の保存を間引く
     saved_at: AtomicU64,
+    /// 初めて作っている間の、読めた分（まとまりごと。探すときは、まとまりの一覧だけを写す）
+    partial: RwLock<Vec<Arc<Vec<String>>>>,
+    /// 初めて作るとき、先に読むフォルダ
+    priority: Mutex<Vec<PathBuf>>,
 }
 
 /// `observe` が保存を書き直す間隔
@@ -245,7 +265,66 @@ impl DirIndex {
             saving: Mutex::new(()),
             skip: Mutex::new(HashSet::new()),
             saved_at: AtomicU64::new(now_ms()),
+            partial: RwLock::new(Vec::new()),
+            priority: Mutex::new(Vec::new()),
         }
+    }
+
+    /// 初めて作るとき、先に読むフォルダ（ホームなど）
+    pub fn set_priority(&self, dirs: Vec<PathBuf>) {
+        *self.priority.lock().unwrap() = dirs;
+    }
+
+    /// 探すときの様子と、探せる件数
+    pub fn note(&self) -> (IndexState, usize) {
+        let done = self.dirs.read().unwrap().len();
+        if !self.building.load(Ordering::Relaxed) {
+            return (if done == 0 { IndexState::None } else { IndexState::Ready }, done);
+        }
+        if done == 0 {
+            (IndexState::First, self.partial.read().unwrap().iter().map(|c| c.len()).sum())
+        } else {
+            (IndexState::Rebuilding, done)
+        }
+    }
+
+    /// 全部の語を含むフォルダを、`jump` の段・点数で上位 `limit` 件（`exclude` のものは除く）。(段, 点数, OS のパス)。`cancel` が立ったら、空を返す。
+    /// 初めて作っている最中は、読めた分から探す
+    pub fn search_ranked(&self, q: &super::jump::Query, limit: usize, anchors: &super::jump::Anchors, place: &str, exclude: &HashSet<String>, cancel: &AtomicBool) -> Vec<(u8, f64, String)> {
+        use super::jump::{normal, score_found, top};
+        if q.words.is_empty() || limit == 0 {
+            return Vec::new();
+        }
+        let complete = self.dirs.read().unwrap().clone();
+        let chunks: Vec<Arc<Vec<String>>> = if complete.is_empty() { self.partial.read().unwrap().clone() } else { Vec::new() };
+        // 除くものが上位に混ざっても足りるように、多めに取る
+        let keep = limit + exclude.len();
+        let mut found: Vec<(u8, f64, String)> = Vec::new();
+        let mut seen: HashSet<&str> = HashSet::new();
+        let dedupe = !chunks.is_empty();
+        let mut n = 0usize;
+        let sources: Vec<&Vec<String>> = if dedupe { chunks.iter().map(|c| &**c).collect() } else { vec![&*complete] };
+        for list in sources {
+            for path in list {
+                n += 1;
+                if n.is_multiple_of(4096) && cancel.load(Ordering::Relaxed) {
+                    return Vec::new();
+                }
+                if !q.words.iter().all(|w| contains_ci(path, w)) || (dedupe && !seen.insert(path.as_str())) {
+                    continue;
+                }
+                let (tier, score) = score_found(path, q, anchors, place);
+                found.push((tier, score, path.clone()));
+                // 溜めすぎないように、ときどき絞る（最終の上位は、途中の上位に必ず入る）
+                if found.len() >= keep * 8 + 4096 {
+                    found = top(found, keep);
+                }
+            }
+        }
+        let mut out = top(found, keep);
+        out.retain(|(.., p)| !exclude.contains(&normal(p)));
+        out.truncate(limit);
+        out
     }
 
     /// 入れないマウント先を決める
@@ -329,7 +408,8 @@ impl DirIndex {
         at == 0 || now_ms().saturating_sub(at) > max_age.as_millis() as u64 || signature(&self.ignore.read().unwrap()) != self.built_sig.load(Ordering::Relaxed)
     }
 
-    /// 全部の語を含むフォルダ（大文字小文字は区別しない）を、`limit` 件まで。名前に当たるもの・浅いもの・短いものが先
+    /// 全部の語を含むフォルダ（大文字小文字は区別しない）を、`limit` 件まで。名前に当たるもの・浅いもの・短いものが先。照合の確かめ用（画面の探すときは `search_ranked`）
+    #[cfg(test)]
     pub fn search(&self, words: &[String], limit: usize) -> Vec<String> {
         let words: Vec<String> = words.iter().map(|w| w.trim().to_lowercase()).filter(|w| !w.is_empty()).collect();
         if words.is_empty() || limit == 0 {
@@ -360,12 +440,27 @@ impl DirIndex {
             let list = self.ignore.read().unwrap().clone();
             let sig = signature(&list);
             let started = Instant::now();
-            let dirs = scan(roots, skip_mounts, &Ignore::new(&list), throttle);
-            // 根の中が一つも見つからなかったとき（ディスクが読めないときなど）は、いまあるインデックスを捨てない
-            if dirs.len() <= roots.len() && self.dirs.read().unwrap().len() > roots.len() {
+            let ignore = Ignore::new(&list);
+            let old = self.dirs.read().unwrap().clone();
+            // 初めて作るときは、読めた分から探せるようにする（先にホームなどを読む）
+            let first = old.is_empty();
+            let publish = |batch: &[String]| self.partial.write().unwrap().push(Arc::new(batch.to_vec()));
+            if first {
+                self.partial.write().unwrap().clear();
+                let priority: Vec<PathBuf> = self.priority.lock().unwrap().iter().filter(|p| p.is_dir()).cloned().collect();
+                if !priority.is_empty() {
+                    scan_with(&priority, skip_mounts, &ignore, throttle, Some(&publish));
+                }
+            }
+            let scanned = scan_with(roots, skip_mounts, &ignore, throttle, if first { Some(&publish) } else { None });
+            // 読めた根だけを新しいものに入れ替える。読めなかった根は、前の中身を残す。どの根も読めなかったとき（ディスクが読めないときなど）は、作り直さない
+            let (dirs, all_failed) = merge_failed_roots(&old, scanned, roots);
+            if all_failed {
+                self.partial.write().unwrap().clear();
                 break;
             }
             *self.dirs.write().unwrap() = Arc::new(dirs);
+            self.partial.write().unwrap().clear();
             self.took_ms.store(started.elapsed().as_millis() as u64, Ordering::Relaxed);
             self.updated.store(now_ms(), Ordering::Relaxed);
             self.built_sig.store(sig, Ordering::Relaxed);
@@ -404,6 +499,41 @@ impl DirIndex {
     }
 }
 
+/// `list`（並んでいる）のうち、`root` の下（root 自身を除く）
+fn under<'a>(list: &'a [String], root: &str) -> &'a [String] {
+    let prefix = if root.ends_with(std::path::MAIN_SEPARATOR) || root.ends_with('/') { root.to_string() } else { format!("{root}{}", std::path::MAIN_SEPARATOR) };
+    let start = list.partition_point(|p| p.as_str() < prefix.as_str());
+    let len = list[start..].iter().take_while(|p| p.starts_with(&prefix)).count();
+    let slice = &list[start..start + len];
+    // 根自身（`C:\\` や `/`）は、下に数えない
+    let skip = slice.iter().take_while(|p| p.len() == prefix.len()).count();
+    &slice[skip..]
+}
+
+/// 作り直した結果 `new` のうち、中身が一つも読めなかった根は、前のインデックス `old` の中身を残す。
+/// 返すのは（合わせた一覧・どの根も読めず、前の中身で埋めただけか）
+fn merge_failed_roots(old: &[String], mut new: Vec<String>, roots: &[PathBuf]) -> (Vec<String>, bool) {
+    let mut keep: Vec<String> = Vec::new();
+    let mut ok = 0usize;
+    for root in roots {
+        let Some(r) = root.to_str() else { continue };
+        if !under(&new, r).is_empty() {
+            ok += 1;
+        } else {
+            // 中身が読めなかった（前も空だった根は、何も残らない）
+            keep.extend(under(old, r).iter().cloned());
+        }
+    }
+    if !keep.is_empty() {
+        new.extend(keep);
+        new.sort_unstable();
+        new.dedup();
+    }
+    // どの根も読めず、前には根より多く入っていた（根だけの結果にはしない）
+    let all_failed = ok == 0 && old.len() > roots.len();
+    (new, all_failed)
+}
+
 fn read_saved(path: &Path) -> Option<(Vec<String>, u64, u64, u64)> {
     let text = std::fs::read_to_string(path).ok()?;
     let mut lines = text.lines();
@@ -417,7 +547,7 @@ fn read_saved(path: &Path) -> Option<(Vec<String>, u64, u64, u64)> {
 }
 
 /// `hay` が `needle`（小文字にそろえた語）を、大文字小文字を区別せずに含むか。ASCII だけなら、確保なしで比べる
-fn contains_ci(hay: &str, needle: &str) -> bool {
+pub(super) fn contains_ci(hay: &str, needle: &str) -> bool {
     if needle.is_ascii() && hay.is_ascii() {
         let n = needle.as_bytes();
         return hay.as_bytes().windows(n.len()).any(|w| w.eq_ignore_ascii_case(n));
@@ -450,8 +580,17 @@ pub fn skipped_mounts(text: &str) -> HashSet<PathBuf> {
     out
 }
 
+/// 読んでいる途中の結果を、探せるようにするまとまりの大きさ
+const BATCH: usize = 1024;
+
 /// 根の下のフォルダを、全部集める（根も含める）。複数のスレッドで読む（共有のスタックから取る）。結果はパスの順に並べる
 pub fn scan(roots: &[PathBuf], skip_mounts: &HashSet<PathBuf>, ignore: &Ignore, throttle: Throttle) -> Vec<String> {
+    scan_with(roots, skip_mounts, ignore, throttle, None)
+}
+
+/// 見つけた分をまとまりごとに `on_batch` へ渡しながら、根の下を読む（`scan` と同じ。渡した分は、返す一覧にも入る）
+#[allow(clippy::type_complexity)]
+pub fn scan_with(roots: &[PathBuf], skip_mounts: &HashSet<PathBuf>, ignore: &Ignore, throttle: Throttle, on_batch: Option<&(dyn Fn(&[String]) + Sync)>) -> Vec<String> {
     let mut first = Vec::new();
     let mut stack: Vec<PathBuf> = Vec::new();
     for root in roots {
@@ -464,6 +603,9 @@ pub fn scan(roots: &[PathBuf], skip_mounts: &HashSet<PathBuf>, ignore: &Ignore, 
     let shared = Mutex::new(stack);
     let busy = std::sync::atomic::AtomicUsize::new(0);
     let workers = throttle.workers.max(1);
+    if let Some(f) = on_batch {
+        f(&first);
+    }
     let mut parts: Vec<Vec<String>> = std::thread::scope(|scope| {
         let handles: Vec<_> = (0..workers)
             .map(|_| {
@@ -471,7 +613,9 @@ pub fn scan(roots: &[PathBuf], skip_mounts: &HashSet<PathBuf>, ignore: &Ignore, 
                     if throttle.low_priority {
                         lower_priority();
                     }
-                    let mut out = Vec::new();
+                    let mut out: Vec<String> = Vec::new();
+                    // `on_batch` へ渡し済みの数
+                    let mut sent = 0usize;
                     loop {
                         let next = {
                             let mut s = shared.lock().unwrap();
@@ -514,6 +658,17 @@ pub fn scan(roots: &[PathBuf], skip_mounts: &HashSet<PathBuf>, ignore: &Ignore, 
                         // 見つけたフォルダを積んでから、このフォルダを読み終えたことにする
                         shared.lock().unwrap().extend(found);
                         busy.fetch_sub(1, Ordering::SeqCst);
+                        if let Some(f) = on_batch {
+                            if out.len() - sent >= BATCH {
+                                f(&out[sent..]);
+                                sent = out.len();
+                            }
+                        }
+                    }
+                    if let Some(f) = on_batch {
+                        if out.len() > sent {
+                            f(&out[sent..]);
+                        }
                     }
                     out
                 })
@@ -813,6 +968,120 @@ mod tests {
         assert!(idx.search(&q(&["vendor"]), 5).is_empty());
         // 既定で読み直したところは、作ったときとリストが違うので古い扱い
         assert!(DirIndex::load(Some(file)).stale(MAX_AGE));
+    }
+
+    fn ranked(idx: &DirIndex, words: &[&str], limit: usize, exclude: &[&str]) -> Vec<String> {
+        use super::super::jump::{normal, Anchors, Query};
+        let ex: HashSet<String> = exclude.iter().map(|e| normal(e)).collect();
+        let anchors = Anchors::new(&[], ["local"]);
+        idx.search_ranked(&Query::new(&q(words)), limit, &anchors, "local", &ex, &AtomicBool::new(false)).into_iter().map(|(.., p)| p).collect()
+    }
+
+    #[test]
+    fn 並べて探す_名前の当たり方が先_除くものを除いても上位の件数を満たす() {
+        let (t, idx) = built(&["a/my-docs", "docs", "docs-old", "z/docs/inner", "b/docs"]);
+        let all = rel(t.path(), &ranked(&idx, &["docs"], 10, &[]));
+        // 完全一致（浅いものから）→ 先頭一致 → 名前に部分一致 → パスだけ
+        assert_eq!(all.len(), 6, "{all:?}");
+        assert_eq!(all[0], "/docs");
+        assert!(all[1..3].contains(&"/b/docs".to_string()) && all[1..3].contains(&"/z/docs".to_string()), "{all:?}");
+        assert_eq!(all[3], "/docs-old");
+        assert_eq!(all[4], "/a/my-docs");
+        assert_eq!(all[5], "/z/docs/inner");
+        // すでに候補にあるものを除いても、上位 3 件は埋まる
+        let base = t.path().to_string_lossy().into_owned();
+        let skipped = ranked(&idx, &["docs"], 3, &[&format!("{base}/docs"), &format!("{base}/b/docs")]);
+        assert_eq!(rel(t.path(), &skipped), vec!["/z/docs", "/docs-old", "/a/my-docs"]);
+        assert!(ranked(&idx, &[], 5, &[]).is_empty());
+    }
+
+    #[test]
+    fn 並べて探す途中で中止すると_空() {
+        use super::super::jump::{Anchors, Query};
+        let (_t, idx) = built(&["docs"]);
+        let anchors = Anchors::new(&[], ["local"]);
+        // 4096 件ごとに見るので、小さいインデックスでは最後まで読む。多いときだけ止まる
+        let many: Vec<String> = (0..9000).map(|i| format!("/x/docs{i}")).collect();
+        *idx.dirs.write().unwrap() = Arc::new(many);
+        assert!(idx.search_ranked(&Query::new(&q(&["docs"])), 5, &anchors, "local", &HashSet::new(), &AtomicBool::new(true)).is_empty());
+        assert_eq!(idx.search_ranked(&Query::new(&q(&["docs"])), 5, &anchors, "local", &HashSet::new(), &AtomicBool::new(false)).len(), 5);
+    }
+
+    #[test]
+    fn 読めた根だけ入れ替える_読めなかった根は前の中身を残す() {
+        let roots = [PathBuf::from("/a"), PathBuf::from("/b")];
+        let old: Vec<String> = ["/a", "/a/old", "/b", "/b/old", "/b/old/deep"].iter().map(|s| s.to_string()).collect();
+        // /a は読めて（新しい中身）、/b は根だけ（読めなかった）
+        let new: Vec<String> = ["/a", "/a/new", "/b"].iter().map(|s| s.to_string()).collect();
+        let (got, all_failed) = merge_failed_roots(&old, new, &roots);
+        assert_eq!(got, vec!["/a", "/a/new", "/b", "/b/old", "/b/old/deep"]);
+        assert!(!all_failed);
+        // どれも読めなかった
+        let (_, all_failed) = merge_failed_roots(&old, vec!["/a".into(), "/b".into()], &roots);
+        assert!(all_failed);
+        // 前も空だった根は、空のまま
+        let (got, all_failed) = merge_failed_roots(&["/a".to_string(), "/a/x".to_string(), "/b".to_string()], vec!["/a".into(), "/a/y".into(), "/b".into()], &roots);
+        assert_eq!(got, vec!["/a", "/a/y", "/b"]);
+        assert!(!all_failed);
+        // 根自身を区切りとするとき（/）も、下に数えない
+        assert_eq!(under(&["/".to_string(), "/a".to_string()], "/"), &["/a".to_string()]);
+    }
+
+    #[test]
+    fn 読めなかった根だけは_作り直しても前の中身を残す() {
+        let t = tempfile::tempdir().unwrap();
+        tree(t.path(), &["one/a", "two/b"]);
+        let idx = DirIndex::load(None);
+        let roots = [t.path().join("one"), t.path().join("two")];
+        idx.rebuild(&roots, &HashSet::new(), Throttle::NONE);
+        assert_eq!(idx.status().count, 4);
+        // two を消し（読めなくし）、one に新しいフォルダを足す
+        std::fs::remove_dir_all(t.path().join("two")).unwrap();
+        tree(t.path(), &["one/c"]);
+        idx.rebuild(&roots, &HashSet::new(), Throttle::NONE);
+        let got = rel(t.path(), &idx.dirs.read().unwrap());
+        assert!(got.contains(&"/one/c".to_string()) && got.contains(&"/two/b".to_string()), "{got:?}");
+    }
+
+    #[test]
+    fn 初めて作るときは_先に読むフォルダから_作る途中でも探せる() {
+        use super::super::jump::{Anchors, Query};
+        let t = tempfile::tempdir().unwrap();
+        tree(t.path(), &["home/me/projects", "opt/projects"]);
+        let idx = Arc::new(DirIndex::load(None));
+        idx.set_priority(vec![t.path().join("home")]);
+        assert_eq!(idx.note().0, IndexState::None);
+        idx.rebuild(&[t.path().to_path_buf()], &HashSet::new(), Throttle::NONE);
+        assert_eq!(idx.note().0, IndexState::Ready);
+        // 作り終えたら、途中の分は捨てる
+        assert!(idx.partial.read().unwrap().is_empty());
+        // 読んだ分は、結果と同じものを、まとまりで渡す
+        let batches = Mutex::new(Vec::<String>::new());
+        let push = |b: &[String]| batches.lock().unwrap().extend(b.iter().cloned());
+        let mut full = scan_with(&[t.path().to_path_buf()], &HashSet::new(), &Ignore::new(&default_ignore()), Throttle::NONE, Some(&push));
+        let mut sent = batches.into_inner().unwrap();
+        full.sort();
+        sent.sort();
+        assert_eq!(sent, full);
+        // 読めた分を、まとまりで公開すると、これだけで探せる（完全なものが空のとき）
+        let part = DirIndex::load(None);
+        part.building.store(true, Ordering::SeqCst);
+        part.partial.write().unwrap().push(Arc::new(vec!["/h/projects".to_string()]));
+        part.partial.write().unwrap().push(Arc::new(vec!["/h/projects".to_string(), "/o/projects".to_string()]));
+        assert_eq!(part.note(), (IndexState::First, 3));
+        let anchors = Anchors::new(&[], ["local"]);
+        let got = part.search_ranked(&Query::new(&q(&["projects"])), 10, &anchors, "local", &HashSet::new(), &AtomicBool::new(false));
+        // 重なって公開した分は、一つにする
+        assert_eq!(got.len(), 2);
+    }
+
+    #[test]
+    fn 作り直している間は_前のインデックスで探す() {
+        let (_t, idx) = built(&["docs"]);
+        idx.building.store(true, Ordering::SeqCst);
+        assert_eq!(idx.note().0, IndexState::Rebuilding);
+        idx.building.store(false, Ordering::SeqCst);
+        assert_eq!(idx.note().0, IndexState::Ready);
     }
 
     #[test]

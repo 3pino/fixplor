@@ -14,6 +14,7 @@ import { disnansUrlOf, type PinohubServer } from '../disnans';
 import { runner, tauriCall, toFsError, type Call } from './call';
 import { createSources, type Sources } from './sources';
 import { FsError, type FsEntry, type FsPlace, type FsSize } from './types';
+import type { IndexState, JumpFound, JumpRequest, JumpResult, JumpScanRequest, JumpScanResult } from '../jump';
 import type { SearchOutcome } from '@3pino/explorer-kit';
 
 // このデバイスのファイルシステムを、共有の部品（@3pino/explorer-kit）の置き場所（ExplorerApi）として見せる。
@@ -33,6 +34,10 @@ export type LocalOptions = {
   networkRoots?: () => string[];
 };
 
+type RawHit = { key: string; path: string; tier: number; score: number };
+type RawJump = { hits: RawHit[]; index: { state: IndexState; count: number } };
+type RawScan = { hits: RawHit[]; stopped: JumpScanResult['stopped']; visited: number };
+
 export type LocalFs = {
   api: ExplorerApi;
   urls: EntryUrls;
@@ -45,8 +50,17 @@ export type LocalFs = {
   /** Android: 差した SD カード（/storage/<uuid>。path は OS のパス・name は表示名）。無ければ空 */
   volumes(): Promise<FsPlace[]>;
   open(path: string): Promise<void>;
-  /** このデバイスのフォルダのインデックス（Rust。フォルダへジャンプの、いちばん優先度の低い候補）から、全部の語を含むフォルダを探す。画面のパスで返す。Android はインデックスが無い（常に空） */
-  dirSearch(words: string[], limit: number): Promise<string[]>;
+  /**
+   * フォルダへジャンプ: 候補（履歴・ブックマーク・ドライブ）とこのデバイスのフォルダのインデックスを、Rust がまとめて照合・並べ替える（上位 `limit` 件）。
+   * `job` で `cancelJob` から止められる（止めた答えは、画面が捨てる）。見つけたフォルダは画面のパスで返す。Android はインデックスが無い（候補だけ）
+   */
+  jumpSearch(req: JumpRequest, job: string): Promise<JumpResult>;
+  /** フォルダへジャンプの、インデックスの外まで探す操作（根の下を、時間・数の上限つきでたどる）。`cancelJob` で止められる（それまでの分は返る） */
+  jumpScan(req: JumpScanRequest, job: string): Promise<JumpScanResult>;
+  /** `jumpSearch` / `jumpScan` / 検索を止める（動いていなければ何もしない） */
+  cancelJob(job: string): Promise<void>;
+  /** フォルダが開けるか（開く直前の確認）。無い・フォルダでない = missing。権限・読み込みの失敗は、無いのとは区別して error（理由つき） */
+  checkDir(dir: string): Promise<{ state: 'ok' } | { state: 'missing' } | { state: 'error'; message: string }>;
   /** 起動のときに渡されたフォルダ（ファイルマネージャーとして「開く」で起動されたとき）を画面のパスで。無ければ null（Android も null） */
   launchDir(): Promise<string | null>;
   /** すでに別の fixplor が動いているときの起動か（Android はいつも false） */
@@ -106,6 +120,14 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
     if (abs === base) return '';
     return abs.startsWith(base + '/') ? abs.slice(base.length + 1) : null;
   };
+
+  /** Rust の探索の結果を画面の形に直す（見つけたフォルダは OS のパス → 画面のパス。この置き場所の外は捨てる） */
+  const foundOf = (hits: RawHit[]): JumpFound[] =>
+    hits.flatMap((h): JumpFound[] => {
+      if (h.path === '') return [{ key: h.key, dir: null, tier: h.tier, score: h.score }];
+      const dir = relOf(h.path);
+      return dir === null ? [] : [{ key: '', dir, tier: h.tier, score: h.score }];
+    });
 
   /** OS のパス（無い場所なら、この操作はできない） */
   const os = (path: string): string => {
@@ -454,7 +476,31 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
       return android ? null : await run<string | null>('disnans_server').catch(() => null);
     },
     open: (path) => run<void>('fs_open', { path: os(path) }),
-    dirSearch: async (words, limit) => (android ? [] : (await run<string[]>('fs_dir_index_search', { words, limit })).flatMap((abs) => relOf(abs) ?? [])),
+    jumpSearch: async (req, job) => {
+      const r = await run<RawJump>('fs_jump_search', { job, req });
+      return { hits: foundOf(r.hits), index: r.index };
+    },
+    jumpScan: async (req, job) => {
+      const root = toOsPath(req.root);
+      if (root === null || root === '') return { hits: [], stopped: null, visited: 0 };
+      const r = await run<RawScan>('fs_jump_scan', { job, req: { ...req, root } });
+      return { hits: foundOf(r.hits), stopped: r.stopped, visited: r.visited };
+    },
+    cancelJob: async (job) => {
+      await run<boolean>('fs_search_cancel', { job }).catch(() => false);
+    },
+    checkDir: async (dir) => {
+      const abs = toOsPath(dir);
+      // いちばん上（Windows の PC の一覧）は、いつも開ける
+      if (abs === null || abs === '') return { state: 'ok' };
+      try {
+        const st = await run<FsEntry>('fs_stat', { path: abs });
+        return st.kind === 'dir' ? { state: 'ok' } : { state: 'missing' };
+      } catch (e) {
+        if (e instanceof FsError && (e.code === 'not_found' || e.code === 'not_dir' || e.code === 'parent_missing')) return { state: 'missing' };
+        return { state: 'error', message: e instanceof Error ? e.message : String(e) };
+      }
+    },
     gitRoot: async (dir) => {
       if (android) return null;
       let d = dir;

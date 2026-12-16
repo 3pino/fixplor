@@ -376,11 +376,33 @@ fn fs_search_cancel(searches: tauri::State<'_, Searches>, job: String) -> bool {
     }
 }
 
-/// このデバイスのフォルダのインデックス（「フォルダへジャンプ」の、いちばん優先度の低い候補）から探す。全部の語を含むパスを、`limit` 件（1000 まで）。OS のパスで返す
+/// 「フォルダへジャンプ」の候補（履歴・ブックマーク・ドライブ）とインデックスをまとめて探し、照合・並べ替えまでして上位を返す。
+/// `job` で `fs_search_cancel` から止められる（止めたときは、インデックスの結果を含めずに返る。画面は古い答えを捨てる）
 #[tauri::command]
-async fn fs_dir_index_search(index: tauri::State<'_, std::sync::Arc<fs::dirindex::DirIndex>>, words: Vec<String>, limit: usize) -> FsResult<Vec<String>> {
+async fn fs_jump_search(searches: tauri::State<'_, Searches>, index: tauri::State<'_, std::sync::Arc<fs::dirindex::DirIndex>>, job: String, req: fs::jump::Request) -> FsResult<fs::jump::Response> {
+    let mut req = req;
+    req.limit = req.limit.min(1000);
+    let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    searches.0.lock().unwrap().insert(job.clone(), cancel.clone());
     let index = index.inner().clone();
-    blocking("fs_dir_index_search", move || Ok(index.search(&words, limit.min(1000)))).await
+    let result = blocking("fs_jump_search", move || Ok(fs::jump::search(&index, &req, &cancel))).await;
+    searches.0.lock().unwrap().remove(&job);
+    result
+}
+
+/// 「フォルダへジャンプ」の、インデックスの外までの探索（「現在のフォルダ以下を探す」）。根の下を、時間・フォルダ数の上限つきでたどる。
+/// `job` で `fs_search_cancel` から止められる（止めたときは、それまでに見つけた分を `stopped: cancelled` で返す）
+#[tauri::command]
+async fn fs_jump_scan(searches: tauri::State<'_, Searches>, index: tauri::State<'_, std::sync::Arc<fs::dirindex::DirIndex>>, job: String, req: fs::jump::ScanRequest) -> FsResult<fs::jump::ScanResponse> {
+    let mut req = req;
+    req.limit = req.limit.min(1000);
+    let root = fs::abs(&req.root)?;
+    let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    searches.0.lock().unwrap().insert(job.clone(), cancel.clone());
+    let ignore = index.ignore();
+    let result = blocking("fs_jump_scan", move || Ok(fs::jump::scan_under(&root, &req, &ignore, &fs::dirindex::default_skip_mounts(), fs::jump::Budget::DEFAULT, &cancel))).await;
+    searches.0.lock().unwrap().remove(&job);
+    result
 }
 
 /// フォルダのインデックスに入れないものの既定（設定の「初期値に戻す」）
@@ -560,6 +582,8 @@ pub fn run() {
                 app.path().app_cache_dir().ok().map(|d| d.join("dir-index.txt")),
             ));
             index.set_skip(fs::dirindex::default_skip_mounts());
+            // 初めて作るときは、ホームを先に読んで、読めた分から探せるようにする
+            index.set_priority(dirs::home_dir().into_iter().collect());
             app.manage(index.clone());
             fs::dirindex::spawn_background(index);
             Ok(())
@@ -644,7 +668,8 @@ pub fn run() {
             disnans_server,
             exit_app,
             ftp::commands::ftp_list,
-            fs_dir_index_search,
+            fs_jump_search,
+            fs_jump_scan,
             fs_dir_index_status,
             fs_dir_index_defaults,
             fs_dir_index_configure,

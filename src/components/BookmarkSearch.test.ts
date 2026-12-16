@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushSync, mount, unmount } from 'svelte';
-import BookmarkSearch from './BookmarkSearch.svelte';
+import BookmarkSearch, { type SearchAnswer, type Searcher, type Verdict } from './BookmarkSearch.svelte';
 import type { NavEntry } from './PlacesNav.svelte';
 
 let app: ReturnType<typeof mount> | undefined;
@@ -44,5 +44,166 @@ describe('候補の一覧', () => {
     input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true }));
     await settle();
     expect(scrolled).toHaveBeenLastCalledWith('folder29');
+  });
+});
+
+describe('探索（フォルダへジャンプ）', () => {
+  type Run = { words: string[]; publish: (a: SearchAnswer) => void; stopped: boolean };
+  const named = (key: string, label: string, open = vi.fn()): NavEntry => ({ key, label, current: false, open, openTab: () => {} });
+  const input = (): HTMLInputElement => document.querySelector<HTMLInputElement>('input[aria-label]')!;
+  const type = async (text: string): Promise<void> => {
+    input().value = text;
+    input().dispatchEvent(new Event('input', { bubbles: true }));
+    await settle();
+  };
+  const press = async (key: string): Promise<void> => {
+    input().dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+    await settle();
+  };
+  const shown = (): string[] => [...document.querySelectorAll('.bookmark-search-name')].map((e) => e.textContent ?? '');
+  const selected = (): string => document.querySelector('[aria-selected="true"] .bookmark-search-name')?.textContent ?? '';
+
+  /** 探索の假物: 呼ばれた回を記録し、答えはあとから手で出す */
+  function mountSearch(extra: Record<string, unknown> = {}) {
+    const runs: Run[] = [];
+    const search: Searcher = ({ words }, publish) => {
+      const run: Run = { words, publish, stopped: false };
+      runs.push(run);
+      return () => (run.stopped = true);
+    };
+    return { runs, search, extra };
+  }
+
+  it('打つとすぐ（固定の待ちなしで）前の探索を止めて新しい探索を始める。古い探索の答えは捨てる', async () => {
+    const { runs, search } = mountSearch();
+    app = mount(BookmarkSearch, { target: document.body, props: { entries: [named('a', 'alpha')], canWindow: false, onclose: () => {}, search } });
+    await settle();
+    expect(runs.map((r) => r.words)).toEqual([[]]);
+    await type('al');
+    await type('alp');
+    expect(runs.map((r) => r.words)).toEqual([[], ['al'], ['alp']]);
+    expect(runs.map((r) => r.stopped)).toEqual([true, true, false]);
+    // 止めた探索があとから答えても、画面は変えない
+    runs[1].publish({ hits: [named('old', 'stale-answer')], done: true });
+    await settle();
+    expect(shown()).not.toContain('stale-answer');
+    runs[2].publish({ hits: [named('a', 'alpha')], done: true });
+    await settle();
+    expect(shown()).toEqual(['alpha']);
+  });
+
+  it('答えが来るまでは、前の答えのうちいまの入力にも合うものだけを出す。前の入力にしか合わない項目は Enter で開けない', async () => {
+    const openAlpha = vi.fn();
+    const openBeta = vi.fn();
+    const { runs, search } = mountSearch();
+    const all = [named('a', 'alpha', openAlpha), named('b', 'beta', openBeta)];
+    app = mount(BookmarkSearch, { target: document.body, props: { entries: all, canWindow: false, onclose: () => {}, search } });
+    await settle();
+    runs[0].publish({ hits: all, done: true });
+    await settle();
+    expect(shown()).toEqual(['alpha', 'beta']);
+    // beta を選んでから "alp" を打つ（新しい答えはまだ無い）: beta は出ない・開けない
+    await press('ArrowDown');
+    expect(selected()).toBe('beta');
+    await type('alp');
+    expect(shown()).toEqual(['alpha']);
+    await press('Enter');
+    expect(openBeta).not.toHaveBeenCalled();
+    expect(openAlpha).toHaveBeenCalledOnce();
+  });
+
+  it('選び方: 何も選んでいなければ答えが変わっても先頭に付く。↑↓で選んだら、答えが変わっても同じキーを選び続ける（消えたら先頭）', async () => {
+    const { runs, search } = mountSearch();
+    const a = named('a', 'alpha');
+    const b = named('b', 'beta');
+    const c = named('c', 'gamma');
+    app = mount(BookmarkSearch, { target: document.body, props: { entries: [a, b, c], canWindow: false, onclose: () => {}, search } });
+    await settle();
+    runs[0].publish({ hits: [a, b, c], done: false });
+    await settle();
+    expect(selected()).toBe('alpha');
+    // 先頭のままなら、新しい先頭に付く
+    runs[0].publish({ hits: [c, a, b], done: false });
+    await settle();
+    expect(selected()).toBe('gamma');
+    // 選んだら、同じ項目を選び続ける
+    await press('ArrowDown');
+    await press('ArrowDown');
+    expect(selected()).toBe('beta');
+    runs[0].publish({ hits: [b, c, a], done: false });
+    await settle();
+    expect(selected()).toBe('beta');
+    runs[0].publish({ hits: [c, a, b], done: false });
+    await settle();
+    expect(selected()).toBe('beta');
+    // 選んでいた項目が消えたら、先頭へ
+    runs[0].publish({ hits: [c, a], done: true });
+    await settle();
+    expect(selected()).toBe('gamma');
+  });
+
+  it('答えが出そろうまでは「見つかりません」を出さない。終わって空なら出す。案内（note）も一緒に出る', async () => {
+    const { runs, search } = mountSearch();
+    app = mount(BookmarkSearch, { target: document.body, props: { entries: [named('a', 'alpha')], canWindow: false, onclose: () => {}, search } });
+    await settle();
+    await type('zzz');
+    expect(document.body.textContent).not.toContain('見つかりません');
+    runs.at(-1)!.publish({ hits: [], note: '作成中です', done: false });
+    await settle();
+    expect(document.body.textContent).not.toContain('見つかりません');
+    expect(document.body.textContent).toContain('作成中です');
+    runs.at(-1)!.publish({ hits: [], note: '作成中です', done: true });
+    await settle();
+    expect(document.body.textContent).toContain('見つかりません');
+    expect(document.body.textContent).toContain('作成中です');
+  });
+
+  it('開く直前の確認: 無いとわかった候補は開かずに外し、同じ入力のまま選び直せる。失敗（権限など）は候補を残す。確かめて OK なら閉じて開く', async () => {
+    const open = { a: vi.fn(), b: vi.fn(), c: vi.fn() };
+    const onclose = vi.fn();
+    const { runs, search } = mountSearch();
+    const list = [named('a', 'alpha', open.a), named('b', 'beta', open.b), named('c', 'gamma', open.c)];
+    const verify = vi.fn(async (e: NavEntry): Promise<Verdict> => (e.key === 'a' ? { ok: false, gone: true, message: '見つかりません' } : e.key === 'b' ? { ok: false, gone: false, message: '確認できません' } : { ok: true }));
+    app = mount(BookmarkSearch, { target: document.body, props: { entries: list, canWindow: false, onclose, search, verify } });
+    await settle();
+    runs[0].publish({ hits: list, done: true });
+    await settle();
+    await press('Enter');
+    expect(open.a).not.toHaveBeenCalled();
+    expect(onclose).not.toHaveBeenCalled();
+    expect(document.querySelector('.bookmark-search-problem')?.textContent).toBe('見つかりません');
+    // 無い候補は外れ、探索はやり直される
+    expect(runs.length).toBe(2);
+    runs[1].publish({ hits: [list[1], list[2]], done: true });
+    await settle();
+    expect(shown()).toEqual(['beta', 'gamma']);
+    await press('Enter');
+    expect(open.b).not.toHaveBeenCalled();
+    expect(document.querySelector('.bookmark-search-problem')?.textContent).toBe('確認できません');
+    expect(shown()).toEqual(['beta', 'gamma']);
+    await press('ArrowDown');
+    await press('Enter');
+    expect(open.c).toHaveBeenCalledOnce();
+    expect(onclose).toHaveBeenCalledOnce();
+  });
+
+  it('「索引の外も探す」チェックボックスは、名前を渡したときだけ出し、入れたら探索をやり直す', async () => {
+    const deeps: boolean[] = [];
+    const search: Searcher = ({ deep }) => {
+      deeps.push(deep);
+      return () => {};
+    };
+    app = mount(BookmarkSearch, { target: document.body, props: { entries: [], canWindow: false, onclose: () => {}, search } });
+    await settle();
+    expect(document.querySelector('input[type="checkbox"]')).toBeNull();
+    void unmount(app);
+    document.body.innerHTML = '';
+    app = mount(BookmarkSearch, { target: document.body, props: { entries: [], canWindow: false, onclose: () => {}, search, deepLabel: 'いまのフォルダ以下を探す' } });
+    await settle();
+    const box = document.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+    expect(box.parentElement?.textContent).toContain('いまのフォルダ以下を探す');
+    box.click();
+    await settle();
+    expect(deeps).toEqual([false, false, true]);
   });
 });
