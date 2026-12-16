@@ -911,7 +911,7 @@ describe('左の欄: ブックマークとドライブ・戻る／進む', () =>
     // 開く
     await key('j');
     const dialog = document.querySelector('[role="dialog"]')!;
-    expect(dialog.getAttribute('aria-label')).toBe('フォルダへジャンプ');
+    expect(dialog.getAttribute('aria-label')).toBe('ジャンプ');
     const options = (): string[] => [...document.querySelectorAll('[role="dialog"] [role="option"] .bookmark-search-name')].map((o) => o.textContent ?? '');
     // いま見ている docs は出さない（me のブックマークは、履歴と重ならない）
     expect(options().sort()).toEqual(['home', 'me', 'pics']);

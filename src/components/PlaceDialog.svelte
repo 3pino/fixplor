@@ -142,7 +142,7 @@
       </div>
     {/if}
     {#if indexAvailable}
-      <label class="place-index"><input type="checkbox" bind:checked={jumpIndex} /> フォルダへジャンプの検索対象にする</label>
+      <label class="place-index"><input type="checkbox" bind:checked={jumpIndex} /> ジャンプの検索対象にする</label>
     {/if}
     {#if savedError}<p class="place-error" role="alert">認証情報を読めません: {savedError}</p>{/if}
     {#if error}<p class="place-error" role="alert">{error}</p>{/if}

@@ -202,7 +202,7 @@
   const hasSettingsTab = $derived(tabs.some((t) => t.settings === true));
   /** 「ブックマークから検索」を開いているか */
   let bookmarkSearchOpen = $state(false);
-  /** 「フォルダへジャンプ」を開いているか */
+  /** 「ジャンプ」を開いているか */
   let jumpOpen = $state(false);
   $effect(() => {
     const targets = saved.list.filter((p) => p.jumpIndex && p.id !== disnansId && p.id !== networkSaving && !authFailed[p.id] && !certIssue[p.id]);
@@ -465,7 +465,7 @@
     write(TABS_KEY, serializeTabs({ tabs: list, active: Math.max(0, tabs.findIndex((t) => t.id === activeId)) }));
   });
 
-  // 「フォルダへジャンプ」の履歴に、開いたフォルダを記録する。一覧がフォルダを開く操作（ダブルクリック・パス欄・戻る・進む・ブックマークなど）で、見ているフォルダが変わったときだけ。
+  // 「ジャンプ」の履歴に、開いたフォルダを記録する。一覧がフォルダを開く操作（ダブルクリック・パス欄・戻る・進む・ブックマークなど）で、見ているフォルダが変わったときだけ。
   // 起動で戻したタブ・タブの切り替え・置き場所の切り替えは、開いたことにしない（エクスプローラーごとに、最初に見たフォルダを基準にする）
   const seenDir = new WeakMap<object, string>();
   $effect(() => {
@@ -689,7 +689,7 @@
   );
 
   /**
-   * 「フォルダへジャンプ」の候補（開くたびに作る）: 訪れたフォルダをよく使う順に、続けて、まだ訪れていないブックマーク・ドライブ。
+   * 「ジャンプ」の候補（開くたびに作る）: 訪れたフォルダをよく使う順に、続けて、まだ訪れていないブックマーク・ドライブ。
    * いま見ているフォルダは出さない。外した置き場所・抜いた SD カードのフォルダも出さない
    */
   function placeEntry(key: string, place: string, dir: string): NavEntry {
@@ -765,7 +765,7 @@
   });
 
   /**
-   * 「フォルダへジャンプ」の探索（lib/jumpSearcher.ts）。照合・点数・並べ方は Rust（fs/jump.rs）。ここでは、いまの履歴・ブックマーク・いま見ているフォルダを、Rust に渡す形にする。
+   * 「ジャンプ」の探索（lib/jumpSearcher.ts）。照合・点数・並べ方は Rust（fs/jump.rs）。ここでは、いまの履歴・ブックマーク・いま見ているフォルダを、Rust に渡す形にする。
    * 基準点（いま見ているフォルダ・git の根・ブックマーク・ホーム・ドライブ）と、開いた頻度（visitScore）を渡し、近さと頻度の点数を Rust が付ける
    */
   function jumpAnchors(): JumpAnchor[] {
@@ -788,7 +788,7 @@
       return { key: e.key, ...t, names: [...new Set([e.label, leafName(t.dir)].filter((n) => n !== ''))], freq: freq.get(`${t.place}\n${t.dir}`) ?? null };
     });
   }
-  /** 「フォルダへジャンプ」に出す候補の数の上限 */
+  /** 「ジャンプ」に出す候補の数の上限 */
   const JUMP_HITS = 100;
   /** 「現在のフォルダ以下を探す」を出せるか（このデバイスのフォルダを見ているときだけ。Windows の PC の一覧は除く） */
   function jumpDeepAvailable(): boolean {
@@ -1623,7 +1623,7 @@
   <BookmarkSearch
     entries={jumpEntries()}
     canWindow={windowControls}
-    title="フォルダへジャンプ"
+    title="ジャンプ"
     none="まだ、ジャンプできるフォルダがありません（フォルダを開くと、ここに溜まります）"
     search={jumpSearcher}
     available={jumpAvailable}

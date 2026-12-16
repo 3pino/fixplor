@@ -181,7 +181,7 @@ describe('ネットワークの場所（WebDAV）', () => {
 
     const openJump = () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'j', ctrlKey: true, bubbles: true, cancelable: true }));
     const query = (text: string) => {
-      const input = document.querySelector<HTMLInputElement>('input[aria-label="フォルダへジャンプ"]')!;
+      const input = document.querySelector<HTMLInputElement>('input[aria-label="ジャンプ"]')!;
       input.value = text;
       input.dispatchEvent(new Event('input', { bubbles: true }));
       return input;
