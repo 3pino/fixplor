@@ -384,7 +384,7 @@ impl DirIndex {
         at == 0 || now_ms().saturating_sub(at) > max_age.as_millis() as u64 || signature(&self.ignore.read().unwrap()) != self.built_sig.load(Ordering::Relaxed)
     }
 
-    /// 全部の語を含むフォルダ（大文字小文字は区別しない）を、`limit` 件まで。名前に当たるもの・浅いもの・短いものが先。照合の確かめ用（画面の探すときは `search_ranked`）
+    /// 全部の語を含むフォルダ（大文字小文字は区別しない）を、`limit` 件まで。名前に当たるもの・浅いもの・短いものが先。照合の確認用（画面の検索は `search_ranked`）
     #[cfg(test)]
     pub fn search(&self, words: &[String], limit: usize) -> Vec<String> {
         let words: Vec<String> = words.iter().map(|w| w.trim().to_lowercase()).filter(|w| !w.is_empty()).collect();
@@ -1077,7 +1077,7 @@ mod tests {
     #[test]
     fn 読めなかった範囲だけ前の中身を残す_新しい除外は反映する() {
         let t = tempfile::tempdir().unwrap();
-        let paths = |paths: &[&str]| paths.iter().map(|p| t.path().join(p).to_str().unwrap().to_string()).collect::<Vec<_>>();
+        let paths = |paths: &[&str]| paths.iter().map(|p| t.path().join(p.replace('/', std::path::MAIN_SEPARATOR_STR)).to_str().unwrap().to_string()).collect::<Vec<_>>();
         let old = paths(&["a", "a/old", "b", "b/old", "b/skip", "b/skip/deep"]);
         let new = paths(&["a", "b"]);
         let got = retain_unread(&old, new, &HashSet::from([t.path().join("b")]), &HashSet::new(), &ign(&["skip"]));

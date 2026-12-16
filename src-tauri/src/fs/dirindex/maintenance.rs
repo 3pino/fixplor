@@ -290,24 +290,25 @@ mod tests {
         // 登録後に読むテスト用の目印。変更は OS の通知だけで拾う。
         std::fs::create_dir(root.join("ready")).unwrap();
         spawn(&index, move || (roots.clone(), HashSet::new()));
-        let wait = |f: &dyn Fn() -> bool| {
+        // 索引が保持する OS の区切りで比較する（Windows の join は引数内の `/` を変換しない）。
+        let has = |path: &str| indexed(&index.dirs.read().unwrap(), &root.join(path.replace('/', std::path::MAIN_SEPARATOR_STR)));
+        let wait = |path: &str, present: bool| {
             let until = Instant::now() + Duration::from_secs(5);
-            while !f() {
-                assert!(Instant::now() < until, "index update timed out");
+            while has(path) != present {
+                assert!(Instant::now() < until, "index update timed out: {path}, expected present = {present}");
                 std::thread::sleep(TICK);
             }
         };
-        let has = |path: &str| indexed(&index.dirs.read().unwrap(), &root.join(path));
-        wait(&|| has("ready"));
+        wait("ready", true);
         std::fs::rename(root.join("old"), root.join("new")).unwrap();
-        wait(&|| has("new/child"));
+        wait("new/child", true);
         assert!(!has("old/child"));
         // アプリの操作は監視していない親も検査する。
         std::fs::create_dir_all(root.join("ready/copied/nested")).unwrap();
         index.changed(&root.join("ready/copied"));
-        wait(&|| has("ready/copied/nested"));
+        wait("ready/copied/nested", true);
         index.configure(&["new".into()]);
-        wait(&|| !has("new"));
+        wait("new", false);
         assert!(!has("new/child"));
         assert!(has("ready/copied/nested"));
     }

@@ -520,13 +520,12 @@ mod tests {
     #[test]
     fn 候補とインデックスをまとめて並べる_名前よく当たる未訪問は_履歴の弱い当たりより先() {
         let (t, idx) = built_index(&["work/music", "work/documents-x"]);
-        let base = t.path().to_string_lossy().into_owned();
         let items = vec![item("old/my-music", Some(30.0))];
         let res = search(&idx, &request(&["mus"], items, true, 10), &AtomicBool::new(false));
         assert_eq!(res.index.state, IndexState::Ready);
         // すでに候補にあるものは候補で、索引の同じフォルダとは重ならない
         assert_eq!(res.hits.len(), 2);
-        assert_eq!(res.hits[0].path, format!("{base}/work/music"));
+        assert_eq!(Path::new(&res.hits[0].path), t.path().join("work/music").as_path());
         assert_eq!(res.hits[1].key, "old/my-music");
         assert!(res.hits[0].key.is_empty() && res.hits[1].path.is_empty());
     }
@@ -552,7 +551,7 @@ mod tests {
         let (t, idx) = built_index(&refs);
         let res = search(&idx, &request(&["proj"], Vec::new(), true, 3), &AtomicBool::new(false));
         assert_eq!(res.hits.len(), 3);
-        assert!(res.hits.iter().any(|h| h.path.ends_with("zzz/proj-main")), "{:?} in {}", res.hits, t.path().display());
+        assert!(res.hits.iter().any(|h| Path::new(&h.path).ends_with("zzz/proj-main")), "{:?} in {}", res.hits, t.path().display());
     }
 
     #[test]
@@ -566,7 +565,7 @@ mod tests {
         let req = ScanRequest { words: vec!["projects".into()], anchors: Vec::new(), local: "local".into(), root: base.clone(), exclude: Vec::new(), limit: 10 };
         let r = scan_under(t.path(), &req, &ignore, &HashSet::new(), Budget::DEFAULT, &AtomicBool::new(false));
         assert_eq!(r.stopped, None);
-        let got: Vec<String> = r.hits.iter().map(|h| h.path.strip_prefix(&base).unwrap().to_string()).collect();
+        let got: Vec<String> = r.hits.iter().map(|h| h.path.strip_prefix(&base).unwrap().replace('\\', "/")).collect();
         // 名前の完全一致 → 先頭一致 → パスだけ。隠し・node_modules は入れない
         assert_eq!(got, vec!["/a/projects", "/a/projects-old", "/a/projects/sub"]);
         // 候補にあるものは除く
