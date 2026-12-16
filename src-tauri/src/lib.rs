@@ -13,7 +13,7 @@ use tauri_kit::{platform::PlatformInfo, BuilderExt};
 use tauri_plugin_opener::OpenerExt;
 
 /// Rust が WebView に入れるデバイスの事実の、グローバルの名前（src/lib/platformGlobal.ts と同じ）
-const PLATFORM_GLOBAL: &str = "__FIXPLOR_PLATFORM__";
+const PLATFORM_GLOBAL: &str = "__APP_PLATFORM__";
 
 // コマンドは、ファイルの読み書きで画面を止めないよう、別のスレッドで動かす。
 // パスは絶対パスだけを受ける（fs::abs）。
@@ -598,6 +598,8 @@ pub fn run() {
         .with_updater()
         .with_window_state()
         .invoke_handler(tauri::generate_handler![
+            // 開発者ツール（Ctrl+Shift+I。リリースのビルドでも開く。デスクトップだけ）
+            tauri_kit::commands::open_devtools,
             fs_list,
             fs_stat,
             fs_link_dir,

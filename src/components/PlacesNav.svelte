@@ -351,7 +351,7 @@
       type="button"
       data-bookmark={sortable ? e.key : undefined}
       aria-current={e.current ? 'page' : undefined}
-      title={e.broken ? `つながりません: ${e.broken}` : e.title}
+      title={e.broken ? `接続できません: ${e.broken}` : e.title}
       onclick={(ev) => {
         if (suppressSortClick) {
           ev.preventDefault();
@@ -364,7 +364,7 @@
       oncontextmenu={(ev) => openMenu(ev, e)}
     >
       <!-- アイコン: 見た目のルール・ドライブの種別が決めたもの（無ければ folder） -->
-      <span class="place-icon" style:color={e.look?.color} style:opacity={e.look?.opacity} aria-hidden="true"><Icon icon={e.look?.icon && 'iconName' in e.look.icon ? e.look.icon.iconName : 'folder'} size={16} /></span><span class="place-label" style:opacity={sortable ? e.look?.opacity : undefined}>{e.label}</span>{#if e.broken}<span class="place-broken" role="img" aria-label="つながりません">!</span>{/if}
+      <span class="place-icon" style:color={e.look?.color} style:opacity={e.look?.opacity} aria-hidden="true"><Icon icon={e.look?.icon && 'iconName' in e.look.icon ? e.look.icon.iconName : 'folder'} size={16} /></span><span class="place-label" style:opacity={sortable ? e.look?.opacity : undefined}>{e.label}</span>{#if e.broken}<span class="place-broken" role="img" aria-label="接続できません">!</span>{/if}
     </button>
     {#if e.edit}
       <IconButton label={`「${e.label}」を編集`} title="編集" onclick={e.edit}><Pencil size={14} /></IconButton>

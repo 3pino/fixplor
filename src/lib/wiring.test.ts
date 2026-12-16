@@ -19,18 +19,13 @@ describe('Rust が入れるデバイスの事実', () => {
     delete g[PLATFORM_GLOBAL];
   });
 
-  it('名前は __FIXPLOR_PLATFORM__（src-tauri/src/lib.rs の PLATFORM_GLOBAL と同じ）。入っていればそれを使い、UA は見ない', () => {
-    expect(PLATFORM_GLOBAL).toBe('__FIXPLOR_PLATFORM__');
+  it('名前は 3pino Works 共通の __APP_PLATFORM__（src-tauri/src/lib.rs の PLATFORM_GLOBAL と同じ）。入っていればそれを使い、UA は見ない', () => {
+    expect(PLATFORM_GLOBAL).toBe('__APP_PLATFORM__');
     expect(injectedPlatform()).toBeNull();
     g[PLATFORM_GLOBAL] = { os: 'windows', desktop: true, android: false, capabilities: null };
     expect(injectedPlatform()).toMatchObject({ os: 'windows' });
     expect(osName()).toBe('windows');
     expect(isAndroid()).toBe(false);
-    // 既定の名前（__APP_PLATFORM__）は読まない
-    delete g[PLATFORM_GLOBAL];
-    g.__APP_PLATFORM__ = { os: 'linux', desktop: true, android: false, capabilities: null };
-    expect(injectedPlatform()).toBeNull();
-    delete g.__APP_PLATFORM__;
   });
 
   it('共有の部品へ貸す platform は、土台の判定を使う', () => {

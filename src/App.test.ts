@@ -355,7 +355,7 @@ describe('検索（このデバイス）', () => {
 /** Android の狭い画面: 右へのスワイプで場所の欄を出し、左へのスワイプ・外側・戻るで閉じる。デスクトップは、どんなに狭くても、いつも見える */
 describe('場所の欄（Android の狭い画面のドロワー）', () => {
   const platform = (android: boolean): void => {
-    (window as unknown as Record<string, unknown>).__FIXPLOR_PLATFORM__ = { os: android ? 'android' : 'linux', desktop: !android, android, capabilities: null };
+    (window as unknown as Record<string, unknown>).__APP_PLATFORM__ = { os: android ? 'android' : 'linux', desktop: !android, android, capabilities: null };
   };
   beforeEach(() => platform(true));
   const setNarrow = (narrow: boolean): void => {
@@ -367,7 +367,7 @@ describe('場所の欄（Android の狭い画面のドロワー）', () => {
   };
   afterEach(() => {
     delete (window as unknown as Record<string, unknown>).matchMedia;
-    delete (window as unknown as Record<string, unknown>).__FIXPLOR_PLATFORM__;
+    delete (window as unknown as Record<string, unknown>).__APP_PLATFORM__;
   });
 
   /** 指で（x1,y1）から（x2,y2）へ動かす */

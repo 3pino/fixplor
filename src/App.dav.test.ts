@@ -627,7 +627,7 @@ describe('証明書の固定（自己署名・私的 CA の https）', () => {
     fake.state.cert = null;
     button('証明書を確認する').click();
     await settle();
-    expect(document.querySelector('.modal')!.textContent).toContain('固定は要りません');
+    expect(document.querySelector('.modal')!.textContent).toContain('固定は必要ありません');
     expect(document.querySelector('.cert-trust')).toBeNull();
   });
 

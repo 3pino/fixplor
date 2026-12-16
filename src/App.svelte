@@ -28,7 +28,7 @@
   import Settings from '@lucide/svelte/icons/settings';
   import { isAndroid } from '@3pino/app-kit-web/core/platform';
   import { restoreAndTrackWindow } from './lib/windowState';
-  import { detachedStart, exitApp, hasWindowControls, openTabInNewWindow, quitWindow } from './lib/windowControls';
+  import { detachedStart, exitApp, hasWindowControls, openDevtools, openTabInNewWindow, quitWindow } from './lib/windowControls';
   import { showUpdateBadge, UPDATE_BADGE_LABEL } from '@3pino/app-kit-web/updater';
   import { updater } from './lib/stores/updater.svelte';
   import { startUpdateWatch } from '@3pino/app-kit-web/updater';
@@ -1101,6 +1101,10 @@
       case 'app.quit':
         void quitApp();
         return true;
+      case 'app.devtools':
+        if (!hasWindowControls()) return false;
+        void openDevtools().catch((e) => host.toast(failureText(e), 'error'));
+        return true;
       case 'nav.back':
         return host.back();
       case 'nav.forward':
@@ -1316,7 +1320,7 @@
             {#snippet statusBanner()}
               {#if needAllFiles}
                 <div class="file-explorer-status file-explorer-error auth-banner" role="alert">
-                  <p class="auth-banner-text">このデバイスのファイルを見るには、「すべてのファイルへのアクセス」の許可が要ります。</p>
+                  <p class="auth-banner-text">このデバイスのファイルを見るには、「すべてのファイルへのアクセス」の許可が必要です。</p>
                   <div class="banner-actions"><Button variant="primary" disabled={fixingAllFiles} onclick={() => void fixAllFilesNow()}>{fixingAllFiles ? '直しています…' : '直す'}</Button></div>
                 </div>
               {/if}

@@ -19,6 +19,7 @@ npm run tauri:build    # 配布物
 ## 確かめる
 
 ```sh
+git config core.hooksPath .githooks                           # 一度だけ。commit の前に check-typos --staged（誤字・画面の言葉）を動かす
 npx --yes -p github:3pino/works#v0.17.3 check-docs            # Markdown のリンク
 npx --yes -p github:3pino/works#v0.17.3 check-typos           # 誤字・文言の決まり
 npm run check                                                 # 型（アプリと部品）

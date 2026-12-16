@@ -23,6 +23,7 @@ export type AppCommandId =
   | 'app.settings'
   | 'app.commandPalette'
   | 'app.quit'
+  | 'app.devtools'
   | 'nav.back'
   | 'nav.forward'
   | 'nav.up'
@@ -71,6 +72,7 @@ export const COMMANDS: readonly Command[] = [
   { id: 'app.commandPalette', name: 'コマンドパレットを開く', group: 'アプリ', defaults: ['Ctrl+Shift+P', 'F1'] },
   { id: 'app.settings', name: '設定を開く', group: 'アプリ', defaults: ['Ctrl+,', 'F12'] },
   { id: 'app.quit', name: 'アプリを終了', group: 'アプリ', defaults: ['Ctrl+Q', 'Ctrl+Shift+W', 'Alt+F4'], desktopOnly: true },
+  { id: 'app.devtools', name: '開発者ツールを開く', group: 'アプリ', defaults: ['Ctrl+Shift+I'], desktopOnly: true },
 
   { id: 'tab.new', name: '新しいタブ', group: 'タブ', defaults: ['Ctrl+T'] },
   { id: 'tab.duplicate', name: 'タブを複製', group: 'タブ', defaults: [] },

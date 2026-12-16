@@ -38,6 +38,11 @@ export async function exitApp(): Promise<void> {
   await invoke('exit_app');
 }
 
+/** 開発者ツールを開く（デスクトップだけ。リリースのビルドでも開く。3pino/tauri-kit の open_devtools） */
+export async function openDevtools(): Promise<void> {
+  await invoke('open_devtools');
+}
+
 let windowSeq = 0;
 
 export async function openTabInNewWindow(tab: { place: string; dir: string }, at?: { x: number; y: number }): Promise<void> {

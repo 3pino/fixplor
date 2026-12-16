@@ -25,12 +25,12 @@ git push origin vX.Y.Z  # ← これでリリースが始まる
 ワークフローがやること（3 アプリ共通。公開は最後の 1 回だけ）:
 
 1. `create-release`: タグと `scripts/version-files.txt` の各ファイルの版がそろっているか確かめ、**下書き**のリリースを作る（自動のリリースノート付き）。
-3. `bundle`（Linux・Windows 並列）: `createUpdaterArtifacts` を一時的に有効にして、署名つきでビルドし、下書きへ載せる
+2. `bundle`（Linux・Windows 並列）: `createUpdaterArtifacts` を一時的に有効にして、署名つきでビルドし、下書きへ載せる
    （`.deb`・`.AppImage`・`x64-setup.exe` と、それぞれの `.sig`）。署名の鍵は Secrets（下の「鍵」）。
-4. `android`: 署名つきの APK を作り、下書きへ載せる。
-5. `publish`: 各 `.sig` から `latest.json` を作って添付し、下書きを外して「最新（latest）」にする。
+3. `android`: 署名つきの APK を作り、下書きへ載せる。
+4. `publish`: 各 `.sig` から `latest.json` を作って添付し、下書きを外して「最新（latest）」にする。
 
-`create-release`・`android`・`publish` は、[3pino/works](https://github.com/3pino/works) のアクション（`release-create`・`android-apk`・`release-publish`）を呼ぶ。
+どのジョブも、[3pino/works](https://github.com/3pino/works) のアクション（`release-create`・`tauri-build`・`release-publish`）を呼ぶ。
 
 手動実行（Actions の Run workflow）は、作るだけ（リリースは作らず、署名もしない。成果物はアーティファクトに 14 日残る）。
 
@@ -45,11 +45,11 @@ git push origin vX.Y.Z  # ← これでリリースが始まる
 
 ## 4. 鍵（更新の署名）
 
-- 署名は Tauri の更新用の鍵（minisign）。**公開鍵**は `src-tauri/tauri.conf.json` の `plugins.updater.pubkey`。アプリは、この鍵で `.sig` を確かめてから入れ替える。
-- **秘密鍵とそのパスワード**は、リポジトリの Secrets `TAURI_SIGNING_PRIVATE_KEY`・`TAURI_SIGNING_PRIVATE_KEY_PASSWORD`（と、リポジトリの外の安全な場所の控え）。リポジトリにも、ログにも出さない。
-- **鍵をなくす・変えると**、すでに入れた利用者へ更新を配れなくなる（古い公開鍵では、新しい署名を確かめられない）。変えるなら、新しい公開鍵を入れた版を、**古い鍵で署名して**先に配り、そのあと鍵を切り替える。
-- 作り直す（最初の 1 回）: `npm run tauri signer generate -- -w ~/.tauri/fixplor.key`（パスワードを付ける）。
-- Windows のインストーラー自体のコード署名は、していない（SmartScreen の警告が出る）。これは更新の署名とは別のもの。
+鍵の決まり（置き場所・なくしたとき・変え方）は、[works の docs/release.md の「決まり」](https://github.com/3pino/works/blob/main/docs/release.md#決まり)。Fixplor の値:
+
+- 公開鍵: `src-tauri/tauri.conf.json` の `plugins.updater.pubkey`。秘密鍵とパスワード: Secrets `TAURI_SIGNING_PRIVATE_KEY`・`TAURI_SIGNING_PRIVATE_KEY_PASSWORD`
+- 作り直す（最初の 1 回）: `npm run tauri signer generate -- -w ~/.tauri/fixplor.key`（パスワードを付ける）
+- 変えるなら、新しい公開鍵を入れた版を、**古い鍵で署名して**先に配り、そのあと鍵を切り替える
 
 ## 5. 注意・つまずきやすいところ
 
@@ -62,14 +62,11 @@ git push origin vX.Y.Z  # ← これでリリースが始まる
 
 ## 6. Android（sideload。Play には出さない）
 
-- 配布は GitHub のリリースの APK だけ（`fixplor_X.Y.Z_android-arm64.apk`）。リリースのワークフロー（`release.yml` の `android`）が、署名つきで作って下書きに載せ、公開の前に揃う。
-- **署名の鍵**は Secrets（リポジトリの Settings → Secrets）。鍵は一度作ったら変えない（変えると、入れてある利用者は更新できない）:
-  - `ANDROID_KEYSTORE_BASE64`: 鍵ファイル（`.jks`）を `base64 -w0` で符号化したもの
-  - `ANDROID_KEYSTORE_PASSWORD`: 鍵ファイルのパスワード（鍵のパスワードも同じ）
-  - `ANDROID_KEY_ALIAS`: 鍵の別名（省くと `fixplor`）
-  - 作り方（最初の 1 回。手元で）: `keytool -genkeypair -v -keystore fixplor.jks -keyalg RSA -keysize 2048 -validity 10000 -alias fixplor`。`fixplor.jks` と控えのパスワードは、リポジトリの外の安全な場所へ。
-- 手元で署名つきの APK を作るとき: `FIXPLOR_KEYSTORE=/path/fixplor.jks FIXPLOR_KEYSTORE_PASSWORD=… npx tauri android build --apk --target aarch64`（鍵が無ければ未署名の APK になり、入れられない）。
-- **アプリの更新（Android）**: アプリは GitHub の最新のリリース（API）から APK を選び、Rust で取り（https・GitHub のホストだけ）、インストーラーへ渡す。インストーラーが「今の版と同じ署名か」を確かめるので、別の鍵の APK は入らない。`latest.json` は使わない（Tauri の更新はデスクトップだけ）。
-- 「不明なアプリのインストール」の許可は、利用者が一度与える（アプリが設定画面を開く）。
-- CI（`ci.yml` の `android`）は、デバッグ APK（x86_64）のコンパイルと、プラグインの JVM 試験だけ。APK は配らない。
-- 確認済み（実機・GitHub の実物）: 署名つきの release APK を実際のデバイスで入れ替えること、GitHub の APK を実際に取得すること。
+配布物の名前・署名の鍵の Secrets・環境変数の決まりは、[works の docs/release.md の「決まり」](https://github.com/3pino/works/blob/main/docs/release.md#決まり)。Fixplor の値と、Fixplor だけのこと:
+
+- 鍵の別名（`ANDROID_KEY_ALIAS`）は、省くと `fixplor`。作り方（最初の 1 回。手元で）: `keytool -genkeypair -v -keystore fixplor.jks -keyalg RSA -keysize 2048 -validity 10000 -alias fixplor`。`fixplor.jks` と控えのパスワードは、リポジトリの外の安全な場所へ。鍵は一度作ったら変えない
+- 手元で署名つきの APK を作るとき: `FIXPLOR_KEYSTORE=/path/fixplor.jks FIXPLOR_KEYSTORE_PASSWORD=… npx tauri android build --apk --target aarch64`（鍵が無ければ未署名の APK になり、入れられない）
+- **アプリの更新（Android）**: アプリは GitHub の最新のリリース（API）から APK を選び、Rust で取り（https・GitHub のホストだけ）、インストーラーへ渡す。インストーラーが「今の版と同じ署名か」を確かめるので、別の鍵の APK は入らない。`latest.json` は使わない（Tauri の更新はデスクトップだけ）
+- 「不明なアプリのインストール」の許可は、利用者が一度与える（アプリが設定画面を開く）
+- CI（`ci.yml` の `android`）は、デバッグ APK（x86_64）のコンパイルと、プラグインの JVM 試験だけ。APK は配らない
+- 確認済み（実機・GitHub の実物）: 署名つきの release APK を実際のデバイスで入れ替えること、GitHub の APK を実際に取得すること

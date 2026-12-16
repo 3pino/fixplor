@@ -61,7 +61,7 @@
     {:else if phase.kind === 'error'}
       <p class="cert-error" role="alert">確認できませんでした: {phase.text}</p>
     {:else if phase.kind === 'trusted'}
-      <p class="cert-note" role="status">このサーバーの{subject}は、この PC が信頼しています。固定は要りません（再読み込みしてください）。</p>
+      <p class="cert-note" role="status">このサーバーの{subject}は、この PC が信頼しています。固定は必要ありません（再読み込みしてください）。</p>
     {:else}
       {#if previous}
         <p class="cert-warn" role="alert">前に信頼した{subject}と違います。サーバーの{subject}を入れ替えたのでなければ、別のものに成り代わられているかもしれません。</p>
@@ -70,7 +70,7 @@
         <p class="cert-label">いま示された指紋</p>
       {:else}
         {#if ssh}
-          <p class="cert-note">初めてつなぐサーバーです。サーバーの管理者から聞いた、ホスト鍵の指紋（SHA-256。サーバーで <code>ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub</code> などで確認できます）と同じときだけ、信頼してください。</p>
+          <p class="cert-note">初めて接続するサーバーです。サーバーの管理者から聞いた、ホスト鍵の指紋（SHA-256。サーバーで <code>ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub</code> などで確認できます）と同じときだけ、信頼してください。</p>
         {:else}
           <p class="cert-note">このサーバーの証明書は、公的な認証局では確認できません。サーバーの管理者から聞いた指紋（SHA-256）と同じときだけ、信頼してください。</p>
         {/if}
