@@ -456,14 +456,16 @@ impl DirIndex {
             let publish = |batch: &[String]| self.partial.write().unwrap().push(Arc::new(batch.to_vec()));
             if first {
                 self.partial.write().unwrap().clear();
-                let priority: Vec<PathBuf> = self.priority.lock().unwrap().iter().filter(|p| {
-                    roots.iter().any(|r| p.starts_with(r) && !ignore.skips_under(r, p)) && !p.ancestors().any(|a| skip_mounts.contains(a)) && p.ancestors().all(|a| std::fs::symlink_metadata(a).is_ok_and(|m| is_local_dir(&m)))
-                }).cloned().collect();
-                if !priority.is_empty() {
-                    scan_with(&priority, skip_mounts, &ignore, throttle, Some(&publish), Some(&files));
-                }
             }
-            let (scanned, failed) = scan_with(roots, skip_mounts, &ignore, throttle, if first { Some(&publish) } else { None }, Some(&files));
+            // ファイルの上限は、先にホームの下で使う。全体の走査で同じ範囲を読み直さない。
+            let priority: Vec<PathBuf> = self.priority.lock().unwrap().iter().filter(|p| {
+                !roots.contains(p) && roots.iter().any(|r| p.starts_with(r) && !ignore.skips_under(r, p)) && !p.ancestors().any(|a| skip_mounts.contains(a)) && p.ancestors().all(|a| std::fs::symlink_metadata(a).is_ok_and(|m| is_local_dir(&m)))
+            }).cloned().collect();
+            let on_batch: Option<&(dyn Fn(&[String]) + Sync)> = if first { Some(&publish) } else { None };
+            let (mut scanned, mut failed) = if priority.is_empty() { (Vec::new(), HashSet::new()) } else { scan_with(&priority, skip_mounts, &ignore, throttle, on_batch, Some(&files), &[]) };
+            let (rest, unread) = scan_with(roots, skip_mounts, &ignore, throttle, on_batch, Some(&files), &priority);
+            scanned.extend(rest);
+            failed.extend(unread);
             // 空のフォルダと読めないフォルダは別。読み切れなかった範囲は、前の中身を残す。
             if roots.iter().all(|r| failed.contains(r)) {
                 self.partial.write().unwrap().clear();
@@ -692,6 +694,7 @@ fn read_children(dir: &Path, skip: &HashSet<PathBuf>, ignore: &Ignore, collect_f
     }
     let mut dirs = Vec::new();
     let mut files = Vec::new();
+    let mut file_bytes = 0usize;
     for entry in std::fs::read_dir(dir)? {
         let entry = entry?;
         let name = entry.file_name();
@@ -708,7 +711,7 @@ fn read_children(dir: &Path, skip: &HashSet<PathBuf>, ignore: &Ignore, collect_f
                 continue;
             }
             dirs.push(text.to_string());
-        } else if collect_files && kind.is_file() && files.len() < files::PER_DIR && !name.starts_with('.') && text.len() <= files::MAX_PATH_BYTES {
+        } else if collect_files && kind.is_file() && files.len() < files::PER_DIR && !name.starts_with('.') && text.len() <= files::MAX_PATH_BYTES && file_bytes + text.len() <= files::BYTES_PER_DIR {
             #[cfg(windows)]
             {
                 use std::os::windows::fs::MetadataExt;
@@ -717,6 +720,7 @@ fn read_children(dir: &Path, skip: &HashSet<PathBuf>, ignore: &Ignore, collect_f
                     continue;
                 }
             }
+            file_bytes += text.len();
             files.push(text.to_string());
         }
     }
@@ -730,13 +734,13 @@ const BATCH: usize = 1024;
 /// 根の下のフォルダを、全部集める（根も含める）。複数のスレッドで読む（共有のスタックから取る）。結果はパスの順に並べる
 #[cfg(test)]
 fn scan(roots: &[PathBuf], skip_mounts: &HashSet<PathBuf>, ignore: &Ignore, throttle: Throttle) -> Vec<String> {
-    scan_with(roots, skip_mounts, ignore, throttle, None, None).0
+    scan_with(roots, skip_mounts, ignore, throttle, None, None, &[]).0
 }
 
 /// 見つけた分をまとまりごとに `on_batch` へ渡しながら、根の下を読む（`scan` と同じ。渡した分は、返す一覧にも入る）
 #[allow(clippy::type_complexity)]
 #[cfg(any(test, windows, target_os = "linux"))]
-fn scan_with(roots: &[PathBuf], skip_mounts: &HashSet<PathBuf>, ignore: &Ignore, throttle: Throttle, on_batch: Option<&(dyn Fn(&[String]) + Sync)>, files: Option<&Mutex<Files>>) -> (Vec<String>, HashSet<PathBuf>) {
+fn scan_with(roots: &[PathBuf], skip_mounts: &HashSet<PathBuf>, ignore: &Ignore, throttle: Throttle, on_batch: Option<&(dyn Fn(&[String]) + Sync)>, files: Option<&Mutex<Files>>, visited: &[PathBuf]) -> (Vec<String>, HashSet<PathBuf>) {
     let mut first = Vec::new();
     let mut stack: Vec<PathBuf> = Vec::new();
     for root in roots {
@@ -786,7 +790,7 @@ fn scan_with(roots: &[PathBuf], skip_mounts: &HashSet<PathBuf>, ignore: &Ignore,
                                     files.lock().unwrap().replace(&dir, paths);
                                 }
                                 // 見つけたフォルダを積んでから、このフォルダを読み終えたことにする
-                                shared.lock().unwrap().extend(found.iter().map(PathBuf::from));
+                                shared.lock().unwrap().extend(found.iter().filter(|p| !visited.iter().any(|v| v == Path::new(p))).map(PathBuf::from));
                                 out.extend(found);
                             }
                             Err(_) => {
@@ -1219,7 +1223,7 @@ mod tests {
         // 読んだ分は、結果と同じものを、まとまりで渡す
         let batches = Mutex::new(Vec::<String>::new());
         let push = |b: &[String]| batches.lock().unwrap().extend(b.iter().cloned());
-        let (mut full, _) = scan_with(&[t.path().to_path_buf()], &HashSet::new(), &Ignore::new(&default_ignore()), Throttle::NONE, Some(&push), None);
+        let (mut full, _) = scan_with(&[t.path().to_path_buf()], &HashSet::new(), &Ignore::new(&default_ignore()), Throttle::NONE, Some(&push), None, &[]);
         let mut sent = batches.into_inner().unwrap();
         full.sort();
         sent.sort();

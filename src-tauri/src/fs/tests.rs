@@ -358,6 +358,22 @@ mod search_tests {
     }
 
     #[test]
+    fn folder_filter_keeps_traversing_and_matches_relative_paths() {
+        let d = tempdir().unwrap();
+        mk(d.path(), "docs/notes", None);
+        mk(d.path(), "docs/notes.txt", Some("x"));
+        mk(d.path(), "other/notes", None);
+        let limits = Limits { dirs_only: true, ..Limits::default() };
+        assert_eq!(rel(d.path(), &run(d.path(), "docs/notes", false, limits).0), ["docs/notes"]);
+        let cancel = AtomicBool::new(false);
+        let mut got = Vec::new();
+        search(d.path(), "notes", false, &Ignore::default(), limits, &cancel, |batch| got.extend(batch)).unwrap();
+        let mut paths = rel(d.path(), &got);
+        paths.sort();
+        assert_eq!(paths, ["docs/notes", "other/notes"]);
+    }
+
+    #[test]
     fn hidden_items_are_skipped_and_not_entered_unless_asked() {
         let d = tempdir().unwrap();
         mk(d.path(), ".git/needle-in-git", Some("x"));

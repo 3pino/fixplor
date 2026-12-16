@@ -5,6 +5,8 @@ use std::path::Path;
 use std::sync::Arc;
 
 pub(super) const PER_DIR: usize = 4096;
+#[cfg(any(test, windows, target_os = "linux"))]
+pub(super) const BYTES_PER_DIR: usize = 512 * 1024;
 const MAX_FILES: usize = 250_000;
 const MAX_BYTES: usize = 32 * 1024 * 1024;
 pub(super) const MAX_PATH_BYTES: usize = 4096;

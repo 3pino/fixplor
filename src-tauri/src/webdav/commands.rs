@@ -162,13 +162,32 @@ fn header(request: &tauri::ipc::Request<'_>, name: &str) -> Option<String> {
     percent_encoding::percent_decode_str(raw).decode_utf8().ok().map(|s| s.into_owned())
 }
 
+/// インデックス用の一覧だけ IPC へ渡す数を抑える。フォルダの上限はファイルと別に数える。
+pub(crate) fn index_listing(mut entries: Vec<DavEntry>) -> Vec<DavEntry> {
+    use crate::fs::Kind;
+    let (mut dirs, mut files, mut bytes) = (0, 0, 0);
+    entries.retain(|e| {
+        if e.hidden || e.name.starts_with('.') || e.path.len() > 4096 {
+            return false;
+        }
+        if e.kind == Kind::Dir && dirs < 512 {
+            dirs += 1;
+            true
+        } else if e.kind == Kind::File && files < 4096 && bytes + e.path.len() <= 512 * 1024 {
+            files += 1;
+            bytes += e.path.len();
+            true
+        } else {
+            false
+        }
+    });
+    entries
+}
+
 #[tauri::command]
 pub async fn dav_list(conns: State<'_, Conns>, place: String, base: String, path: String, index_only: Option<bool>) -> FsResult<Vec<DavEntry>> {
-    let mut entries = conns.dav(&place, &base).await?.list(&path).await?;
-    if index_only == Some(true) {
-        entries.retain(|e| !e.hidden);
-    }
-    Ok(entries)
+    let entries = conns.dav(&place, &base).await?.list(&path).await?;
+    Ok(if index_only == Some(true) { index_listing(entries) } else { entries })
 }
 
 #[tauri::command]

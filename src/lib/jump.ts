@@ -1,5 +1,5 @@
-// 「フォルダへジャンプ」の探索の型と、結果の合わせ方。照合・点数・並べ方は Rust（src-tauri/src/fs/jump.rs）にあり、ここには点数の式は無い。
-// 画面は、Rust が付けた (段, 点数) を比べて、いくつかの答え（候補・インデックス・走査）を 1 つの並びに合わせるだけ。
+// 「ジャンプ」の探索の型と、結果の合わせ方。照合・点数・並べ方は Rust（src-tauri/src/fs/jump.rs）にあり、ここには点数の式は無い。
+// 画面は、Rust が付けた (段, 点数) を比べて、いくつかの答え（候補・ローカルとネットワークのインデックス）を 1 つの並びに合わせるだけ。
 
 /** 基準点の種類（強さは Rust が決める） */
 export type JumpAnchorKind = 'here' | 'git' | 'bookmark' | 'home' | 'root';
@@ -33,7 +33,7 @@ export type JumpRequest = {
 /** 探すときのインデックスの様子: ready 使える / rebuilding 前のもので探している（作り直し中）/ first 初めて作っている最中（読めた分だけ）/ none まだ無い（Android など） */
 export type IndexState = 'ready' | 'rebuilding' | 'first' | 'none';
 
-/** 結果の 1 件。候補なら key（dir は null）、インデックス・走査で見つけたものなら dir（key は空）。段・点数は Rust のもの */
+/** 結果の 1 件。候補なら key（dir は null）、このデバイスのインデックスで見つけたものなら dir（key は空）。段・点数は Rust のもの */
 export type JumpFound = { key: string; dir: string | null; file?: true; tier: number; score: number };
 
 export type JumpResult = { hits: JumpFound[]; index: { state: IndexState; count: number } };

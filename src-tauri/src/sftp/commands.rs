@@ -4,7 +4,7 @@
 use super::ops;
 use super::pool::{session, with};
 use crate::fs::{FsError, FsResult};
-use crate::webdav::commands::{reporter, run_job, temp_dest, Conns, Jobs, Puts};
+use crate::webdav::commands::{index_listing, reporter, run_job, temp_dest, Conns, Jobs, Puts};
 use crate::webdav::DavEntry;
 use futures_util::future::abortable;
 use tauri::State;
@@ -13,7 +13,11 @@ use tauri::State;
 pub async fn sftp_list(conns: State<'_, Conns>, place: String, base: String, path: String, index_only: Option<bool>) -> FsResult<Vec<DavEntry>> {
     with(&conns, &place, &base, |c| {
         let path = path.clone();
-        async move { ops::list(&c.sftp, &c.root, &path, index_only == Some(true)).await }
+        async move {
+            let indexing = index_only == Some(true);
+            let entries = ops::list(&c.sftp, &c.root, &path, indexing).await?;
+            Ok(if indexing { index_listing(entries) } else { entries })
+        }
     })
     .await
 }

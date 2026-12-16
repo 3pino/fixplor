@@ -83,6 +83,21 @@ describe('ExplorerSearch', () => {
     expect(s.outcome).toEqual({ partial: 'scan' });
   });
 
+  it('名前検索の先頭の区切りをフォルダ限定にする。検索の根は変えない', async () => {
+    const { api, calls } = searchable();
+    const s = make(api);
+    s.open = true;
+    s.text = '\\docs\\notes\\';
+    s.refresh('work');
+    await tick();
+    expect(calls[0].query).toEqual({ dir: 'work', text: 'docs/notes', dirsOnly: true });
+    s.text = 'docs/';
+    s.refresh('work');
+    await tick();
+    expect(calls[1].query).toEqual({ dir: 'work', text: 'docs' });
+    s.close();
+  });
+
   it('文字を打ち直すと、前の検索は中止して（結果も捨てて）、待ち直してから新しく始める。待つあいだの打ち直しは 1 回にまとまる', async () => {
     const { api, calls } = searchable();
     const s = make(api);

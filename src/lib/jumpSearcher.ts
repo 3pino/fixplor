@@ -116,7 +116,8 @@ export function createJumpSearcher(deps: JumpDeps): Searcher {
       const seen = new Set([...items.map(keyOf), ...(here ? [keyOf(here)] : [])]);
       const searchNetwork = (updated: boolean) => {
         const entries = network.entries(words, dirsOnly).filter((entry) => !(dirsOnly && entry.file) && matchesJumpEntry(entry, words));
-        const candidates = deps.items(entries).filter((item) => !seen.has(keyOf(item)));
+        const files = new Set(entries.filter((entry) => entry.file).map((entry) => entry.key));
+        const candidates = deps.items(entries).filter((item) => files.has(item.key) || !seen.has(keyOf(item)));
         const keys = new Set(candidates.map((item) => item.key));
         const changed = keys.size !== networkEntries.size || [...keys].some((key) => !networkEntries.has(key));
         networkEntries = new Map(entries.filter((e) => keys.has(e.key)).map((e) => [e.key, e]));

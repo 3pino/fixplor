@@ -5,7 +5,7 @@ use super::ops;
 use super::pool::{lease, with};
 use crate::fs::{FsError, FsResult};
 use crate::sftp::commands::SftpSize;
-use crate::webdav::commands::{reporter, run_job, temp_dest, Conns, Jobs, Puts};
+use crate::webdav::commands::{index_listing, reporter, run_job, temp_dest, Conns, Jobs, Puts};
 use crate::webdav::DavEntry;
 use futures_util::future::abortable;
 use std::time::Duration;
@@ -16,7 +16,7 @@ pub async fn ftp_list(conns: State<'_, Conns>, place: String, base: String, path
     let list = with(&conns, &place, &base, |c| {
         let path = path.clone();
         async move {
-            if index_only == Some(true) { ops::index_entries(&c, &path).await } else { ops::list(&c, &path).await }
+            if index_only == Some(true) { ops::index_entries(&c, &path).await.map(index_listing) } else { ops::list(&c, &path).await }
         }
     });
     if index_only != Some(true) {
