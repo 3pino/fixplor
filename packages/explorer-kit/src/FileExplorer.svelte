@@ -349,6 +349,11 @@
     // 一覧を先に読む（読まないと、一覧が読み終わったときにこの効果が動かない）
     const l = listing;
     if (l?.kind !== 'ok' || !revealNeeded) return;
+    if (fileExplorer.selectFile !== null) {
+      revealNeeded = false;
+      revealPath = null;
+      return;
+    }
     // 戻る・上がるなら、いた（最後に選んだ）項目。それが無ければ（PC は）最初の項目
     const wanted = revealPath !== null && [...l.entries.values()].some((e) => e.path === revealPath) ? revealPath : null;
     const path = wanted ?? (explorerSelection.desktop ? untrack(() => shownEntries[0]?.path ?? null) : null);
@@ -358,13 +363,34 @@
       if (path !== null) void tick().then(() => revealItem(path));
     });
   });
-  /** 項目を選んで、フォーカスし、見える位置へスクロールする（PC）。タッチは、見える位置へスクロールするだけ（選択モードに入らない） */
-  function revealItem(path: string): void {
+  // ジャンプ先のファイルは、同じフォルダや新しいタブでも、一覧が出てから選ぶ。
+  $effect(() => {
+    const path = fileExplorer.selectFile;
+    const dir = fileExplorer.dir;
+    const l = listing;
+    if (path === null) return;
+    if (parentOf(path) !== dir || (l && l.kind !== 'loading' && l.kind !== 'ok')) {
+      fileExplorer.selectFile = null;
+      return;
+    }
+    if (l?.kind !== 'ok' || l.stale) return;
+    untrack(() => {
+      fileExplorer.selectFile = null;
+      if ([...l.entries.values()].some((e) => e.path === path && e.kind === 'file')) {
+        void tick().then(() => {
+          if (fileExplorer.dir === dir) revealItem(path, true);
+        });
+      }
+    });
+  });
+
+  /** 項目を見える位置へ。PC と、明示して指定されたファイルは選ぶ。 */
+  function revealItem(path: string, selectFile = false): void {
     const el = [...(bodyEl?.querySelectorAll<HTMLElement>('.file-explorer-item') ?? [])].find((x) => x.dataset.path === path);
     if (!el) return;
     // 上下にだけ（scrollIntoView は、幅のある行を見せようとして、一覧を横にずらす）
     scrollVertically(bodyEl, el, 'center');
-    if (!explorerSelection.desktop) return;
+    if (!explorerSelection.desktop && !selectFile) return;
     cursorPath = path;
     explorerSelection.replace([path]);
     revealedPath = path;
@@ -403,7 +429,9 @@
     if (listing?.kind !== 'ok') return [];
     const all = sortEntries([...listing.entries.values()].map(displayEntry), dirView.sortKey, dirView.sortOrder, kindText, explorer.foldersFirst(dirView.sortKey));
     // 絞り込みでは、名前が打った文字で始まる項目を先にする（それぞれの中は、いつもの並び）
-    return search.filtering ? preferPrefix(all.filter((x) => matchesName(x.name, search.text)), search.text) : all;
+    if (!search.filtering || search.mode !== 'name') return all;
+    const { text, dirsOnly } = search.nameQuery;
+    return preferPrefix(all.filter((x) => (!dirsOnly || x.kind === 'dir') && matchesName(x.name, text)), text);
   });
 
   // ---- 項目の増減の動き（削除・貼り付け・隠しファイルの切り替えなど） ----

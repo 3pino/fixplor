@@ -417,12 +417,14 @@ struct Searches(std::sync::Mutex<std::collections::HashMap<String, std::sync::Ar
 /// フォルダの中（サブフォルダも）から、名前に文字を含む項目を探す。見つけたものは `on_hits` へ少しずつ流す。
 /// `job` で `fs_search_cancel` から止められる（止めたら `aborted`）。上限で止めたときは、結果の `partial` に理由が入る
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 async fn fs_search(
     searches: tauri::State<'_, Searches>,
     index: tauri::State<'_, std::sync::Arc<fs::dirindex::DirIndex>>,
     dir: String,
     text: String,
     show_hidden: bool,
+    dirs_only: Option<bool>,
     job: String,
     on_hits: tauri::ipc::Channel<Vec<Entry>>,
 ) -> FsResult<fs::Outcome> {
@@ -431,7 +433,8 @@ async fn fs_search(
     searches.0.lock().unwrap().insert(job.clone(), cancel.clone());
     let ignore = index.ignore();
     let result = blocking("fs_search", move || {
-        fs::search(&root, &text, show_hidden, &ignore, fs::Limits::default(), &cancel, |batch| {
+        let limits = fs::Limits { dirs_only: dirs_only.unwrap_or(false), ..fs::Limits::default() };
+        fs::search(&root, &text, show_hidden, &ignore, limits, &cancel, |batch| {
             // 受け手（画面）が閉じても、検索は止めない（止めるのは cancel だけ）
             let _ = on_hits.send(batch);
         })
@@ -463,21 +466,6 @@ async fn fs_jump_search(searches: tauri::State<'_, Searches>, index: tauri::Stat
     searches.0.lock().unwrap().insert(job.clone(), cancel.clone());
     let index = index.inner().clone();
     let result = blocking("fs_jump_search", move || Ok(fs::jump::search(&index, &req, &cancel))).await;
-    searches.0.lock().unwrap().remove(&job);
-    result
-}
-
-/// 「フォルダへジャンプ」の、インデックスの外までの探索（「現在のフォルダ以下を探す」）。根の下を、時間・フォルダ数の上限つきでたどる。
-/// `job` で `fs_search_cancel` から止められる（止めたときは、それまでに見つけた分を `stopped: cancelled` で返す）
-#[tauri::command]
-async fn fs_jump_scan(searches: tauri::State<'_, Searches>, index: tauri::State<'_, std::sync::Arc<fs::dirindex::DirIndex>>, job: String, req: fs::jump::ScanRequest) -> FsResult<fs::jump::ScanResponse> {
-    let mut req = req;
-    req.limit = req.limit.min(1000);
-    let root = fs::abs(&req.root)?;
-    let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-    searches.0.lock().unwrap().insert(job.clone(), cancel.clone());
-    let ignore = index.ignore();
-    let result = blocking("fs_jump_scan", move || Ok(fs::jump::scan_under(&root, &req, &ignore, &fs::dirindex::default_skip_mounts(), fs::jump::Budget::DEFAULT, &cancel))).await;
     searches.0.lock().unwrap().remove(&job);
     result
 }
@@ -739,7 +727,6 @@ pub fn run() {
             exit_app,
             ftp::commands::ftp_list,
             fs_jump_search,
-            fs_jump_scan,
             fs_dir_index_status,
             fs_dir_index_defaults,
             fs_dir_index_configure,

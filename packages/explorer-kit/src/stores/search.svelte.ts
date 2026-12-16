@@ -56,11 +56,16 @@ export class ExplorerSearch {
     return this.api.grep !== undefined;
   }
 
+  get nameQuery(): { text: string; dirsOnly: boolean } {
+    const raw = this.text.trim().replaceAll('\\', '/');
+    return { text: raw.replace(/^\/+|\/+$/g, '').trim(), dirsOnly: raw.startsWith('/') };
+  }
+
   /** 結果の一覧（サブフォルダ検索 or 中身検索）を出すか。文字が無いうちは、フォルダの一覧のまま */
   get showingResults(): boolean {
     if (!this.open || this.text.trim() === '') return false;
     if (this.mode === 'content') return this.grepAvailable;
-    return this.recursive && this.available;
+    return this.recursive && this.available && this.nameQuery.text !== '';
   }
 
   get filtering(): boolean {
@@ -129,16 +134,17 @@ export class ExplorerSearch {
     const ctl = new AbortController();
     this.#ctl = ctl;
     try {
+      const { text, dirsOnly } = this.nameQuery;
       const outcome = await search.call(
         this.api,
-        { dir, text: this.text.trim() },
+        { dir, text, ...(dirsOnly ? { dirsOnly: true } : {}) },
         {
           signal: ctl.signal,
           hits: (entries) => {
             if (ctl.signal.aborted) return;
             const room = SEARCH_MAX_HITS - this.hits.length;
             if (room <= 0) return;
-            this.hits = preferPrefix([...this.hits, ...entries.slice(0, room)], this.text);
+            this.hits = preferPrefix([...this.hits, ...entries.slice(0, room)], text);
             // 画面の上限に達したら、止める（置き場所の上限より先に）
             if (this.hits.length >= SEARCH_MAX_HITS) {
               this.outcome = { partial: 'hits' };

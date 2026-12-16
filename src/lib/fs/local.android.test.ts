@@ -69,16 +69,13 @@ describe('このデバイス（Android）', () => {
 });
 
 describe('フォルダへジャンプ（Android）', () => {
-  it('候補の並べ替えは Rust（インデックスは無い）。走査の根は、内部ストレージの中の OS のパスで渡し、結果は画面のパスに戻す（外は捨てる）', async () => {
-    const hit = (path: string) => ({ key: '', path, tier: 8, score: 0 });
-    const { call, calls } = fake({ fs_jump_search: { hits: [], index: { state: 'none', count: 0 } }, fs_jump_scan: { hits: [hit(`${ROOT}/Download/a`), hit('/storage/1234-ABCD/x')], stopped: null, visited: 2 } });
+  it('デバイス全体のインデックスが無くても、ネットワークの候補を Rust で並べられる', async () => {
+    const { call, calls } = fake({ fs_jump_search: { hits: [{ key: 'network-index:net\nfolder/a', path: '', tier: 2, score: 0 }], index: { state: 'none', count: 0 } } });
     const fs = await createLocalFs({ call });
-    const req = { words: ['a'], items: [], anchors: [], local: 'local', index: true, exclude: [], limit: 5 };
-    expect((await fs.jumpSearch(req, 'j')).index.state).toBe('none');
-    const scan = await fs.jumpScan({ words: ['a'], anchors: [], local: 'local', root: 'Download', exclude: [], limit: 5 }, 'k');
-    expect(scan.hits).toEqual([{ key: '', dir: 'Download/a', tier: 8, score: 0 }]);
-    expect(calls.map((c) => c[0]).slice(-2)).toEqual(['fs_jump_search', 'fs_jump_scan']);
-    expect(calls.at(-1)![1]).toMatchObject({ job: 'k', req: { root: `${ROOT}/Download` } });
+    const item = { key: 'network-index:net\nfolder/a', place: 'net', dir: 'folder/a', names: ['a'], freq: null };
+    const req = { words: ['a'], items: [item], anchors: [], local: 'local', index: false, exclude: [], limit: 5 };
+    expect(await fs.jumpSearch(req, 'j')).toEqual({ hits: [{ key: item.key, dir: null, tier: 2, score: 0 }], index: { state: 'none', count: 0 } });
+    expect(calls.at(-1)).toEqual(['fs_jump_search', { job: 'j', req }]);
   });
 });
 

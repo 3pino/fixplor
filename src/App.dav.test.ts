@@ -198,6 +198,15 @@ describe('ネットワークの場所（WebDAV）', () => {
     await settle();
     expect(called('dav_list')).toContainEqual({ place: places.list[0].id, base: places.list[0].url, path: 'docs/project' });
     expect(names()).toEqual(['found.txt']);
+    openJump();
+    await settle();
+    const file = query('found.txt');
+    await settle();
+    expect(document.querySelector('.bookmark-search-name')?.textContent).toBe('found.txt');
+    file.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    await settle();
+    expect(target.querySelector('[data-path="docs/project/found.txt"].file-explorer-item-selected')).not.toBeNull();
+    expect(called('dav_download')).toEqual([]);
   });
 
   it('正しくない URL は、理由を出して、保存しない', async () => {

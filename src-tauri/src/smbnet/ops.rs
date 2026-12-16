@@ -237,7 +237,7 @@ async fn read_dir(conn: &Conn, at: &At, index_only: bool) -> FsResult<Vec<(Strin
         while let Some(item) = stream.next().await {
             let i = item.map_err(err)?;
             let name = i.file_name.to_string();
-            if name == "." || name == ".." || (index_only && (!i.file_attributes.directory() || i.file_attributes.hidden() || i.file_attributes.reparse_point())) {
+            if name == "." || name == ".." || (index_only && (i.file_attributes.hidden() || i.file_attributes.reparse_point())) {
                 continue;
             }
             out.push((name, i.file_attributes.directory(), i.end_of_file, ms(i.last_write_time), i.file_attributes.hidden()));

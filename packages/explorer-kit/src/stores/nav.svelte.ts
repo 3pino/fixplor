@@ -7,6 +7,8 @@ import type { DirIndexLike, DirState } from '../types';
  */
 export class ExplorerNav {
   dir = $state('');
+  /** 一覧が出たら選ぶファイル。同じフォルダを開き直したときにも使う。 */
+  selectFile = $state<string | null>(null);
   /** 前に開いていたフォルダ（古い順）。「戻る」で 1 つずつ戻る（ブラウザの戻ると同じ） */
   history = $state.raw<string[]>([]);
   /** 「戻る」で戻る前に開いていたフォルダ（新しい順に、後ろへ積む）。「進む」で 1 つずつ戻る。他のフォルダを開くと捨てる */
@@ -75,6 +77,7 @@ export class ExplorerNav {
 
   /** いちばん上へ戻し、履歴を捨てる（置き場所が変わったとき） */
   reset(): void {
+    this.selectFile = null;
     this.dir = '';
     this.history = [];
     this.future = [];

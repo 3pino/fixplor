@@ -58,24 +58,20 @@ describe('このデバイスの置き場所（POSIX）', () => {
     const hits = [
       { key: 'visit:a', path: '', tier: 1, score: 2 },
       { key: '', path: '/home/me/docs', tier: 4, score: 1.5 },
+      { key: '', path: '/home/me/docs/doc.txt', file: true, tier: 4, score: 0 },
     ];
-    const { call, calls } = fake({ fs_jump_search: { hits, index: { state: 'first', count: 3 } }, fs_jump_scan: { hits: [{ key: '', path: '/srv/x', tier: 8, score: 0 }], stopped: 'time', visited: 9 } });
+    const { call, calls } = fake({ fs_jump_search: { hits, index: { state: 'first', count: 3 } } });
     const fs = await createLocalFs({ call });
     const req = { words: ['doc'], items: [], anchors: [], local: 'local', index: true, exclude: [], limit: 10 };
     expect(await fs.jumpSearch(req, 'j1')).toEqual({
       hits: [
         { key: 'visit:a', dir: null, tier: 1, score: 2 },
         { key: '', dir: 'home/me/docs', tier: 4, score: 1.5 },
+        { key: '', dir: 'home/me/docs/doc.txt', file: true, tier: 4, score: 0 },
       ],
       index: { state: 'first', count: 3 },
     });
-    // 走査の根は、OS のパスで渡す
-    const scan = { words: ['doc'], anchors: [], local: 'local', root: 'home/me', exclude: [], limit: 10 };
-    expect(await fs.jumpScan(scan, 'j2')).toEqual({ hits: [{ key: '', dir: 'srv/x', tier: 8, score: 0 }], stopped: 'time', visited: 9 });
-    expect(calls.slice(1)).toEqual([
-      ['fs_jump_search', { job: 'j1', req }],
-      ['fs_jump_scan', { job: 'j2', req: { ...scan, root: '/home/me' } }],
-    ]);
+    expect(calls.slice(1)).toEqual([['fs_jump_search', { job: 'j1', req }]]);
   });
 
   it('中止は、動いていなくても失敗にしない', async () => {

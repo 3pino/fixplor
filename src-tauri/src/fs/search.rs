@@ -31,11 +31,12 @@ pub struct Limits {
     pub max_depth: usize,
     /// かける時間
     pub max_time: Duration,
+    pub dirs_only: bool,
 }
 
 impl Default for Limits {
     fn default() -> Self {
-        Self { max_hits: 1000, max_scanned: 300_000, max_depth: 64, max_time: Duration::from_secs(60) }
+        Self { max_hits: 1000, max_scanned: 300_000, max_depth: 64, max_time: Duration::from_secs(60), dirs_only: false }
     }
 }
 
@@ -78,7 +79,8 @@ pub fn search(root: &Path, text: &str, show_hidden: bool, ignore: &Ignore, limit
     }
     // 根が読めなければ、失敗（利用者に理由を見せる）。fd に任せる前に確認する
     fs::read_dir(root).map_err(|e| FsError::io(&e, root))?;
-    if let Some(done) = search_fd(root, text, show_hidden, ignore, limits, cancel, &mut on_hits) {
+    let external = (!text.contains('/')).then(|| search_fd(root, text, show_hidden, ignore, limits, cancel, &mut on_hits)).flatten();
+    if let Some(done) = external {
         return done;
     }
     search_builtin(root, text, show_hidden, ignore, limits, cancel, on_hits)
@@ -173,6 +175,9 @@ fn spawn_fd(root: &Path, text: &str, show_hidden: bool, ignore: &Ignore, limits:
         if show_hidden {
             cmd.arg("--hidden");
         }
+        if limits.dirs_only {
+            cmd.args(["--type", "d"]);
+        }
         for pat in ignore.names() {
             cmd.args(["--exclude", pat]);
         }
@@ -221,6 +226,7 @@ pub fn search_builtin(root: &Path, text: &str, show_hidden: bool, ignore: &Ignor
     let (mut hits, mut scanned) = (0usize, 0usize);
     let mut batch: Vec<Entry> = Vec::new();
     let mut partial: Option<Partial> = None;
+    let match_path = needle.contains('/');
     // 深さの上限で下りなかったフォルダがあるか（あれば、最後に depth を伝える）
     let mut skipped_depth = false;
 
@@ -248,9 +254,15 @@ pub fn search_builtin(root: &Path, text: &str, show_hidden: bool, ignore: &Ignor
                 continue;
             }
             let Ok(ft) = item.file_type() else { continue };
-            if name.to_lowercase().contains(&needle) {
+            let path = item.path();
+            let matched = if match_path {
+                path.strip_prefix(root).unwrap_or(&path).to_string_lossy().replace('\\', "/").to_lowercase().contains(&needle)
+            } else {
+                name.to_lowercase().contains(&needle)
+            };
+            if matched && (!limits.dirs_only || ft.is_dir()) {
                 // 消えた・読めない項目は出さない
-                if let Ok(e) = entry_of(&item.path()) {
+                if let Ok(e) = entry_of(&path) {
                     batch.push(e);
                     hits += 1;
                     if batch.len() >= BATCH {

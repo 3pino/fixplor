@@ -106,7 +106,7 @@ pub async fn list(sftp: &SftpSession, root: &str, rel: &str, index_only: bool) -
         let name = e.file_name();
         let m = e.metadata();
         let m = if index_only {
-            if !is_dir(&m) || name.starts_with('.') {
+            if (!is_dir(&m) && !m.is_regular()) || name.starts_with('.') {
                 continue;
             }
             m

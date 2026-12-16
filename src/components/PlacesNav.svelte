@@ -10,6 +10,8 @@
     openTab: () => void;
     openTabStay?: () => void;
     openWindow?: () => void;
+    /** ジャンプで見つけたファイル。開く操作では、親で選ぶ。 */
+    file?: true;
     /** ブックマークから外す（ブックマークだけ） */
     remove?: () => void;
     edit?: () => void;

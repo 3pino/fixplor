@@ -16,7 +16,7 @@ pub async fn ftp_list(conns: State<'_, Conns>, place: String, base: String, path
     let list = with(&conns, &place, &base, |c| {
         let path = path.clone();
         async move {
-            if index_only == Some(true) { ops::index_dirs(&c, &path).await } else { ops::list(&c, &path).await }
+            if index_only == Some(true) { ops::index_entries(&c, &path).await } else { ops::list(&c, &path).await }
         }
     });
     if index_only != Some(true) {

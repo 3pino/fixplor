@@ -46,7 +46,8 @@ export async function boundedSearch(
       continue;
     }
     if (on.signal.aborted) throw aborted();
-    const found = entries.filter((e) => matchesName(e.name, text));
+    const prefix = query.dir === '' ? '' : `${query.dir}/`;
+    const found = entries.filter((e) => (!query.dirsOnly || e.kind === 'dir') && matchesName(text.includes('/') && e.path.startsWith(prefix) ? e.path.slice(prefix.length) : e.name, text));
     if (found.length > 0) {
       const room = limits.maxHits - hits;
       on.hits(found.slice(0, room));

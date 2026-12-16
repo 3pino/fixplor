@@ -12,13 +12,11 @@
 //!   距離 = フォルダから基準点まで、たどる階層の数（上がる段数 + 下がる段数）。基準点は、同じ置き場所のものだけ使う。
 //!   重みは、使いながら調整する前提のヒューリスティック（下の定数）。
 
-use super::dirindex::{contains_ci, DirIndex, Ignore, IndexState};
+use super::dirindex::{contains_ci, DirIndex, IndexState};
 use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering as AtomicOrdering};
-use std::time::{Duration, Instant};
+use std::sync::atomic::AtomicBool;
 
 /// 距離がこれだけ増えるごとに、加点が半分になる
 pub const HALF_DISTANCE: f64 = 3.0;
@@ -60,6 +58,7 @@ pub struct Item {
 pub struct Hit {
     pub key: String,
     pub path: String,
+    pub file: bool,
     pub tier: u8,
     pub score: f64,
 }
@@ -80,6 +79,16 @@ impl Query {
         let words: Vec<String> = words.iter().map(|w| w.trim().to_lowercase()).filter(|w| !w.is_empty()).collect();
         let whole = words.join(" ");
         Self { words, whole }
+    }
+}
+
+/// 画面から来るパスの区切りは `/`。Windows の OS パスでも同じ語で探せるようにする。
+pub fn matches_path(path: &str, q: &Query) -> bool {
+    if cfg!(windows) && q.words.iter().any(|w| w.contains('/')) {
+        let path = path.replace('\\', "/");
+        q.words.iter().all(|w| contains_ci(&path, w))
+    } else {
+        q.words.iter().all(|w| contains_ci(path, w))
     }
 }
 
@@ -190,7 +199,7 @@ pub fn rank_items(items: &[Item], q: &Query, anchors: &Anchors) -> Vec<Hit> {
         .iter()
         .map(|it| {
             let kind = (!q.words.is_empty()).then(|| name_kind(&it.names.iter().map(String::as_str).collect::<Vec<_>>(), q));
-            Hit { key: it.key.clone(), path: String::new(), tier: tier(it.freq.is_some(), kind), score: freq_points(it.freq) + anchors.bonus(&it.place, &it.dir) }
+            Hit { key: it.key.clone(), path: String::new(), file: false, tier: tier(it.freq.is_some(), kind), score: freq_points(it.freq) + anchors.bonus(&it.place, &it.dir) }
         })
         .collect();
     // 同じなら、渡された順（安定な並べ替え）
@@ -228,6 +237,8 @@ pub struct Request {
     pub local: String,
     /// インデックスからも探すか
     pub index: bool,
+    #[serde(default)]
+    pub dirs_only: bool,
     /// すでに候補にあるこのデバイスのフォルダ（画面のパス。いま見ているフォルダも）。インデックス・走査の結果からは除く
     pub exclude: Vec<String>,
     pub limit: usize,
@@ -255,105 +266,21 @@ pub fn search(index: &DirIndex, req: &Request, cancel: &AtomicBool) -> Response 
     if req.index && !q.words.is_empty() {
         let exclude: HashSet<String> = req.exclude.iter().map(|d| normal(d)).collect();
         let found = index.search_ranked(&q, req.limit, &anchors, &req.local, &exclude, cancel);
-        hits.extend(found.into_iter().map(|(tier, score, path)| Hit { key: String::new(), path, tier, score }));
+        hits.extend(found.into_iter().map(|(tier, score, path)| Hit { key: String::new(), path, file: false, tier, score }));
+        if !req.dirs_only {
+            let files = index.search_files(&q, req.limit, &anchors, &req.local, cancel);
+            hits.extend(files.into_iter().map(|(tier, score, path)| Hit { key: String::new(), path, file: true, tier, score }));
+        }
         hits.sort_by(|a, b| order((a.tier, a.score), (b.tier, b.score)));
     }
     hits.truncate(req.limit);
     Response { hits, index: IndexNote { state: note.0, count: note.1 } }
 }
 
-/// 索引の外まで探すときの上限（時間・読むフォルダの数・集める件数）
-#[derive(Debug, Clone, Copy)]
-pub struct Budget {
-    pub time: Duration,
-    pub dirs: usize,
-    pub found: usize,
-}
-
-impl Budget {
-    pub const DEFAULT: Budget = Budget { time: Duration::from_secs(10), dirs: 300_000, found: 5000 };
-}
-
-/// 走査の依頼
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ScanRequest {
-    pub words: Vec<String>,
-    pub anchors: Vec<Anchor>,
-    pub local: String,
-    /// 走査の根（OS の絶対パス）
-    pub root: String,
-    pub exclude: Vec<String>,
-    pub limit: usize,
-}
-
-#[derive(Debug, Serialize)]
-pub struct ScanResponse {
-    pub hits: Vec<Hit>,
-    /// 途中でやめた理由: `time` / `dirs` / `cancelled`。最後まで読んだら null
-    pub stopped: Option<&'static str>,
-    /// 読んだフォルダの数
-    pub visited: usize,
-}
-
-/// `root` の下を、`budget` の範囲で（中止できる）たどって、全部の語を含むフォルダを探す。インデックスと同じ照合・並べ方。
-/// シンボリックリンク・入れないもの・入れないマウント先は辿らない。1 つのスレッドで、深さ優先
-pub fn scan_under(root: &Path, req: &ScanRequest, ignore: &Ignore, skip_mounts: &HashSet<PathBuf>, budget: Budget, cancel: &AtomicBool) -> ScanResponse {
-    let q = Query::new(&req.words);
-    let anchors = Anchors::new(&req.anchors, std::iter::once(req.local.as_str()));
-    let exclude: HashSet<String> = req.exclude.iter().map(|d| normal(d)).collect();
-    let started = Instant::now();
-    let mut found: Vec<(u8, f64, String)> = Vec::new();
-    let mut stack = vec![root.to_path_buf()];
-    let mut visited = 0usize;
-    let mut stopped = None;
-    if q.words.is_empty() {
-        return ScanResponse { hits: Vec::new(), stopped: None, visited };
-    }
-    while let Some(dir) = stack.pop() {
-        if cancel.load(AtomicOrdering::Relaxed) {
-            stopped = Some("cancelled");
-            break;
-        }
-        if started.elapsed() > budget.time {
-            stopped = Some("time");
-            break;
-        }
-        if visited >= budget.dirs || found.len() >= budget.found {
-            stopped = Some("dirs");
-            break;
-        }
-        visited += 1;
-        let Ok(read) = std::fs::read_dir(&dir) else { continue };
-        for entry in read.flatten() {
-            let Ok(ft) = entry.file_type() else { continue };
-            if !ft.is_dir() {
-                continue;
-            }
-            let name = entry.file_name();
-            let Some(name) = name.to_str() else { continue };
-            if name.contains('\n') {
-                continue;
-            }
-            let path = entry.path();
-            let Some(s) = path.to_str() else { continue };
-            if ignore.skips(name, s) || skip_mounts.contains(&path) {
-                continue;
-            }
-            if q.words.iter().all(|w| contains_ci(s, w)) && !exclude.contains(&normal(s)) {
-                let (t, b) = score_found(s, &q, &anchors, &req.local);
-                found.push((t, b, s.to_string()));
-            }
-            stack.push(path);
-        }
-    }
-    let hits = top(found, req.limit).into_iter().map(|(tier, score, path)| Hit { key: String::new(), path, tier, score }).collect();
-    ScanResponse { hits, stopped, visited }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::Path;
 
     fn item(dir: &str, freq: Option<f64>) -> Item {
         item_in("local", dir, freq, &[dir.rsplit('/').next().unwrap_or("")])
@@ -514,7 +441,7 @@ mod tests {
     }
 
     fn request(words: &[&str], items: Vec<Item>, index: bool, limit: usize) -> Request {
-        Request { words: words.iter().map(|s| s.to_string()).collect(), items, anchors: Vec::new(), local: "local".into(), index, exclude: Vec::new(), limit }
+        Request { words: words.iter().map(|s| s.to_string()).collect(), items, anchors: Vec::new(), local: "local".into(), index, dirs_only: false, exclude: Vec::new(), limit }
     }
 
     #[test]
@@ -555,42 +482,24 @@ mod tests {
     }
 
     #[test]
-    fn 走査_根の下を_同じ照合と並べ方で探す() {
-        let t = tempfile::tempdir().unwrap();
-        for p in ["a/projects", "a/projects-old", "b/other", ".hidden/projects", "node_modules/projects", "a/projects/sub"] {
-            std::fs::create_dir_all(t.path().join(p)).unwrap();
-        }
-        let ignore = Ignore::new(&super::super::dirindex::default_ignore());
-        let base = t.path().to_string_lossy().into_owned();
-        let req = ScanRequest { words: vec!["projects".into()], anchors: Vec::new(), local: "local".into(), root: base.clone(), exclude: Vec::new(), limit: 10 };
-        let r = scan_under(t.path(), &req, &ignore, &HashSet::new(), Budget::DEFAULT, &AtomicBool::new(false));
-        assert_eq!(r.stopped, None);
-        let got: Vec<String> = r.hits.iter().map(|h| h.path.strip_prefix(&base).unwrap().replace('\\', "/")).collect();
-        // 名前の完全一致 → 先頭一致 → パスだけ。隠し・node_modules は入れない
-        assert_eq!(got, vec!["/a/projects", "/a/projects-old", "/a/projects/sub"]);
-        // 候補にあるものは除く
-        let mut ex = req;
-        ex.exclude = vec![format!("{base}/a/projects")];
-        let r = scan_under(t.path(), &ex, &ignore, &HashSet::new(), Budget::DEFAULT, &AtomicBool::new(false));
-        assert_eq!(r.hits.len(), 2);
-    }
-
-    #[test]
-    fn 走査_上限と中止() {
-        let t = tempfile::tempdir().unwrap();
-        for i in 0..20 {
-            std::fs::create_dir_all(t.path().join(format!("d{i}/projects"))).unwrap();
-        }
-        let ignore = Ignore::new(&[]);
-        let base = t.path().to_string_lossy().into_owned();
-        let req = ScanRequest { words: vec!["projects".into()], anchors: Vec::new(), local: "local".into(), root: base, exclude: Vec::new(), limit: 100 };
-        let small = Budget { time: Duration::from_secs(10), dirs: 5, found: 5000 };
-        let r = scan_under(t.path(), &req, &ignore, &HashSet::new(), small, &AtomicBool::new(false));
-        assert_eq!(r.stopped, Some("dirs"));
-        assert!(r.visited <= 5);
-        let r = scan_under(t.path(), &req, &ignore, &HashSet::new(), Budget::DEFAULT, &AtomicBool::new(true));
-        assert_eq!(r.stopped, Some("cancelled"));
-        assert!(r.hits.is_empty());
+    fn ファイルとフォルダを同じ順位付けで探し_フォルダ限定ではファイルを返さない() {
+        use super::super::dirindex::Throttle;
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("data");
+        std::fs::create_dir_all(root.join("Notes-old")).unwrap();
+        std::fs::write(root.join("Notes.txt"), "text").unwrap();
+        std::fs::write(root.join(".Notes.txt"), "hidden").unwrap();
+        let path = tmp.path().join("index.txt");
+        assert!(DirIndex::load(Some(path.clone())).rebuild(&[root], &HashSet::new(), Throttle::NONE));
+        let idx = DirIndex::load(Some(path));
+        let mut req = request(&["data/notes"], Vec::new(), true, 10);
+        let got = search(&idx, &req, &AtomicBool::new(false));
+        assert_eq!(got.hits.len(), 2);
+        assert!(got.hits.iter().any(|h| h.file && Path::new(&h.path).ends_with("Notes.txt")));
+        req.dirs_only = true;
+        let got = search(&idx, &req, &AtomicBool::new(false));
+        assert_eq!(got.hits.len(), 1);
+        assert!(!got.hits[0].file && Path::new(&got.hits[0].path).ends_with("Notes-old"));
     }
 
     #[test]

@@ -1,16 +1,16 @@
 import type { NavEntry } from '../components/PlacesNav.svelte';
 import type { Searcher } from '../components/BookmarkSearch.svelte';
-import { matchesJumpEntry, mergeRanked, type IndexState, type JumpAnchor, type JumpFound, type JumpItem, type JumpScanResult } from './jump';
+import { matchesJumpEntry, mergeRanked, type IndexState, type JumpAnchor, type JumpFound, type JumpItem } from './jump';
 import type { LocalFs } from './fs/local';
 
 // 「フォルダへジャンプ」の探索（BookmarkSearch の `search`）。打つたびに、前の探索を止めて、新しく始める（古い答えは捨てる・Rust の処理も打ち切る）。
 //   1. 履歴・ブックマーク・ドライブ: すぐ Rust に並べてもらって出す（インデックスを待たない）
 //   2. インデックス: 候補と合わせて Rust が並べた答えが来たら、並びを置き換える（作成中は、読めた分だけ）
-//   3. 「現在のフォルダ以下を探す」にチェックがあれば、いまのフォルダの下を走査して、さらに合わせる（上限つき・中止できる）
+//   3. ネットワークのインデックスからも、候補を受け取って合流する。
 // 点数・並べ方は Rust にしか無い。ここでは Rust が付けた (段, 点数) を比べて合わせるだけ。
 
 export type JumpDeps = {
-  fs: Pick<LocalFs, 'jumpSearch' | 'jumpScan' | 'cancelJob'> | null;
+  fs: Pick<LocalFs, 'jumpSearch' | 'cancelJob'> | null;
   /** このデバイスの置き場所の id */
   local: string;
   android: boolean;
@@ -19,10 +19,10 @@ export type JumpDeps = {
   anchors(): JumpAnchor[];
   /** いま見ている場所 */
   here(): { place: string; dir: string } | null;
-  /** インデックス・走査で見つけたこのデバイスのフォルダの候補 */
-  foundEntry(dir: string): NavEntry;
+  /** インデックスで見つけたこのデバイスの項目 */
+  foundEntry(path: string, file?: true): NavEntry;
   /** 検索するだけ。走査の開始は画面側で管理する。 */
-  network?: { entries(): NavEntry[]; building(): boolean; subscribe(listen: () => void): () => void };
+  network?: { entries(words: readonly string[], dirsOnly: boolean): NavEntry[]; building(): boolean; subscribe(listen: () => void): () => void };
   /** 出す数の上限 */
   limit: number;
 };
@@ -37,15 +37,10 @@ export function indexNote(state: IndexState, android: boolean): string {
   return '';
 }
 
-export function deepNote(stopped: JumpScanResult['stopped'], running: boolean): string {
-  if (running) return '検索中';
-  return stopped === 'time' || stopped === 'dirs' ? '検索停止中' : '';
-}
-
 let jobs = 0;
 
 export function createJumpSearcher(deps: JumpDeps): Searcher {
-  return ({ words, entries, deep }, publish) => {
+  return ({ words, entries, dirsOnly }, publish) => {
     const fs = deps.fs;
     if (!fs) {
       publish({ hits: [], done: true });
@@ -67,12 +62,10 @@ export function createJumpSearcher(deps: JumpDeps): Searcher {
     const here = deps.here();
     const hereLocal = here !== null && here.place === deps.local ? here : null;
     const exclude = [...items.filter((i) => i.place === deps.local).map((i) => i.dir), ...(hereLocal ? [hereLocal.dir] : [])];
-    const base = { words, anchors, local: deps.local, exclude, limit: deps.limit };
+    const base = { words, anchors, local: deps.local, exclude, limit: deps.limit, ...(dirsOnly ? { dirsOnly: true } : {}) };
 
     const searching = words.length > 0;
-    const scanning = deep && searching && hereLocal !== null && hereLocal.dir !== '';
     let main: JumpFound[] = [];
-    let scanned: JumpFound[] = [];
     let networkHits: JumpFound[] = [];
     let networkDone = true;
     let networkJob: string | null = null;
@@ -80,20 +73,18 @@ export function createJumpSearcher(deps: JumpDeps): Searcher {
     let mainFull = false;
     let state: IndexState = 'ready';
     let mainDone = false;
-    let scanDone = !scanning;
-    let stopped: JumpScanResult['stopped'] = null;
 
     const emit = (): void => {
       if (!alive) return;
-      const merged = mergeRanked([main, scanned, networkHits], idOf, deps.limit);
+      const merged = mergeRanked([main, networkHits], idOf, deps.limit);
       const hits = merged.flatMap((f) => {
-        const e = f.dir === null ? byKey.get(f.key) ?? networkEntries.get(f.key) : deps.foundEntry(f.dir);
+        const e = f.dir === null ? byKey.get(f.key) ?? networkEntries.get(f.key) : deps.foundEntry(f.dir, f.file);
         return e ? [e] : [];
       });
       const building = searching && deps.network?.building() === true;
       const index = building ? 'first' : state;
-      const note = [deepNote(stopped, !scanDone), searching && (mainDone || building) ? indexNote(index, deps.android) : ''].filter(Boolean).join('\n');
-      publish({ hits, note, done: mainDone && scanDone && networkDone && !building });
+      const note = searching && (mainDone || building) ? indexNote(index, deps.android) : '';
+      publish({ hits, note, done: mainDone && networkDone && !building });
     };
 
     // 1. 候補だけ（すぐ）
@@ -117,14 +108,14 @@ export function createJumpSearcher(deps: JumpDeps): Searcher {
         emit();
       });
     }
-    // ネットワークの読み取りが進んでも、ローカルの検索・走査はやり直さない。
+    // ネットワークの読み取りが進んでも、ローカルの検索はやり直さない。
     const network = deps.network;
     let unsubscribe: (() => void) | undefined;
     if (searching && network) {
       const keyOf = ({ place, dir }: { place: string; dir: string }) => `${place}\n${dir}`;
       const seen = new Set([...items.map(keyOf), ...(here ? [keyOf(here)] : [])]);
       const searchNetwork = (updated: boolean) => {
-        const entries = network.entries().filter((entry) => matchesJumpEntry(entry, words));
+        const entries = network.entries(words, dirsOnly).filter((entry) => !(dirsOnly && entry.file) && matchesJumpEntry(entry, words));
         const candidates = deps.items(entries).filter((item) => !seen.has(keyOf(item)));
         const keys = new Set(candidates.map((item) => item.key));
         const changed = keys.size !== networkEntries.size || [...keys].some((key) => !networkEntries.has(key));
@@ -154,19 +145,6 @@ export function createJumpSearcher(deps: JumpDeps): Searcher {
       };
       unsubscribe = network.subscribe(() => searchNetwork(true));
       searchNetwork(false);
-    }
-
-    // 3. いまのフォルダ以下
-    if (scanning && hereLocal) {
-      void start((job) => fs.jumpScan({ words, anchors, local: deps.local, root: hereLocal.dir, exclude, limit: deps.limit }, job)).then((r) => {
-        if (!alive) return;
-        scanDone = true;
-        if (r) {
-          scanned = r.hits;
-          stopped = r.stopped;
-        }
-        emit();
-      });
     }
 
     return () => {

@@ -14,7 +14,7 @@ const fake = vi.hoisted(() => {
   const dav = new Map<string, 'file' | 'dir'>();
   const calls: [string, unknown][] = [];
   /** フォルダのインデックス（Rust）の中身と様子 */
-  const index = { dirs: [] as string[], building: false };
+  const index = { dirs: [] as string[], files: [] as string[], building: false };
   const parent = (p: string): string => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) || '/' : '');
   const entry = (path: string): FsEntry => ({
     name: path.slice(path.lastIndexOf('/') + 1), path, kind: tree.get(path)!, size: tree.get(path) === 'dir' ? null : 4, modified: 1_700_000_000_000,
@@ -30,15 +30,15 @@ const fake = vi.hoisted(() => {
       case 'fs_search_cancel': return false;
       // Rust の「フォルダへジャンプ」（照合・並べ替え。本物は src-tauri/src/fs/jump.rs で試す）のごく簡単な偉物: 開いたことがあるものを先に、点数の高い順。インデックスの候補は、後ろ
       case 'fs_jump_search': {
-        const r = (args as unknown as { req: { words: string[]; items: { key: string; freq: number | null }[]; index: boolean; exclude: string[]; limit: number } }).req;
-        const hits = r.items.map((i) => ({ key: i.key, path: '', tier: i.freq === null ? 2 : 1, score: i.freq ?? 0 }));
+        const r = (args as unknown as { req: { words: string[]; items: { key: string; freq: number | null }[]; index: boolean; dirsOnly?: boolean; exclude: string[]; limit: number } }).req;
+        const hits: { key: string; path: string; file?: boolean; tier: number; score: number }[] = r.items.map((i) => ({ key: i.key, path: '', tier: i.freq === null ? 2 : 1, score: i.freq ?? 0 }));
         if (r.index && r.words.length > 0) {
           for (const d of index.dirs) if (r.words.every((w) => d.toLowerCase().includes(w)) && !r.exclude.includes(d.replace(/^\//, ''))) hits.push({ key: '', path: d, tier: 4, score: 0 });
+          if (!r.dirsOnly) for (const path of index.files) if (r.words.every((w) => path.toLowerCase().includes(w))) hits.push({ key: '', path, file: true, tier: 4, score: 0 });
         }
         hits.sort((a, b) => a.tier - b.tier || b.score - a.score);
         return { hits: hits.slice(0, r.limit), index: { state: index.building ? 'first' : index.dirs.length > 0 ? 'ready' : 'none', count: index.dirs.length } };
       }
-      case 'fs_jump_scan': return { hits: [], stopped: null, visited: 0 };
       case 'fs_dir_index_defaults': return ['.*', 'node_modules'];
       case 'fs_dir_index_configure': return undefined;
       case 'fs_dir_index_status': return { building: index.building, count: index.dirs.length, updated: 0, tookMs: 0 };
@@ -87,6 +87,7 @@ beforeEach(() => {
   bookmarks.reload();
   visits.reload();
   fake.index.dirs = [];
+  fake.index.files = [];
   fake.index.building = false;
   fake.calls.length = 0;
   made.buffers.length = 0;
@@ -1011,23 +1012,68 @@ describe('左の欄: ブックマークとドライブ・戻る／進む', () =>
     await key('Escape', {});
   });
 
-  it('フォルダへジャンプ: 「現在のフォルダ以下を探す」は、チェックを入れたときだけ走査する。いま見ているフォルダを根にする', async () => {
-    await start();
-    await goTo('/home/me/docs');
-    await key('j');
+  const jumpText = async (text: string, open = true): Promise<HTMLInputElement> => {
+    if (open) await key('j');
     const input = document.querySelector<HTMLInputElement>('[role="dialog"] input')!;
-    input.value = 'in';
+    input.value = text;
     input.dispatchEvent(new Event('input', { bubbles: true }));
     await settle();
-    expect(fake.calls.some(([c]) => c === 'fs_jump_scan')).toBe(false);
-    const box = document.querySelector<HTMLInputElement>('[role="dialog"] input[type="checkbox"]')!;
-    expect(box).not.toBeNull();
-    box.click();
+    return input;
+  };
+  const pickJump = async (input: HTMLInputElement, init: KeyboardEventInit = {}) => {
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true, ...init }));
     await settle();
-    const scan = fake.calls.filter(([c]) => c === 'fs_jump_scan');
-    expect(scan.length).toBe(1);
-    expect((scan[0][1] as { req: { root: string; words: string[] } }).req).toMatchObject({ root: '/home/me/docs', words: ['in'] });
-    await key('Escape', {});
+  };
+  const jumpNames = () => [...document.querySelectorAll('.bookmark-search-name')].map((e) => e.textContent);
+
+  it('ジャンプ: 先頭の区切りでフォルダだけにし、末尾の区切りではファイルを除かない', async () => {
+    fake.index.dirs = ['/home/me/docs'];
+    fake.index.files = ['/home/me/docs/in.txt'];
+    await start();
+    await jumpText('docs/');
+    expect(jumpNames()).toEqual(['docs', 'in.txt']);
+    expect(document.querySelector('[role="dialog"] input[type="checkbox"]')).toBeNull();
+    await jumpText('\\docs\\', false);
+    expect(jumpNames()).toEqual(['docs']);
+    expect(jumpRequests().at(-1)?.[1]).toMatchObject({ req: { words: ['docs'], dirsOnly: true } });
+    await jumpText('/', false);
+    expect(jumpNames()).not.toContain('in.txt');
+    expect(jumpRequests().at(-1)?.[1]).toMatchObject({ req: { words: [], index: false } });
+  });
+
+  it('ジャンプ: ファイル自体は開かず、移動先・同じ親・新しいタブで選択する', async () => {
+    fake.index.files = ['/home/me/docs/in.txt'];
+    await start();
+    await pickJump(await jumpText('in.txt'));
+    expect(activeLabel()).toBe('docs');
+    const selected = () => target.querySelector('[data-path="home/me/docs/in.txt"].file-explorer-item-selected');
+    expect(selected()).not.toBeNull();
+    await pickJump(await jumpText('in.txt'));
+    expect(selected()).not.toBeNull();
+    await pickJump(await jumpText('in.txt'), { altKey: true });
+    expect(tabLabels()).toEqual(['docs', 'docs']);
+    expect(selected()).not.toBeNull();
+    expect(fake.calls.some(([cmd]) => cmd === 'fs_open')).toBe(false);
+  });
+
+  it('ジャンプ: 新しいウィンドウで選ぶファイルを、そのウィンドウの初期表示へ渡す', async () => {
+    win.controls.mockReturnValue(true);
+    fake.index.files = ['/home/me/docs/in.txt'];
+    await start();
+    await pickJump(await jumpText('in.txt'), { ctrlKey: true, shiftKey: true });
+    expect(win.open).toHaveBeenLastCalledWith({ place: 'local', dir: 'home/me/docs', select: 'home/me/docs/in.txt' });
+    await unmount(app!);
+    app = undefined;
+    const before = location.href;
+    try {
+      history.replaceState(null, '', '?place=local&dir=home%2Fme%2Fdocs&select=home%2Fme%2Fdocs%2Fin.txt');
+      await start();
+      expect(activeLabel()).toBe('docs');
+      expect(target.querySelector('[data-path="home/me/docs/in.txt"].file-explorer-item-selected')).not.toBeNull();
+    } finally {
+      history.replaceState(null, '', before);
+      win.controls.mockReturnValue(false);
+    }
   });
 
   it('ブックマークは並べ替えられる: ドラッグ・設定のホットキー（既定なし）・メニューの「上へ」「下へ」。並びは保存される（ほかのブックマークのパターンは変えない）', async () => {

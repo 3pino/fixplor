@@ -90,7 +90,7 @@
   /** フォルダのインデックスを持つこのデバイスの置き場所（デスクトップ。設定に「フォルダのインデックス」を出す） */
   let indexFs = $state.raw<LocalFs | null>(null);
   const davFsOf = new Map<string, ReturnType<typeof createDavFs>>();
-  const networkIndex = createNetworkJumpIndex((target, dir) => davFsFor(target).indexDirs(dir), () => {
+  const networkIndex = createNetworkJumpIndex((target, dir) => davFsFor(target).indexEntries(dir), () => {
     networkRevision = untrack(() => networkRevision + 1);
   });
   let networkRevision = $state(0);
@@ -333,7 +333,7 @@
   const startDir = (placeId: string): string => (placeId === LOCAL ? (localFs?.start ?? '') : '');
 
   /** 新しいタブ（見ているタブの右隣）。place・dir を省くと、いま見ている置き場所の、いちばん上（このデバイスは、ホーム） */
-  function addTab(opts: { place?: string; dir?: string; afterId?: number; at?: number; focus?: boolean } = {}): void {
+  function addTab(opts: { place?: string; dir?: string; select?: string; afterId?: number; at?: number; focus?: boolean } = {}): void {
     if (tabs.length >= MAX_TABS) {
       host.toast(`タブは ${MAX_TABS} 個までです`, 'error');
       return;
@@ -343,6 +343,7 @@
     const b = bundleIn(tab, place);
     if (!b) return;
     b.explorer.nav.dir = opts.dir ?? startDir(place);
+    b.explorer.nav.selectFile = opts.select ?? null;
     const at = opts.at !== undefined ? Math.max(0, Math.min(tabs.length, opts.at)) : Math.max(0, tabs.findIndex((t) => t.id === (opts.afterId ?? activeId))) + 1;
     tabs = [...tabs.slice(0, at), tab, ...tabs.slice(at)];
     if (opts.focus !== false) activate(tab.id);
@@ -584,6 +585,7 @@
           const b = bundleIn(tab, place);
           if (!b) continue;
           b.explorer.nav.dir = isSettings ? localFs.start : s.dir;
+          if (own && detached?.place === place && detached.dir === s.dir) b.explorer.nav.selectFile = detached.select ?? null;
           // 戻る・進むの履歴も、前回のものを戻す
           if (!isSettings) {
             b.explorer.nav.history = s.back ?? [];
@@ -623,17 +625,24 @@
    * 場所（置き場所 + フォルダ）を開く。here: このタブで（フォルダを省くと、その置き場所で最後に見ていたところ）/ tab: 新しいタブで開いて移る / tabStay: 新しいタブで開く（このタブに残る）/ window: 新しいウィンドウで
    * （ウィンドウの操作が無い環境では、新しいタブ）。設定のタブを見ているときは、設定を残して、新しいタブで開く
    */
-  function openAt(place: string, dir?: string, how: 'here' | 'tab' | 'tabStay' | 'window' = 'here'): void {
+  function openAt(place: string, dir?: string, how: 'here' | 'tab' | 'tabStay' | 'window' = 'here', select?: string): void {
     if (dir !== undefined && how !== 'here') recordVisit(place, dir);
     if (how === 'window' && windowControls) {
-      void openTabInNewWindow({ place, dir: dir ?? startDir(place) }).catch((e) => host.toast(`別のウィンドウで開けませんでした: ${failureText(e)}`, 'error'));
+      void openTabInNewWindow({ place, dir: dir ?? startDir(place), ...(select ? { select } : {}) }).catch((e) => host.toast(`別のウィンドウで開けませんでした: ${failureText(e)}`, 'error'));
       return;
     }
-    if (how !== 'here' || activeTab().settings) return addTab({ place, dir: dir ?? startDir(place), focus: how !== 'tabStay' });
+    if (how !== 'here' || activeTab().settings) return addTab({ place, dir: dir ?? startDir(place), select, focus: how !== 'tabStay' });
     const b = bundleIn(activeTab(), place);
     if (!b) return;
     setCurrent(b);
-    if (dir !== undefined) b.explorer.nav.open(dir);
+    const { nav, index, search } = b.explorer;
+    if (select !== undefined && dir !== undefined) {
+      search.close();
+      const known = index.state(dir);
+      if (known?.kind === 'ok' && known.entries.get(baseName(select))?.kind !== 'file') index.invalidate(dir);
+      nav.selectFile = select;
+    }
+    if (dir !== undefined) nav.open(dir);
   }
 
   function placeName(place: string): string {
@@ -692,16 +701,19 @@
    * 「ジャンプ」の候補（開くたびに作る）: 訪れたフォルダをよく使う順に、続けて、まだ訪れていないブックマーク・ドライブ。
    * いま見ているフォルダは出さない。外した置き場所・抜いた SD カードのフォルダも出さない
    */
-  function placeEntry(key: string, place: string, dir: string): NavEntry {
+  function placeEntry(key: string, place: string, path: string, file?: true): NavEntry {
+    const dir = file ? parentOf(path) : path;
+    const select = file ? path : undefined;
     return {
       key,
-      label: bookmarkName(place, dir),
-      title: place === LOCAL ? (localFs?.osPath(dir) || '/') : `${placeName(place)}: ${dir || '/'}`,
+      ...(file ? { file } : {}),
+      label: file ? baseName(path) : bookmarkName(place, path),
+      title: place === LOCAL ? (localFs?.osPath(path) || '/') : `${placeName(place)}: ${path || '/'}`,
       current: false,
-      open: () => openAt(place, dir),
-      openTab: () => openAt(place, dir, 'tab'),
-      openTabStay: () => openAt(place, dir, 'tabStay'),
-      openWindow: () => openAt(place, dir, 'window'),
+      open: () => openAt(place, dir, 'here', select),
+      openTab: () => openAt(place, dir, 'tab', select),
+      openTabStay: () => openAt(place, dir, 'tabStay', select),
+      openWindow: () => openAt(place, dir, 'window', select),
     };
   }
 
@@ -790,17 +802,12 @@
   }
   /** 「ジャンプ」に出す候補の数の上限 */
   const JUMP_HITS = 100;
-  /** 「現在のフォルダ以下を探す」を出せるか（このデバイスのフォルダを見ているときだけ。Windows の PC の一覧は除く） */
-  function jumpDeepAvailable(): boolean {
-    const here = hereOf();
-    return localFs !== null && here !== null && here.place === LOCAL && here.dir !== '';
-  }
   function jumpAvailable(entry: NavEntry): boolean {
     if (!entry.key.startsWith('network-index:')) return true;
     void networkRevision;
     const { place, dir } = jumpTargetOf(entry.key, new Map());
     const p = saved.get(place);
-    return p?.jumpIndex === true && networkIndex.has(place, p.url, dir);
+    return p?.jumpIndex === true && networkIndex.has(place, p.url, dir, entry.file);
   }
 
   const jumpSearcher = createJumpSearcher({
@@ -812,9 +819,9 @@
     items: jumpItems,
     anchors: jumpAnchors,
     here: hereOf,
-    foundEntry: (dir) => placeEntry(`index:${dir}`, LOCAL, dir),
+    foundEntry: (path, file) => placeEntry(`index:${path}`, LOCAL, path, file),
     network: {
-      entries: () => networkIndex.folders().map(({ place, dir }) => placeEntry(`network-index:${place}\n${dir}`, place, dir)),
+      entries: (words, dirsOnly) => networkIndex.find(words, dirsOnly, placeName).map(({ place, path, file }) => placeEntry(`network-index:${place}\n${path}`, place, path, file)),
       building: networkIndex.building,
       subscribe: networkIndex.subscribe,
     },
@@ -1627,7 +1634,6 @@
     none="まだ、ジャンプできるフォルダがありません（フォルダを開くと、ここに溜まります）"
     search={jumpSearcher}
     available={jumpAvailable}
-    deepLabel={jumpDeepAvailable() ? '現在のフォルダ以下を探す' : undefined}
     onclose={() => (jumpOpen = false)}
   />
 {/if}

@@ -158,23 +158,20 @@ describe('探索（フォルダへジャンプ）', () => {
     expect(document.body.textContent).toContain('作成中です');
   });
 
-  it('「索引の外も探す」チェックボックスは、名前を渡したときだけ出し、入れたら探索をやり直す', async () => {
-    const deeps: boolean[] = [];
-    const search: Searcher = ({ deep }) => {
-      deeps.push(deep);
-      return () => {};
-    };
-    app = mount(BookmarkSearch, { target: document.body, props: { entries: [], canWindow: false, onclose: () => {}, search } });
+  it('先頭の区切りを打つと、次の答えを待たずファイルを選べなくする', async () => {
+    const open = vi.fn();
+    const file: NavEntry = { ...named('file', 'docs.txt', open), file: true };
+    const folder = named('dir', 'docs');
+    const { runs, search } = mountSearch();
+    app = mount(BookmarkSearch, { target: document.body, props: { entries: [folder], canWindow: false, onclose: () => {}, search } });
+    await type('docs/');
+    expect(runs.at(-1)?.words).toEqual(['docs']);
+    runs.at(-1)!.publish({ hits: [file, folder] });
     await settle();
-    expect(document.querySelector('input[type="checkbox"]')).toBeNull();
-    void unmount(app);
-    document.body.innerHTML = '';
-    app = mount(BookmarkSearch, { target: document.body, props: { entries: [], canWindow: false, onclose: () => {}, search, deepLabel: 'いまのフォルダ以下を探す' } });
-    await settle();
-    const box = document.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
-    expect(box.parentElement?.textContent).toContain('いまのフォルダ以下を探す');
-    box.click();
-    await settle();
-    expect(deeps).toEqual([false, false, true]);
+    expect(shown()).toEqual(['docs.txt', 'docs']);
+    await type('\\docs');
+    expect(shown()).toEqual(['docs']);
+    await press('Enter');
+    expect(open).not.toHaveBeenCalled();
   });
 });

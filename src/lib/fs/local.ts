@@ -14,7 +14,7 @@ import { disnansUrlOf, type PinohubServer } from '../disnans';
 import { runner, tauriCall, toFsError, type Call } from './call';
 import { createSources, type Sources } from './sources';
 import { FsError, type FsEntry, type FsPlace, type FsSize } from './types';
-import type { IndexState, JumpFound, JumpRequest, JumpResult, JumpScanRequest, JumpScanResult } from '../jump';
+import type { IndexState, JumpFound, JumpRequest, JumpResult } from '../jump';
 import type { SearchOutcome } from '@3pino/explorer-kit';
 
 // このデバイスのファイルシステムを、共有の部品（@3pino/explorer-kit）の置き場所（ExplorerApi）として見せる。
@@ -34,9 +34,8 @@ export type LocalOptions = {
   networkRoots?: () => string[];
 };
 
-type RawHit = { key: string; path: string; tier: number; score: number };
+type RawHit = { key: string; path: string; file?: boolean; tier: number; score: number };
 type RawJump = { hits: RawHit[]; index: { state: IndexState; count: number } };
-type RawScan = { hits: RawHit[]; stopped: JumpScanResult['stopped']; visited: number };
 
 export type LocalFs = {
   api: ExplorerApi;
@@ -55,9 +54,7 @@ export type LocalFs = {
    * `job` で `cancelJob` から止められる（止めた答えは、画面が捨てる）。見つけたフォルダは画面のパスで返す。Android はインデックスが無い（候補だけ）
    */
   jumpSearch(req: JumpRequest, job: string): Promise<JumpResult>;
-  /** フォルダへジャンプの、インデックスの外まで探す操作（根の下を、時間・数の上限つきでたどる）。`cancelJob` で止められる（それまでの分は返る） */
-  jumpScan(req: JumpScanRequest, job: string): Promise<JumpScanResult>;
-  /** `jumpSearch` / `jumpScan` / 検索を止める（動いていなければ何もしない） */
+  /** ジャンプや検索を止める（動いていなければ何もしない） */
   cancelJob(job: string): Promise<void>;
   /** 起動のときに渡されたフォルダ（ファイルマネージャーとして「開く」で起動されたとき）を画面のパスで。無ければ null（Android も null） */
   launchDir(): Promise<string | null>;
@@ -124,7 +121,7 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
     hits.flatMap((h): JumpFound[] => {
       if (h.path === '') return [{ key: h.key, dir: null, tier: h.tier, score: h.score }];
       const dir = relOf(h.path);
-      return dir === null ? [] : [{ key: '', dir, tier: h.tier, score: h.score }];
+      return dir === null ? [] : [{ key: '', dir, ...(h.file ? { file: true } : {}), tier: h.tier, score: h.score }];
     });
 
   /** OS のパス（無い場所なら、この操作はできない） */
@@ -162,7 +159,7 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
   };
 
   /** 1 つの根の下を探す（Rust。見つけたものは batch ごとに届く）。中止されたら、Rust の検索も止める */
-  const searchRoot = async (root: string, text: string, on: { hits(entries: Entry[]): void; signal: AbortSignal }): Promise<SearchOutcome> => {
+  const searchRoot = async (root: string, text: string, dirsOnly: boolean, on: { hits(entries: Entry[]): void; signal: AbortSignal }): Promise<SearchOutcome> => {
     if (on.signal.aborted) throw new FsError('aborted', '中止しました');
     const job = `search-${++searchSeq}`;
     const channel = await makeChannel<FsEntry[]>();
@@ -172,7 +169,7 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
     const stop = (): void => void run<boolean>('fs_search_cancel', { job }).catch(() => {});
     on.signal.addEventListener('abort', stop, { once: true });
     try {
-      return await run<SearchOutcome>('fs_search', { dir: root, text, showHidden: showHidden(), job, onHits: channel });
+      return await run<SearchOutcome>('fs_search', { dir: root, text, showHidden: showHidden(), job, onHits: channel, ...(dirsOnly ? { dirsOnly: true } : {}) });
     } finally {
       on.signal.removeEventListener('abort', stop);
     }
@@ -247,7 +244,7 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
       const roots = abs === null ? (await run<FsPlace[]>('fs_places')).filter((p) => p.kind === 'volume' && !p.path.startsWith('\\\\')).map((p) => p.path) : [abs];
       let partial: SearchOutcome['partial'] = null;
       for (const root of roots) {
-        const out = await searchRoot(root, query.text, on);
+        const out = await searchRoot(root, query.text, query.dirsOnly === true, on);
         partial ??= out.partial;
         // 件数の上限は、ドライブをまたいで数えない（画面が上限で止める）。時間・数の上限は、残りのドライブも同じ条件で探す
         if (out.partial === 'hits') break;
@@ -477,12 +474,6 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
     jumpSearch: async (req, job) => {
       const r = await run<RawJump>('fs_jump_search', { job, req });
       return { hits: foundOf(r.hits), index: r.index };
-    },
-    jumpScan: async (req, job) => {
-      const root = toOsPath(req.root);
-      if (root === null || root === '') return { hits: [], stopped: null, visited: 0 };
-      const r = await run<RawScan>('fs_jump_scan', { job, req: { ...req, root } });
-      return { hits: foundOf(r.hits), stopped: r.stopped, visited: r.visited };
     },
     cancelJob: async (job) => {
       await run<boolean>('fs_search_cancel', { job }).catch(() => false);

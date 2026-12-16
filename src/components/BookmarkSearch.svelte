@@ -2,7 +2,7 @@
   /** 探索が出した答え。hits は、いまの並びの全部（前の答えを置き換える）。done が偽の間は、まだ続きがある */
   export type SearchAnswer = { hits: NavEntry[]; note?: string; done?: boolean };
   /** 打つたびに呼ばれる非同期の探索。答えが出るたびに publish を呼ぶ。返す関数は、次の入力・閉じたときに呼ばれる中止 */
-  export type Searcher = (query: { words: string[]; entries: NavEntry[]; deep: boolean }, publish: (answer: SearchAnswer) => void) => () => void;
+  export type Searcher = (query: { words: string[]; entries: NavEntry[]; dirsOnly: boolean }, publish: (answer: SearchAnswer) => void) => () => void;
 </script>
 
 <script lang="ts">
@@ -13,7 +13,7 @@
   import type { NavEntry } from './PlacesNav.svelte';
   import { formatHotkey, matchesHotkey } from '@3pino/app-kit-web/core/hotkeys';
   import { hotkeys } from '../lib/hotkeys.svelte';
-  import { matchesJumpEntry } from '../lib/jump';
+  import { jumpQuery, matchesJumpEntry } from '../lib/jump';
 
   // ブックマークから検索（ブックマークとドライブ）と、フォルダへジャンプ（よく使う順の履歴を含む）の共通の画面: 名前や場所を打って絞り込む。↑↓で選ぶ。Esc で閉じる。
   // 候補の並びは、渡された順。ジャンプは `search`（非同期。並べるのは Rust）が、答えが出るたびに並びを丸ごと置き換える。
@@ -26,7 +26,6 @@
     none = 'ブックマークがありません',
     search,
     available,
-    deepLabel,
   }: {
     entries: readonly NavEntry[];
     /** 新しいウィンドウで開けるか（デスクトップだけ） */
@@ -40,8 +39,6 @@
     search?: Searcher;
     /** 探索済みでも、置き場所の変更などで使えなくなった候補は出さない */
     available?: (entry: NavEntry) => boolean;
-    /** 「現在のフォルダ以下を探す」チェックボックスの名前。省くと、チェックボックスは出さない */
-    deepLabel?: string;
   } = $props();
 
   /** 一度に出す候補の数の上限（履歴が多いときの表示を軽くする。絞り込めば、この外のものも出る） */
@@ -73,12 +70,11 @@
 
   let query = $state('');
   let index = $state(0);
-  let deep = $state(false);
   let list: { keydown(e: KeyboardEvent): boolean } | undefined = $state();
 
-  const words = $derived(query.trim().toLowerCase().split(/\s+/).filter(Boolean));
-
-  const matched = $derived(entries.filter((e) => matchesJumpEntry(e, words)));
+  const parsed = $derived(search ? jumpQuery(query) : { words: query.trim().toLowerCase().split(/\s+/).filter(Boolean), dirsOnly: false });
+  const matches = (e: NavEntry, { words, dirsOnly }: typeof parsed) => (!e.file || (!dirsOnly && words.length > 0)) && matchesJumpEntry(e, words, !!search);
+  const matched = $derived(entries.filter((e) => matches(e, parsed)));
 
   // 探索の答え（`search` があるとき）。入力のたびに、前の探索を止めて、新しく始める。古い答えは捨てる。
   // 答えが来るまでは、前の答えのうち、いまの入力にも合うものだけを出す（前の入力にしか合わない項目は、Enter で開けない）
@@ -87,15 +83,14 @@
   let settled = $state(false);
   $effect(() => {
     if (!search) return;
-    const ws = words;
+    const q = parsed;
     const es = matched;
-    const d = deep;
     let alive = true;
     untrack(() => {
-      shown = shown.filter((e) => matchesJumpEntry(e, ws));
+      shown = shown.filter((e) => matches(e, q));
       settled = false;
     });
-    const stop = search({ words: ws, entries: es, deep: d }, (a) => {
+    const stop = search({ ...q, entries: es }, (a) => {
       if (!alive) return;
       shown = a.hits.slice(0, MAX_HITS);
       note = a.note ?? '';
@@ -106,7 +101,7 @@
       stop();
     };
   });
-  const hits = $derived<NavEntry[]>(search ? (available ? shown.filter(available) : shown) : matched.slice(0, MAX_HITS));
+  const hits = $derived<NavEntry[]>(search ? shown.filter((e) => matches(e, parsed) && (!available || available(e))) : matched.slice(0, MAX_HITS));
 
   // 選び方: 先頭のままなら、答えが変わっても先頭に付く。↑↓・マウスで選んだら、答えが変わっても同じ候補（同じキー）を選び続ける（消えたら先頭へ）
   let pinned: string | null = null;
@@ -143,7 +138,7 @@
   });
 
   function pick(e: NavEntry, how: How = 'here'): void {
-    if (available && !available(e)) return;
+    if (search && (!matches(e, parsed) || (available && !available(e)))) return;
     onclose();
     if (how === 'tab') e.openTab();
     else if (how === 'stay') (e.openTabStay ?? e.openTab)();
@@ -169,9 +164,6 @@
 
 <Modal {title} {onclose} width={480}>
   <TextInput bind:value={query} aria-label={title} autocomplete="off" spellcheck={false} onkeydown={onKey} />
-  {#if deepLabel}
-    <label class="bookmark-search-deep"><input type="checkbox" bind:checked={deep} /> {deepLabel}</label>
-  {/if}
   {#if hits.length > 0}
     <SuggestList bind:this={list} items={hits} bind:index label={title} key={(e) => e.key} class="bookmark-search-list scroll" onpick={(e) => pick(e)} {onclose}>
       {#snippet item(e)}
@@ -219,11 +211,6 @@
     margin: var(--space-2) 0 0;
     font-size: var(--fs-sm);
     white-space: pre-line;
-  }
-  .bookmark-search-deep {
-    display: block;
-    margin: var(--space-2) 0 0;
-    font-size: var(--fs-sm);
   }
   .bookmark-search-none {
     margin: var(--space-3) 0 0;

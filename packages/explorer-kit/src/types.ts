@@ -140,7 +140,7 @@ export type GrepMatch = { line: number; text: string };
 export type GrepHit = { entry: Entry; matches: GrepMatch[] };
 
 /** 検索の問い合わせ（text は、名前に含まれる文字。大文字小文字は区別しない。dir から下を探す） */
-export type SearchQuery = { dir: string; text: string };
+export type SearchQuery = { dir: string; text: string; dirsOnly?: boolean };
 
 /**
  * 検索の結果。partial は、途中で止めた理由（null は、最後まで調べた）。

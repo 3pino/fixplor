@@ -24,17 +24,8 @@ export type JumpRequest = {
   local: string;
   /** インデックスからも探すか */
   index: boolean;
+  dirsOnly?: boolean;
   /** すでに候補にあるこのデバイスのフォルダ（インデックスの結果から除く） */
-  exclude: string[];
-  limit: number;
-};
-
-export type JumpScanRequest = {
-  words: string[];
-  anchors: JumpAnchor[];
-  local: string;
-  /** 走査の根（このデバイスの画面のパス） */
-  root: string;
   exclude: string[];
   limit: number;
 };
@@ -43,16 +34,19 @@ export type JumpScanRequest = {
 export type IndexState = 'ready' | 'rebuilding' | 'first' | 'none';
 
 /** 結果の 1 件。候補なら key（dir は null）、インデックス・走査で見つけたものなら dir（key は空）。段・点数は Rust のもの */
-export type JumpFound = { key: string; dir: string | null; tier: number; score: number };
+export type JumpFound = { key: string; dir: string | null; file?: true; tier: number; score: number };
 
 export type JumpResult = { hits: JumpFound[]; index: { state: IndexState; count: number } };
 
-/** 走査の結果。stopped は、途中でやめた理由（time 時間 / dirs 数の上限 / cancelled 中止）。最後まで読んだら null */
-export type JumpScanResult = { hits: JumpFound[]; stopped: 'time' | 'dirs' | 'cancelled' | null; visited: number };
+/** 先頭の区切りだけがフォルダ限定の指定。末尾の区切りは照合から除く。 */
+export function jumpQuery(raw: string): { words: string[]; dirsOnly: boolean } {
+  const text = raw.trim().replaceAll('\\', '/');
+  return { words: text.replace(/^\/+|\/+$/g, '').trim().toLowerCase().split(/\s+/).filter(Boolean), dirsOnly: text.startsWith('/') };
+}
 
 /** 全部の語が、画面に出す名前かパスに含まれるか。 */
-export function matchesJumpEntry(entry: { label: string; title?: string }, words: readonly string[]): boolean {
-  const text = `${entry.label}\n${entry.title ?? ''}`.toLowerCase();
+export function matchesJumpEntry(entry: { label: string; title?: string }, words: readonly string[], normalizePath = true): boolean {
+  const text = `${entry.label}\n${normalizePath ? entry.title?.replaceAll('\\', '/') ?? '' : entry.title ?? ''}`.toLowerCase();
   return words.every((word) => text.includes(word));
 }
 

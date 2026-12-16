@@ -145,9 +145,9 @@ pub async fn list(c: &Conn, rel: &str) -> FsResult<Vec<DavEntry>> {
     Ok(list_inner(c, rel, true).await?.into_iter().map(|l| l.entry).collect())
 }
 
-/// インデックスには、リンク先を調べず実際のフォルダだけを入れる。
-pub async fn index_dirs(c: &Conn, rel: &str) -> FsResult<Vec<DavEntry>> {
-    Ok(list_inner(c, rel, false).await?.into_iter().filter(|l| l.entry.kind == Kind::Dir && !l.entry.hidden).map(|l| l.entry).collect())
+/// インデックスには、リンク先を調べず、リンクと隠し項目を入れない。
+pub async fn index_entries(c: &Conn, rel: &str) -> FsResult<Vec<DavEntry>> {
+    Ok(list_inner(c, rel, false).await?.into_iter().filter(|l| !l.link && !l.entry.hidden).map(|l| l.entry).collect())
 }
 
 fn root_entry() -> DavEntry {

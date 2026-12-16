@@ -45,9 +45,10 @@ export async function openDevtools(): Promise<void> {
 
 let windowSeq = 0;
 
-export async function openTabInNewWindow(tab: { place: string; dir: string }, at?: { x: number; y: number }): Promise<void> {
+export async function openTabInNewWindow(tab: { place: string; dir: string; select?: string }, at?: { x: number; y: number }): Promise<void> {
   const { WebviewWindow } = await import('@tauri-apps/api/webviewWindow');
   const query = new URLSearchParams({ place: tab.place, dir: tab.dir });
+  if (tab.select !== undefined) query.set('select', tab.select);
   new WebviewWindow(`win-${Date.now().toString(36)}-${++windowSeq}`, {
     url: `index.html?${query}`,
     title: 'Fixplor',
@@ -61,8 +62,9 @@ export async function openTabInNewWindow(tab: { place: string; dir: string }, at
   });
 }
 
-export function detachedStart(search: string): { place: string; dir: string } | null {
+export function detachedStart(search: string): { place: string; dir: string; select?: string } | null {
   const q = new URLSearchParams(search);
   const place = q.get('place');
-  return place ? { place, dir: q.get('dir') ?? '' } : null;
+  const select = q.get('select');
+  return place ? { place, dir: q.get('dir') ?? '', ...(select ? { select } : {}) } : null;
 }

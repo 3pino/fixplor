@@ -1,6 +1,6 @@
 //! このデバイスのフォルダのインデックス（「フォルダへジャンプ」の、いちばん優先度の低い候補）。Tauri には依らない（`lib.rs` が、起動と、コマンドから使う）。
 //!
-//! - フォルダの絶対パスだけを、メモリに持つ（ファイルは入れない）。保存は、アプリのキャッシュの `dir-index.txt`（1 行に 1 パス。先頭行は版と作った時刻）。起動したら、保存があれば、すぐ使える。
+//! - フォルダとファイルの絶対パスをメモリに持つ。ファイルは件数とパスの長さに上限を設ける。`dir-index.txt` に保存し、次の起動ですぐ使う。
 //! - 起動時に古い保存を作り直す。起動後は、`maintenance` が操作・変更通知の検査と定期・手動の作り直しを扱う。作っている間も、前のインデックスで探せる。
 //! - **邪魔をしない**: 数フォルダ読むごとに少し眠る（`Throttle`）。根の中は 1 つのスレッドで、順に深さ優先で下りる。
 //! - 入れないもの（`Ignore`。利用者が設定で編集できる。既定は `default_ignore`）: 名前（`*`・`?` が使える。`.*` は `.` で始まるもの）か、パス（`/` か `\` を含む。その下も入れない）。
@@ -22,12 +22,15 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 #[cfg(any(test, windows, target_os = "linux"))]
 use std::time::Instant;
 
+mod files;
+use files::Files;
 #[cfg(any(windows, target_os = "linux"))]
 mod maintenance;
 
 /// 保存したインデックスが、これより古ければ作り直す
 pub const MAX_AGE: Duration = Duration::from_secs(12 * 60 * 60);
 const HEADER: &str = "#fixplor-dirindex 2";
+const FILE_SECTION: &str = "#files";
 
 /// インデックスの様子（画面が「作成中」の案内を出すため）
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
@@ -85,6 +88,8 @@ pub struct DirIndex {
     #[cfg(any(test, windows, target_os = "linux"))]
     file: Option<PathBuf>,
     dirs: RwLock<Arc<Vec<String>>>,
+    files: RwLock<Arc<Files>>,
+    files_ready: AtomicBool,
     updated: AtomicU64,
     took_ms: AtomicU64,
     building: AtomicBool,
@@ -255,11 +260,13 @@ impl DirIndex {
 
     /// `file` から読む。無ければ `other`（キャッシュのフォルダに置いていたころの保存）から読む。保存は、いつも `file` へ
     pub fn load_from(file: Option<PathBuf>, other: Option<PathBuf>) -> Self {
-        let (dirs, updated, sig, took) = file.as_deref().and_then(read_saved).or_else(|| other.as_deref().and_then(read_saved)).unwrap_or_default();
+        let (dirs, files, updated, sig, took) = file.as_deref().and_then(read_saved).or_else(|| other.as_deref().and_then(read_saved)).unwrap_or_default();
         Self {
             #[cfg(any(test, windows, target_os = "linux"))]
             file,
             dirs: RwLock::new(Arc::new(dirs)),
+            files_ready: AtomicBool::new(files.is_some()),
+            files: RwLock::new(Arc::new(files.unwrap_or_default())),
             updated: AtomicU64::new(updated),
             took_ms: AtomicU64::new(took),
             building: AtomicBool::new(false),
@@ -312,7 +319,7 @@ impl DirIndex {
                 if n.is_multiple_of(4096) && cancel.load(Ordering::Relaxed) {
                     return Vec::new();
                 }
-                if !q.words.iter().all(|w| contains_ci(path, w)) || (dedupe && !seen.insert(path.as_str())) {
+                if !super::jump::matches_path(path, q) || (dedupe && !seen.insert(path.as_str())) {
                     continue;
                 }
                 let (tier, score) = score_found(path, q, anchors, place);
@@ -327,6 +334,29 @@ impl DirIndex {
         out.retain(|(.., p)| !exclude.contains(&normal(p)));
         out.truncate(limit);
         out
+    }
+
+    /// ファイルをフォルダと同じ段・点数で探す。この間も差分更新を止めない。
+    pub fn search_files(&self, q: &super::jump::Query, limit: usize, anchors: &super::jump::Anchors, place: &str, cancel: &AtomicBool) -> Vec<(u8, f64, String)> {
+        use super::jump::{matches_path, score_found, top};
+        if q.words.is_empty() || limit == 0 {
+            return Vec::new();
+        }
+        let snapshot = self.files.read().unwrap().clone();
+        let mut found = Vec::new();
+        for (i, path) in snapshot.paths().enumerate() {
+            if i.is_multiple_of(4096) && cancel.load(Ordering::Relaxed) {
+                return Vec::new();
+            }
+            if matches_path(path, q) {
+                let (tier, score) = score_found(path, q, anchors, place);
+                found.push((tier, score, path.clone()));
+                if found.len() >= limit * 8 + 4096 {
+                    found = top(found, limit);
+                }
+            }
+        }
+        top(found, limit)
     }
 
     /// 現在の除外設定から照合器を返す（`fd` / `rg` / 組み込み検索でも同じ基準を使う）
@@ -381,7 +411,7 @@ impl DirIndex {
     /// 作り直すべきか（まだ作っていない・保存が古い）
     pub fn stale(&self, max_age: Duration) -> bool {
         let at = self.updated.load(Ordering::Relaxed);
-        at == 0 || now_ms().saturating_sub(at) > max_age.as_millis() as u64 || signature(&self.ignore.read().unwrap()) != self.built_sig.load(Ordering::Relaxed)
+        !self.files_ready.load(Ordering::Relaxed) || at == 0 || now_ms().saturating_sub(at) > max_age.as_millis() as u64 || signature(&self.ignore.read().unwrap()) != self.built_sig.load(Ordering::Relaxed)
     }
 
     /// 全部の語を含むフォルダ（大文字小文字は区別しない）を、`limit` 件まで。名前に当たるもの・浅いもの・短いものが先。照合の確認用（画面の検索は `search_ranked`）
@@ -422,6 +452,7 @@ impl DirIndex {
             let old = self.dirs.read().unwrap().clone();
             // 初めて作るときは、読めた分から探せるようにする（先にホームなどを読む）
             let first = old.is_empty();
+            let files = Mutex::new(Files::default());
             let publish = |batch: &[String]| self.partial.write().unwrap().push(Arc::new(batch.to_vec()));
             if first {
                 self.partial.write().unwrap().clear();
@@ -429,17 +460,21 @@ impl DirIndex {
                     roots.iter().any(|r| p.starts_with(r) && !ignore.skips_under(r, p)) && !p.ancestors().any(|a| skip_mounts.contains(a)) && p.ancestors().all(|a| std::fs::symlink_metadata(a).is_ok_and(|m| is_local_dir(&m)))
                 }).cloned().collect();
                 if !priority.is_empty() {
-                    scan_with(&priority, skip_mounts, &ignore, throttle, Some(&publish));
+                    scan_with(&priority, skip_mounts, &ignore, throttle, Some(&publish), Some(&files));
                 }
             }
-            let (scanned, failed) = scan_with(roots, skip_mounts, &ignore, throttle, if first { Some(&publish) } else { None });
+            let (scanned, failed) = scan_with(roots, skip_mounts, &ignore, throttle, if first { Some(&publish) } else { None }, Some(&files));
             // 空のフォルダと読めないフォルダは別。読み切れなかった範囲は、前の中身を残す。
             if roots.iter().all(|r| failed.contains(r)) {
                 self.partial.write().unwrap().clear();
                 break;
             }
             let dirs = retain_unread(&old, scanned, &failed, skip_mounts, &ignore);
+            let mut files = files.into_inner().unwrap();
+            files.prune(&dirs);
             *self.dirs.write().unwrap() = Arc::new(dirs);
+            *self.files.write().unwrap() = Arc::new(files);
+            self.files_ready.store(true, Ordering::Relaxed);
             updated = true;
             self.partial.write().unwrap().clear();
             self.took_ms.store(started.elapsed().as_millis() as u64, Ordering::Relaxed);
@@ -470,6 +505,13 @@ impl DirIndex {
             writeln!(w, "{HEADER} {at} {} {}", self.built_sig.load(Ordering::Relaxed), self.took_ms.load(Ordering::Relaxed))?;
             for d in dirs.iter() {
                 writeln!(w, "{d}")?;
+            }
+            if self.files_ready.load(Ordering::Relaxed) {
+                writeln!(w, "{FILE_SECTION}")?;
+                let files = self.files.read().unwrap().clone();
+                for path in files.paths() {
+                    writeln!(w, "{path}")?;
+                }
             }
             w.flush()?;
             drop(w);
@@ -562,7 +604,9 @@ fn retain_unread(old: &[String], mut new: Vec<String>, failed: &HashSet<PathBuf>
     new
 }
 
-fn read_saved(path: &Path) -> Option<(Vec<String>, u64, u64, u64)> {
+type Saved = (Vec<String>, Option<Files>, u64, u64, u64);
+
+fn read_saved(path: &Path) -> Option<Saved> {
     let text = std::fs::read_to_string(path).ok()?;
     let mut lines = text.lines();
     let head = lines.next()?.strip_prefix(HEADER)?.strip_prefix(' ')?;
@@ -571,11 +615,26 @@ fn read_saved(path: &Path) -> Option<(Vec<String>, u64, u64, u64)> {
     let sig = f.next()?.parse::<u64>().ok()?;
     // かかった時間は、無い保存も読める
     let took = f.next().and_then(|t| t.parse::<u64>().ok()).unwrap_or(0);
-    let dirs: Vec<String> = lines.map(str::to_string).collect();
+    let mut dirs = Vec::new();
+    let mut marker = false;
+    for path in lines.by_ref() {
+        if path == FILE_SECTION {
+            marker = true;
+            break;
+        }
+        dirs.push(path.to_string());
+    }
     if dirs.iter().any(|p| !Path::new(p).is_absolute()) || dirs.windows(2).any(|p| p[0] >= p[1]) {
         return None;
     }
-    Some((dirs, at, sig, took))
+    let files = marker.then(|| {
+        let mut files = Files::default();
+        for path in lines {
+            files.read(&dirs, path);
+        }
+        files
+    });
+    Some((dirs, files, at, sig, took))
 }
 
 /// `hay` が `needle`（小文字にそろえた語）を、大文字小文字を区別せずに含むか。ASCII だけなら、確保なしで比べる
@@ -625,29 +684,43 @@ fn is_local_dir(meta: &std::fs::Metadata) -> bool {
     meta.is_dir()
 }
 
-/// 直下のフォルダを読む。途中のエラーでも一覧全体を失敗とし、削除の根拠にはしない。
+/// 直下を読む。途中のエラーでも一覧全体を失敗とし、削除の根拠にはしない。
 #[cfg(any(test, windows, target_os = "linux"))]
-fn read_children(dir: &Path, skip: &HashSet<PathBuf>, ignore: &Ignore) -> std::io::Result<Vec<String>> {
+fn read_children(dir: &Path, skip: &HashSet<PathBuf>, ignore: &Ignore, collect_files: bool) -> std::io::Result<(Vec<String>, Vec<String>)> {
     if !is_local_dir(&std::fs::symlink_metadata(dir)?) {
         return Err(std::io::Error::from(std::io::ErrorKind::NotADirectory));
     }
     let mut dirs = Vec::new();
+    let mut files = Vec::new();
     for entry in std::fs::read_dir(dir)? {
         let entry = entry?;
         let name = entry.file_name();
         let Some(name) = name.to_str().filter(|n| !n.contains(['\r', '\n'])) else { continue };
         let path = entry.path();
         let Some(text) = path.to_str() else { continue };
-        if skip.contains(&path) || ignore.skips(name, text) || !entry.file_type()?.is_dir() {
+        if skip.contains(&path) || ignore.skips(name, text) {
             continue;
         }
-        #[cfg(windows)]
-        if !is_local_dir(&entry.metadata()?) {
-            continue;
+        let kind = entry.file_type()?;
+        if kind.is_dir() {
+            #[cfg(windows)]
+            if !is_local_dir(&entry.metadata()?) {
+                continue;
+            }
+            dirs.push(text.to_string());
+        } else if collect_files && kind.is_file() && files.len() < files::PER_DIR && !name.starts_with('.') && text.len() <= files::MAX_PATH_BYTES {
+            #[cfg(windows)]
+            {
+                use std::os::windows::fs::MetadataExt;
+                // 隠し属性・再解析ポイントは候補にしない。フォルダの一覧には影響させない。
+                if !entry.metadata().is_ok_and(|m| m.file_attributes() & (0x2 | 0x400) == 0) {
+                    continue;
+                }
+            }
+            files.push(text.to_string());
         }
-        dirs.push(text.to_string());
     }
-    Ok(dirs)
+    Ok((dirs, files))
 }
 
 /// 読んでいる途中の結果を、探せるようにするまとまりの大きさ
@@ -657,13 +730,13 @@ const BATCH: usize = 1024;
 /// 根の下のフォルダを、全部集める（根も含める）。複数のスレッドで読む（共有のスタックから取る）。結果はパスの順に並べる
 #[cfg(test)]
 fn scan(roots: &[PathBuf], skip_mounts: &HashSet<PathBuf>, ignore: &Ignore, throttle: Throttle) -> Vec<String> {
-    scan_with(roots, skip_mounts, ignore, throttle, None).0
+    scan_with(roots, skip_mounts, ignore, throttle, None, None).0
 }
 
 /// 見つけた分をまとまりごとに `on_batch` へ渡しながら、根の下を読む（`scan` と同じ。渡した分は、返す一覧にも入る）
 #[allow(clippy::type_complexity)]
 #[cfg(any(test, windows, target_os = "linux"))]
-fn scan_with(roots: &[PathBuf], skip_mounts: &HashSet<PathBuf>, ignore: &Ignore, throttle: Throttle, on_batch: Option<&(dyn Fn(&[String]) + Sync)>) -> (Vec<String>, HashSet<PathBuf>) {
+fn scan_with(roots: &[PathBuf], skip_mounts: &HashSet<PathBuf>, ignore: &Ignore, throttle: Throttle, on_batch: Option<&(dyn Fn(&[String]) + Sync)>, files: Option<&Mutex<Files>>) -> (Vec<String>, HashSet<PathBuf>) {
     let mut first = Vec::new();
     let mut stack: Vec<PathBuf> = Vec::new();
     for root in roots {
@@ -707,8 +780,11 @@ fn scan_with(roots: &[PathBuf], skip_mounts: &HashSet<PathBuf>, ignore: &Ignore,
                             std::thread::sleep(Duration::from_millis(1));
                             continue;
                         };
-                        match read_children(&dir, skip_mounts, ignore) {
-                            Ok(found) => {
+                        match read_children(&dir, skip_mounts, ignore, files.is_some()) {
+                            Ok((found, paths)) => {
+                                if let Some(files) = files.filter(|_| !paths.is_empty()) {
+                                    files.lock().unwrap().replace(&dir, paths);
+                                }
                                 // 見つけたフォルダを積んでから、このフォルダを読み終えたことにする
                                 shared.lock().unwrap().extend(found.iter().map(PathBuf::from));
                                 out.extend(found);
@@ -1143,7 +1219,7 @@ mod tests {
         // 読んだ分は、結果と同じものを、まとまりで渡す
         let batches = Mutex::new(Vec::<String>::new());
         let push = |b: &[String]| batches.lock().unwrap().extend(b.iter().cloned());
-        let (mut full, _) = scan_with(&[t.path().to_path_buf()], &HashSet::new(), &Ignore::new(&default_ignore()), Throttle::NONE, Some(&push));
+        let (mut full, _) = scan_with(&[t.path().to_path_buf()], &HashSet::new(), &Ignore::new(&default_ignore()), Throttle::NONE, Some(&push), None);
         let mut sent = batches.into_inner().unwrap();
         full.sort();
         sent.sort();

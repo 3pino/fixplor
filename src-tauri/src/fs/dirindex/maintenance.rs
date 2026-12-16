@@ -200,6 +200,8 @@ pub(super) fn spawn(index: &Arc<DirIndex>, mounts: impl Fn() -> (Vec<PathBuf>, H
             batch.extend(recover.pop_front());
             let snapshot = index.dirs.read().unwrap().clone();
             let mut next = Cow::Borrowed(snapshot.as_slice());
+            let mut file_updates = Vec::new();
+            let mut removed_dir = false;
             for (dir, watch) in batch {
                 if !indexed(&next, &dir) || !allowed(&roots, &skip, &ignore, &dir) {
                     watches.remove(&dir);
@@ -214,10 +216,26 @@ pub(super) fn spawn(index: &Arc<DirIndex>, mounts: impl Fn() -> (Vec<PathBuf>, H
                 if watch {
                     watches.add(&dir);
                 }
-                let Ok(listed) = super::read_children(&dir, &skip, &ignore) else { continue };
+                let Ok((listed, files)) = super::read_children(&dir, &skip, &ignore, true) else { continue };
+                let before = next.len();
                 if let Some(added) = reconcile(&mut next, &dir, listed) {
+                    removed_dir |= next.len() < before.saturating_add(added.len());
                     for child in added {
                         work.add(Path::new(&child), false);
+                    }
+                }
+                file_updates.push((dir, files));
+            }
+            if removed_dir || !file_updates.is_empty() {
+                let mut stored = index.files.write().unwrap();
+                let files = Arc::make_mut(&mut *stored);
+                if removed_dir {
+                    files.prune(&next);
+                    save_at.get_or_insert_with(|| Instant::now() + SAVE_DELAY);
+                }
+                for (dir, listed) in file_updates {
+                    if indexed(&next, &dir) && files.replace(&dir, listed) {
+                        save_at.get_or_insert_with(|| Instant::now() + SAVE_DELAY);
                     }
                 }
             }
@@ -284,6 +302,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path().to_path_buf();
         std::fs::create_dir_all(root.join("old/child")).unwrap();
+        std::fs::write(root.join("old/child/note.txt"), "note").unwrap();
         let index = Arc::new(DirIndex::load(None));
         assert!(index.rebuild(std::slice::from_ref(&root), &HashSet::new(), Throttle::NONE));
         let roots = vec![root.clone()];
@@ -303,6 +322,14 @@ mod tests {
         std::fs::rename(root.join("old"), root.join("new")).unwrap();
         wait("new/child", true);
         assert!(!has("old/child"));
+        let has_file = |path: &Path| index.files.read().unwrap().paths().any(|p| Path::new(p) == path);
+        let new_file = root.join("new/child/note.txt");
+        let until = Instant::now() + Duration::from_secs(5);
+        while !has_file(&new_file) {
+            assert!(Instant::now() < until, "file index update timed out: {}", new_file.display());
+            std::thread::sleep(TICK);
+        }
+        assert!(!has_file(&root.join("old/child/note.txt")));
         // アプリの操作は監視していない親も検査する。
         std::fs::create_dir_all(root.join("ready/copied/nested")).unwrap();
         index.changed(&root.join("ready/copied"));

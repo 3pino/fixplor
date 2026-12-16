@@ -41,6 +41,13 @@ describe('手元の検索（サーバーに検索が無い置き場所）', () =
     expect(reads).toEqual([]);
   });
 
+  it('フォルダ限定でも下へ進み、検索を始めたフォルダからのパスで照合する', async () => {
+    const { list } = tree([d('a'), d('a/docs'), d('a/docs/sub'), f('a/docs/sub.txt'), d('docs'), d('docs/sub')]);
+    const paths: string[] = [];
+    await boundedSearch(list, { dir: 'a', text: 'docs/sub', dirsOnly: true }, { signal: new AbortController().signal, hits: (items) => paths.push(...items.map((e) => e.path)) });
+    expect(paths).toEqual(['a/docs/sub']);
+  });
+
   it('下のフォルダが読めなくても飛ばして続ける。始めたフォルダが読めなければ失敗', async () => {
     const { list } = tree(TREE);
     expect((await run(list, 'cat')).got).toHaveLength(3);

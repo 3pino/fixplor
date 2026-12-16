@@ -1,4 +1,5 @@
 import { boundedSearch } from './search';
+import type { NetworkJumpListing } from '../networkJumpIndex';
 import { convertFileSrc } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { PDF_THUMB_MAX_BYTES } from '@3pino/viewer-kit-web/viewers/pdfThumb';
@@ -46,7 +47,7 @@ export type DavFs = {
   open(path: string): Promise<void>;
   isMissing(e: unknown): boolean;
   /** 前面の一覧や ETag に触れず、索引用の直下のフォルダを読む */
-  indexDirs(path: string): Promise<string[]>;
+  indexEntries(path: string): Promise<NetworkJumpListing>;
 };
 
 const tauriProgress: NonNullable<DavOptions['onProgress']> = (handler) => listen<DavProgress>('dav-progress', (ev) => handler(ev.payload));
@@ -210,9 +211,16 @@ export function createDavFs(options: DavOptions): DavFs {
       const local = await run<string>(`${proto}_download`, { ...at, path, job: newJob('dl') });
       await run<void>('fs_open', { path: local });
     },
-    async indexDirs(path) {
+    async indexEntries(path) {
       const all = await baseRun<DavEntry[]>(`${proto}_list`, { ...at, path, indexOnly: true });
-      return all.filter((e) => e.kind === 'dir' && !e.hidden).map((e) => e.path);
+      const dirs: string[] = [];
+      const files: string[] = [];
+      for (const e of all) {
+        if (e.hidden) continue;
+        if (e.kind === 'dir') dirs.push(e.path);
+        else if (e.kind === 'file') files.push(e.path);
+      }
+      return { dirs, files };
     },
     isMissing: (e) => e instanceof FsError && (e.code === 'not_found' || e.code === 'not_dir'),
   };
