@@ -137,7 +137,7 @@ describe('探索', () => {
 
 describe('ネットワークのインデックス', () => {
   it('空欄では使わず、候補を別に並べ、更新してもローカルの走査は再実行しない', async () => {
-    let entries = [entry('nas:seen'), entry('nas:here'), entry('nas:new')];
+    let entries = [entry('nas:seen', 'new visited'), entry('nas:here'), entry('nas:new')];
     const listeners = new Set<() => void>();
     const t = setup({
       items: (es) => es.map((e) => ({ key: e.key, place: 'nas', dir: e.key.split(':')[1], names: [e.label], freq: null })),
@@ -154,12 +154,12 @@ describe('ネットワークのインデックス', () => {
     expect(t.searches).toHaveLength(1);
     expect(listeners.size).toBe(0);
     const stop = t.run(['new'], [entry('visit:seen')], true);
-    expect(t.searches[3].req.items.map((x) => x.key)).toEqual(['nas:here', 'nas:new']);
+    expect(t.searches[3].req.items.map((x) => x.key)).toEqual(['nas:new']);
     expect(t.scans).toHaveLength(1);
     t.searches[3].resolve({ hits: [item('nas:new', 2)], index: ready });
     await flush();
     expect(keys(t.answers.at(-1))).toEqual(['nas:new']);
-    entries = [entry('nas:next')];
+    entries = [entry('nas:next', 'new folder')];
     for (const listen of listeners) listen();
     expect(keys(t.answers.at(-1))).toEqual([]);
     expect(t.searches).toHaveLength(5);

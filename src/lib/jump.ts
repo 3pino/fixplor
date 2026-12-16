@@ -50,6 +50,12 @@ export type JumpResult = { hits: JumpFound[]; index: { state: IndexState; count:
 /** 走査の結果。stopped は、途中でやめた理由（time 時間 / dirs 数の上限 / cancelled 中止）。最後まで読んだら null */
 export type JumpScanResult = { hits: JumpFound[]; stopped: 'time' | 'dirs' | 'cancelled' | null; visited: number };
 
+/** 全部の語が、画面に出す名前かパスに含まれるか。 */
+export function matchesJumpEntry(entry: { label: string; title?: string }, words: readonly string[]): boolean {
+  const text = `${entry.label}\n${entry.title ?? ''}`.toLowerCase();
+  return words.every((word) => text.includes(word));
+}
+
 /** 並びの比べ方（Rust の `jump::order` と同じ: 段が小さいものが先、同じなら点数が高いものが先） */
 export const byRank = (a: { tier: number; score: number }, b: { tier: number; score: number }): number => a.tier - b.tier || b.score - a.score;
 

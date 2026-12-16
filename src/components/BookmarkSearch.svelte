@@ -13,6 +13,7 @@
   import type { NavEntry } from './PlacesNav.svelte';
   import { formatHotkey, matchesHotkey } from '@3pino/app-kit-web/core/hotkeys';
   import { hotkeys } from '../lib/hotkeys.svelte';
+  import { matchesJumpEntry } from '../lib/jump';
 
   // ブックマークから検索（ブックマークとドライブ）と、フォルダへジャンプ（よく使う順の履歴を含む）の共通の画面: 名前や場所を打って絞り込む。↑↓で選ぶ。Esc で閉じる。
   // 候補の並びは、渡された順。ジャンプは `search`（非同期。並べるのは Rust）が、答えが出るたびに並びを丸ごと置き換える。
@@ -77,12 +78,7 @@
 
   const words = $derived(query.trim().toLowerCase().split(/\s+/).filter(Boolean));
 
-  /** 全部の語が、名前かパスに含まれるか */
-  const fits = (e: NavEntry, ws: readonly string[]): boolean => {
-    const text = `${e.label}\n${e.title ?? ''}`.toLowerCase();
-    return ws.every((w) => text.includes(w));
-  };
-  const matched = $derived(entries.filter((e) => fits(e, words)));
+  const matched = $derived(entries.filter((e) => matchesJumpEntry(e, words)));
 
   // 探索の答え（`search` があるとき）。入力のたびに、前の探索を止めて、新しく始める。古い答えは捨てる。
   // 答えが来るまでは、前の答えのうち、いまの入力にも合うものだけを出す（前の入力にしか合わない項目は、Enter で開けない）
@@ -96,7 +92,7 @@
     const d = deep;
     let alive = true;
     untrack(() => {
-      shown = shown.filter((e) => fits(e, ws));
+      shown = shown.filter((e) => matchesJumpEntry(e, ws));
       settled = false;
     });
     const stop = search({ words: ws, entries: es, deep: d }, (a) => {

@@ -1,6 +1,6 @@
 import type { NavEntry } from '../components/PlacesNav.svelte';
 import type { Searcher } from '../components/BookmarkSearch.svelte';
-import { mergeRanked, type IndexState, type JumpAnchor, type JumpFound, type JumpItem, type JumpScanResult } from './jump';
+import { matchesJumpEntry, mergeRanked, type IndexState, type JumpAnchor, type JumpFound, type JumpItem, type JumpScanResult } from './jump';
 import type { LocalFs } from './fs/local';
 
 // 「フォルダへジャンプ」の探索（BookmarkSearch の `search`）。打つたびに、前の探索を止めて、新しく始める（古い答えは捨てる・Rust の処理も打ち切る）。
@@ -124,7 +124,7 @@ export function createJumpSearcher(deps: JumpDeps): Searcher {
       const keyOf = ({ place, dir }: { place: string; dir: string }) => `${place}\n${dir}`;
       const seen = new Set([...items.map(keyOf), ...(here ? [keyOf(here)] : [])]);
       const searchNetwork = (updated: boolean) => {
-        const entries = network.entries();
+        const entries = network.entries().filter((entry) => matchesJumpEntry(entry, words));
         const candidates = deps.items(entries).filter((item) => !seen.has(keyOf(item)));
         const keys = new Set(candidates.map((item) => item.key));
         const changed = keys.size !== networkEntries.size || [...keys].some((key) => !networkEntries.has(key));
