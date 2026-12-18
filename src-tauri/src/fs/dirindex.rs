@@ -297,9 +297,9 @@ impl DirIndex {
         }
     }
 
-    /// 全部の語を含むフォルダを、`jump` の段・点数で上位 `limit` 件（`exclude` のものは除く）。(段, 点数, OS のパス)。`cancel` が立ったら、空を返す。
+    /// 全部の語を含むフォルダを、`jump` の点数で上位 `limit` 件（`exclude` のものは除く）。(点数, OS のパス)。`cancel` が立ったら、空を返す。
     /// 初めて作っている最中は、読めた分から探す
-    pub fn search_ranked(&self, q: &super::jump::Query, limit: usize, anchors: &super::jump::Anchors, place: &str, exclude: &HashSet<String>, cancel: &AtomicBool) -> Vec<(u8, f64, String)> {
+    pub fn search_ranked(&self, q: &super::jump::Query, limit: usize, anchors: &super::jump::Anchors, place: &str, exclude: &HashSet<String>, cancel: &AtomicBool) -> Vec<(f64, String)> {
         use super::jump::{normal, score_found, top};
         if q.words.is_empty() || limit == 0 {
             return Vec::new();
@@ -308,7 +308,7 @@ impl DirIndex {
         let chunks: Vec<Arc<Vec<String>>> = if complete.is_empty() { self.partial.read().unwrap().clone() } else { Vec::new() };
         // 除くものが上位に混ざっても足りるように、多めに取る
         let keep = limit + exclude.len();
-        let mut found: Vec<(u8, f64, String)> = Vec::new();
+        let mut found: Vec<(f64, String)> = Vec::new();
         let mut seen: HashSet<&str> = HashSet::new();
         let dedupe = !chunks.is_empty();
         let mut n = 0usize;
@@ -322,8 +322,7 @@ impl DirIndex {
                 if !super::jump::matches_path(path, q) || (dedupe && !seen.insert(path.as_str())) {
                     continue;
                 }
-                let (tier, score) = score_found(path, q, anchors, place);
-                found.push((tier, score, path.clone()));
+                found.push((score_found(path, q, anchors, place), path.clone()));
                 // 溜めすぎないように、ときどき絞る（最終の上位は、途中の上位に必ず入る）
                 if found.len() >= keep * 8 + 4096 {
                     found = top(found, keep);
@@ -331,13 +330,13 @@ impl DirIndex {
             }
         }
         let mut out = top(found, keep);
-        out.retain(|(.., p)| !exclude.contains(&normal(p)));
+        out.retain(|(_, p)| !exclude.contains(&normal(p)));
         out.truncate(limit);
         out
     }
 
-    /// ファイルをフォルダと同じ段・点数で探す。この間も差分更新を止めない。
-    pub fn search_files(&self, q: &super::jump::Query, limit: usize, anchors: &super::jump::Anchors, place: &str, cancel: &AtomicBool) -> Vec<(u8, f64, String)> {
+    /// ファイルをフォルダと同じ点数で探す。この間も差分更新を止めない。
+    pub fn search_files(&self, q: &super::jump::Query, limit: usize, anchors: &super::jump::Anchors, place: &str, cancel: &AtomicBool) -> Vec<(f64, String)> {
         use super::jump::{matches_path, score_found, top};
         if q.words.is_empty() || limit == 0 {
             return Vec::new();
@@ -349,8 +348,7 @@ impl DirIndex {
                 return Vec::new();
             }
             if matches_path(path, q) {
-                let (tier, score) = score_found(path, q, anchors, place);
-                found.push((tier, score, path.clone()));
+                found.push((score_found(path, q, anchors, place), path.clone()));
                 if found.len() >= limit * 8 + 4096 {
                     found = top(found, limit);
                 }
@@ -1122,18 +1120,19 @@ mod tests {
     fn ranked(idx: &DirIndex, words: &[&str], limit: usize, exclude: &[&str]) -> Vec<String> {
         use super::super::jump::{normal, Anchors, Query};
         let ex: HashSet<String> = exclude.iter().map(|e| normal(e)).collect();
-        let anchors = Anchors::new(&[], ["local"]);
-        idx.search_ranked(&Query::new(&q(words)), limit, &anchors, "local", &ex, &AtomicBool::new(false)).into_iter().map(|(.., p)| p).collect()
+        let anchors = Anchors::new(&[], Vec::<&str>::new());
+        idx.search_ranked(&Query::new(&q(words)), limit, &anchors, "local", &ex, &AtomicBool::new(false)).into_iter().map(|(_, p)| p).collect()
     }
 
     #[test]
-    fn 並べて探す_名前の当たり方が先_除くものを除いても上位の件数を満たす() {
+    fn 並べて探す_名前の当たりと長さが先_除くものを除いても上位の件数を満たす() {
         let (t, idx) = built(&["a/my-docs", "docs", "docs-old", "z/docs/inner", "b/docs"]);
         let all = rel(t.path(), &ranked(&idx, &["docs"], 10, &[]));
-        // 完全一致（浅いものから）→ 先頭一致 → 名前に部分一致 → パスだけ
+        // 名前が同じ → 名前が長い → 名前の途中から当たる → パスだけ
         assert_eq!(all.len(), 6, "{all:?}");
-        assert_eq!(all[0], "/docs");
-        assert!(all[1..3].contains(&"/b/docs".to_string()) && all[1..3].contains(&"/z/docs".to_string()), "{all:?}");
+        for d in ["/docs", "/b/docs", "/z/docs"] {
+            assert!(all[..3].contains(&d.to_string()), "{all:?}");
+        }
         assert_eq!(all[3], "/docs-old");
         assert_eq!(all[4], "/a/my-docs");
         assert_eq!(all[5], "/z/docs/inner");

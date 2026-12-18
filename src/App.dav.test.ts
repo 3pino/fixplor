@@ -22,7 +22,7 @@ const fake = vi.hoisted(() => {
       case 'disnans_server': return state.disnans;
       case 'fs_jump_search': {
         const { req: { items } } = args as unknown as { req: { items: { key: string }[] } };
-        return { index: { state: 'ready', count: 0 }, hits: items.map((e) => ({ key: e.key, path: '', tier: 2, score: 0 })) };
+        return { index: { state: 'ready', count: 0 }, hits: items.map((e) => ({ key: e.key, path: '', score: 0 })) };
       }
       case 'fs_search_cancel': return false;
       case 'fs_places': return [{ kind: 'home', path: '/home/me', name: '' }];

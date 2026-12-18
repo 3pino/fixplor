@@ -1,18 +1,18 @@
 //! 「ジャンプ」の照合と順位付け（画面は、ここが返した順に並べるだけ。点数の式は、ここにしか無い）。
 //!
-//! 照合: 大文字小文字を区別しない部分一致。空白で区切った語の全部が、名前かパスに連続して含まれるものが候補（飛び飛びの文字や略称では探さない）。
+//! 照合: 大文字小文字を区別しない部分一致。空白で区切った語の全部が、名前かパスに連続して含まれるものが候補（飛び飛びの文字や略称では、まだ探さない）。
 //!
-//! 段（小さいほど先）: 名前の当たり方（完全一致 → 先頭一致 → 名前に部分一致 → パスだけ）を先に見て、同じ当たり方の中では、開いたことがあるものが先。
-//!   開いたことが無くても、名前によく当たるものが、開いたことのある弱い当たり（名前の部分一致・パスだけ）に埋もれない。
-//!   1 完全一致・開いた / 2 完全一致 / 3 先頭一致・開いた / 4 先頭一致 / 5 部分一致・開いた / 6 部分一致 / 7 パスだけ・開いた / 8 パスだけ。語が空のときは、開いた 1 / 開いてない 2
-//!   完全一致 = 名前のどれかが、語を空白でつないだものと同じ。先頭一致 = 名前のどれかが、最初の語で始まる。部分一致 = 名前のどれかに、全部の語が含まれる。
-//!
-//! 点数（同じ段の中の並び）= log2(1 + 頻度の点数) + 加点。頻度の点数は、開いた回数に最後に開いてからの重みを掛けたもの（画面の visitScore）。点数 1 が頻度 2 倍に当たる。
+//! 点数（大きいほど先。段は無い）= 照合点 + round(4 × (log2(1 + 頻度の点数) + 加点)) − 名前の長さ × 0.001。
+//!   照合点: 語ごとに fzf と同じ計算式（`fzf.rs`）で付けた点の合計。名前に全部の語が当たればその点に 16 を足し、名前に当たらなければパス全体での点。高い方を使う。
+//!     同じ点なら、名前が短い方が先（fzf の長さの比べ方と同じ）。名前 = 項目の名前とブックマークの表示名のうち、短いもの。
+//!   頻度の点数は、開いた回数に最後に開いてからの重みを掛けたもの（画面の visitScore）。1 点が頻度 2 倍に当たる。
 //!   加点 = 基準点ごとの「強さ × 0.5 ^ (距離 / 半減距離)」の最大。基準点は、いま見ているフォルダ・その git リポジトリの根・ブックマーク・ホーム・ドライブ（置き場所）の直下。
 //!   距離 = フォルダから基準点まで、たどる階層の数（上がる段数 + 下がる段数）。基準点は、同じ置き場所のものだけ使う。
+//!   語が空のときは、照合点が無い。開いたことがあるものを、開いてないものより先にする。
 //!   重みは、使いながら調整する前提のヒューリスティック（下の定数）。
 
 use super::dirindex::{contains_ci, DirIndex, IndexState};
+use super::fzf;
 use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
@@ -20,6 +20,15 @@ use std::sync::atomic::AtomicBool;
 
 /// 距離がこれだけ増えるごとに、加点が半分になる
 pub const HALF_DISTANCE: f64 = 3.0;
+
+/// 名前に当たったときに足す点（fzf の 1 文字分。名前に当たるものを、パスだけに当たるものより先にする）
+pub const NAME_BONUS: f64 = 16.0;
+
+/// 頻度・近さの点を、照合点（1 文字 16 点）にそろえる倍率
+pub const EXTRA_SCALE: f64 = 4.0;
+
+/// 語が空のとき、開いたことがあるものを先にする点
+const OPENED_FIRST: f64 = 1000.0;
 
 /// 基準点の強さ
 fn strength(kind: &str) -> f64 {
@@ -59,26 +68,34 @@ pub struct Hit {
     pub key: String,
     pub path: String,
     pub file: bool,
-    pub tier: u8,
     pub score: f64,
 }
 
-/// 並びの比べ方: 段が小さいものが先、同じなら点数が高いものが先
-pub fn order(a: (u8, f64), b: (u8, f64)) -> Ordering {
-    a.0.cmp(&b.0).then(b.1.total_cmp(&a.1))
+/// 並びの比べ方: 点数が高いものが先
+pub fn order(a: f64, b: f64) -> Ordering {
+    b.total_cmp(&a)
 }
 
 /// 検索の語（小文字にそろえたもの）
 pub struct Query {
     pub words: Vec<String>,
-    whole: String,
+    pats: Vec<Vec<char>>,
 }
 
 impl Query {
     pub fn new(words: &[String]) -> Self {
         let words: Vec<String> = words.iter().map(|w| w.trim().to_lowercase()).filter(|w| !w.is_empty()).collect();
-        let whole = words.join(" ");
-        Self { words, whole }
+        let pats = words.iter().map(|w| fzf::pattern(w)).collect();
+        Self { words, pats }
+    }
+
+    /// 全部の語が当たる文字列での、照合点の合計
+    fn score(&self, text: &fzf::Text) -> Option<i32> {
+        let mut sum = 0;
+        for p in &self.pats {
+            sum += fzf::score(text, p)?;
+        }
+        Some(sum)
     }
 }
 
@@ -92,42 +109,21 @@ pub fn matches_path(path: &str, q: &Query) -> bool {
     }
 }
 
-fn eq_ci(hay: &str, lower: &str) -> bool {
-    if hay.is_ascii() && lower.is_ascii() {
-        hay.eq_ignore_ascii_case(lower)
-    } else {
-        hay.to_lowercase() == lower
+/// 照合点（語は、空でないこと）: 名前に全部の語が当たればその点に `NAME_BONUS`、パス全体に当たればその点。高い方（どちらにも当たらなければ 0）
+fn match_points(q: &Query, names: &[&str], path: &str) -> f64 {
+    let mut best = q.score(&fzf::Text::new(path)).map(f64::from);
+    for n in names {
+        if let Some(s) = q.score(&fzf::Text::new(n)) {
+            let s = f64::from(s) + NAME_BONUS;
+            best = Some(best.map_or(s, |b| b.max(s)));
+        }
     }
+    best.unwrap_or(0.0)
 }
 
-fn starts_ci(hay: &str, lower: &str) -> bool {
-    if hay.is_ascii() && lower.is_ascii() {
-        hay.len() >= lower.len() && hay.as_bytes()[..lower.len()].eq_ignore_ascii_case(lower.as_bytes())
-    } else {
-        hay.to_lowercase().starts_with(lower)
-    }
-}
-
-/// 名前の当たり方: 0 完全一致 / 1 先頭一致 / 2 名前に部分一致 / 3 パスだけ（語は、空でないこと）
-fn name_kind(names: &[&str], q: &Query) -> u8 {
-    if names.iter().any(|n| eq_ci(n, &q.whole)) {
-        0
-    } else if names.iter().any(|n| starts_ci(n, &q.words[0])) {
-        1
-    } else if names.iter().any(|n| q.words.iter().all(|w| contains_ci(n, w))) {
-        2
-    } else {
-        3
-    }
-}
-
-/// 段（語が空のときは、開いたこと 1・無い 2）
-pub fn tier(visited: bool, kind: Option<u8>) -> u8 {
-    let v = u8::from(!visited);
-    match kind {
-        None => 1 + v,
-        Some(k) => 1 + k * 2 + v,
-    }
+/// 照合点に、頻度と近さ（倍率をかけて整数にそろえる）を足し、名前の長さで同点を分ける（長さは 1000 文字まで）
+fn finish(matched: f64, extra: f64, name_len: usize) -> f64 {
+    matched + (EXTRA_SCALE * extra).round() - name_len.min(999) as f64 * 0.001
 }
 
 /// パスを段（フォルダの名前）に分ける。`/` も `\` も区切り。先頭・末尾の区切りと、空の段は無視
@@ -198,24 +194,31 @@ pub fn rank_items(items: &[Item], q: &Query, anchors: &Anchors) -> Vec<Hit> {
     let mut hits: Vec<Hit> = items
         .iter()
         .map(|it| {
-            let kind = (!q.words.is_empty()).then(|| name_kind(&it.names.iter().map(String::as_str).collect::<Vec<_>>(), q));
-            Hit { key: it.key.clone(), path: String::new(), file: false, tier: tier(it.freq.is_some(), kind), score: freq_points(it.freq) + anchors.bonus(&it.place, &it.dir) }
+            let extra = freq_points(it.freq) + anchors.bonus(&it.place, &it.dir);
+            let score = if q.words.is_empty() {
+                finish(if it.freq.is_some() { OPENED_FIRST } else { 0.0 }, extra, 0)
+            } else {
+                let names: Vec<&str> = it.names.iter().map(String::as_str).collect();
+                let len = names.iter().map(|n| n.chars().count()).min().unwrap_or_else(|| segments(&it.dir).last().map_or(0, |s| s.chars().count()));
+                finish(match_points(q, &names, &it.dir), extra, len)
+            };
+            Hit { key: it.key.clone(), path: String::new(), file: false, score }
         })
         .collect();
     // 同じなら、渡された順（安定な並べ替え）
-    hits.sort_by(|a, b| order((a.tier, a.score), (b.tier, b.score)));
+    hits.sort_by(|a, b| order(a.score, b.score));
     hits
 }
 
-/// 見つけたフォルダ（開いたことが無いもの。名前は末尾の段）の段と点数
-pub fn score_found(path: &str, q: &Query, anchors: &Anchors, place: &str) -> (u8, f64) {
+/// 見つけたフォルダ・ファイル（開いたことが無いもの。名前は末尾の段）の点数
+pub fn score_found(path: &str, q: &Query, anchors: &Anchors, place: &str) -> f64 {
     let leaf = segments(path).last().unwrap_or("");
-    (tier(false, Some(name_kind(&[leaf], q))), anchors.bonus(place, path))
+    finish(match_points(q, &[leaf], path), anchors.bonus(place, path), leaf.chars().count())
 }
 
 /// 上位 `limit` 件だけを取り出して、並べる（全部は並べない）
-pub fn top<T>(mut found: Vec<(u8, f64, T)>, limit: usize) -> Vec<(u8, f64, T)> {
-    let cmp = |a: &(u8, f64, T), b: &(u8, f64, T)| order((a.0, a.1), (b.0, b.1));
+pub fn top<T>(mut found: Vec<(f64, T)>, limit: usize) -> Vec<(f64, T)> {
+    let cmp = |a: &(f64, T), b: &(f64, T)| order(a.0, b.0);
     if found.len() > limit && limit > 0 {
         found.select_nth_unstable_by(limit - 1, cmp);
         found.truncate(limit);
@@ -266,12 +269,12 @@ pub fn search(index: &DirIndex, req: &Request, cancel: &AtomicBool) -> Response 
     if req.index && !q.words.is_empty() {
         let exclude: HashSet<String> = req.exclude.iter().map(|d| normal(d)).collect();
         let found = index.search_ranked(&q, req.limit, &anchors, &req.local, &exclude, cancel);
-        hits.extend(found.into_iter().map(|(tier, score, path)| Hit { key: String::new(), path, file: false, tier, score }));
+        hits.extend(found.into_iter().map(|(score, path)| Hit { key: String::new(), path, file: false, score }));
         if !req.dirs_only {
             let files = index.search_files(&q, req.limit, &anchors, &req.local, cancel);
-            hits.extend(files.into_iter().map(|(tier, score, path)| Hit { key: String::new(), path, file: true, tier, score }));
+            hits.extend(files.into_iter().map(|(score, path)| Hit { key: String::new(), path, file: true, score }));
         }
-        hits.sort_by(|a, b| order((a.tier, a.score), (b.tier, b.score)));
+        hits.sort_by(|a, b| order(a.score, b.score));
     }
     hits.truncate(req.limit);
     Response { hits, index: IndexNote { state: note.0, count: note.1 } }
@@ -297,10 +300,6 @@ mod tests {
     fn order_of(items: &[Item], w: &[&str], anchors: &[Anchor]) -> Vec<String> {
         let a = Anchors::new(anchors, items.iter().map(|i| i.place.as_str()));
         rank_items(items, &words(w), &a).into_iter().map(|h| h.key).collect()
-    }
-    fn tier_of(it: &Item, w: &[&str]) -> u8 {
-        let a = Anchors::new(&[], ["local"]);
-        rank_items(std::slice::from_ref(it), &words(w), &a)[0].tier
     }
     fn dist(a: &str, b: &str) -> f64 {
         // 加点から距離を戻す: 強さ 1 の基準点 a から b まで
@@ -339,42 +338,37 @@ mod tests {
     }
 
     #[test]
-    fn 段は_名前の当たり方が先で_同じ当たり方なら開いたことがある方が先() {
-        assert_eq!(tier_of(&item("x/music", Some(5.0)), &["music"]), 1);
-        assert_eq!(tier_of(&item("x/music", None), &["music"]), 2);
-        assert_eq!(tier_of(&item("x/music", Some(5.0)), &["mu"]), 3);
-        assert_eq!(tier_of(&item("x/music", None), &["mu"]), 4);
-        assert_eq!(tier_of(&item("x/my-music", Some(5.0)), &["mu"]), 5);
-        assert_eq!(tier_of(&item("x/my-music", None), &["mu"]), 6);
-        assert_eq!(tier_of(&item("mu/other", Some(5.0)), &["mu"]), 7);
-        assert_eq!(tier_of(&item("mu/other", None), &["mu"]), 8);
+    fn 語が空なら_開いたことがあるものが先() {
+        let list = [item("a/none", None), item("a/once", Some(1.0)), item("a/often", Some(50.0))];
+        assert_eq!(order_of(&list, &[], &[at("a/none", "here")]), vec!["a/often", "a/once", "a/none"]);
     }
 
     #[test]
-    fn 語が空なら_開いたことがあるもの1_無いもの2() {
-        assert_eq!(tier_of(&item("a", Some(1.0)), &[]), 1);
-        assert_eq!(tier_of(&item("a", None), &[]), 2);
+    fn 同じ名前の当たりなら_短い名前が先() {
+        let list = [item("x/mu-old-backup", None), item("x/music", None), item("x/mu", None)];
+        assert_eq!(order_of(&list, &["mu"], &[]), vec!["x/mu", "x/music", "x/mu-old-backup"]);
     }
 
     #[test]
-    fn 完全一致と先頭一致は_最初の語と全部の語で見る_名前はどれかが当たればよい_大文字小文字は区別しない() {
-        assert_eq!(tier_of(&item("x/Photo Albums", None), &["photo", "albums"]), 2);
-        assert_eq!(tier_of(&item("x/Photo Albums", None), &["photo", "alb"]), 4);
-        assert_eq!(tier_of(&item("x/Albums of Photo", None), &["photo", "alb"]), 6);
-        assert_eq!(tier_of(&item("x/Albums", None), &["photo", "alb"]), 8);
-        // ブックマークの表示名でも判定する
-        assert_eq!(tier_of(&item_in("local", "x/misc", None, &["Work", "misc"]), &["wo"]), 4);
-        assert_eq!(tier_of(&item("x/ドキュメント", None), &["ドキュ"]), 4);
+    fn 語頭の当たりは_中ほどの当たりより先() {
+        let list = [item("x/humus", None), item("x/music", None)];
+        assert_eq!(order_of(&list, &["mu"], &[]), vec!["x/music", "x/humus"]);
     }
 
     #[test]
-    fn 名前によく当たる未訪問は_開いたことのある弱い当たりに埋もれない() {
-        // `m`: documents は名前に部分一致（開いた）、music は未訪問で先頭一致 → music が先
-        let list = [item("x/documents", Some(1.0)), item("x/music", None)];
-        assert_eq!(order_of(&list, &["m"], &[]), vec!["x/music", "x/documents"]);
-        // 完全一致の未訪問は、開いたことのある先頭一致より先
-        let list = [item("x/downloads-old", Some(50.0)), item("x/down", None)];
-        assert_eq!(order_of(&list, &["down"], &[]), vec!["x/down", "x/downloads-old"]);
+    fn 名前に当たるものは_パスだけに当たるものより先_ブックマークの表示名も名前() {
+        let list = [item("mu/other", None), item("x/mu", None)];
+        assert_eq!(order_of(&list, &["mu"], &[]), vec!["x/mu", "mu/other"]);
+        let list = [item("wo/misc", None), item_in("local", "x/misc2", None, &["Work", "misc2"])];
+        assert_eq!(order_of(&list, &["wo"], &[]), vec!["x/misc2", "wo/misc"]);
+    }
+
+    #[test]
+    fn 語は全部当たるものを合計_大文字小文字と日本語も区別しない() {
+        let list = [item("x/Photo Albums", None), item("x/Photo/Albums/y", None)];
+        assert_eq!(order_of(&list, &["photo", "alb"], &[]), vec!["x/Photo Albums", "x/Photo/Albums/y"]);
+        let list = [item("ドキュ/other", None), item("x/ドキュメント", None)];
+        assert_eq!(order_of(&list, &["ドキュ"], &[]), vec!["x/ドキュメント", "ドキュ/other"]);
     }
 
     #[test]
@@ -384,7 +378,7 @@ mod tests {
     }
 
     #[test]
-    fn 同じ段の中は_点数の高い順_同点は渡された順() {
+    fn 点数の高い順_同点は渡された順() {
         let list = [item("a/x", Some(1.0)), item("a/y", Some(100.0)), item("a/z", Some(1.0))];
         assert_eq!(order_of(&list, &[], &[]), vec!["a/y", "a/x", "a/z"]);
     }
@@ -423,11 +417,11 @@ mod tests {
 
     #[test]
     fn 上位だけを取り出しても_全部を並べたときの上位と同じ() {
-        let found: Vec<(u8, f64, usize)> = (0..200).map(|i| ((i % 5) as u8 + 1, f64::from((i * 37 % 101) as u32), i)).collect();
+        let found: Vec<(f64, usize)> = (0..200).map(|i| (f64::from((i * 37 % 101) as u32), i)).collect();
         let mut all = found.clone();
-        all.sort_by(|a, b| order((a.0, a.1), (b.0, b.1)));
+        all.sort_by(|a, b| order(a.0, b.0));
         let got = top(found, 10);
-        assert_eq!(got.iter().map(|x| (x.0, x.1)).collect::<Vec<_>>(), all.iter().take(10).map(|x| (x.0, x.1)).collect::<Vec<_>>());
+        assert_eq!(got.iter().map(|x| x.0).collect::<Vec<_>>(), all.iter().take(10).map(|x| x.0).collect::<Vec<_>>());
     }
 
     fn built_index(paths: &[&str]) -> (tempfile::TempDir, DirIndex) {
@@ -445,16 +439,17 @@ mod tests {
     }
 
     #[test]
-    fn 候補とインデックスをまとめて並べる_名前よく当たる未訪問は_履歴の弱い当たりより先() {
+    fn 候補とインデックスをまとめて並べる_名前に当たらないものは出ない() {
         let (t, idx) = built_index(&["work/music", "work/documents-x"]);
         let items = vec![item("old/my-music", Some(30.0))];
         let res = search(&idx, &request(&["mus"], items, true, 10), &AtomicBool::new(false));
         assert_eq!(res.index.state, IndexState::Ready);
-        // すでに候補にあるものは候補で、索引の同じフォルダとは重ならない
+        // 候補と索引の両方から出て、索引の側に同じものは重ならない
         assert_eq!(res.hits.len(), 2);
-        assert_eq!(Path::new(&res.hits[0].path), t.path().join("work/music").as_path());
-        assert_eq!(res.hits[1].key, "old/my-music");
-        assert!(res.hits[0].key.is_empty() && res.hits[1].path.is_empty());
+        let kept = res.hits.iter().find(|h| h.key == "old/my-music").unwrap();
+        let found = res.hits.iter().find(|h| !h.path.is_empty()).unwrap();
+        assert!(kept.path.is_empty() && found.key.is_empty());
+        assert_eq!(Path::new(&found.path), t.path().join("work/music").as_path());
     }
 
     #[test]

@@ -6,6 +6,7 @@ mod deps;
 pub mod dirindex;
 mod entry;
 mod error;
+mod fzf;
 pub mod grep;
 pub mod jump;
 mod lnk;

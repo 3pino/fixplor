@@ -33,22 +33,22 @@ function setup(over: Partial<JumpDeps> = {}) {
   return { searches, cancelled, answers, run, deps };
 }
 
-const item = (key: string, tier: number, score = 0): JumpFound => ({ key, dir: null, tier, score });
-const found = (dir: string, tier: number, score = 0): JumpFound => ({ key: '', dir, tier, score });
+const item = (key: string, score = 0): JumpFound => ({ key, dir: null, score });
+const found = (dir: string, score = 0): JumpFound => ({ key: '', dir, score });
 const keys = (a: SearchAnswer | undefined): string[] => (a?.hits ?? []).map((e) => e.key);
 const ready = { state: 'ready', count: 1 } as const;
 
 describe('並べ方の比較（点数の式は持たない）', () => {
-  it('段が小さいものが先、同じ段なら点数が高いものが先', () => {
-    expect(byRank({ tier: 1, score: 0 }, { tier: 2, score: 9 })).toBeLessThan(0);
-    expect(byRank({ tier: 2, score: 1 }, { tier: 2, score: 3 })).toBeGreaterThan(0);
+  it('点数が高いものが先', () => {
+    expect(byRank({ score: 9 }, { score: 1 })).toBeLessThan(0);
+    expect(byRank({ score: 1 }, { score: 3 })).toBeGreaterThan(0);
   });
 
-  it('いくつかの答えを 1 つに合わせる: 段・点数の順。同じなら先に渡したほう。同じ id は 1 つだけ。上限まで', () => {
-    const a = [item('a', 2, 1), item('b', 1, 0)];
-    const b = [found('x', 1, 5), found('y', 2, 1), item('a', 9, 9)];
+  it('いくつかの答えを 1 つに合わせる: 点数の順。同じなら先に渡したほう。同じ id は 1 つだけ。上限まで', () => {
+    const a = [item('a', 1), item('b', 9)];
+    const b = [found('x', 5), found('z', 5), found('y', 3), item('a', 99)];
     const got = mergeRanked([a, b], (f) => f.key || `index:${f.dir}`, 10);
-    expect(got.map((f) => f.key || f.dir)).toEqual(['x', 'b', 'a', 'y']);
+    expect(got.map((f) => f.key || f.dir)).toEqual(['a', 'b', 'x', 'z', 'y']);
     expect(mergeRanked([a, b], (f) => f.key || `index:${f.dir}`, 2).length).toBe(2);
   });
 });
@@ -60,12 +60,12 @@ describe('探索', () => {
     expect(t.searches.map((s) => s.req.index)).toEqual([false, true]);
     expect(t.searches[0].req).toMatchObject({ words: ['mu'], local: 'local', exclude: ['home/me/music', 'doc', 'home/me'], limit: 100 });
     // 候補だけの答え（まだ続きがある）
-    t.searches[0].resolve({ hits: [item('visit:home/me/music', 1, 2)], index: ready });
+    t.searches[0].resolve({ hits: [item('visit:home/me/music', 2)], index: ready });
     await flush();
     expect(keys(t.answers.at(-1))).toEqual(['visit:home/me/music']);
     expect(t.answers.at(-1)?.done).toBe(false);
     // インデックスも含めた答えで置き換える
-    t.searches[1].resolve({ hits: [item('visit:home/me/music', 1, 2), found('srv/music', 4)], index: { state: 'first', count: 5 } });
+    t.searches[1].resolve({ hits: [item('visit:home/me/music', 2), found('srv/music')], index: { state: 'first', count: 5 } });
     await flush();
     expect(keys(t.answers.at(-1))).toEqual(['visit:home/me/music', 'index:srv/music']);
     expect(t.answers.at(-1)?.done).toBe(true);
@@ -75,7 +75,7 @@ describe('探索', () => {
   it('インデックスの答えが先に来たら、あとから来た候補だけの答えで上書きしない', async () => {
     const t = setup();
     t.run(['mu'], [entry('visit:a')]);
-    t.searches[1].resolve({ hits: [item('visit:a', 1), found('srv/mu', 4)], index: ready });
+    t.searches[1].resolve({ hits: [item('visit:a', 1), found('srv/mu')], index: ready });
     await flush();
     t.searches[0].resolve({ hits: [item('visit:a', 1)], index: ready });
     await flush();
@@ -86,7 +86,7 @@ describe('探索', () => {
     const t = setup();
     t.run([], [entry('visit:a'), entry('visit:b')]);
     expect(t.searches.map((s) => s.req.index)).toEqual([false]);
-    t.searches[0].resolve({ hits: [item('visit:b', 1, 5), item('visit:a', 1, 1)], index: { state: 'first', count: 0 } });
+    t.searches[0].resolve({ hits: [item('visit:b', 5), item('visit:a', 1)], index: { state: 'first', count: 0 } });
     await flush();
     expect(keys(t.answers.at(-1))).toEqual(['visit:b', 'visit:a']);
     expect(t.answers.at(-1)).toMatchObject({ done: true, note: '' });
@@ -103,7 +103,7 @@ describe('探索', () => {
     stop();
     // 終わっていない処理だけ止める
     expect(t.cancelled).toEqual([jobs[1]]);
-    t.searches[1].resolve({ hits: [item('visit:a', 1), found('x/a', 4)], index: ready });
+    t.searches[1].resolve({ hits: [item('visit:a', 1), found('x/a')], index: ready });
     await flush();
     expect(t.answers.length).toBe(before);
   });
@@ -169,7 +169,7 @@ describe('ネットワークのインデックス', () => {
 it('インデックスが返したファイルの種類を候補へ引き継ぐ', async () => {
   const t = setup();
   t.run(['report'], []);
-  t.searches[1].resolve({ hits: [{ ...found('work/report.txt', 4), file: true }], index: ready });
+  t.searches[1].resolve({ hits: [{ ...found('work/report.txt'), file: true }], index: ready });
   await flush();
   expect(t.answers.at(-1)?.hits).toMatchObject([{ label: 'report.txt', file: true }]);
 });

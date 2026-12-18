@@ -34,7 +34,7 @@ export type LocalOptions = {
   networkRoots?: () => string[];
 };
 
-type RawHit = { key: string; path: string; file?: boolean; tier: number; score: number };
+type RawHit = { key: string; path: string; file?: boolean; score: number };
 type RawJump = { hits: RawHit[]; index: { state: IndexState; count: number } };
 
 export type LocalFs = {
@@ -119,9 +119,9 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
   /** Rust の探索の結果を画面の形に直す（見つけたフォルダは OS のパス → 画面のパス。この置き場所の外は捨てる） */
   const foundOf = (hits: RawHit[]): JumpFound[] =>
     hits.flatMap((h): JumpFound[] => {
-      if (h.path === '') return [{ key: h.key, dir: null, tier: h.tier, score: h.score }];
+      if (h.path === '') return [{ key: h.key, dir: null, score: h.score }];
       const dir = relOf(h.path);
-      return dir === null ? [] : [{ key: '', dir, ...(h.file ? { file: true } : {}), tier: h.tier, score: h.score }];
+      return dir === null ? [] : [{ key: '', dir, ...(h.file ? { file: true } : {}), score: h.score }];
     });
 
   /** OS のパス（無い場所なら、この操作はできない） */

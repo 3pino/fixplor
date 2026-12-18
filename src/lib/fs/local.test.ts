@@ -56,18 +56,18 @@ describe('このデバイスの置き場所（POSIX）', () => {
 
   it('ジャンプの探索: 依頼を Rust へ渡し、見つけたフォルダは OS のパス → 画面のパスに戻す（候補はキーのまま）', async () => {
     const hits = [
-      { key: 'visit:a', path: '', tier: 1, score: 2 },
-      { key: '', path: '/home/me/docs', tier: 4, score: 1.5 },
-      { key: '', path: '/home/me/docs/doc.txt', file: true, tier: 4, score: 0 },
+      { key: 'visit:a', path: '', score: 2 },
+      { key: '', path: '/home/me/docs', score: 1.5 },
+      { key: '', path: '/home/me/docs/doc.txt', file: true, score: 0 },
     ];
     const { call, calls } = fake({ fs_jump_search: { hits, index: { state: 'first', count: 3 } } });
     const fs = await createLocalFs({ call });
     const req = { words: ['doc'], items: [], anchors: [], local: 'local', index: true, exclude: [], limit: 10 };
     expect(await fs.jumpSearch(req, 'j1')).toEqual({
       hits: [
-        { key: 'visit:a', dir: null, tier: 1, score: 2 },
-        { key: '', dir: 'home/me/docs', tier: 4, score: 1.5 },
-        { key: '', dir: 'home/me/docs/doc.txt', file: true, tier: 4, score: 0 },
+        { key: 'visit:a', dir: null, score: 2 },
+        { key: '', dir: 'home/me/docs', score: 1.5 },
+        { key: '', dir: 'home/me/docs/doc.txt', file: true, score: 0 },
       ],
       index: { state: 'first', count: 3 },
     });

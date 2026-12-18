@@ -31,12 +31,12 @@ const fake = vi.hoisted(() => {
       // Rust の「フォルダへジャンプ」（照合・並べ替え。本物は src-tauri/src/fs/jump.rs で試す）のごく簡単な偉物: 開いたことがあるものを先に、点数の高い順。インデックスの候補は、後ろ
       case 'fs_jump_search': {
         const r = (args as unknown as { req: { words: string[]; items: { key: string; freq: number | null }[]; index: boolean; dirsOnly?: boolean; exclude: string[]; limit: number } }).req;
-        const hits: { key: string; path: string; file?: boolean; tier: number; score: number }[] = r.items.map((i) => ({ key: i.key, path: '', tier: i.freq === null ? 2 : 1, score: i.freq ?? 0 }));
+        const hits: { key: string; path: string; file?: boolean; score: number }[] = r.items.map((i) => ({ key: i.key, path: '', score: i.freq === null ? 1000 : 2000 + i.freq }));
         if (r.index && r.words.length > 0) {
-          for (const d of index.dirs) if (r.words.every((w) => d.toLowerCase().includes(w)) && !r.exclude.includes(d.replace(/^\//, ''))) hits.push({ key: '', path: d, tier: 4, score: 0 });
-          if (!r.dirsOnly) for (const path of index.files) if (r.words.every((w) => path.toLowerCase().includes(w))) hits.push({ key: '', path, file: true, tier: 4, score: 0 });
+          for (const d of index.dirs) if (r.words.every((w) => d.toLowerCase().includes(w)) && !r.exclude.includes(d.replace(/^\//, ''))) hits.push({ key: '', path: d, score: 0 });
+          if (!r.dirsOnly) for (const path of index.files) if (r.words.every((w) => path.toLowerCase().includes(w))) hits.push({ key: '', path, file: true, score: 0 });
         }
-        hits.sort((a, b) => a.tier - b.tier || b.score - a.score);
+        hits.sort((a, b) => b.score - a.score);
         return { hits: hits.slice(0, r.limit), index: { state: index.building ? 'first' : index.dirs.length > 0 ? 'ready' : 'none', count: index.dirs.length } };
       }
       case 'fs_dir_index_defaults': return ['.*', 'node_modules'];

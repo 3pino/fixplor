@@ -33,8 +33,8 @@ export type JumpRequest = {
 /** 探すときのインデックスの様子: ready 使える / rebuilding 前のもので探している（作り直し中）/ first 初めて作っている最中（読めた分だけ）/ none まだ無い（Android など） */
 export type IndexState = 'ready' | 'rebuilding' | 'first' | 'none';
 
-/** 結果の 1 件。候補なら key（dir は null）、このデバイスのインデックスで見つけたものなら dir（key は空）。段・点数は Rust のもの */
-export type JumpFound = { key: string; dir: string | null; file?: true; tier: number; score: number };
+/** 結果の 1 件。候補なら key（dir は null）、このデバイスのインデックスで見つけたものなら dir（key は空）。点数は Rust のもの */
+export type JumpFound = { key: string; dir: string | null; file?: true; score: number };
 
 export type JumpResult = { hits: JumpFound[]; index: { state: IndexState; count: number } };
 
@@ -50,11 +50,11 @@ export function matchesJumpEntry(entry: { label: string; title?: string }, words
   return words.every((word) => text.includes(word));
 }
 
-/** 並びの比べ方（Rust の `jump::order` と同じ: 段が小さいものが先、同じなら点数が高いものが先） */
-export const byRank = (a: { tier: number; score: number }, b: { tier: number; score: number }): number => a.tier - b.tier || b.score - a.score;
+/** 並びの比べ方（Rust の `jump::order` と同じ: 点数が高いものが先） */
+export const byRank = (a: { score: number }, b: { score: number }): number => b.score - a.score;
 
-/** いくつかの答えを、1 つの並びに合わせる（段・点数の順。同じなら、先に渡したものが先）。同じ id のものは、先に来る 1 つだけ */
-export function mergeRanked<T extends { tier: number; score: number }>(lists: readonly (readonly T[])[], id: (x: T) => string, limit: number): T[] {
+/** いくつかの答えを、1 つの並びに合わせる（点数の順。同じなら、先に渡したものが先）。同じ id のものは、先に来る 1 つだけ */
+export function mergeRanked<T extends { score: number }>(lists: readonly (readonly T[])[], id: (x: T) => string, limit: number): T[] {
   const all = lists.flat().map((x, i) => ({ x, i }));
   all.sort((a, b) => byRank(a.x, b.x) || a.i - b.i);
   const seen = new Set<string>();

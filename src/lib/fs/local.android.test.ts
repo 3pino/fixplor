@@ -70,11 +70,11 @@ describe('このデバイス（Android）', () => {
 
 describe('フォルダへジャンプ（Android）', () => {
   it('デバイス全体のインデックスが無くても、ネットワークの候補を Rust で並べられる', async () => {
-    const { call, calls } = fake({ fs_jump_search: { hits: [{ key: 'network-index:net\nfolder/a', path: '', tier: 2, score: 0 }], index: { state: 'none', count: 0 } } });
+    const { call, calls } = fake({ fs_jump_search: { hits: [{ key: 'network-index:net\nfolder/a', path: '', score: 0 }], index: { state: 'none', count: 0 } } });
     const fs = await createLocalFs({ call });
     const item = { key: 'network-index:net\nfolder/a', place: 'net', dir: 'folder/a', names: ['a'], freq: null };
     const req = { words: ['a'], items: [item], anchors: [], local: 'local', index: false, exclude: [], limit: 5 };
-    expect(await fs.jumpSearch(req, 'j')).toEqual({ hits: [{ key: item.key, dir: null, tier: 2, score: 0 }], index: { state: 'none', count: 0 } });
+    expect(await fs.jumpSearch(req, 'j')).toEqual({ hits: [{ key: item.key, dir: null, score: 0 }], index: { state: 'none', count: 0 } });
     expect(calls.at(-1)).toEqual(['fs_jump_search', { job: 'j', req }]);
   });
 });
