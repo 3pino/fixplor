@@ -473,7 +473,7 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
     takeLaunchDirs: async () => {
       if (android) return [];
       const dirs = await run<string[]>('fs_launch_dirs').catch(() => []);
-      return dirs.map(relOf);
+      return dirs.map(relOf).filter((dir) => dir !== null);
     },
     disnansServer: async () => {
       // pinohub が持つサーバー（Android も PC も同じ）。無ければ、PC は前の disnans のアプリの保存先
