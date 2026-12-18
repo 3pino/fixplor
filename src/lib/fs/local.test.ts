@@ -47,13 +47,11 @@ describe('このデバイスの置き場所（POSIX）', () => {
     ]);
   });
 
-  it('起動で渡されたフォルダは画面のパスで、無い・読めないときは null', async () => {
-    const a = await createLocalFs({ call: fake({ fs_launch_dir: '/home/me/docs' }).call });
-    expect(await a.launchDir()).toBe('home/me/docs');
-    const b = await createLocalFs({ call: fake({ fs_launch_dir: null }).call });
-    expect(await b.launchDir()).toBeNull();
-    const c = await createLocalFs({ call: fake({ fs_launch_dir: new FsError('io', 'x') }).call });
-    expect(await c.launchDir()).toBeNull();
+  it('起動で渡されたフォルダを画面のパスにし、読めないときは空にする', async () => {
+    const a = await createLocalFs({ call: fake({ fs_launch_dirs: ['/home/me/docs', '/tmp'] }).call });
+    expect(await a.takeLaunchDirs()).toEqual(['home/me/docs', 'tmp']);
+    const b = await createLocalFs({ call: fake({ fs_launch_dirs: new FsError('io', 'x') }).call });
+    expect(await b.takeLaunchDirs()).toEqual([]);
   });
 
   it('フォルダのインデックスの様子は、そのまま', async () => {

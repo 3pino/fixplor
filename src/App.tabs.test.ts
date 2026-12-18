@@ -6,7 +6,18 @@ import { hotkeys } from './lib/hotkeys.svelte';
 
 // ウィンドウの操作（最後のタブを閉じる・別のウィンドウで開く）は、呼んだことだけを記録する偽物にする
 const win = vi.hoisted(() => ({ quit: vi.fn(async () => {}), exit: vi.fn(async () => {}), controls: vi.fn(() => false), open: vi.fn(async (_tab: { place: string; dir: string }, _at?: { x: number; y: number }) => {}) }));
-vi.mock('./lib/windowControls', async (orig) => ({ ...(await orig<typeof import('./lib/windowControls')>()), hasWindowControls: win.controls, quitWindow: win.quit, exitApp: win.exit, openTabInNewWindow: win.open }));
+const launch = vi.hoisted(() => ({ dirs: [] as string[], run: undefined as (() => void) | undefined }));
+vi.mock('./lib/windowControls', async (orig) => ({
+  ...(await orig<typeof import('./lib/windowControls')>()),
+  hasWindowControls: win.controls,
+  quitWindow: win.quit,
+  exitApp: win.exit,
+  openTabInNewWindow: win.open,
+  onLaunchFolders: async (run: () => void) => {
+    launch.run = run;
+    return () => { launch.run = undefined; };
+  },
+}));
 
 // タブ: このデバイス（メモリの中の木）と、追加したネットワークの場所（WebDAV の偽物）を、複数のタブで開く。
 const fake = vi.hoisted(() => {
@@ -26,6 +37,7 @@ const fake = vi.hoisted(() => {
     calls.push([cmd, args]);
     switch (cmd) {
       case 'fs_start_dir': return device.start;
+      case 'fs_launch_dirs': return launch.dirs.splice(0);
       case 'fs_path_variables': return device.vars;
       case 'fs_places': return [{ kind: 'home', path: device.start, name: '' }];
       case 'fs_list': {
@@ -94,6 +106,8 @@ beforeEach(() => {
   fake.index.dirs = [];
   fake.index.files = [];
   fake.index.building = false;
+  launch.dirs.length = 0;
+  launch.run = undefined;
   fake.device.start = '/home/me';
   fake.device.vars = {};
   fake.calls.length = 0;
@@ -171,6 +185,23 @@ function drag(type: string, types: string[], data: Record<string, string> = {}):
 }
 
 describe('タブ', () => {
+  it('起動前と起動後に渡されたフォルダを、メインの新しいタブで開く', async () => {
+    win.controls.mockReturnValue(true);
+    launch.dirs.push('/home/me/docs');
+    try {
+      await start();
+      expect(tabLabels()).toEqual(['me', 'docs']);
+      launch.dirs.push('/home/me/pics');
+      launch.run!();
+      launch.run!();
+      await settle();
+      expect(tabLabels()).toEqual(['me', 'docs', 'pics']);
+      expect(activeLabel()).toBe('pics');
+    } finally {
+      win.controls.mockReturnValue(false);
+    }
+  });
+
   it('起動は 1 つのタブ（このデバイスのホーム）。1 つだけでも閉じるボタンを出す', async () => {
     await start();
     expect(tabLabels()).toEqual(['me']);

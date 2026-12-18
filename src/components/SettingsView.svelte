@@ -21,6 +21,7 @@
   import { getConfigFilePath, openConfigFile, reloadConfigFile } from '../lib/configStore';
   import { viewShown, VIEWS } from '../lib/views';
   import { desktopOs } from '../lib/dependencies';
+  import AutostartSetting from './AutostartSetting.svelte';
   import DependencySettings from './DependencySettings.svelte';
   import DiagnosticsSettings from './DiagnosticsSettings.svelte';
   import MenuSettings from './MenuSettings.svelte';
@@ -160,6 +161,7 @@
               {/snippet}
             </SettingRow>
           {/if}
+          {#if depOs}<AutostartSetting {notify} />{/if}
         </Section>
 
         {#if android}

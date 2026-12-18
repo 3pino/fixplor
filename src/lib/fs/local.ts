@@ -58,10 +58,8 @@ export type LocalFs = {
   jumpSearch(req: JumpRequest, job: string): Promise<JumpResult>;
   /** ジャンプや検索を止める（動いていなければ何もしない） */
   cancelJob(job: string): Promise<void>;
-  /** 起動のときに渡されたフォルダ（ファイルマネージャーとして「開く」で起動されたとき）を画面のパスで。無ければ null（Android も null） */
-  launchDir(): Promise<string | null>;
-  /** すでに別の fixplor が動いているときの起動か（Android はいつも false） */
-  isSecondary(): Promise<boolean>;
+  /** ファイルマネージャーとしての起動で渡されたフォルダを、画面のパスで受け取る */
+  takeLaunchDirs(): Promise<string[]>;
   /** disnans のサーバーの URL（pinohub のサーバーの `/disnans`。PC で pinohub に無ければ、前の disnans のアプリが保存したもの）。無ければ null */
   disnansServer(): Promise<string | null>;
   /** このフォルダ（か、その上のフォルダ）のうち、`.git` があるいちばん近いもの（git リポジトリの根）。無ければ null（Android も null） */
@@ -472,12 +470,11 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
     start: android ? '' : fromOs(startOs),
     places,
     volumes,
-    launchDir: async () => {
-      if (android) return null;
-      const abs = await run<string | null>('fs_launch_dir').catch(() => null);
-      return abs ? relOf(abs) : null;
+    takeLaunchDirs: async () => {
+      if (android) return [];
+      const dirs = await run<string[]>('fs_launch_dirs').catch(() => []);
+      return dirs.map(relOf);
     },
-    isSecondary: async () => (android ? false : await run<boolean>('app_is_secondary').catch(() => false)),
     disnansServer: async () => {
       // pinohub が持つサーバー（Android も PC も同じ）。無ければ、PC は前の disnans のアプリの保存先
       const fromPinohub = disnansUrlOf(await run<PinohubServer>('plugin:pinohub|server').catch(() => null));

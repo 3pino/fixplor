@@ -67,10 +67,29 @@ impl SettingsFile {
     }
 }
 
+#[cfg(any(windows, target_os = "linux"))]
+pub fn index_ignore(content: &str) -> Option<Vec<String>> {
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct IndexSettings {
+        index_ignore: Option<Vec<String>>,
+    }
+    jsonc_parser::parse_to_serde_value::<IndexSettings>(content, &Default::default()).ok()?.index_ignore
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use tempfile::tempdir;
+
+    #[cfg(any(windows, target_os = "linux"))]
+    #[test]
+    fn loads_index_exclusions_from_the_settings_file() {
+        assert_eq!(index_ignore("{ /* comment */ \"indexIgnore\": [\"build-*\",], }"), Some(vec!["build-*".into()]));
+        assert_eq!(index_ignore(r#"{"indexIgnore": []}"#), Some(vec![]));
+        assert_eq!(index_ignore(r#"{"indexIgnore": null}"#), None);
+        assert_eq!(index_ignore("{}"), None);
+    }
 
     #[test]
     fn loads_none_when_missing_and_saves_atomically() {

@@ -1,0 +1,17 @@
+{
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "create": false,
+        "title": "Fixplor",
+        "width": 1100,
+        "height": 720,
+        "minWidth": 360,
+        "minHeight": 480,
+        "dragDropEnabled": false,
+        "decorations": false
+      }
+    ]
+  }
+}

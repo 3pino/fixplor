@@ -31,7 +31,7 @@
   import { isAndroid } from '@3pino/app-kit-web/core/platform';
   import { restoreAndTrackWindow } from './lib/windowState';
   import { uiTrace } from './lib/uiTrace';
-  import { detachedStart, exitApp, hasWindowControls, openDevtools, openTabInNewWindow, quitWindow } from './lib/windowControls';
+  import { detachedStart, exitApp, hasWindowControls, onLaunchFolders, openDevtools, openTabInNewWindow, quitWindow } from './lib/windowControls';
   import { showUpdateBadge, UPDATE_BADGE_LABEL } from '@3pino/app-kit-web/updater';
   import { updater } from './lib/stores/updater.svelte';
   import { startUpdateWatch } from '@3pino/app-kit-web/updater';
@@ -551,6 +551,8 @@
       notify: (version) => host.toast(`新しいバージョン v${version} があります`, 'info', { label: '設定を開く', run: openSettings }),
     });
     let stopWindowState: (() => void) | null = null;
+    let stopLaunchFolders: (() => void) | undefined;
+    let stopped = false;
     void (async () => {
       try {
         localFs = await createLocalFs({ showHidden: () => settings.showHidden });
@@ -578,13 +580,9 @@
         const exists = (id: string): boolean => id === LOCAL || id === SETTINGS_PLACE || saved.get(id) !== undefined;
         // 別のウィンドウで開いたタブ（?place=…&dir=…）は、そのタブ 1 つで始める。保存は、元のウィンドウのもの（上書きしない）
         const detached = detachedStart(location.search);
-        // ファイルマネージャーとして「開く」で起動されたフォルダ
-        const launched = detached ? null : await localFs.launchDir();
-        // すでに別の fixplor が動いているときの起動も、前回のタブは戻さず、ホーム（渡されたフォルダがあればそこ）を開いたタブ 1 つで始める。保存は、先に動いているもの（上書きしない）
-        const secondary = !detached && (await localFs.isSecondary());
-        const own = detached && exists(detached.place) ? detached : secondary ? { place: LOCAL, dir: launched ?? localFs.start } : null;
-        // 最初のウィンドウだけ、位置と大きさを保存・復元する
-        if (!detached && !secondary && hasWindowControls()) void restoreAndTrackWindow().then((stop) => (stopWindowState = stop)).catch(() => {});
+        const own = detached && exists(detached.place) ? detached : null;
+        // メインのウィンドウだけ、位置と大きさを保存・復元する
+        if (!detached && hasWindowControls()) void restoreAndTrackWindow().then((stop) => (stopped ? stop() : (stopWindowState = stop))).catch(() => {});
         const restored = own ? { tabs: [own], active: 0 } : parseSavedTabs(read(TABS_KEY), exists);
         const first: SavedTabs = restored ?? { tabs: [{ place: LOCAL, dir: localFs.start }], active: 0 };
         const made: Tab[] = [];
@@ -610,13 +608,31 @@
         if (!own) tabsReady = true;
         // disnans の共有フォルダは、起動したときにつないでおく（いちばん上の一覧を読む。つながらなければ、ブックマークビューに印が出る）
         if (disnansId) bundleIn(activeTab(), disnansId)?.explorer.index.ensure('');
-        // ファイルマネージャーとして「開く」で起動されたら、そのフォルダを新しいタブで開く
-        if (!own && launched !== null) addTab({ place: LOCAL, dir: launched });
+        // 初回起動でも、すでに動いているときでも、指定されたフォルダはメインのタブで開く。
+        if (!detached && !isAndroid()) {
+          const fs = localFs;
+          let pending = Promise.resolve();
+          const openLaunchFolders = (): void => {
+            pending = pending.then(async () => {
+              if (stopped) return;
+              const dirs = await fs.takeLaunchDirs();
+              if (!stopped) for (const dir of dirs) addTab({ place: LOCAL, dir });
+            }).catch(() => {});
+          };
+          if (hasWindowControls()) {
+            const stop = await onLaunchFolders(openLaunchFolders).catch(() => undefined);
+            if (stopped) stop?.();
+            else stopLaunchFolders = stop;
+          }
+          openLaunchFolders();
+        }
       } catch (e) {
         failed = failureText(e);
       }
     })();
     return () => {
+      stopped = true;
+      stopLaunchFolders?.();
       window.removeEventListener('focus', onFocus);
       backNav?.stop();
       backNav = null;

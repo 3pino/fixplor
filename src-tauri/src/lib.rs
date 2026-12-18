@@ -1,4 +1,6 @@
 pub mod clipboard;
+#[cfg(any(windows, target_os = "linux"))]
+mod desktop;
 mod diagnostics;
 pub mod disnans;
 pub mod fs;
@@ -533,38 +535,6 @@ fn fs_path_variables() -> std::collections::BTreeMap<&'static str, String> {
     std::collections::BTreeMap::new()
 }
 
-/// このプロセスが、先に動いている fixplor のあとに起動したものか
-#[tauri::command]
-fn app_is_secondary() -> bool {
-    SECONDARY.load(std::sync::atomic::Ordering::Relaxed)
-}
-
-/// プライマリであるあいだ、ロックを持ち続けるファイル（プロセスが終わると OS が解く）
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
-static INSTANCE_LOCK: std::sync::OnceLock<std::fs::File> = std::sync::OnceLock::new();
-/// 先に動いている fixplor があるときの起動
-static SECONDARY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-/// データのフォルダのロックファイルを排他で開けるかで、先に動いている fixplor があるかを決める
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
-fn claim_instance(dir: &std::path::Path) {
-    let _ = std::fs::create_dir_all(dir);
-    let Ok(file) = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(dir.join("instance.lock")) else { return };
-    match file.try_lock() {
-        Ok(()) => {
-            let _ = INSTANCE_LOCK.set(file);
-        }
-        Err(std::fs::TryLockError::WouldBlock) => SECONDARY.store(true, std::sync::atomic::Ordering::Relaxed),
-        Err(_) => {}
-    }
-}
-
-/// 起動のときに渡されたフォルダ（ファイルマネージャーとして「開く」で起動されたとき）。無ければ None
-#[tauri::command]
-fn fs_launch_dir() -> Option<String> {
-    fs::launch_dir(std::env::args().skip(1)).map(|p| p.to_string_lossy().into_owned())
-}
-
 /// 「アプリを選択して開く」で選べるアプリの一覧。OS が選ぶ画面を出す環境（Windows）は null
 #[tauri::command]
 async fn fs_open_with_list(path: String) -> FsResult<Option<Vec<fs::OpenApp>>> {
@@ -642,20 +612,25 @@ pub fn run() {
     std::thread::spawn(|| {
         webdav::commands::clean_temp(&webdav::commands::temp_root(), std::time::Duration::from_secs(24 * 60 * 60));
     });
-    let builder = tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    // 2 回目の起動は、先に動いているほうに渡す。別のウィンドウは同じプロセスで開く。
+    #[cfg(any(windows, target_os = "linux"))]
+    let builder = builder
+        .with_single_instance_args(desktop::second_launch)
+        .manage(desktop::LaunchFolders::default())
+        .plugin(tauri_plugin_autostart::Builder::new().args([desktop::HIDDEN_ARG]).build());
+    let builder = builder
         .setup(|app| {
             use tauri::Manager;
+            #[cfg(any(windows, target_os = "linux"))]
+            desktop::claim_instance(&app.path().app_data_dir()?)?;
             diagnostics::startup(app.handle());
-            #[cfg(not(any(target_os = "android", target_os = "ios")))]
-            if let Ok(dir) = app.path().app_data_dir() {
-                claim_instance(&dir);
-            }
             // 証明書の固定の保存先: アプリの設定フォルダ（デスクトップは OS の設定の場所、Android はアプリ専用の領域）
             let pins = app.path().app_config_dir().ok().map(|d| d.join("dav-pins.json"));
             // 資格情報の保管先: 同じ設定フォルダの dav-creds.json（暗号化しない）。以前の OS のキーチェーンに残っているものは、読むときと起動時に移す
             let cred_file = app.path().app_config_dir().ok().map(|d| d.join("dav-creds.json"));
             let settings_file = app.path().app_config_dir().ok().map(|d| d.join("settings.jsonc"));
-            app.manage(std::sync::Arc::new(settings::SettingsFile::new(settings_file)));
+            let config = std::sync::Arc::new(settings::SettingsFile::new(settings_file));
             let creds = webdav::secret::Creds::new(std::sync::Arc::new(webdav::filestore::FileStore::load(cred_file))).with_legacy(std::sync::Arc::new(webdav::secret::OsStore));
             let (conns, jobs, puts) = webdav::commands::state(creds, webdav::pin::Pins::load(pins));
             app.manage(conns);
@@ -669,8 +644,16 @@ pub fn run() {
             ));
             // 初めて作るときは、ホームを先に読んで、読めた分から探せるようにする
             index.set_priority(dirs::home_dir().into_iter().collect());
+            // ログイン時は画面を作らないため、索引を始める前に保存済みの除外設定を読む。
+            #[cfg(any(windows, target_os = "linux"))]
+            if let Some(ignore) = config.load().ok().flatten().as_deref().and_then(settings::index_ignore) {
+                index.configure(&ignore);
+            }
+            app.manage(config);
             app.manage(index.clone());
             fs::dirindex::spawn_background(&index);
+            #[cfg(any(windows, target_os = "linux"))]
+            desktop::setup(app);
             Ok(())
         })
         .register_asynchronous_uri_scheme_protocol("fixdav", |ctx, request, responder| {
@@ -746,8 +729,12 @@ pub fn run() {
             fs_places,
             fs_start_dir,
             fs_path_variables,
-            fs_launch_dir,
-            app_is_secondary,
+            #[cfg(any(windows, target_os = "linux"))]
+            desktop::fs_launch_dirs,
+            #[cfg(any(windows, target_os = "linux"))]
+            desktop::autostart_enabled,
+            #[cfg(any(windows, target_os = "linux"))]
+            desktop::set_autostart,
             fs_open_with_list,
             fs_open_with,
             fs_open,
@@ -809,6 +796,14 @@ pub fn run() {
             webdav::commands::dav_pin_set,
             webdav::commands::dav_pin_clear
         ])
-        .run(tauri::generate_context!())
-        .expect("Fixplor を起動できませんでした");
+        .build(tauri::generate_context!())
+        .expect("Fixplor を起動できませんでした")
+        .run(|_app, _event| {
+            #[cfg(any(windows, target_os = "linux"))]
+            if let tauri::RunEvent::ExitRequested { api, code: None, .. } = _event {
+                if desktop::has_tray(_app) {
+                    api.prevent_exit();
+                }
+            }
+        });
 }

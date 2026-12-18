@@ -23,7 +23,7 @@ export async function onWindowResized(run: () => void): Promise<() => void> {
 }
 
 /**
- * 最後のタブを閉じたとき: デスクトップはこのウィンドウを閉じる（最後のウィンドウなら、アプリが終わる）。
+ * 最後のタブを閉じたとき: デスクトップはこのウィンドウを閉じる（トレイが使えるときはアプリが残る）。
  * Android は、アプリを終える
  */
 export async function quitWindow(): Promise<void> {
@@ -60,6 +60,11 @@ export async function openTabInNewWindow(tab: { place: string; dir: string; sele
     dragDropEnabled: false,
     ...(at ? { x: Math.max(0, Math.round(at.x - 120)), y: Math.max(0, Math.round(at.y - 16)) } : {}),
   });
+}
+
+export async function onLaunchFolders(run: () => void): Promise<() => void> {
+  const { getCurrentWebviewWindow } = await import('@tauri-apps/api/webviewWindow');
+  return getCurrentWebviewWindow().listen('fixplor-launch-folders', run);
 }
 
 export function detachedStart(search: string): { place: string; dir: string; select?: string } | null {

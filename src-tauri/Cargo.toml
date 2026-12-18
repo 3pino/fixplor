@@ -63,9 +63,14 @@ tauri-plugin-process = "2"
 # 資格情報（WebDAV のユーザー名・パスワード）は OS のキーチェーンへ（Linux: Secret Service・Windows: 資格情報マネージャー）。openssl は使わない
 keyring = "4"
 
-# このデバイスのフォルダ変更通知（inotify / ReadDirectoryChangesW）
 [target.'cfg(any(windows, target_os = "linux"))'.dependencies]
+# トレイに残り、ログイン時にウィンドウを出さずに起動する
+tauri = { version = "2", features = ["tray-icon"] }
+tauri-plugin-autostart = "2"
+# このデバイスのフォルダ変更通知（inotify / ReadDirectoryChangesW）
 notify = "8.2"
+# ウィンドウが無くても、ディスクのインデックスの除外設定を読む
+jsonc-parser = { version = "0.34", features = ["serde"] }
 
 # OS のクリップボードにファイルを書く（clipboard/）。Linux は GTK のクリップボード（tauri が使っているものと同じ）、Windows は Win32 の API
 [target.'cfg(target_os = "linux")'.dependencies]
