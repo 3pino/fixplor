@@ -37,10 +37,9 @@
 
   function onKeyCapture(ev: KeyboardEvent): void {
     if (host.shell.lightbox === null) return;
-    ev.preventDefault();
-    ev.stopPropagation();
-    // 修飾なしの左右は、同じ window のキャプチャにあるビューアーの前後操作にだけ渡す。
+    // 修飾なしの左右はビューアーに渡す。伝播を止めると Svelte が後続のキャプチャ処理を呼ばない。
     if ((ev.key === 'ArrowLeft' || ev.key === 'ArrowRight') && !ev.altKey && !ev.ctrlKey && !ev.metaKey && !ev.shiftKey && !ev.isComposing) return;
+    ev.preventDefault();
     ev.stopImmediatePropagation();
     if (ev.key === 'Escape' && !ev.isComposing) host.shell.lightbox = null;
   }

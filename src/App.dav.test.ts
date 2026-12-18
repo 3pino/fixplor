@@ -66,6 +66,8 @@ const fake = vi.hoisted(() => {
         if (args!.path === 'private') throw { code: 'denied', message: '共有を読めません' };
         return args!.path === 'public' && dav.has('public/indexed.txt') ? [rawOf('public/indexed.txt')] : [];
       }
+      case 'dav_download': return `/tmp/${args!.path}`;
+      case 'fs_open': return null;
       case 'dav_remove': dav.delete(args!.path); return null;
       case 'fs_write': {
         const path = decodeURIComponent(opt!.headers!['x-path']);
@@ -839,18 +841,23 @@ describe('証明書の固定（自己署名・私的 CA の https）', () => {
 });
 
 describe('拡大表示（写真・PDF）', () => {
-  it('ネットワークの場所の画像は、Rust の中継（fixdav）の URL で表示する。開くと拡大表示になり、Esc で閉じる', async () => {
+  it('ネットワークの場所の画像も、開くと既定アプリへ。プレビューは Rust の中継で表示して Esc で閉じる', async () => {
     fake.dav.set('p.png', { kind: 'file', etag: 'e' });
     places.add('自宅', 'https://nas.example/dav/');
     app = mount(App, { target });
     await settle();
     button('自宅').click();
     await settle();
-    // 開く
     const r = [...target.querySelectorAll<HTMLElement>('.file-explorer-name-text')].find((n) => n.textContent === 'p.png')!.closest<HTMLElement>('.file-explorer-item')!;
-    r.querySelector<HTMLElement>('.file-explorer-row, a, button')!.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    const row = r.querySelector<HTMLElement>('.file-explorer-row, a, button')!;
+    row.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
     await settle();
-    expect(called('dav_download')).toEqual([]);
+    expect(called('dav_download')).toEqual([expect.objectContaining({ path: 'p.png' })]);
+    expect(called('fs_open')).toEqual([{ path: '/tmp/p.png' }]);
+    expect(document.querySelector('.lightbox')).toBeNull();
+    row.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true, cancelable: true }));
+    await settle();
+    expect(called('dav_download')).toHaveLength(1);
     const view = document.querySelector('.lightbox')!;
     expect(view).not.toBeNull();
     const src = view.querySelector('img')!.getAttribute('src')!;

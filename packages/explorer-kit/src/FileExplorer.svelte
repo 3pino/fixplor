@@ -2191,7 +2191,7 @@
   }
 
   function openFile(e: Entry, pool?: readonly Entry[]): void {
-    if (explorerSelection.desktop || entryAction(e, host.viewerKind) === 'file') downloadEntry(e);
+    if ((explorerSelection.desktop && !host.openViewableOnDesktop) || entryAction(e, host.viewerKind) === 'file') downloadEntry(e);
     else openViewer(e, pool);
   }
 
@@ -3061,7 +3061,12 @@
   }
 </script>
 
-<svelte:window onkeydown={(ev) => { searchWindowKey(ev); escapeKey(ev); explorerKey(ev); }} />
+<svelte:window onkeydown={(ev) => {
+  if (bodyEl?.closest('[inert]')) return;
+  searchWindowKey(ev);
+  escapeKey(ev);
+  explorerKey(ev);
+}} />
 
 <div class="file-explorer" class:file-explorer-wait={waitCursor} class:file-explorer-name-fixed={colWidths.name !== undefined} role="region" aria-label="ファイルエクスプローラー" style={colStyle}
   ondragenter={explorerDragEnter}

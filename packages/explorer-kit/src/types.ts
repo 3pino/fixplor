@@ -235,6 +235,8 @@ export interface ExplorerHost {
   addBack(run: () => void): () => void;
   /** 拡大表示で開く。gallery は前後に送るときの並び */
   openViewer(item: ViewerItem, gallery: () => ViewerItem[]): void;
+  /** デスクトップの「開く」でも、表示できるファイルを本体の拡大表示に渡す */
+  openViewableOnDesktop?: boolean;
   viewerKind(name: string, mime?: string | null): string | null;
   /** プレビュー（Space など）で開ける種類。省くと viewerKind を使う */
   previewKind?: (name: string, mime?: string | null) => string | null;

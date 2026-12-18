@@ -1257,7 +1257,7 @@
    * 文字を打っている入力欄の中では、修飾キー（Ctrl・Alt）のないホットキーは働かせない。設定でキーを記録している間は、何もしない
    */
   function onKey(ev: KeyboardEvent): void {
-    if (hotkeys.recording || ev.defaultPrevented) return;
+    if (host.shell.lightbox !== null || hotkeys.recording || ev.defaultPrevented) return;
     const typing = ev.target instanceof Element && ev.target.closest('input, textarea, select, [contenteditable="true"]') !== null;
     if (typing && !(ev.ctrlKey || ev.altKey)) return;
     for (const c of APP_COMMANDS) {
@@ -1331,7 +1331,7 @@
 
 <svelte:window onkeydown={onKey} onmouseup={onMouseUp} ontouchstart={swipeStart} ontouchmove={swipeMove} ontouchend={swipeEnd} ontouchcancel={swipeEnd} />
 
-<div class="app" class:app-android={android}>
+<div class="app" class:app-android={android} inert={host.shell.lightbox !== null}>
   {#if failed}
     <p class="status-line status-line-error start-error" role="alert">起動できませんでした: {failed}</p>
   {:else if current && explorer}
