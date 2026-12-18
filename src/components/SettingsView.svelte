@@ -16,12 +16,13 @@
   import UpdateSettings from '@3pino/app-kit-web/updater/UpdateSettings.svelte';
   import Toggle from '@3pino/ui-kit-web/Toggle.svelte';
   import Button from '@3pino/ui-kit-web/Button.svelte';
-  import { isAndroid, isDesktopWindowsOrLinuxTauri, osName } from '@3pino/app-kit-web/core/platform';
+  import { isAndroid, isDesktopWindowsOrLinuxTauri, isTauri, osName } from '@3pino/app-kit-web/core/platform';
   import { settings } from '../lib/settings.svelte';
   import { getConfigFilePath, openConfigFile, reloadConfigFile } from '../lib/configStore';
   import { viewShown, VIEWS } from '../lib/views';
   import { desktopOs } from '../lib/dependencies';
   import DependencySettings from './DependencySettings.svelte';
+  import DiagnosticsSettings from './DiagnosticsSettings.svelte';
   import MenuSettings from './MenuSettings.svelte';
   import RuleSettings from './RuleSettings.svelte';
   import HotkeySettings from './HotkeySettings.svelte';
@@ -43,8 +44,8 @@
     index,
     notify,
   }: {
-    /** 手で確認して最新だったときの知らせ（トースト） */
-    notify?: (text: string) => void;
+    /** 設定の操作結果の知らせ */
+    notify?: (text: string, kind?: 'error') => void;
     /** 「インデックス」の設定（このデバイスのドライブ全体のインデックス。デスクトップだけ）。無ければ、この項目は出さない */
     index?: ComponentProps<typeof IndexSettings>;
     /** 「ネットワークの場所」の設定（追加・直す・外すはアプリ本体のダイアログ）。無ければ、この項目は出さない */
@@ -204,6 +205,7 @@
 
         <Section title="アプリについて">
           <UpdateSettings {updater} appName="Fixplor" {notify} />
+          {#if isTauri()}<DiagnosticsSettings {android} {notify} />{/if}
         </Section>
       {/if}
     </div>

@@ -165,7 +165,11 @@ async fn serve_remote(remote: Remote, conns: &Conns, method: &str, place: &str, 
     }
     let Some(r) = part else { return ProxyResponse { status, headers: cors(headers), body: vec![] } };
     match remote.read(conns, place, base, rel, r, total).await {
-        Ok(body) => ProxyResponse { status, headers: cors(headers), body },
+        Ok(body) if body.len() as u64 == len => {
+            headers.push(("Content-Length", len.to_string()));
+            ProxyResponse { status, headers: cors(headers), body }
+        }
+        Ok(_) => plain(502, "ファイルの途中で読み取りが終わりました"),
         Err(e) => plain(status_of(&e), &e.message),
     }
 }

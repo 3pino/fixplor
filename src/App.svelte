@@ -30,6 +30,7 @@
   import Settings from '@lucide/svelte/icons/settings';
   import { isAndroid } from '@3pino/app-kit-web/core/platform';
   import { restoreAndTrackWindow } from './lib/windowState';
+  import { uiTrace } from './lib/uiTrace';
   import { detachedStart, exitApp, hasWindowControls, openDevtools, openTabInNewWindow, quitWindow } from './lib/windowControls';
   import { showUpdateBadge, UPDATE_BADGE_LABEL } from '@3pino/app-kit-web/updater';
   import { updater } from './lib/stores/updater.svelte';
@@ -359,10 +360,20 @@
     const i = tabs.findIndex((t) => t.id === id);
     if (i < 0) return;
     const activeIndex = tabs.findIndex((t) => t.id === activeId);
+    const closingSettings = tabs[i].settings === true;
+    if (closingSettings) uiTrace('settings-close', tabs.length);
     const next = tabs.filter((t) => t.id !== id);
     const nextActive = indexAfterClose(i, tabs.length, activeIndex);
     tabs = next;
     activate(next[nextActive].id);
+    if (closingSettings) {
+      void tick().then(() => {
+        const view = document.querySelector('.main .file-explorer');
+        uiTrace('settings-closed', Number(view !== null));
+        // 次のフレームでも処理が動き、一覧に表示領域があるかを見る。合成結果の確認ではない。
+        window.requestAnimationFrame?.(() => uiTrace('settings-frame', Number((view?.getBoundingClientRect().height ?? 0) > 0)));
+      });
+    }
   }
 
   function closeOthers(id: number): void {
@@ -715,6 +726,27 @@
       openTab: () => openAt(place, dir, 'tab', select),
       openTabStay: () => openAt(place, dir, 'tabStay', select),
       openWindow: () => openAt(place, dir, 'window', select),
+    };
+  }
+
+  function jumpTypedEntry(text: string): NavEntry | null {
+    const fs = localFs;
+    const dir = fs?.variablePath(text);
+    if (!fs || dir == null) return null;
+    const open = async (how: 'here' | 'tab' | 'tabStay' | 'window'): Promise<void> => {
+      try {
+        await fs.api.list(dir);
+        openAt(LOCAL, dir, how);
+      } catch (e) {
+        host.toast(`開けません: ${failureText(e)}`, 'error');
+      }
+    };
+    return {
+      ...placeEntry(`path:${dir}`, LOCAL, dir),
+      open: () => void open('here'),
+      openTab: () => void open('tab'),
+      openTabStay: () => void open('tabStay'),
+      openWindow: () => void open('window'),
     };
   }
 
@@ -1371,7 +1403,7 @@
         <!-- 設定のタブがあるあいだは、他のタブを見ていても作ったままにする（戻ったとき、ホットキーの画面・開いた節・検索の文字が続きから見える） -->
         {#if hasSettingsTab}
           <div class="settings-host" style:display={activeSettings ? 'flex' : 'none'}>
-            <SettingsView {updater} notify={(text) => host.toast(text)} active={activeSettings} addBack={(run) => host.addBack(run)} index={indexFs ? { fs: indexFs } : undefined} network={{ onadd: () => void openDialog(), onedit: (p) => void openDialog(p), onremove: (p) => void removePlace(p), onopen: (p) => openAt(p.id, '', 'tab'), isFixed: (p) => p.id === disnansId }} />
+            <SettingsView {updater} notify={(text, kind) => host.toast(text, kind)} active={activeSettings} addBack={(run) => host.addBack(run)} index={indexFs ? { fs: indexFs } : undefined} network={{ onadd: () => void openDialog(), onedit: (p) => void openDialog(p), onremove: (p) => void removePlace(p), onopen: (p) => openAt(p.id, '', 'tab'), isFixed: (p) => p.id === disnansId }} />
           </div>
         {/if}
         {#if !activeSettings}
@@ -1637,6 +1669,7 @@
     none="まだ、ジャンプできるフォルダがありません（フォルダを開くと、ここに溜まります）"
     search={jumpSearcher}
     available={jumpAvailable}
+    typedEntry={jumpTypedEntry}
     onclose={() => (jumpOpen = false)}
   />
 {/if}

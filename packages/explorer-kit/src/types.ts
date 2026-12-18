@@ -102,6 +102,8 @@ export interface ExplorerApi {
   linkTarget?(path: string): Promise<string | null>;
   /** ホームのフォルダのパス（任意。パス欄の `~` が指す。省くと `~` は解かない） */
   home?(): string;
+  /** 置き場所固有の記法があるときだけ、入力欄の文字を画面のパスに直す */
+  resolveInputPath?(text: string, cwd: string): string;
   size(path: string): Promise<Size>;
   /**
    * 一覧の「サイズ」の列に出す、フォルダの大きさ（任意。持たない置き場所は、フォルダの欄を空にする）。

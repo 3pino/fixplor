@@ -1,7 +1,7 @@
 import { convertFileSrc } from '@tauri-apps/api/core';
 import { isAndroid } from '@3pino/app-kit-web/core/platform';
 import { PDF_THUMB_MAX_BYTES } from '@3pino/viewer-kit-web/viewers/pdfThumb';
-import { basicNameError, isImageName, isPdfName, type Entry, type EntryUrls, type ExplorerApi, type Rules } from '@3pino/explorer-kit';
+import { basicNameError, isImageName, isPdfName, resolveTypedPath, textToPath, type Entry, type EntryUrls, type ExplorerApi, type Rules } from '@3pino/explorer-kit';
 import { fromOs, isWindowsPath, toOs } from './mapping';
 
 /** Android: 画面のいちばん上は内部ストレージ（ここの下だけを見せる。SD カードは別の置き場所として開く） */
@@ -44,6 +44,8 @@ export type LocalFs = {
   /** 表示の URL → 項目のパス（拡大表示の「保存」で、既定のアプリで開くため） */
   sources: Sources;
   windows: boolean;
+  /** Windows の `%APPDATA%` などで始まる入力を解いたパス。その他は null */
+  variablePath(text: string): string | null;
   start: string;
   places(): Promise<FsPlace[]>;
   /** Android: 差した SD カード（/storage/<uuid>。path は OS のパス・name は表示名）。無ければ空 */
@@ -92,6 +94,14 @@ export function pathOfOpenHref(url: string): string | null {
   }
 }
 
+export function windowsVariablePath(text: string, vars: Readonly<Record<string, string>>): string | null {
+  const match = /^%([a-z][a-z0-9_()]*)%([\\/].*)?$/i.exec(text.trim());
+  if (!match) return null;
+  const name = match[1].toUpperCase();
+  if (!Object.hasOwn(vars, name)) return null;
+  return textToPath(`${vars[name]}${match[2] ?? ''}`, true);
+}
+
 export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs> {
   const call = options.call ?? tauriCall;
   const showHidden = options.showHidden ?? (() => false);
@@ -105,6 +115,8 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
   const startOs = await run<string>('fs_start_dir');
   const android = isAndroid();
   const windows = !android && isWindowsPath(startOs);
+  const vars = windows ? ((await run<Record<string, string> | null>('fs_path_variables').catch(() => null)) ?? {}) : {};
+  const variablePath = (text: string): string | null => windowsVariablePath(text, vars);
   const base = options.volume ?? ANDROID_ROOT;
   /** ゴミ箱があるのは内部ストレージだけ。SD カードは削除＝完全に消す（隠れたゴミ箱を作らない） */
   const internal = android && base === ANDROID_ROOT;
@@ -304,6 +316,7 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
       return await run<{ error?: string }[]>('fs_remove_many', { paths: paths.map(os) });
     },
     home: () => (android ? '' : fromOs(startOs)),
+    ...(windows ? { resolveInputPath: (text: string, cwd: string) => variablePath(text) ?? resolveTypedPath(text, cwd, fromOs(startOs), true) } : {}),
     // アプリを選択して開く（Android は無い）
     ...(android
       ? {}
@@ -455,6 +468,7 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
     rules,
     sources,
     windows,
+    variablePath,
     start: android ? '' : fromOs(startOs),
     places,
     volumes,

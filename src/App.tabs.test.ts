@@ -15,6 +15,7 @@ const fake = vi.hoisted(() => {
   const calls: [string, unknown][] = [];
   /** フォルダのインデックス（Rust）の中身と様子 */
   const index = { dirs: [] as string[], files: [] as string[], building: false };
+  const device = { start: '/home/me', vars: {} as Record<string, string> };
   const parent = (p: string): string => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) || '/' : '');
   const entry = (path: string): FsEntry => ({
     name: path.slice(path.lastIndexOf('/') + 1), path, kind: tree.get(path)!, size: tree.get(path) === 'dir' ? null : 4, modified: 1_700_000_000_000,
@@ -24,9 +25,13 @@ const fake = vi.hoisted(() => {
   const invoke = async (cmd: string, args?: Record<string, string>): Promise<unknown> => {
     calls.push([cmd, args]);
     switch (cmd) {
-      case 'fs_start_dir': return '/home/me';
-      case 'fs_places': return [{ kind: 'home', path: '/home/me', name: '' }];
-      case 'fs_list': return [...tree.keys()].filter((p) => p !== '/' && parent(p) === args!.path).map(entry);
+      case 'fs_start_dir': return device.start;
+      case 'fs_path_variables': return device.vars;
+      case 'fs_places': return [{ kind: 'home', path: device.start, name: '' }];
+      case 'fs_list': {
+        const dir = args!.path.replaceAll('\\', '/');
+        return [...tree.keys()].filter((p) => p !== '/' && parent(p) === dir).map(entry);
+      }
       case 'fs_search_cancel': return false;
       // Rust の「フォルダへジャンプ」（照合・並べ替え。本物は src-tauri/src/fs/jump.rs で試す）のごく簡単な偉物: 開いたことがあるものを先に、点数の高い順。インデックスの候補は、後ろ
       case 'fs_jump_search': {
@@ -49,7 +54,7 @@ const fake = vi.hoisted(() => {
       default: throw { code: 'unsupported', message: cmd };
     }
   };
-  return { tree, dav, calls, invoke, index };
+  return { tree, dav, calls, invoke, index, device };
 });
 vi.mock('@tauri-apps/api/core', () => ({ invoke: fake.invoke, convertFileSrc: (p: string, proto = 'asset') => `${proto}://localhost/${encodeURIComponent(p)}` }));
 // 作ったエクスプローラーが受け取ったバッファを記録する（タブのあいだで共有されるかを見る）
@@ -89,6 +94,8 @@ beforeEach(() => {
   fake.index.dirs = [];
   fake.index.files = [];
   fake.index.building = false;
+  fake.device.start = '/home/me';
+  fake.device.vars = {};
   fake.calls.length = 0;
   made.buffers.length = 0;
   fake.tree.clear();
@@ -421,6 +428,39 @@ describe('タブ', () => {
     document.body.append(target);
     await start();
     expect(tabLabels()).toEqual(['me', '設定']);
+  });
+
+  it('2 つのタブで設定を閉じると、残ったフォルダの一覧に戻る', async () => {
+    await start();
+    await goTo('/home/me/docs');
+    const before = names();
+    expect(before.length).toBeGreaterThan(0);
+    await click(target.querySelector('.about-row')!);
+    expect(activeLabel()).toBe('設定');
+    await click(tabEls()[1].querySelector('.tab-close')!);
+    expect(tabLabels()).toEqual(['docs']);
+    expect(activeLabel()).toBe('docs');
+    expect(target.querySelector('.settings-host')).toBeNull();
+    expect(names()).toEqual(before);
+    expect(win.quit).not.toHaveBeenCalled();
+  });
+
+  it('ジャンプに %APPDATA% を入力して、インデックスに無いフォルダへ移る', async () => {
+    fake.device.start = 'C:/Users/me';
+    fake.device.vars = { APPDATA: 'C:\\Users\\me\\AppData\\Roaming' };
+    fake.tree.set('C:/Users/me/AppData/Roaming', 'dir');
+    fake.tree.set('C:/Users/me/AppData/Roaming/prefs.ini', 'file');
+    await start();
+    await key('j');
+    const input = document.querySelector<HTMLInputElement>('input[aria-label="ジャンプ"]')!;
+    input.value = '%appdata%';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    await settle();
+    expect(document.querySelector('.bookmark-search-path')?.textContent).toBe('C:\\Users\\me\\AppData\\Roaming');
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    await settle();
+    expect(activeLabel()).toBe('Roaming');
+    expect(names()).toEqual(['prefs.ini']);
   });
 
   it('ネットワークの場所もタブで開く。タブの中で置き場所を切り替えても、その置き場所のフォルダ・選びは保つ', async () => {

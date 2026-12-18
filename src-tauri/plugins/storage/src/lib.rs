@@ -40,6 +40,13 @@ pub fn open_file(path: &str) -> Result<(), String> {
     call("openFile", serde_json::json!({ "path": path })).map(|_| ())
 }
 
+/// 診断ログをテキストファイルとして共有シートに渡す。WebView には権限を出さない。
+#[cfg(target_os = "android")]
+pub fn share_log(text: &str) -> Result<(), String> {
+    let call = CALL.get().ok_or_else(|| "プラグインが登録されていません".to_string())?;
+    call("shareLog", serde_json::json!({ "text": text })).map(|_| ())
+}
+
 /// 資格情報の箱（Kotlin）を呼ぶ。Android 以外・登録の前は失敗する（呼び出し側は「使えない」にする）
 #[cfg(target_os = "android")]
 pub fn call_secret(command: &str, payload: serde_json::Value) -> Result<serde_json::Value, String> {

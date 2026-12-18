@@ -8,7 +8,7 @@
   import VideoViewer from './VideoViewer.svelte';
 
   // 写真・PDF・テキスト・音声・動画の拡大表示。土台（@3pino/viewer-kit-web）の表示に、
-  // 本体の拡張ビューアーと Esc 閉じ（背面の一覧の選択解除を同時に動かさない）をつなぐ。
+  // 本体の拡張ビューアーをつなぎ、背面の一覧にキーを渡さない。
   let { host, open }: { host: HostState; open: (req: { url: string; name: string }) => Promise<void> } = $props();
 
   const viewers = {
@@ -36,11 +36,13 @@
   });
 
   function onKeyCapture(ev: KeyboardEvent): void {
-    if (host.shell.lightbox === null || ev.key !== 'Escape') return;
+    if (host.shell.lightbox === null) return;
     ev.preventDefault();
     ev.stopPropagation();
-    ev.stopImmediatePropagation?.();
-    host.shell.lightbox = null;
+    // 修飾なしの左右は、同じ window のキャプチャにあるビューアーの前後操作にだけ渡す。
+    if ((ev.key === 'ArrowLeft' || ev.key === 'ArrowRight') && !ev.altKey && !ev.ctrlKey && !ev.metaKey && !ev.shiftKey && !ev.isComposing) return;
+    ev.stopImmediatePropagation();
+    if (ev.key === 'Escape' && !ev.isComposing) host.shell.lightbox = null;
   }
 </script>
 

@@ -1,4 +1,5 @@
 pub mod clipboard;
+mod diagnostics;
 pub mod disnans;
 pub mod fs;
 pub mod ftp;
@@ -518,6 +519,20 @@ fn fs_start_dir() -> String {
     fs::start_dir()
 }
 
+/// パス欄とジャンプで使える Windows のフォルダ。決めた名前の絶対パスだけを返す。
+#[tauri::command]
+fn fs_path_variables() -> std::collections::BTreeMap<&'static str, String> {
+    #[cfg(windows)]
+    {
+        ["APPDATA", "LOCALAPPDATA", "USERPROFILE", "PROGRAMDATA", "PROGRAMFILES", "PROGRAMFILES(X86)", "SYSTEMROOT", "TEMP", "TMP"]
+            .into_iter()
+            .filter_map(|name| std::env::var(name).ok().filter(|s| std::path::Path::new(s).is_absolute()).map(|path| (name, path)))
+            .collect()
+    }
+    #[cfg(not(windows))]
+    std::collections::BTreeMap::new()
+}
+
 /// このプロセスが、先に動いている fixplor のあとに起動したものか
 #[tauri::command]
 fn app_is_secondary() -> bool {
@@ -630,6 +645,7 @@ pub fn run() {
     let builder = tauri::Builder::default()
         .setup(|app| {
             use tauri::Manager;
+            diagnostics::startup(app.handle());
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
             if let Ok(dir) = app.path().app_data_dir() {
                 claim_instance(&dir);
@@ -693,6 +709,9 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             // 開発者ツール（Ctrl+Shift+I。リリースのビルドでも開く。デスクトップだけ）
             tauri_kit::commands::open_devtools,
+            diagnostics::ui_trace,
+            diagnostics::diagnostics_report,
+            diagnostics::diagnostics_export,
             fs_list,
             fs_stat,
             fs_link_dir,
@@ -726,6 +745,7 @@ pub fn run() {
             fs_which,
             fs_places,
             fs_start_dir,
+            fs_path_variables,
             fs_launch_dir,
             app_is_secondary,
             fs_open_with_list,

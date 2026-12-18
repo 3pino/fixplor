@@ -625,24 +625,25 @@ pub async fn read_range(conn: &Conn, rel: &str, range: Range) -> FsResult<Vec<u8
         close(&r).await;
         return Err(FsError::new("not_found", "ファイルではありません"));
     };
-    let want = range.len().min(1 << 24) as usize;
-    let mut out = vec![0u8; want];
-    let mut filled = 0usize;
-    let res: FsResult<()> = async {
-        while filled < want {
-            let n = file.read_at(&mut out[filled..], range.start + filled as u64).await.map_err(err)?;
-            if n == 0 {
-                break;
-            }
-            filled += n;
-        }
-        Ok(())
-    }
-    .await;
+    // 応答全体の上限は中継側で確認済み。1 回の読み取りだけを小分けにし、末尾まで返す。
+    let mut out = vec![0u8; range.len() as usize];
+    let res = read_full_range(&file, &mut out, range.start).await;
     let _ = file.handle().close().await;
     res?;
-    out.truncate(filled);
     Ok(out)
+}
+
+async fn read_full_range(file: &impl ReadAt, out: &mut [u8], start: u64) -> FsResult<()> {
+    let mut filled = 0;
+    while filled < out.len() {
+        let end = (filled + BLOCK).min(out.len());
+        let n = file.read_at(&mut out[filled..end], start + filled as u64).await.map_err(err)?;
+        if n == 0 {
+            return Err(FsError::new("io", "ファイルの途中で読み取りが終わりました"));
+        }
+        filled += n;
+    }
+    Ok(())
 }
 
 /// ファイルを、`dest` へ受け取る（`dest.part` へ書き終えてから付け替える。失敗では `.part` を残さない）
@@ -680,4 +681,39 @@ pub async fn download(conn: &Conn, rel: &str, dest: &Path, progress: Option<Prog
         let _ = tokio::fs::remove_file(&part).await;
     }
     res
+}
+
+#[cfg(test)]
+mod range_tests {
+    use super::*;
+
+    struct Source {
+        end: u64,
+    }
+
+    impl ReadAt for Source {
+        async fn read_at(&self, buf: &mut [u8], offset: u64) -> smbrs::Result<usize> {
+            assert!(buf.len() <= BLOCK);
+            // 短い読み取りも返す。次の読み取りは実際に読めた位置から続く。
+            let n = buf.len().min(BLOCK / 2).min(self.end.saturating_sub(offset) as usize);
+            for (i, b) in buf[..n].iter_mut().enumerate() {
+                *b = ((offset + i as u64) % 251) as u8;
+            }
+            Ok(n)
+        }
+    }
+
+    #[tokio::test]
+    async fn 十六メガを超えても指定の末尾まで返す() {
+        let mut out = vec![0; 17 * BLOCK];
+        let start = 13;
+        let source = Source { end: start + out.len() as u64 };
+        read_full_range(&source, &mut out, start).await.unwrap();
+        assert!(out.iter().enumerate().all(|(i, &b)| b == ((start + i as u64) % 251) as u8));
+    }
+
+    #[tokio::test]
+    async fn 途中でファイルが短くなったら失敗を返す() {
+        assert!(read_full_range(&Source { end: 3 }, &mut [0; 4], 0).await.is_err());
+    }
 }

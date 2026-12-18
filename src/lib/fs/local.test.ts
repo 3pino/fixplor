@@ -21,6 +21,16 @@ function fake(answers: Record<string, unknown>, start = '/home/me') {
   return { call, calls };
 }
 
+it('Windows の入力欄とジャンプは、同じフォルダの変数を解く', async () => {
+  const { call } = fake({ fs_path_variables: { APPDATA: 'C:\\Users\\me\\AppData\\Roaming', TEMP: 'D:\\tmp' } }, 'C:\\Users\\me');
+  const fs = await createLocalFs({ call });
+  expect(fs.variablePath('%appdata%')).toBe('C:/Users/me/AppData/Roaming');
+  expect(fs.api.resolveInputPath?.('%APPDATA%\\\\my app//notes/', fs.start)).toBe('C:/Users/me/AppData/Roaming/my app/notes');
+  expect(fs.variablePath('%TEMP%/a/../b')).toBe('D:/tmp/b');
+  expect(fs.variablePath('%UNKNOWN%')).toBeNull();
+  expect(fs.variablePath('%TEMP%not-a-path')).toBeNull();
+});
+
 describe('このデバイスの置き場所（POSIX）', () => {
   it('画面のパスを OS のパスに直して呼び、答えを画面のパスに直す', async () => {
     const { call, calls } = fake({ fs_list: [raw('/home/me/a.txt'), raw('/home/me/sub', { kind: 'dir', size: null, modified: null })], fs_move: raw('/home/me/b.txt') });

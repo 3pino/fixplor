@@ -26,6 +26,7 @@
     none = 'ブックマークがありません',
     search,
     available,
+    typedEntry,
   }: {
     entries: readonly NavEntry[];
     /** 新しいウィンドウで開けるか（デスクトップだけ） */
@@ -39,6 +40,8 @@
     search?: Searcher;
     /** 探索済みでも、置き場所の変更などで使えなくなった候補は出さない */
     available?: (entry: NavEntry) => boolean;
+    /** フォルダを指す記法を解けたときは、検索の代わりにその候補を出す */
+    typedEntry?: (text: string) => NavEntry | null;
   } = $props();
 
   /** 一度に出す候補の数の上限（履歴が多いときの表示を軽くする。絞り込めば、この外のものも出る） */
@@ -75,6 +78,7 @@
   const parsed = $derived(search ? jumpQuery(query) : { words: query.trim().toLowerCase().split(/\s+/).filter(Boolean), dirsOnly: false });
   const matches = (e: NavEntry, { words, dirsOnly }: typeof parsed) => (!e.file || (!dirsOnly && words.length > 0)) && matchesJumpEntry(e, words, !!search);
   const matched = $derived(entries.filter((e) => matches(e, parsed)));
+  const typed = $derived(typedEntry?.(query) ?? null);
 
   // 探索の答え（`search` があるとき）。入力のたびに、前の探索を止めて、新しく始める。古い答えは捨てる。
   // 答えが来るまでは、前の答えのうち、いまの入力にも合うものだけを出す（前の入力にしか合わない項目は、Enter で開けない）
@@ -83,6 +87,11 @@
   let settled = $state(false);
   $effect(() => {
     if (!search) return;
+    if (typed) {
+      shown = [];
+      note = '';
+      return;
+    }
     const q = parsed;
     const es = matched;
     let alive = true;
@@ -101,7 +110,7 @@
       stop();
     };
   });
-  const hits = $derived<NavEntry[]>(search ? shown.filter((e) => matches(e, parsed) && (!available || available(e))) : matched.slice(0, MAX_HITS));
+  const hits = $derived<NavEntry[]>(typed ? [typed] : search ? shown.filter((e) => matches(e, parsed) && (!available || available(e))) : matched.slice(0, MAX_HITS));
 
   // 選び方: 先頭のままなら、答えが変わっても先頭に付く。↑↓・マウスで選んだら、答えが変わっても同じ候補（同じキー）を選び続ける（消えたら先頭へ）
   let pinned: string | null = null;
@@ -138,7 +147,7 @@
   });
 
   function pick(e: NavEntry, how: How = 'here'): void {
-    if (search && (!matches(e, parsed) || (available && !available(e)))) return;
+    if (typed ? e.key !== typed.key : search && (!matches(e, parsed) || (available && !available(e)))) return;
     onclose();
     if (how === 'tab') e.openTab();
     else if (how === 'stay') (e.openTabStay ?? e.openTab)();

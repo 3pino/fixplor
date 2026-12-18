@@ -62,12 +62,14 @@ export function breadcrumbs(dir: string): { name: string; path: string }[] {
 
 /** パス欄に出す文字。ドライブ（`C:`）・ネットワーク（`\\nas\share`）の他は、先頭に `/` を付ける */
 export function pathToText(dir: string): string {
-  return /^[A-Za-z]:|^\\\\/.test(dir) ? dir : `/${dir}`;
+  if (/^[A-Za-z]:$/.test(dir)) return `${dir}\\`;
+  return /^[A-Za-z]:|^\\\\/.test(dir) ? dir.replaceAll('/', '\\') : `/${dir}`;
 }
 
-export function textToPath(text: string): string {
+export function textToPath(text: string, windows = false): string {
   const t = text.trim();
-  const unc = t.startsWith('\\\\');
+  // UNC の先頭を残す。Windows の入力なら // や /\ でも共有として扱う。
+  const unc = t.startsWith('\\\\') || (windows && /^[\\/]{2}/.test(t));
   const parts: string[] = [];
   for (const seg of (unc ? t.slice(2) : t).split(/[\\/]+/)) {
     if (seg === '' || seg === '.') continue;
@@ -84,12 +86,12 @@ export function textToPath(text: string): string {
  * - `.`・`..`・`./a`・`../a`: 今いるフォルダ（`cwd`）から
  * 先頭が `/`・`\`・ドライブ・`\\`・他の名前なら、いちばん上からのパス
  */
-export function resolveTypedPath(text: string, cwd: string, home?: string): string {
+export function resolveTypedPath(text: string, cwd: string, home?: string, windows = false): string {
   const t = text.trim();
   const tilde = /^~(?=$|[\\/])/.test(t);
-  if (tilde && home !== undefined) return textToPath(`${pathToText(home)}/${t.slice(1)}`);
-  if (/^\.\.?(?=$|[\\/])/.test(t)) return textToPath(`${pathToText(cwd)}/${t}`);
-  return textToPath(t);
+  if (tilde && home !== undefined) return textToPath(`${home}/${t.slice(1)}`);
+  if (/^\.\.?(?=$|[\\/])/.test(t)) return textToPath(`${cwd}/${t}`);
+  return textToPath(t, windows);
 }
 
 export function entryAction(e: Entry, viewerKind: (name: string, mime?: string | null) => string | null): string {

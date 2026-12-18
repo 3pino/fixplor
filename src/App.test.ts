@@ -267,6 +267,14 @@ describe('Fixplor の画面（このデバイスのファイル）', () => {
     expect(view.classList.contains('lightbox-alpha')).toBe(true);
     expect(view.querySelector('img')!.getAttribute('src')).toBe('asset://localhost/' + encodeURIComponent('/home/me/p.png'));
     expect(view.querySelector('.lightbox-file-name')!.textContent).toBe('p.png');
+    // 拡大表示中は、背面の一覧の Enter やアプリの Ctrl+J / Ctrl+W は動かさない。
+    const opened = called('fs_open').length;
+    row('p.png').querySelector('.file-explorer-row')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    for (const key of ['j', 'w']) window.dispatchEvent(new KeyboardEvent('keydown', { key, ctrlKey: true, bubbles: true, cancelable: true }));
+    await settle();
+    expect(called('fs_open')).toHaveLength(opened);
+    expect(document.querySelector('[aria-label="ジャンプ"]')).toBeNull();
+    expect(document.querySelector('.lightbox-file-name')!.textContent).toBe('p.png');
     // 次の画像へ
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
     // 切り替えのアニメーションのあとで、次の画像になる

@@ -25,6 +25,7 @@ beforeEach(async () => {
   await new Promise((r) => setTimeout(r, 0));
   explorerSelection.clear();
   resetUi();
+  downloadFile.mockClear();
   h.upload.mockReset();
   h.upload.mockImplementation(() => ({ promise: new Promise(() => {}), abort: () => {} }));
   fileExplorer.dir = '';
@@ -1641,19 +1642,28 @@ describe('PC の選択（0 件でも続く。ダブルクリック・Enter で�
     expect(fileExplorer.dir).toBe('docs');
   });
 
-  it('Enter で開く（フォルダは中へ）。画像は拡大表示、ほかのファイルはダウンロード', async () => {
-    const el = await render();
-    keyRow(el, 'docs', 'Enter');
-    expect(fileExplorer.dir).toBe('docs');
-    fileExplorer.open('');
-    flushSync();
-    await vi.waitFor(() => expect(rowOf(el, 'pic.png')).toBeTruthy());
-    keyRow(el, 'pic.png', 'Enter');
-    expect(ui.lightbox).not.toBeNull();
-    keyRow(el, 'a.txt', 'Enter');
-    expect(downloadFile).toHaveBeenCalledTimes(1);
-    // Enter で開いたときは選びは変わらない（0 件のまま）
-    expect(count(el)).toBe('3 件');
+  it('Enter でフォルダに入り、画像と PDF はプレビューせずに開く（アプリ選択の無い置き場所も同じ）', async () => {
+    h.current = [...listing, entry('doc.pdf')];
+    try {
+      const el = await render();
+      keyRow(el, 'docs', 'Enter');
+      expect(fileExplorer.dir).toBe('docs');
+      fileExplorer.open('');
+      flushSync();
+      await vi.waitFor(() => expect(rowOf(el, 'doc.pdf')).toBeTruthy());
+      expect(explorer.api.openWith).toBeUndefined();
+      keyRow(el, 'pic.png', 'Enter');
+      keyRow(el, 'doc.pdf', 'Enter');
+      expect(downloadFile.mock.calls.map(([req]) => req.name)).toEqual(['pic.png', 'doc.pdf']);
+      expect(ui.lightbox).toBeNull();
+      // 選びは変えない（0 件のまま）
+      expect(count(el)).toBe('4 件');
+      keyRow(el, 'doc.pdf', ' ');
+      expect(ui.lightbox).toMatchObject({ alt: 'doc.pdf', kind: 'pdf' });
+    } finally {
+      h.current = null;
+      ui.lightbox = null;
+    }
   });
 
   it('フォルダへのショートカット（iconKind が dir）: Enter でリンク先のフォルダへ入る。解けないときはふつうのファイルとして開く', async () => {
@@ -1742,10 +1752,11 @@ describe('PC の選択（0 件でも続く。ダブルクリック・Enter で�
     }
   });
 
-  it('ダブルクリックで画像を開く（拡大表示）', async () => {
+  it('ダブルクリックでも画像を既定のアプリで開く', async () => {
     const el = await render();
     rowOf(el, 'pic.png').querySelector<HTMLElement>('.file-explorer-row')!.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true }));
-    expect(ui.lightbox).not.toBeNull();
+    expect(downloadFile).toHaveBeenCalledWith(expect.objectContaining({ name: 'pic.png' }));
+    expect(ui.lightbox).toBeNull();
   });
 
   it('F2 で名前を書き換える（0 件でも・選んでいても使える）', async () => {

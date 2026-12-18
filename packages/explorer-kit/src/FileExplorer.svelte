@@ -639,7 +639,7 @@
   /** 打ったパスへ移る。開けないパス（無い・フォルダでない）なら、理由を出して、書き換えを続ける */
   async function commitPath(): Promise<void> {
     if (pathBusy) return;
-    const dir = resolveTypedPath(pathText, fileExplorer.dir, api.home?.());
+    const dir = api.resolveInputPath?.(pathText, fileExplorer.dir) ?? resolveTypedPath(pathText, fileExplorer.dir, api.home?.());
     if (dir === fileExplorer.dir) {
       pathEditing = false;
       return;
@@ -942,8 +942,14 @@
       fileExplorer.open(e.path);
       return;
     }
-    if (entryAction(e, host.viewerKind) === 'file') downloadEntry(e);
-    else openViewer(e, search.mode === 'content' ? search.grepHits.map((h) => h.entry) : search.hits);
+    openFile(e, search.mode === 'content' ? search.grepHits.map((h) => h.entry) : search.hits);
+  }
+  function previewHit(ev: KeyboardEvent, e: Entry): void {
+    if (!explorerSelection.desktop || !matchesHotkey(ev, keysOf('preview'))) return;
+    if (previewEntry(e, search.mode === 'content' ? search.grepHits.map((h) => h.entry) : search.hits)) {
+      ev.preventDefault();
+      ev.stopPropagation();
+    }
   }
   function setSearchMode(mode: 'name' | 'content'): void {
     search.mode = mode;
@@ -2166,15 +2172,12 @@
     open();
   }
 
-  /**
-   * 開く（PC の Enter・ダブルクリック）。フォルダは中へ、画像・PDF は拡大表示、他はダウンロード。
-   * ダウンロードは、一時のリンクを押して行う（行の押しには届かせない）
-   */
+  /** 開く（PC の Enter・ダブルクリック）。フォルダは中へ、PC のファイルは既定のアプリへ */
   function activateEntry(e: Entry): void {
     const action = entryAction(e, host.viewerKind);
     // フォルダへのショートカット（.lnk）: リンク先のフォルダへ入る。解けないときは、ふつうのファイルとして開く
     if (action !== 'enter' && (e.iconKind === 'dir' || e.shortcut) && api.linkTarget) {
-      const fallback = (): void => (action === 'file' ? downloadEntry(e) : openViewer(e));
+      const fallback = (): void => openFile(e);
       void api.linkTarget(e.path).then(
         (dir) => (dir === null ? fallback() : fileExplorer.open(dir)),
         fallback,
@@ -2184,9 +2187,12 @@
     if (action === 'enter') fileExplorer.open(e.path);
     // 書庫（zip・7z）は、Enter / 開くでスマート解凍する
     else if (!e.trash && isArchiveName(e.name) && api.extract) void extractArchive(e);
-    // このデバイスが PC のとき: 画像・PDF も OS のアプリで開く（拡大表示は、プレビューの操作）。タッチ・ネットワークの場所は、拡大表示
-    else if (action === 'file' || (explorerSelection.desktop && api.openWith)) downloadEntry(e);
-    else openViewer(e);
+    else openFile(e);
+  }
+
+  function openFile(e: Entry, pool?: readonly Entry[]): void {
+    if (explorerSelection.desktop || entryAction(e, host.viewerKind) === 'file') downloadEntry(e);
+    else openViewer(e, pool);
   }
 
   function downloadEntry(e: Entry): void {
@@ -2194,9 +2200,9 @@
   }
 
   /** プレビュー（拡大表示）。画像・PDF・テキスト・音声・動画など、拡大表示できるファイルだけ。できたら true */
-  function previewEntry(e: Entry): boolean {
+  function previewEntry(e: Entry, pool?: readonly Entry[]): boolean {
     if (e.kind !== 'file' || e.trash || openKindOf(e) === null) return false;
-    openViewer(e);
+    openViewer(e, pool);
     return true;
   }
 
@@ -3285,7 +3291,7 @@
               {@const look = props.entryStyle?.(hit.entry) ?? null}
               <li class="file-explorer-grep-hit">
                 <div class="file-explorer-hit">
-                  <button type="button" class="file-explorer-hit-row" style:--entry-color={look?.color} style:opacity={look?.opacity} onclick={() => activateHit(hit.entry)}>
+                  <button type="button" class="file-explorer-hit-row" style:--entry-color={look?.color} style:opacity={look?.opacity} onclick={() => activateHit(hit.entry)} onkeydown={(ev) => previewHit(ev, hit.entry)}>
                     <span class="file-explorer-icon">{@render glyph(look, entryAction(hit.entry, host.viewerKind), 18)}</span>
                     <span class="file-explorer-hit-name">{@render hitName(hit.entry)}</span>
                     <span class="file-explorer-hit-place muted">{hitPlace(hit.entry)}</span>
@@ -3319,7 +3325,7 @@
               class:file-explorer-item-selected={explorerSelection.desktop && explorerSelection.has(e.path)}
               class:file-explorer-item-cursor={explorerSelection.desktop && cursorPath === e.path}
             >
-              <button type="button" class="file-explorer-hit-row" onclick={() => activateHit(e)}>
+              <button type="button" class="file-explorer-hit-row" onclick={() => activateHit(e)} onkeydown={(ev) => previewHit(ev, e)}>
                 <span class="file-explorer-icon">{@render glyph(look, e.iconKind === 'dir' ? 'enter' : entryAction(e, host.viewerKind), 18)}</span>
                 <span class="file-explorer-hit-name">{@render hitName(e)}</span>
                 <span class="file-explorer-hit-place muted">{hitPlace(e)}</span>

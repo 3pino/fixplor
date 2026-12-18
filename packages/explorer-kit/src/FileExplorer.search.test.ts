@@ -262,7 +262,7 @@ describe('サブフォルダも探す', () => {
     expect(f.status()).toBe('検索できませんでした: 読めませんでした');
   });
 
-  it('フォルダの結果は押すと、そのフォルダを開いて検索を閉じる。ファイルは開く（画像は拡大表示、ほかは保存）', async () => {
+  it('フォルダの結果は中へ、ファイルの結果は既定のアプリへ。拡大表示はプレビューの操作だけ', async () => {
     const t = open({ search: finder });
     await tick();
     await t.openBar();
@@ -270,6 +270,10 @@ describe('サブフォルダも探す', () => {
     await t.type('a');
     const rows = (name: string): HTMLButtonElement => [...t.target.querySelectorAll<HTMLButtonElement>('.file-explorer-hit-row')].find((b) => b.textContent!.includes(name))!;
     rows('Cat.png').click();
+    await tick();
+    expect(t.host.download.file).toHaveBeenCalledWith({ url: 'fake://Cat.png', name: 'Cat.png' });
+    expect(t.host.openViewer).not.toHaveBeenCalled();
+    rows('Cat.png').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true, cancelable: true }));
     await tick();
     expect(t.host.openViewer).toHaveBeenCalledOnce();
     rows('a.txt').click();

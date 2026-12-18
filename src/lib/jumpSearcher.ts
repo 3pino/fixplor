@@ -7,7 +7,7 @@ import type { LocalFs } from './fs/local';
 //   1. 履歴・ブックマーク・ドライブ: すぐ Rust に並べてもらって出す（インデックスを待たない）
 //   2. インデックス: 候補と合わせて Rust が並べた答えが来たら、並びを置き換える（作成中は、読めた分だけ）
 //   3. ネットワークのインデックスからも、候補を受け取って合流する。
-// 点数・並べ方は Rust にしか無い。ここでは Rust が付けた (段, 点数) を比べて合わせるだけ。
+// 点数の式は Rust にだけある。ここでは Rust が付けた点数を比べて合わせるだけ。
 
 export type JumpDeps = {
   fs: Pick<LocalFs, 'jumpSearch' | 'cancelJob'> | null;
