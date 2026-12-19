@@ -5,6 +5,7 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke: (...a: unknown[]) => invoke(...
 const android = { value: false };
 vi.mock('@3pino/app-kit-web/core/platform', () => ({ isAndroid: () => android.value }));
 
+import { SHIZUKU_TEXT } from '@3pino/app-kit-web/android';
 import { allFilesGranted, fixAllFiles } from './allFiles';
 
 describe('allFiles', () => {
@@ -37,8 +38,8 @@ describe('allFiles', () => {
     expect(invoke).toHaveBeenCalledWith('plugin:shizuku|fix', { items: ['all_files'] });
   });
 
-  it('直せなかったときは、理由の文を返す', async () => {
+  it('returns the shared message when Shizuku is not running', async () => {
     invoke.mockResolvedValue({ state: 'not_running', manager: null, items: [{ id: 'all_files', ok: false, error: 'shizuku_not_running' }] });
-    expect(await fixAllFiles()).toContain('Shizuku が動いていません');
+    expect(await fixAllFiles()).toBe(SHIZUKU_TEXT.not_running);
   });
 });
