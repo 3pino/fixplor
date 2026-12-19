@@ -38,7 +38,7 @@ describe('階層移動のスライドアニメーション', () => {
     expect(overlay!.contains(snap.ghost)).toBe(true);
     expect(host.style.position).toBe('relative');
 
-    // アニメーション完了後（両方のアニメーション終了時）にオーバーレイと一時ロックを外して後始末する
+    // 両方のアニメーションが終わったらオーバーレイを外す
     ghostAnimate.mock.results[0].value.onfinish?.();
     expect(host.querySelector('[aria-hidden="true"]')).not.toBeNull();
     targetAnimate.mock.results[0].value.onfinish?.();
@@ -49,17 +49,14 @@ describe('階層移動のスライドアニメーション', () => {
     host.remove();
   });
 
-  it('遷移中のみはみ出していない軸のオーバーフローを隠して一時スクロールバーを防ぎ、既にあるスクロールバーは維持する', () => {
+  it('遷移中もスクロールバーの設定を変えない', () => {
     const host = document.createElement('div');
     const target = document.createElement('ul');
     host.appendChild(target);
     document.body.appendChild(host);
 
-    // 縦スクロールのみ既にあり、横は収まっているケース（詳細ビューで縦一覧が長い状態）
-    Object.defineProperty(host, 'clientWidth', { value: 400, configurable: true });
-    Object.defineProperty(host, 'scrollWidth', { value: 400, configurable: true });
-    Object.defineProperty(host, 'clientHeight', { value: 300, configurable: true });
-    Object.defineProperty(host, 'scrollHeight', { value: 800, configurable: true });
+    host.style.overflowX = 'auto';
+    host.style.overflowY = 'scroll';
 
     const targetAnimate = vi.fn(() => ({ onfinish: null as (() => void) | null, oncancel: null as (() => void) | null, cancel: vi.fn() }));
     const ghostAnimate = vi.fn(() => ({ onfinish: null as (() => void) | null, oncancel: null as (() => void) | null, cancel: vi.fn() }));
@@ -70,18 +67,19 @@ describe('階層移動のスライドアニメーション', () => {
 
     runSlideTransition(host, target, snap, 1);
 
-    expect(host.style.overflowX).toBe('hidden');
-    expect(host.style.overflowY).toBe('');
+    expect(targetAnimate).toHaveBeenCalledWith([{ opacity: 0.45 }, { opacity: 1 }], expect.anything());
+    expect(host.style.overflowX).toBe('auto');
+    expect(host.style.overflowY).toBe('scroll');
 
     const overlay = host.querySelector<HTMLElement>('[aria-hidden="true"]')!;
     expect(overlay.style.width).toBe('100%');
     expect(overlay.style.height).toBe('100%');
 
     ghostAnimate.mock.results[0].value.onfinish?.();
-    expect(host.style.overflowX).toBe('hidden');
+    expect(host.style.overflowX).toBe('auto');
     targetAnimate.mock.results[0].value.onfinish?.();
-    expect(host.style.overflowX).toBe('');
-    expect(host.style.overflowY).toBe('');
+    expect(host.style.overflowX).toBe('auto');
+    expect(host.style.overflowY).toBe('scroll');
     host.remove();
   });
 });
