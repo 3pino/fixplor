@@ -1,7 +1,7 @@
 {
   "name": "fixplor",
   "private": true,
-  "version": "0.1.64",
+  "version": "0.1.65",
   "type": "module",
   "workspaces": [
     "packages/*"
@@ -24,7 +24,7 @@
     "@3pino/app-kit-web": "github:3pino/app-kit-web#v0.15.0",
     "@3pino/design-system": "github:3pino/design-system#v0.6.1",
     "@3pino/explorer-kit": "*",
-    "@3pino/ui-kit-web": "github:3pino/ui-kit-web#v0.4.0",
+    "@3pino/ui-kit-web": "github:3pino/ui-kit-web#v0.4.1",
     "@3pino/viewer-kit-web": "github:3pino/viewer-kit-web#v0.2.3",
     "@lucide/svelte": "^1.53.0",
     "@tauri-apps/api": "^2.12.2",
