@@ -15,9 +15,9 @@
     "test": "vitest run"
   },
   "peerDependencies": {
-    "@3pino/app-kit-web": ">=0.6.2",
-    "@3pino/ui-kit-web": ">=0.3.9",
-    "@3pino/viewer-kit-web": ">=0.2.0",
+    "@3pino/app-kit-web": ">=0.15.0",
+    "@3pino/ui-kit-web": ">=0.4.0",
+    "@3pino/viewer-kit-web": ">=0.2.3",
     "@lucide/svelte": "^1.53.0",
     "svelte": "^5.57.0"
   }

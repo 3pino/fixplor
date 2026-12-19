@@ -1,7 +1,7 @@
 {
   "name": "fixplor",
   "private": true,
-  "version": "0.1.62",
+  "version": "0.1.63",
   "type": "module",
   "workspaces": [
     "packages/*"
@@ -15,17 +15,17 @@
     "tauri": "tauri",
     "tauri:dev": "tauri dev",
     "tauri:build": "tauri build",
-    "icons": "npx --yes -p github:3pino/works#v0.18.0 make-app-icons --hue 104 && tauri icon src-tauri/icons/icon-manifest.json",
+    "icons": "npx --yes -p github:3pino/works#v0.19.0 make-app-icons --hue 104 && tauri icon src-tauri/icons/icon-manifest.json",
     "build:plugin": "vite build -c plugins/fixplor/vite.config.ts && node plugins/fixplor/scripts/pack.mjs",
     "check:plugin": "node plugins/fixplor/scripts/check-boundary.mjs",
     "check:host": "node plugins/fixplor/scripts/host-check.mjs"
   },
   "dependencies": {
-    "@3pino/app-kit-web": "github:3pino/app-kit-web#v0.14.0",
-    "@3pino/design-system": "github:3pino/design-system#v0.5.0",
+    "@3pino/app-kit-web": "github:3pino/app-kit-web#v0.15.0",
+    "@3pino/design-system": "github:3pino/design-system#v0.6.0",
     "@3pino/explorer-kit": "*",
-    "@3pino/ui-kit-web": "github:3pino/ui-kit-web#v0.3.15",
-    "@3pino/viewer-kit-web": "github:3pino/viewer-kit-web#v0.2.1",
+    "@3pino/ui-kit-web": "github:3pino/ui-kit-web#v0.4.0",
+    "@3pino/viewer-kit-web": "github:3pino/viewer-kit-web#v0.2.3",
     "@lucide/svelte": "^1.53.0",
     "@tauri-apps/api": "^2.12.2",
     "@tauri-apps/plugin-opener": "^2.7.3",

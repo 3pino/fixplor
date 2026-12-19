@@ -1,7 +1,6 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
   import ArrowLeft from '@lucide/svelte/icons/arrow-left';
-  import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import Keyboard from '@lucide/svelte/icons/keyboard';
   import Palette from '@lucide/svelte/icons/palette';
   import SquareMenu from '@lucide/svelte/icons/square-menu';
@@ -12,6 +11,7 @@
   import PanelBar from '@3pino/ui-kit-web/PanelBar.svelte';
   import Section from '@3pino/ui-kit-web/Section.svelte';
   import SettingRow from '@3pino/ui-kit-web/SettingRow.svelte';
+  import { watchSubSlide } from '@3pino/ui-kit-web/slide.svelte';
   import type { Updater } from '@3pino/app-kit-web/updater';
   import UpdateSettings from '@3pino/app-kit-web/updater/UpdateSettings.svelte';
   import Toggle from '@3pino/ui-kit-web/Toggle.svelte';
@@ -59,6 +59,9 @@
   } = $props();
 
   let sub = $state<'hotkeys' | 'menus' | 'rules' | 'folders' | 'network' | 'index' | 'dependencies' | null>(null);
+  let bodyEl = $state<HTMLElement>();
+  let contentEl = $state<HTMLElement>();
+  watchSubSlide(() => sub, (s) => (s ? 1 : 0), { host: () => bodyEl, targets: () => contentEl });
   /** 外部のコマンドの「依存」は、デスクトップだけ（Android・ブラウザでは、出さない） */
   const depOs = isDesktopWindowsOrLinuxTauri() ? desktopOs(osName()) : null;
   /** Android は、ビューを「出す・出さない」ではなく、右スワイプで引き出す画面を選ぶ */
@@ -102,8 +105,8 @@
     {/if}
     <span class="settings-title">{sub === 'hotkeys' ? 'ホットキー' : sub === 'menus' ? 'メニュー' : sub === 'rules' ? '見た目のルール' : sub === 'folders' ? 'フォルダを先に並べる' : sub === 'network' ? 'ネットワークの場所' : sub === 'index' ? 'インデックス' : sub === 'dependencies' ? '依存' : '設定'}</span>
   </PanelBar>
-  <div class="scroll settings-body">
-    <div class="settings-content">
+  <div class="scroll settings-body" bind:this={bodyEl}>
+    <div class="settings-content" bind:this={contentEl}>
       {#if sub === 'hotkeys'}
         <HotkeySettings />
       {:else if sub === 'menus'}
@@ -120,46 +123,18 @@
         <DependencySettings os={depOs} />
       {:else}
         <Section title="操作" class="settings-operations">
-          <SettingRow name="ホットキー" class="settings-operation-row settings-link-hotkeys" onclick={() => (sub = 'hotkeys')}>
-            {#snippet control()}
-              <span class="settings-operation-icon" aria-hidden="true"><Keyboard size={16} /><ChevronRight size={18} /></span>
-            {/snippet}
-          </SettingRow>
-          <SettingRow name="メニュー" description="上端の行、右クリック、≡" class="settings-operation-row settings-link-menus" onclick={() => (sub = 'menus')}>
-            {#snippet control()}
-              <span class="settings-operation-icon" aria-hidden="true"><SquareMenu size={16} /><ChevronRight size={18} /></span>
-            {/snippet}
-          </SettingRow>
-          <SettingRow name="見た目のルール" description="ファイルとフォルダのアイコンと色" class="settings-operation-row settings-link-rules" onclick={() => (sub = 'rules')}>
-            {#snippet control()}
-              <span class="settings-operation-icon" aria-hidden="true"><Palette size={16} /><ChevronRight size={18} /></span>
-            {/snippet}
-          </SettingRow>
-          <SettingRow name="フォルダを先に並べる" description="並び替えの項目ごと" class="settings-operation-row settings-link-folders" onclick={() => (sub = 'folders')}>
-            {#snippet control()}
-              <span class="settings-operation-icon" aria-hidden="true"><ArrowDownUp size={16} /><ChevronRight size={18} /></span>
-            {/snippet}
-          </SettingRow>
+          <SettingRow name="ホットキー" icon={Keyboard} class="settings-operation-row settings-link-hotkeys" onclick={() => (sub = 'hotkeys')} />
+          <SettingRow name="メニュー" description="上端の行、右クリック、≡" icon={SquareMenu} class="settings-operation-row settings-link-menus" onclick={() => (sub = 'menus')} />
+          <SettingRow name="見た目のルール" description="ファイルとフォルダのアイコンと色" icon={Palette} class="settings-operation-row settings-link-rules" onclick={() => (sub = 'rules')} />
+          <SettingRow name="フォルダを先に並べる" description="並び替えの項目ごと" icon={ArrowDownUp} class="settings-operation-row settings-link-folders" onclick={() => (sub = 'folders')} />
           {#if network}
-            <SettingRow name="ネットワークの場所" description="並べ替えと、追加・編集" class="settings-operation-row settings-link-network" onclick={() => (sub = 'network')}>
-              {#snippet control()}
-                <span class="settings-operation-icon" aria-hidden="true"><Network size={16} /><ChevronRight size={18} /></span>
-              {/snippet}
-            </SettingRow>
+            <SettingRow name="ネットワークの場所" description="並べ替えと、追加・編集" icon={Network} class="settings-operation-row settings-link-network" onclick={() => (sub = 'network')} />
           {/if}
           {#if index}
-            <SettingRow name="インデックス" description="入れないものと、作り直し" class="settings-operation-row settings-link-index" onclick={() => (sub = 'index')}>
-              {#snippet control()}
-                <span class="settings-operation-icon" aria-hidden="true"><FolderSearch size={16} /><ChevronRight size={18} /></span>
-              {/snippet}
-            </SettingRow>
+            <SettingRow name="インデックス" description="入れないものと、作り直し" icon={FolderSearch} class="settings-operation-row settings-link-index" onclick={() => (sub = 'index')} />
           {/if}
           {#if depOs}
-            <SettingRow name="依存" description="インストールしておくと便利なコマンド" class="settings-operation-row settings-link-dependencies" onclick={() => (sub = 'dependencies')}>
-              {#snippet control()}
-                <span class="settings-operation-icon" aria-hidden="true"><Package size={16} /><ChevronRight size={18} /></span>
-              {/snippet}
-            </SettingRow>
+            <SettingRow name="依存" description="インストールしておくと便利なコマンド" icon={Package} class="settings-operation-row settings-link-dependencies" onclick={() => (sub = 'dependencies')} />
           {/if}
           {#if depOs}<AutostartSetting {notify} />{/if}
         </Section>
@@ -233,12 +208,6 @@
     max-width: 640px;
     margin: 0 auto;
     padding: var(--space-4) var(--space-7) 32px;
-  }
-  .settings-operation-icon {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-    color: var(--text-muted);
   }
   .settings-config-actions {
     display: flex;
