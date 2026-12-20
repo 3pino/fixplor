@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { bulkInstallCommand, DEPENDENCIES, desktopOs, installCommand, type Dependency } from './dependencies';
 
-const dep = (id: string, install: Dependency['install']): Dependency => ({ id, name: id, description: '', commands: [id], install, github: `https://github.com/x/${id}` });
+const dep = (id: string, install: Dependency['install']): Dependency => ({ id, name: id, commands: [id], install, github: `https://github.com/x/${id}` });
 
 describe('依存の一覧', () => {
   it('fd あるいは fdfind がインストールされているかと rg の両方を確かめられ、どの依存にも配布元がある', () => {
