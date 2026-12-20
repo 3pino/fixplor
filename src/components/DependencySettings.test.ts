@@ -42,9 +42,8 @@ describe('設定の「依存」', () => {
     await show('linux');
     expect(row('fd').textContent).toContain('未インストール');
     expect(row('fd').textContent).toContain('fd (fdfind)');
-    expect(row('fd').textContent).toContain('フォルダをより高速に検索');
     expect(row('rg').textContent).toContain('rg (ripgrep)');
-    expect(row('rg').textContent).toContain('ファイル内テキストをより高速に検索');
+    expect(document.querySelector('.setting-row-description')).toBeNull();
     expect(row('fd').querySelector('.dep-command')!.textContent).toBe('sudo apt install fd-find');
     expect(document.querySelector('.dep-note')).toBeNull();
     expect(document.querySelector('.dep-bulk-command')!.textContent).toBe('sudo apt install fd-find && sudo apt install ripgrep');

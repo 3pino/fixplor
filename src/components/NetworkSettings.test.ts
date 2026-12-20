@@ -44,11 +44,11 @@ describe('設定の「ネットワークの場所」', () => {
     expect(onadd).toHaveBeenCalledTimes(1);
   });
 
-  it('場所ごとに、名前と URL を出す。パスワード・秘密鍵は出さない', async () => {
+  it('lists each network place by name without its URL', async () => {
     places.add('自宅', 'https://nas.example/dav');
     await show();
     expect(text('.network-row .setting-row-name')).toEqual(['自宅']);
-    expect(document.body.textContent).toContain('https://nas.example/dav/');
+    expect(document.body.textContent).not.toContain('https://nas.example/dav/');
     expect(document.querySelector('[role="switch"]')).toBeNull();
   });
 

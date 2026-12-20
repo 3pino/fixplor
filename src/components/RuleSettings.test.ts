@@ -143,7 +143,8 @@ describe('設定の「見た目のルール」', () => {
     q('.rule-save').click();
     await settle();
     expect(settings.rules[0].conditions).toEqual([]);
-    expect(document.body.textContent).toContain('条件がないので、当たりません');
+    expect(q('.rule-row .setting-row-name').textContent).toContain('条件なし');
+    expect(document.querySelector('.rule-row .setting-row-description')).toBeNull();
     q<HTMLElement>('.rules-sortable [role="switch"]').click();
     await settle();
     expect(settings.rules[0].enabled).toBe(false);
