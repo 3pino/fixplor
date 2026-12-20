@@ -67,8 +67,9 @@ export async function onLaunchFolders(run: () => void): Promise<() => void> {
   return getCurrentWebviewWindow().listen('fixplor-launch-folders', run);
 }
 
-export function detachedStart(search: string): { place: string; dir: string; select?: string } | null {
+export function detachedStart(search: string, home = ''): { place: string; dir: string; select?: string } | null {
   const q = new URLSearchParams(search);
+  if (q.get('launch') === 'new') return { place: 'local', dir: home };
   const place = q.get('place');
   const select = q.get('select');
   return place ? { place, dir: q.get('dir') ?? '', ...(select ? { select } : {}) } : null;

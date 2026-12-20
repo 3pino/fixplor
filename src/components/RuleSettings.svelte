@@ -130,7 +130,7 @@
     <SortableList items={rules} getId={(r) => r.id} getLabel={(r) => summary(r)} onmove={move} class="rules-sortable">
       {#snippet row(r)}
         {@const icon = iconOf(r.look.icon)}
-        <SettingRow name={summary(r)} description={r.conditions.length > 0 ? undefined : '条件がないので、当たりません'} class="rule-row">
+        <SettingRow name={summary(r)} class="rule-row">
           {#snippet control()}
             <span class="rule-sample" style:color={lookColor(r.look)} style:opacity={r.look.opacity ? DIM_OPACITY : undefined} aria-hidden="true">
               {#if icon && 'iconName' in icon}<Icon icon={icon.iconName} size={16} />{/if}

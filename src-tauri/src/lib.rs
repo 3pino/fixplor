@@ -484,6 +484,16 @@ async fn fs_jump_search(searches: tauri::State<'_, Searches>, index: tauri::Stat
     result
 }
 
+/// Rank name search matches using the same scores as Jump, without searching the index.
+#[tauri::command]
+async fn fs_rank_name_search(words: Vec<String>, items: Vec<fs::jump::Item>, anchors: Vec<fs::jump::Anchor>) -> FsResult<Vec<String>> {
+    blocking("fs_rank_name_search", move || {
+        let query = fs::jump::Query::new(&words);
+        let anchors = fs::jump::Anchors::new(&anchors, items.first().map(|item| item.place.as_str()));
+        Ok(fs::jump::rank_items(&items, &query, &anchors).into_iter().map(|hit| hit.key).collect())
+    }).await
+}
+
 /// フォルダのインデックスに入れないものの既定（設定の「初期値に戻す」）
 #[tauri::command]
 fn fs_dir_index_defaults() -> Vec<String> {
@@ -745,6 +755,7 @@ pub fn run() {
             exit_app,
             ftp::commands::ftp_list,
             fs_jump_search,
+            fs_rank_name_search,
             fs_dir_index_status,
             fs_dir_index_defaults,
             fs_dir_index_configure,

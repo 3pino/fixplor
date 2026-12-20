@@ -14,7 +14,7 @@ import { disnansUrlOf, type PinohubServer } from '../disnans';
 import { runner, tauriCall, toFsError, type Call } from './call';
 import { createSources, type Sources } from './sources';
 import { FsError, type FsEntry, type FsPlace, type FsSize } from './types';
-import type { IndexState, JumpFound, JumpRequest, JumpResult } from '../jump';
+import type { IndexState, JumpAnchor, JumpFound, JumpItem, JumpRequest, JumpResult } from '../jump';
 import type { SearchOutcome } from '@3pino/explorer-kit';
 
 // このデバイスのファイルシステムを、共有の部品（@3pino/explorer-kit）の置き場所（ExplorerApi）として見せる。
@@ -46,6 +46,7 @@ export type LocalFs = {
   windows: boolean;
   /** Windows の `%APPDATA%` などで始まる入力を解いたパス。その他は null */
   variablePath(text: string): string | null;
+  variableJump(text: string): VariableJump | null;
   start: string;
   places(): Promise<FsPlace[]>;
   /** Android: 差した SD カード（/storage/<uuid>。path は OS のパス・name は表示名）。無ければ空 */
@@ -56,6 +57,7 @@ export type LocalFs = {
    * `job` で `cancelJob` から止められる（止めた答えは、画面が捨てる）。見つけたフォルダは画面のパスで返す。Android はインデックスが無い（候補だけ）
    */
   jumpSearch(req: JumpRequest, job: string): Promise<JumpResult>;
+  rankNameSearch(words: string[], items: JumpItem[], anchors: JumpAnchor[]): Promise<string[]>;
   /** ジャンプや検索を止める（動いていなければ何もしない） */
   cancelJob(job: string): Promise<void>;
   /** ファイルマネージャーとしての起動で渡されたフォルダを、画面のパスで受け取る */
@@ -98,6 +100,32 @@ export function windowsVariablePath(text: string, vars: Readonly<Record<string, 
   const name = match[1].toUpperCase();
   if (!Object.hasOwn(vars, name)) return null;
   return textToPath(`${vars[name]}${match[2] ?? ''}`, true);
+}
+
+type VariableJump = { paths: string[]; complete?: { parent: string; prefix: string } };
+
+export function windowsVariableJump(raw: string, vars: Readonly<Record<string, string>>): VariableJump | null {
+  const text = raw.trim();
+  const exact = windowsVariablePath(text, vars);
+  if (exact !== null) {
+    const slash = Math.max(text.lastIndexOf('/'), text.lastIndexOf('\\'));
+    const tail = text.slice(slash + 1);
+    if (slash >= 0 && tail && tail !== '.' && tail !== '..') {
+      const parent = windowsVariablePath(text.slice(0, slash + 1), vars);
+      if (parent !== null) return { paths: [exact], complete: { parent, prefix: tail.toLowerCase() } };
+    }
+    return { paths: [exact] };
+  }
+  const partial = /^%([a-z][a-z0-9_()]*)?$/i.exec(text);
+  if (!partial) return null;
+  const prefix = (partial[1] ?? '').toUpperCase();
+  const names = Object.keys(vars).filter((name) => name.startsWith(prefix)).sort();
+  const paths = new Map<string, string>();
+  for (const name of names) {
+    const path = textToPath(vars[name], true);
+    if (!paths.has(path.toLowerCase())) paths.set(path.toLowerCase(), path);
+  }
+  return paths.size ? { paths: [...paths.values()] } : null;
 }
 
 export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs> {
@@ -467,6 +495,8 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
     sources,
     windows,
     variablePath,
+    variableJump: (text) => windows ? windowsVariableJump(text, vars) : null,
+    rankNameSearch: (words, items, anchors) => run<string[]>('fs_rank_name_search', { words, items, anchors }),
     start: android ? '' : fromOs(startOs),
     places,
     volumes,

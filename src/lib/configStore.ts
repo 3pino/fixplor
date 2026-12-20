@@ -160,15 +160,6 @@ export async function initConfigPersistence(): Promise<void> {
   }
 }
 
-/** `settings.jsonc` の OS パスを取得する（非対応時は null） */
-export async function getConfigFilePath(): Promise<string | null> {
-  try {
-    return await tauriInvoke<string | null>('config_path');
-  } catch {
-    return null;
-  }
-}
-
 /** `settings.jsonc` を既定のエディタで開く */
 export async function openConfigFile(): Promise<void> {
   await saveConfigFileNow();

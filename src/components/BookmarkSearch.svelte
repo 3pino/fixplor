@@ -1,4 +1,5 @@
 <script lang="ts" module>
+  export type TypedSearch = { hits: NavEntry[]; complete?: () => Promise<NavEntry[]> };
   /** 探索が出した答え。hits は、いまの並びの全部（前の答えを置き換える）。done が偽の間は、まだ続きがある */
   export type SearchAnswer = { hits: NavEntry[]; note?: string; done?: boolean };
   /** 打つたびに呼ばれる非同期の探索。答えが出るたびに publish を呼ぶ。返す関数は、次の入力・閉じたときに呼ばれる中止 */
@@ -26,7 +27,7 @@
     none = 'ブックマークがありません',
     search,
     available,
-    typedEntry,
+    typedSearch,
   }: {
     entries: readonly NavEntry[];
     /** 新しいウィンドウで開けるか（デスクトップだけ） */
@@ -40,8 +41,8 @@
     search?: Searcher;
     /** 探索済みでも、置き場所の変更などで使えなくなった候補は出さない */
     available?: (entry: NavEntry) => boolean;
-    /** フォルダを指す記法を解けたときは、検索の代わりにその候補を出す */
-    typedEntry?: (text: string) => NavEntry | null;
+    /** A recognized path expression takes precedence over the regular search. */
+    typedSearch?: (text: string) => TypedSearch | null;
   } = $props();
 
   /** 一度に出す候補の数の上限（履歴が多いときの表示を軽くする。絞り込めば、この外のものも出る） */
@@ -78,7 +79,27 @@
   const parsed = $derived(search ? jumpQuery(query) : { words: query.trim().toLowerCase().split(/\s+/).filter(Boolean), dirsOnly: false });
   const matches = (e: NavEntry, { words, dirsOnly }: typeof parsed) => (!e.file || (!dirsOnly && words.length > 0)) && matchesJumpEntry(e, words, !!search);
   const matched = $derived(entries.filter((e) => matches(e, parsed)));
-  const typed = $derived(typedEntry?.(query) ?? null);
+  const typed = $derived(typedSearch?.(query) ?? null);
+  let completion = $state.raw<{ input: TypedSearch; hits: NavEntry[] } | null>(null);
+  const completed = $derived(completion?.input === typed ? completion : null);
+  const typedHits = $derived(completed?.hits ?? typed?.hits ?? []);
+  $effect(() => {
+    const input = typed;
+    if (!input?.complete) return;
+    const complete = input.complete;
+    let alive = true;
+    const timer = setTimeout(() => {
+      void complete().then((hits) => {
+        if (alive) completion = { input, hits };
+      }, () => {
+        if (alive) completion = { input, hits: input.hits };
+      });
+    }, 150);
+    return () => {
+      alive = false;
+      clearTimeout(timer);
+    };
+  });
 
   // 探索の答え（`search` があるとき）。入力のたびに、前の探索を止めて、新しく始める。古い答えは捨てる。
   // 答えが来るまでは、前の答えのうち、いまの入力にも合うものだけを出す（前の入力にしか合わない項目は、Enter で開けない）
@@ -110,7 +131,7 @@
       stop();
     };
   });
-  const hits = $derived<NavEntry[]>(typed ? [typed] : search ? shown.filter((e) => matches(e, parsed) && (!available || available(e))) : matched.slice(0, MAX_HITS));
+  const hits = $derived<NavEntry[]>(typed ? typedHits : search ? shown.filter((e) => matches(e, parsed) && (!available || available(e))) : matched.slice(0, MAX_HITS));
 
   // 選び方: 先頭のままなら、答えが変わっても先頭に付く。↑↓・マウスで選んだら、答えが変わっても同じ候補（同じキー）を選び続ける（消えたら先頭へ）
   let pinned: string | null = null;
@@ -147,7 +168,7 @@
   });
 
   function pick(e: NavEntry, how: How = 'here'): void {
-    if (typed ? e.key !== typed.key : search && (!matches(e, parsed) || (available && !available(e)))) return;
+    if (typed ? !typedHits.some((hit) => hit.key === e.key) : search && (!matches(e, parsed) || (available && !available(e)))) return;
     onclose();
     if (how === 'tab') e.openTab();
     else if (how === 'stay') (e.openTabStay ?? e.openTab)();
@@ -180,7 +201,7 @@
         {#if e.title}<span class="muted bookmark-search-path">{e.title}</span>{/if}
       {/snippet}
     </SuggestList>
-  {:else if !search || settled}
+  {:else if typed ? !typed.complete || completed !== null : !search || settled}
     <p class="muted bookmark-search-none">{entries.length === 0 && !search ? none : '見つかりません'}</p>
   {/if}
   {#if note}<p class="muted bookmark-search-note">{note}</p>{/if}

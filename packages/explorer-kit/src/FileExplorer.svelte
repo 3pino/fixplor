@@ -425,14 +425,50 @@
     explorerView.setView(fileExplorer.dir, v);
   }
 
-  const shownEntries = $derived.by((): Entry[] => {
+  const filteredEntries = $derived.by((): Entry[] => {
     if (listing?.kind !== 'ok') return [];
     const all = sortEntries([...listing.entries.values()].map(displayEntry), dirView.sortKey, dirView.sortOrder, kindText, explorer.foldersFirst(dirView.sortKey));
-    // 絞り込みでは、名前が打った文字で始まる項目を先にする（それぞれの中は、いつもの並び）
     if (!search.filtering || search.mode !== 'name') return all;
     const { text, dirsOnly } = search.nameQuery;
     return preferPrefix(all.filter((x) => (!dirsOnly || x.kind === 'dir') && matchesName(x.name, text)), text);
   });
+
+  type RankInput = { dir: string; text: string; entries: Entry[] };
+  const rankInput = $derived.by((): RankInput | null => {
+    if (!explorer.rankNameSearch || !search.open || search.mode !== 'name') return null;
+    const { text } = search.nameQuery;
+    if (!text) return null;
+    const entries = search.showingResults ? search.hits : filteredEntries;
+    return entries.length > 1 ? { dir: fileExplorer.dir, text, entries } : null;
+  });
+  let ranked = $state.raw<{ input: RankInput; entries: Entry[] } | null>(null);
+  $effect(() => {
+    const rank = explorer.rankNameSearch;
+    const input = rankInput;
+    if (!rank || !input) return;
+    const ctl = new AbortController();
+    // Coalesce batches from recursive search. Keep showing matches while scores are pending.
+    const timer = setTimeout(() => {
+      void rank(input.dir, input.text, input.entries, ctl.signal).then((paths) => {
+        if (ctl.signal.aborted) return;
+        const rest = new Map(input.entries.map((entry) => [entry.path, entry]));
+        const entries: Entry[] = [];
+        for (const path of paths) {
+          const entry = rest.get(path);
+          if (entry) entries.push(entry);
+          rest.delete(path);
+        }
+        ranked = { input, entries: entries.concat([...rest.values()]) };
+      }, () => {});
+    }, 75);
+    return () => {
+      clearTimeout(timer);
+      ctl.abort();
+    };
+  });
+  const rankedEntries = $derived(ranked && ranked.input === rankInput ? ranked.entries : null);
+  const shownEntries = $derived((!search.showingResults ? rankedEntries : null) ?? filteredEntries);
+  const nameSearchHits = $derived((search.showingResults ? rankedEntries : null) ?? search.hits);
 
   // ---- 項目の増減の動き（削除・貼り付け・隠しファイルの切り替えなど） ----
   // 同じフォルダの読めた一覧が変わったときだけ動かす（フォルダを移ったとき・読み込んだとき・絞り込みを打っているときは動かさない）。
@@ -942,11 +978,11 @@
       fileExplorer.open(e.path);
       return;
     }
-    openFile(e, search.mode === 'content' ? search.grepHits.map((h) => h.entry) : search.hits);
+    openFile(e, search.mode === 'content' ? search.grepHits.map((h) => h.entry) : nameSearchHits);
   }
   function previewHit(ev: KeyboardEvent, e: Entry): void {
     if (!explorerSelection.desktop || !matchesHotkey(ev, keysOf('preview'))) return;
-    if (previewEntry(e, search.mode === 'content' ? search.grepHits.map((h) => h.entry) : search.hits)) {
+    if (previewEntry(e, search.mode === 'content' ? search.grepHits.map((h) => h.entry) : nameSearchHits)) {
       ev.preventDefault();
       ev.stopPropagation();
     }
@@ -3319,7 +3355,7 @@
         <p class="file-explorer-status muted">{search.running ? '検索しています…' : search.error ? '' : search.outcome?.partial ? '見つかりません（検索停止中）' : '見つかりません。'}</p>
       {:else}
         <ul class="file-explorer-list file-explorer-hits" aria-label="検索結果">
-          {#each search.hits as e (e.path)}
+          {#each nameSearchHits as e (e.path)}
             {@const look = props.entryStyle?.(e) ?? null}
             <!-- いつもの一覧と同じ見た目（色・アイコン・拡張子）と操作（矢印で移る・Enter で開く）にする -->
             <li

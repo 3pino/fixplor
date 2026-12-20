@@ -26,13 +26,13 @@ const TREE = [dir('docs'), dir('docs/sub'), file('a.txt'), file('Cat.png'), file
 
 type Searcher = (q: SearchQuery, on: { hits(e: Entry[]): void; signal: AbortSignal }) => Promise<SearchOutcome>;
 
-function open(opts: { search?: Searcher; host?: Partial<ExplorerHost> } = {}) {
+function open(opts: { search?: Searcher; host?: Partial<ExplorerHost>; rankNameSearch?: Explorer['rankNameSearch'] } = {}) {
   const api: ExplorerApi & { tree: Map<string, Entry> } = fakeApi(TREE);
   if (opts.search) api.search = opts.search;
   const host = fakeHost(opts.host);
   const explorer: Explorer = createExplorer({
     api, urls: fakeUrls, rules: PLAIN_RULES, host, labels: { root: 'いちばん上', upload: 'アップロード' },
-    viewStore: { read: () => ({}), write: () => {} }, searchDelayMs: 0,
+    viewStore: { read: () => ({}), write: () => {} }, searchDelayMs: 0, rankNameSearch: opts.rankNameSearch,
   });
   explorer.selection.desktop = true;
   const target = document.createElement('div');
@@ -156,6 +156,22 @@ describe('名前の絞り込み', () => {
     expect(t.names()).toEqual(['Cat.png', 'docs']);
   });
 
+  it('uses host ranking and discards a response for the previous filter', async () => {
+    const pending = new Map<string, (paths: string[]) => void>();
+    const t = open({ rankNameSearch: (_dir, text) => new Promise((resolve) => pending.set(text, resolve)) });
+    await t.openBar();
+    await t.type('a');
+    await vi.waitFor(() => expect(pending.has('a')).toBe(true));
+    await t.type('t');
+    await vi.waitFor(() => expect(pending.has('t')).toBe(true));
+    pending.get('t')!(['Cat.png', 'a.txt']);
+    await tick();
+    expect(t.names()).toEqual(['Cat.png', 'a.txt']);
+    pending.get('a')!(['a.txt', 'Cat.png']);
+    await tick();
+    expect(t.names()).toEqual(['Cat.png', 'a.txt']);
+  });
+
   it('Enter で、入力欄を離れて一覧の先頭へ。そこから矢印で移り、先頭から上へで入力欄へ戻る', async () => {
     const t = open();
     await tick();
@@ -199,6 +215,13 @@ describe('サブフォルダも探す', () => {
     expect(places.sort()).toEqual(['CAT2.txt@docs/sub', 'Cat.png@このフォルダ', 'cat.txt@docs']);
     expect(t.status()).toBe('3 件');
     expect(t.names()).toEqual([]);
+  });
+
+  it('uses host ranking for recursive name matches too', async () => {
+    const t = open({ search: finder, rankNameSearch: async (_dir, _text, entries) => entries.map((e) => e.path).reverse() });
+    await t.openBar();
+    await t.type('cat');
+    await vi.waitFor(() => expect(t.hits()).toEqual(['CAT2.txt', 'cat.txt', 'Cat.png']));
   });
 
   it('結果も、名前が打った文字で始まるものを先にする。Enter で結果の先頭へ移り、矢印で移って Enter で開く', async () => {

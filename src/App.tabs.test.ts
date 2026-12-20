@@ -494,6 +494,29 @@ describe('タブ', () => {
     expect(names()).toEqual(['prefs.ini']);
   });
 
+  it('suggests incomplete Windows variables and subfolder names in Jump', async () => {
+    fake.device.start = 'C:/Users/me';
+    fake.device.vars = { APPDATA: 'C:\\Users\\me\\AppData\\Roaming', LOCALAPPDATA: 'C:\\Users\\me\\AppData\\Local' };
+    fake.tree.set('C:/Users/me/AppData/Roaming/Microsoft', 'dir');
+    fake.tree.set('C:/Users/me/AppData/Roaming/mirror.txt', 'file');
+    await start();
+    await key('j');
+    const input = document.querySelector<HTMLInputElement>('input[aria-label="ジャンプ"]')!;
+    const type = async (text: string) => {
+      input.value = text;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      await settle();
+    };
+    const paths = () => [...document.querySelectorAll('.bookmark-search-path')].map((e) => e.textContent);
+    await type('%app');
+    expect(paths()).toEqual(['C:\\Users\\me\\AppData\\Roaming']);
+    await type('%APPDATA%\\mic');
+    await vi.waitFor(() => expect(paths()).toEqual(['C:\\Users\\me\\AppData\\Roaming\\Microsoft']));
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    await settle();
+    expect(activeLabel()).toBe('Microsoft');
+  });
+
   it('ネットワークの場所もタブで開く。タブの中で置き場所を切り替えても、その置き場所のフォルダ・選びは保つ', async () => {
     const p = places.add('自宅', 'https://nas.example/dav/');
     if (!p.ok) throw new Error('x');
@@ -574,6 +597,21 @@ describe('タブ', () => {
     expect(fake.calls.filter((c) => c[0] === 'dav_list')).toEqual([]);
     await click(tabEls()[1].querySelector('.tab-main')!);
     expect(names()).toEqual(['movies', 'b.txt']);
+  });
+
+  it('opens a second launcher window at home without replacing the saved main tabs', async () => {
+    const href = location.href;
+    const session = { v: 1, active: 0, tabs: [{ place: 'local', dir: 'home/me/pics' }] };
+    localStorage.setItem('fixplor.tabs', JSON.stringify(session));
+    window.history.replaceState(null, '', '?launch=new');
+    try {
+      await start();
+      expect(tabLabels()).toEqual(['me']);
+      expect(savedTabs()).toEqual(session);
+      expect(fake.calls.some(([command]) => command === 'fs_launch_dirs')).toBe(false);
+    } finally {
+      window.history.replaceState(null, '', href);
+    }
   });
 
   it('保存が壊れている・外した置き場所だけなら、ホームの 1 つで始める。外した置き場所のタブは捨てる', async () => {

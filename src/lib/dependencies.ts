@@ -7,8 +7,6 @@ export type Dependency = {
   id: string;
   /** 画面に出す名前 */
   name: string;
-  /** 何のために使うか（無くても動くものは、そう書く） */
-  description: string;
   /** コマンドの名前の候補（`--version` で確認する。OS・配布によって名前が違うものは、並べる） */
   commands: readonly string[];
   install: Partial<Record<OsName, string>>;
@@ -19,7 +17,6 @@ export const DEPENDENCIES: readonly Dependency[] = [
   {
     id: 'fd',
     name: 'fd (fdfind)',
-    description: 'フォルダをより高速に検索',
     commands: ['fd', 'fdfind'],
     install: { windows: 'winget install sharkdp.fd', linux: 'sudo apt install fd-find' },
     github: 'https://github.com/sharkdp/fd',
@@ -27,7 +24,6 @@ export const DEPENDENCIES: readonly Dependency[] = [
   {
     id: 'rg',
     name: 'rg (ripgrep)',
-    description: 'ファイル内テキストをより高速に検索',
     commands: ['rg'],
     install: { windows: 'winget install BurntSushi.ripgrep.MSVC', linux: 'sudo apt install ripgrep' },
     github: 'https://github.com/BurntSushi/ripgrep',

@@ -6,7 +6,7 @@ import { ExplorerSelection } from './stores/selection.svelte';
 import { ExplorerView } from './stores/view.svelte';
 import type { SortKey } from './listing';
 import type { ForeignPaste } from './crossPlace';
-import type { DirIndexLike, EntryUrls, ExplorerApi, ExplorerHost, Rules, ScopeSource, ViewStore } from './types';
+import type { DirIndexLike, Entry, EntryUrls, ExplorerApi, ExplorerHost, Rules, ScopeSource, ViewStore } from './types';
 
 /** できること（無い操作は出さない） */
 export type ExplorerCaps = {
@@ -28,7 +28,10 @@ export type ExplorerLabels = {
 };
 
 /** エクスプローラー 1 つ分（置き場所・本体から借りる機能・状態） */
+type RankNameSearch = (dir: string, text: string, entries: readonly Entry[], signal: AbortSignal) => Promise<readonly string[]>;
+
 export type Explorer = {
+  rankNameSearch?: RankNameSearch;
   api: ExplorerApi;
   urls: EntryUrls;
   rules: Rules;
@@ -91,6 +94,8 @@ export type ExplorerOptions = {
   foldersFirst?: (key: SortKey) => boolean;
   /** 検索を始めるまでの待ち（ms。文字を打ち終えるのを待つ。試験で縮める。既定 250） */
   searchDelayMs?: number;
+  /** Rank matching names using the host's search ranking. The result contains paths in order. */
+  rankNameSearch?: RankNameSearch;
   /** 一覧の失敗が「そのフォルダが無い」か（index を省いたときだけ使う） */
   isMissing?(e: unknown): boolean;
   /** 他の置き場所のバッファ（いちばん新しいもの）。置き場所をまたいで貼り付けるときだけ渡す。画面の状態を読む関数でよい */
@@ -137,6 +142,7 @@ export function createExplorer(options: ExplorerOptions): Explorer {
     selection,
     view,
     search,
+    rankNameSearch: options.rankNameSearch,
     folderSizeCache,
     foldersFirst: options.foldersFirst ?? (() => true),
     lastSelected,

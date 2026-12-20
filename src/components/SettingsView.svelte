@@ -18,7 +18,7 @@
   import Button from '@3pino/ui-kit-web/Button.svelte';
   import { isAndroid, isDesktopWindowsOrLinuxTauri, isTauri, osName } from '@3pino/app-kit-web/core/platform';
   import { settings } from '../lib/settings.svelte';
-  import { getConfigFilePath, openConfigFile, reloadConfigFile } from '../lib/configStore';
+  import { openConfigFile, reloadConfigFile } from '../lib/configStore';
   import { viewShown, VIEWS } from '../lib/views';
   import { desktopOs } from '../lib/dependencies';
   import AutostartSetting from './AutostartSetting.svelte';
@@ -70,10 +70,6 @@
     const hidden = settings.views.hidden.filter((x) => x !== id);
     settings.views = { ...settings.views, hidden: on ? hidden : [...hidden, id] };
   };
-  let configPath = $state<string | null>(null);
-  onMount(() => {
-    void getConfigFilePath().then((p) => (configPath = p));
-  });
   async function handleOpenConfig(): Promise<void> {
     try {
       await openConfigFile();
@@ -124,17 +120,17 @@
       {:else}
         <Section title="操作" class="settings-operations">
           <SettingRow name="ホットキー" icon={Keyboard} class="settings-operation-row settings-link-hotkeys" onclick={() => (sub = 'hotkeys')} />
-          <SettingRow name="メニュー" description="上端の行、右クリック、≡" icon={SquareMenu} class="settings-operation-row settings-link-menus" onclick={() => (sub = 'menus')} />
-          <SettingRow name="見た目のルール" description="ファイルとフォルダのアイコンと色" icon={Palette} class="settings-operation-row settings-link-rules" onclick={() => (sub = 'rules')} />
-          <SettingRow name="フォルダを先に並べる" description="並び替えの項目ごと" icon={ArrowDownUp} class="settings-operation-row settings-link-folders" onclick={() => (sub = 'folders')} />
+          <SettingRow name="メニュー" icon={SquareMenu} class="settings-operation-row settings-link-menus" onclick={() => (sub = 'menus')} />
+          <SettingRow name="見た目のルール" icon={Palette} class="settings-operation-row settings-link-rules" onclick={() => (sub = 'rules')} />
+          <SettingRow name="フォルダを先に並べる" icon={ArrowDownUp} class="settings-operation-row settings-link-folders" onclick={() => (sub = 'folders')} />
           {#if network}
-            <SettingRow name="ネットワークの場所" description="並べ替えと、追加・編集" icon={Network} class="settings-operation-row settings-link-network" onclick={() => (sub = 'network')} />
+            <SettingRow name="ネットワークの場所" icon={Network} class="settings-operation-row settings-link-network" onclick={() => (sub = 'network')} />
           {/if}
           {#if index}
-            <SettingRow name="インデックス" description="入れないものと、作り直し" icon={FolderSearch} class="settings-operation-row settings-link-index" onclick={() => (sub = 'index')} />
+            <SettingRow name="インデックス" icon={FolderSearch} class="settings-operation-row settings-link-index" onclick={() => (sub = 'index')} />
           {/if}
           {#if depOs}
-            <SettingRow name="依存" description="インストールしておくと便利なコマンド" icon={Package} class="settings-operation-row settings-link-dependencies" onclick={() => (sub = 'dependencies')} />
+            <SettingRow name="依存" icon={Package} class="settings-operation-row settings-link-dependencies" onclick={() => (sub = 'dependencies')} />
           {/if}
           {#if depOs}<AutostartSetting {notify} />{/if}
         </Section>
@@ -151,7 +147,7 @@
 
         <Section title="ビュー" class="settings-views">
           {#if android}
-            <SettingRow name="右スワイプで出す画面" description="画面の左の端から右へスワイプしたときに出す画面" class="settings-swipe-view">
+            <SettingRow name="右スワイプで出す画面" class="settings-swipe-view">
               {#snippet control()}
                 <select class="select" aria-label="右スワイプで出す画面" value={settings.views.swipe} onchange={(ev) => (settings.views = { ...settings.views, swipe: ev.currentTarget.value })}>
                   {#each VIEWS.filter((x) => x.drawer) as v (v.id)}<option value={v.id}>{v.label}</option>{/each}
@@ -160,7 +156,7 @@
             </SettingRow>
           {:else}
             {#each VIEWS as v (v.id)}
-              <SettingRow name={v.label} description="画面に出す" class="settings-view-row">
+              <SettingRow name={v.label} class="settings-view-row">
                 {#snippet control()}
                   <Toggle checked={viewShown(settings.views, v.id)} label={`${v.label}を出す`} onchange={(on) => setViewShown(v.id, on)} />
                 {/snippet}
@@ -170,7 +166,7 @@
         </Section>
 
         <Section title="設定ファイル (JSONC)" class="settings-config">
-          <SettingRow name="settings.jsonc" description={configPath ?? 'Tauri 環境で自動保存されます'} class="settings-config-row">
+          <SettingRow name="settings.jsonc" class="settings-config-row">
             {#snippet control()}
               <div class="settings-config-actions">
                 <Button onclick={() => void handleOpenConfig()}>ファイルを開く</Button>

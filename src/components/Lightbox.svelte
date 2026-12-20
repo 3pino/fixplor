@@ -64,6 +64,19 @@
 />
 
 <style>
+  /* Don't flash a loading label when a prefetched slide is about to finish. Keep errors immediate. */
+  :global(.lightbox-slide:not(.lightbox-slide-current) .pdf-viewer-status:not([role='alert'])),
+  :global(.lightbox-slide:not(.lightbox-slide-current) .text-viewer-status:not([role='alert'])) {
+    visibility: hidden;
+  }
+  :global(.lightbox-slide-current .pdf-viewer-status:not([role='alert'])),
+  :global(.lightbox-slide-current .text-viewer-status:not([role='alert'])) {
+    animation: preview-loading 300ms step-end both;
+  }
+  @keyframes preview-loading {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
   :global(.lightbox-alpha .image-viewer-image) {
     background-color: #ffffff;
     background-image:

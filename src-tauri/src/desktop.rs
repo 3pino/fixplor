@@ -1,4 +1,4 @@
-//! デスクトップでは、ウィンドウを閉じてもローカルの索引を更新する。
+//! Desktop launches and background indexing while the windows are closed.
 
 use std::path::Path;
 use std::sync::{Mutex, OnceLock};
@@ -106,34 +106,52 @@ pub fn setup(app: &App) {
 }
 
 pub fn second_launch(app: &AppHandle, args: Vec<String>) {
-    if args.iter().skip(1).any(|arg| arg == HIDDEN_ARG) {
+    let args = args.into_iter().skip(1).collect::<Vec<_>>();
+    if args.iter().any(|arg| arg == HIDDEN_ARG) {
         return;
     }
     let app = app.clone();
     std::thread::spawn(move || {
-        if let Some(path) = crate::fs::launch_dir(args.into_iter().skip(1)) {
+        let plain_launch = args.is_empty();
+        if let Some(path) = crate::fs::launch_dir(args) {
             app.state::<LaunchFolders>().queue(&path);
         }
-        show_main(&app);
+        show_launch(&app, plain_launch);
     });
 }
 
 fn open_main(app: &AppHandle) {
     let app = app.clone();
-    // Windows のイベント処理から直接 WebView を作ると、そのイベント処理の終了を待って止まる。
-    std::thread::spawn(move || show_main(&app));
+    // Creating a WebView directly in the Windows event handler can deadlock.
+    std::thread::spawn(move || show_launch(&app, false));
 }
 
-fn show_main(app: &AppHandle) {
+fn show_launch(app: &AppHandle, plain_launch: bool) {
     let _opening = OPENING.lock().unwrap();
-    if app.get_webview_window(MAIN).is_some() {
-        tauri_kit::show_main_window(app);
-    } else if let Some(config) = app.config().app.windows.iter().find(|w| w.label == MAIN) {
-        if let Err(e) = WebviewWindowBuilder::from_config(app, config).and_then(WebviewWindowBuilder::build) {
-            eprintln!("Fixplor: ウィンドウを開けませんでした: {e}");
+    let main_config = app.config().app.windows.iter().find(|w| w.label == MAIN);
+    let main_open = app.get_webview_window(MAIN).is_some();
+    #[cfg(windows)]
+    if let Some(config) = main_config.filter(|_| plain_launch && main_open) {
+        static NEXT_WINDOW: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let mut config = config.clone();
+        let id = NEXT_WINDOW.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        config.label = format!("win-launch-{id}");
+        config.url = tauri::WebviewUrl::App("index.html?launch=new".into());
+        match WebviewWindowBuilder::from_config(app, &config).and_then(WebviewWindowBuilder::build) {
+            Ok(_) => return,
+            Err(e) => eprintln!("Fixplor: failed to open a new window: {e}"),
         }
     }
-    // まだ画面が準備中なら、この通知を受けなくても準備ができてから取れる。
+    #[cfg(not(windows))]
+    let _ = plain_launch;
+    if main_open {
+        tauri_kit::show_main_window(app);
+    } else if let Some(config) = main_config {
+        if let Err(e) = WebviewWindowBuilder::from_config(app, config).and_then(WebviewWindowBuilder::build) {
+            eprintln!("Fixplor: failed to open the main window: {e}");
+        }
+    }
+    // A window that is still starting can pick up the pending folders once it is ready.
     let _ = app.emit_to(EventTarget::webview_window(MAIN), LAUNCH_EVENT, ());
 }
 

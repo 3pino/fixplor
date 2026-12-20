@@ -20,10 +20,10 @@
   import { bookmarks } from './lib/bookmarks.svelte';
   import { visits, visitScore } from './lib/visits.svelte';
   import { indexIgnore } from './lib/indexIgnore.svelte';
-  import type { JumpAnchor, JumpItem } from './lib/jump';
+  import { jumpQuery, type JumpAnchor, type JumpItem } from './lib/jump';
   import { createJumpSearcher } from './lib/jumpSearcher';
   import { createNetworkJumpIndex } from './lib/networkJumpIndex';
-  import BookmarkSearch from './components/BookmarkSearch.svelte';
+  import BookmarkSearch, { type TypedSearch } from './components/BookmarkSearch.svelte';
   import CommandPalette, { type PaletteAction } from './components/CommandPalette.svelte';
   import CertDialog from './components/CertDialog.svelte';
   import SettingsView from './components/SettingsView.svelte';
@@ -232,9 +232,21 @@
     }
     let folderSizeCache = sizeCacheOf.get(id);
     if (!folderSizeCache) sizeCacheOf.set(id, (folderSizeCache = new Map()));
+    let git: { dir: string; root: Promise<string | null> } | undefined;
     return createExplorer({
       buffer,
       folderSizeCache,
+      rankNameSearch: async (dir, text, entries, signal) => {
+        const fs = localFs;
+        if (!fs) return entries.map((e) => e.path);
+        if (id === LOCAL && git?.dir !== dir) git = { dir, root: fs.gitRoot(dir).catch(() => null) };
+        const gitRoot = (await git?.root) ?? null;
+        if (signal.aborted) return [];
+        const anchors = jumpAnchors({ place: id, dir }, gitRoot);
+        const freq = jumpFrequencies();
+        const items: JumpItem[] = entries.map((e) => ({ key: e.path, place: id, dir: e.path, names: [e.name], freq: e.kind === 'dir' ? freq.get(`${id}\n${e.path}`) ?? null : null }));
+        return fs.rankNameSearch(jumpQuery(text).words, items, anchors);
+      },
       api: parts.api,
       urls: parts.urls,
       rules: parts.rules,
@@ -579,7 +591,7 @@
         // 前回のタブを戻す（外した置き場所のタブは捨てる）。無ければ、このデバイスのホームで 1 つ
         const exists = (id: string): boolean => id === LOCAL || id === SETTINGS_PLACE || saved.get(id) !== undefined;
         // 別のウィンドウで開いたタブ（?place=…&dir=…）は、そのタブ 1 つで始める。保存は、元のウィンドウのもの（上書きしない）
-        const detached = detachedStart(location.search);
+        const detached = detachedStart(location.search, localFs.start);
         const own = detached && exists(detached.place) ? detached : null;
         // メインのウィンドウだけ、位置と大きさを保存・復元する
         if (!detached && hasWindowControls()) void restoreAndTrackWindow().then((stop) => (stopped ? stop() : (stopWindowState = stop))).catch(() => {});
@@ -745,24 +757,39 @@
     };
   }
 
-  function jumpTypedEntry(text: string): NavEntry | null {
+  function jumpTypedSearch(text: string): TypedSearch | null {
     const fs = localFs;
-    const dir = fs?.variablePath(text);
-    if (!fs || dir == null) return null;
-    const open = async (how: 'here' | 'tab' | 'tabStay' | 'window'): Promise<void> => {
-      try {
-        await fs.api.list(dir);
-        openAt(LOCAL, dir, how);
-      } catch (e) {
-        host.toast(`開けません: ${failureText(e)}`, 'error');
-      }
+    const query = fs?.variableJump(text);
+    if (!fs || !query) return null;
+    const entry = (dir: string): NavEntry => {
+      const open = async (how: 'here' | 'tab' | 'tabStay' | 'window'): Promise<void> => {
+        try {
+          await fs.api.list(dir);
+          openAt(LOCAL, dir, how);
+        } catch (e) {
+          host.toast(`開けません: ${failureText(e)}`, 'error');
+        }
+      };
+      return {
+        ...placeEntry(`path:${dir}`, LOCAL, dir),
+        open: () => void open('here'),
+        openTab: () => void open('tab'),
+        openTabStay: () => void open('tabStay'),
+        openWindow: () => void open('window'),
+      };
     };
+    const hits = query.paths.map(entry);
+    const complete = query.complete;
+    if (!complete) return { hits };
     return {
-      ...placeEntry(`path:${dir}`, LOCAL, dir),
-      open: () => void open('here'),
-      openTab: () => void open('tab'),
-      openTabStay: () => void open('tabStay'),
-      openWindow: () => void open('window'),
+      hits: [],
+      async complete() {
+        const children = await fs.api.list(complete.parent).catch(() => []);
+        const found = children
+          .filter((e) => e.kind === 'dir' && e.name.toLowerCase().startsWith(complete.prefix))
+          .sort((a, b) => a.name.length - b.name.length || a.name.localeCompare(b.name));
+        return found.length ? found.slice(0, JUMP_HITS).map((e) => entry(e.path)) : hits;
+      },
     };
   }
 
@@ -829,20 +856,22 @@
    * 「ジャンプ」の探索（lib/jumpSearcher.ts）。照合・点数・並べ方は Rust（fs/jump.rs）。ここでは、いまの履歴・ブックマーク・いま見ているフォルダを、Rust に渡す形にする。
    * 基準点（いま見ているフォルダ・git の根・ブックマーク・ホーム・ドライブ）と、開いた頻度（visitScore）を渡し、近さと頻度の点数を Rust が付ける
    */
-  function jumpAnchors(): JumpAnchor[] {
+  function jumpAnchors(here = hereOf(), gitRoot = jumpGit): JumpAnchor[] {
     const anchors: JumpAnchor[] = [];
-    const here = hereOf();
     if (here && here.dir !== '') anchors.push({ ...here, kind: 'here' });
-    if (jumpGit !== null) anchors.push({ place: LOCAL, dir: jumpGit, kind: 'git' });
+    if (gitRoot !== null) anchors.push({ place: LOCAL, dir: gitRoot, kind: 'git' });
     for (const b of bookmarks.list) if (b.dir !== '' && placeExists(b.place)) anchors.push({ place: b.place, dir: b.dir, kind: 'bookmark' });
     const home = localFs?.start ?? '';
     if (home !== '') anchors.push({ place: LOCAL, dir: home, kind: 'home' });
     for (const p of places) if ((p.kind === 'volume' || p.kind === 'root') && p.path !== '') anchors.push({ place: LOCAL, dir: p.path, kind: 'root' });
     return anchors;
   }
-  function jumpItems(entries: NavEntry[]): JumpItem[] {
+  function jumpFrequencies(): Map<string, number> {
     const now = Date.now();
-    const freq = new Map(visits.list.map((v) => [`${v.place}\n${v.dir}`, visitScore(v, now)]));
+    return new Map(visits.list.map((v) => [`${v.place}\n${v.dir}`, visitScore(v, now)]));
+  }
+  function jumpItems(entries: NavEntry[]): JumpItem[] {
+    const freq = jumpFrequencies();
     const bookmarkAt = new Map(bookmarks.list.map((b) => [b.id, `${b.place}\n${b.dir}`]));
     return entries.map((e) => {
       const t = jumpTargetOf(e.key, bookmarkAt);
@@ -1685,7 +1714,7 @@
     none="まだ、ジャンプできるフォルダがありません（フォルダを開くと、ここに溜まります）"
     search={jumpSearcher}
     available={jumpAvailable}
-    typedEntry={jumpTypedEntry}
+    typedSearch={jumpTypedSearch}
     onclose={() => (jumpOpen = false)}
   />
 {/if}

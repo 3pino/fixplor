@@ -72,7 +72,7 @@
     {@const s = status[d.id]}
     {@const cmd = installCommand(d, os)}
     <div class="dep" data-dependency={d.id}>
-      <SettingRow name={d.name} description={d.description} class="dep-row">
+      <SettingRow name={d.name} class="dep-row">
         {#snippet control()}
           <span class="dep-status" class:dep-status-ok={typeof s === 'object' && s.found !== null} class:dep-status-missing={isMissing(d)}>
             {#if s === undefined || s === 'checking'}
