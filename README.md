@@ -45,7 +45,7 @@ Disnans のアプリには、Fixplor のエクスプローラー（このリポ�
 
 ## リリース・更新（開発者向け）
 
-新しい版を出す手順（版の上げ方・タグ・署名・確認・Android の鍵）は [docs/release.md](docs/release.md)。
+新しい版を出す手順（版の上げ方・タグ・署名・確認・Android の鍵）は [development/release.md](development/release.md)。
 開発の方法は [CONTRIBUTING.md](CONTRIBUTING.md)。
 
 ## ライセンス

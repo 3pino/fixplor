@@ -4,7 +4,7 @@ Fixplor の開発・リリースの手順です。利用の説明は [README.md]
 
 画面の本体（一覧・選択・コピー／切り取り／貼り付け・ドラッグでの移動・名前の変更・ゴミ箱・プロパティ）は、
 共有の部品 `@3pino/explorer-kit`（このリポジトリの `packages/explorer-kit`。npm のワークスペース）です。
-Fixplor は「このデバイス」を置き場所として渡します。設計と進め方は [docs/design.md](docs/design.md)、ファイルの構成は [docs/structure.md](docs/structure.md)。
+Fixplor は「このデバイス」を置き場所として渡します。設計と進め方は [development/design.md](development/design.md)、ファイルの構成は [development/structure.md](development/structure.md)。
 
 ## 動かす
 
@@ -42,10 +42,10 @@ Android の試験（プラグインの JVM 試験）は、`src-tauri/gen/android
 ## リリース
 
 版は `package.json`・`src-tauri/tauri.conf.json`・`src-tauri/Cargo.toml` の 3 か所を同じ値にして、同じ版のタグを打ちます（違うと `Release` が止まります）。
-署名（Tauri の更新用）・`latest.json`・確認の仕方・Android の鍵まで含めた手順は [docs/release.md](docs/release.md)。
+署名（Tauri の更新用）・`latest.json`・確認の仕方・Android の鍵まで含めた手順は [development/release.md](development/release.md)。
 Windows のインストーラー自体はコード署名していません（SmartScreen の警告が出ます）。
 
 ## 文書
 
 - 基本の内容（動かす・確かめる・リリースの要点）は、この `CONTRIBUTING.md`
-- 詳細は `docs/` の各 `.md`（[design.md](docs/design.md)・[structure.md](docs/structure.md)・[release.md](docs/release.md)）
+- 詳細は `development/` の各 `.md`（[design.md](development/design.md)・[structure.md](development/structure.md)・[release.md](development/release.md)）

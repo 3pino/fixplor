@@ -6,7 +6,7 @@ name: Release
 #   版を持つファイルは scripts/version-files.txt（版の照合と、版の上げ方が同じ一覧を使う）。
 # アプリの更新は、https://github.com/3pino/fixplor/releases/latest/download/latest.json を読む（tauri.conf.json の plugins.updater）。
 #   「最新のリリース」は、アプリのリリース（v*）だけにする。プラグインのリリース（plugin-fixplor-v*）は plugin.yml が --latest=false で作る。
-# 署名の鍵（minisign）は、リポジトリの Secrets: TAURI_SIGNING_PRIVATE_KEY・TAURI_SIGNING_PRIVATE_KEY_PASSWORD。公開鍵は tauri.conf.json。手順は docs/release.md。
+# 署名の鍵（minisign）は、リポジトリの Secrets: TAURI_SIGNING_PRIVATE_KEY・TAURI_SIGNING_PRIVATE_KEY_PASSWORD。公開鍵は tauri.conf.json。手順は development/release.md。
 # 手で動かしたとき（workflow_dispatch）は、作るだけ（リリースは作らず、署名もしないで、成果物として残す）。
 # Windows のインストーラー自体は、コード署名していない（SmartScreen の警告が出る。Tauri の更新の署名とは別）。
 on:
@@ -62,7 +62,7 @@ jobs:
           tauri-signing-private-key: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           tauri-signing-private-key-password: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
 
-  # Android: 署名つきの APK（aarch64）を作り、下書きのリリースへ載せる（3pino/works の tauri-build）。鍵は Secrets（docs/release.md の「Android」）
+  # Android: 署名つきの APK（aarch64）を作り、下書きのリリースへ載せる（3pino/works の tauri-build）。鍵は Secrets（development/release.md の「Android」）
   android:
     needs: create-release
     runs-on: ubuntu-26.04
