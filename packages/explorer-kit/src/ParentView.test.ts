@@ -54,6 +54,12 @@ describe('親フォルダのビューへのドラッグ', () => {
     // いま開いているフォルダ（docs）の行には落とせない
     docs.dispatchEvent(dragEvent('drop'));
     expect(dropped).toHaveBeenCalledTimes(1);
+    // すでに親フォルダにある項目は、親フォルダへは落とせない
+    const overSame = dragEvent('dragover');
+    el.querySelector('.parent-view .mini-list')!.dispatchEvent(overSame);
+    expect(overSame.defaultPrevented).toBe(false);
+    el.querySelector('.parent-view .mini-list')!.dispatchEvent(dragEvent('drop'));
+    expect(dropped).toHaveBeenCalledTimes(1);
   });
 
   it('行の無いところは、親フォルダそのもの。Ctrl でコピー', async () => {

@@ -2721,7 +2721,7 @@
     if (!internal && !external) return;
     if (internal) {
       if (!dragItems) return;
-      if (dragItems.some((i) => i.path === folderPath || (i.kind === 'dir' && folderPath.startsWith(i.path + '/')))) return;
+      if (dragItems.some((i) => i.path === folderPath || (i.kind === 'dir' && folderPath.startsWith(i.path + '/'))) || dragItems.every((i) => isNoopDrop(i, folderPath))) return;
     }
     ev.preventDefault();
     ev.stopPropagation();
@@ -2761,7 +2761,7 @@
     if (!internal && !external) return;
     if (internal) {
       if (!dragItems) return;
-      if (dragItems.some((i) => i.path === dirPath || (i.kind === 'dir' && dirPath.startsWith(i.path + '/')))) return;
+      if (dragItems.some((i) => i.path === dirPath || (i.kind === 'dir' && dirPath.startsWith(i.path + '/'))) || dragItems.every((i) => isNoopDrop(i, dirPath))) return;
     }
     ev.preventDefault();
     ev.dataTransfer!.dropEffect = external ? 'copy' : ev.ctrlKey ? 'copy' : 'move';
@@ -2804,8 +2804,16 @@
     };
   });
 
+  /** True when dropping `item` into `destDir` would be a no-op (already in that folder, or a folder dropped into itself or its descendant). */
+  function isNoopDrop(item: TransferItem, destDir: string): boolean {
+    if (parentOf(item.path) === destDir) return true;
+    return !item.trash && item.kind === 'dir' && (destDir === item.path || destDir.startsWith(item.path + '/'));
+  }
+
   async function performInternalTransfer(op: TransferOp, items: TransferItem[], destDir: string): Promise<void> {
-    await transferInScope(op, items, destDir);
+    const moving = items.filter((item) => !isNoopDrop(item, destDir));
+    if (moving.length === 0) return;
+    await transferInScope(op, moving, destDir);
   }
 
   /**
@@ -3064,6 +3072,7 @@
 
   function bodyDragOver(ev: DragEvent): void {
     if (isInternalDrag(ev) && dragItems) {
+      if (dragItems.every((i) => isNoopDrop(i, fileExplorer.dir))) return;
       ev.preventDefault();
       ev.dataTransfer!.dropEffect = ev.ctrlKey ? 'copy' : 'move';
       dragTarget = '';
