@@ -10,23 +10,30 @@
   import type { PDFDocumentProxy, RenderTask } from 'pdfjs-dist/legacy/build/pdf.mjs';
   import { pdfDocOptions } from '../lib/pdfViewer';
 
-  // PDF のビューアー（CMap / 標準フォント / システムフォント対応版）
+  // PDF viewer with CMaps, standard fonts, and system fonts.
   let { src, active, onzoom, errorText }: ViewerProps = $props();
   const defaultErrorText = (): string => 'ファイルを読めませんでした';
 
-  const MAX_PAGE_WIDTH = 900;
-  const MAX_CANVAS_WIDTH = 4096;
+  const PAGE_INSET_X = 16;
+  const PAGE_INSET_Y = 8;
+  const MAX_CANVAS_SIDE = 4096;
 
   let doc = $state.raw<PDFDocumentProxy | null>(null);
   let count = $state(0);
-  let ratio = $state(Math.SQRT2);
+  let ratios = $state<Record<number, number>>({});
   let error = $state<string | null>(null);
   let firstPaint = $state(false);
   let zoom = $state(PDF_MIN_ZOOM);
   let scroller: HTMLDivElement | undefined = $state();
   let pagesEl: HTMLDivElement | undefined = $state();
   let scrollerWidth = $state(0);
-  const pageWidth = $derived(Math.round(Math.max(120, Math.min(scrollerWidth - 32, MAX_PAGE_WIDTH)) * zoom));
+  let scrollerHeight = $state(0);
+
+  function pageWidth(ratio: number): number {
+    const width = scrollerWidth - PAGE_INSET_X * 2;
+    const height = scrollerHeight - PAGE_INSET_Y * 2;
+    return Math.max(0, Math.min(width, height / ratio)) * zoom;
+  }
 
   $effect(() => {
     const url = src;
@@ -34,6 +41,7 @@
     let destroy: (() => Promise<void>) | null = null;
     doc = null;
     count = 0;
+    ratios = {};
     error = null;
     firstPaint = false;
     zoom = PDF_MIN_ZOOM;
@@ -45,7 +53,7 @@
       const d = await task.promise;
       const first = (await d.getPage(1)).getViewport({ scale: 1 });
       if (!alive) return;
-      ratio = first.height / first.width;
+      ratios[1] = first.height / first.width;
       count = d.numPages;
       doc = d;
     })().catch((e) => {
@@ -64,7 +72,7 @@
     let task: RenderTask | null = null;
 
     async function draw(): Promise<void> {
-      if ((!visible && cur.n !== 1) || drawing === cur) return;
+      if (cur.width <= 0 || (!visible && cur.n !== 1) || drawing === cur) return;
       const request = drawing = cur;
       const { doc: d, n, width } = request;
       task?.cancel();
@@ -73,7 +81,12 @@
         const p = await d.getPage(n);
         if (drawing !== request || cur !== request) return;
         const base = p.getViewport({ scale: 1 });
-        const px = Math.min(width * Math.min(2, window.devicePixelRatio || 1), MAX_CANVAS_WIDTH);
+        const ratio = base.height / base.width;
+        ratios[n] = ratio;
+        // A mixed-size document starts with page one's ratio as an estimate. Let the
+        // action update to this page's fitted width before drawing at the new size.
+        if (pageWidth(ratio) !== width) return;
+        const px = Math.min(width * Math.min(2, window.devicePixelRatio || 1), MAX_CANVAS_SIDE / Math.max(1, ratio));
         const viewport = p.getViewport({ scale: px / base.width });
         // Keep the old frame until the next one is complete. Prepare page one even offscreen.
         const frame = document.createElement('canvas');
@@ -87,7 +100,6 @@
         if (drawing !== request || cur !== request) return;
         canvas.width = frame.width;
         canvas.height = frame.height;
-        canvas.style.aspectRatio = `${viewport.width} / ${viewport.height}`;
         target.drawImage(frame, 0, 0);
         if (n === 1) firstPaint = true;
       } catch (e) {
@@ -199,7 +211,9 @@
   });
 </script>
 
-<div class="pdf-viewer scroll scroll-x" class:pdf-viewer-zoomed={zoomed} bind:this={scroller} bind:clientWidth={scrollerWidth} use:zoomGesture={gesture}>
+<div class="pdf-viewer scroll scroll-x" class:pdf-viewer-zoomed={zoomed}
+  style:--pdf-page-inset-x="{PAGE_INSET_X}px" style:--pdf-page-inset-y="{PAGE_INSET_Y}px"
+  bind:this={scroller} bind:clientWidth={scrollerWidth} bind:offsetHeight={scrollerHeight} use:zoomGesture={gesture}>
   {#if error}
     <p class="pdf-viewer-status" role="alert">PDF を開けませんでした: {error}</p>
   {:else}
@@ -207,12 +221,15 @@
     {#if doc}
       <div class="pdf-viewer-pages" class:pdf-viewer-unpainted={!firstPaint} bind:this={pagesEl}>
         {#each { length: count } as _, i (i)}
+          {@const n = i + 1}
+          {@const ratio = ratios[n] ?? ratios[1] ?? Math.SQRT2}
+          {@const width = pageWidth(ratio)}
           <canvas
             class="pdf-viewer-page"
-            aria-label="{i + 1} ページ目"
-            style:width="{pageWidth}px"
+            aria-label="{n} ページ目"
+            style:width="{width}px"
             style:aspect-ratio="1 / {ratio}"
-            use:page={{ doc, n: i + 1, width: pageWidth }}
+            use:page={{ doc, n, width }}
           ></canvas>
         {/each}
       </div>
@@ -230,7 +247,8 @@
 <style>
   .pdf-viewer {
     position: absolute;
-    inset: calc(env(safe-area-inset-top) + 52px) 0 0;
+    inset: calc(env(safe-area-inset-top) + 52px) 0 env(safe-area-inset-bottom);
+    scrollbar-gutter: stable;
     overscroll-behavior: contain;
     touch-action: pan-y;
   }
@@ -242,10 +260,15 @@
     flex-direction: column;
     align-items: center;
     gap: var(--space-6);
+    width: 100%;
+    padding: var(--pdf-page-inset-y) var(--pdf-page-inset-x);
+    box-sizing: border-box;
+  }
+  .pdf-viewer:not(.pdf-viewer-zoomed) .pdf-viewer-page { max-width: 100%; }
+  .pdf-viewer-zoomed .pdf-viewer-pages {
     width: max-content;
     min-width: 100%;
-    padding: var(--space-4) var(--space-7) calc(env(safe-area-inset-bottom) + 72px);
-    box-sizing: border-box;
+    padding-bottom: 72px;
   }
   .pdf-viewer-unpainted { visibility: hidden; }
   .pdf-viewer-loading { position: absolute; inset: 0 0 auto; }
