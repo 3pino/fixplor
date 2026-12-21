@@ -160,12 +160,7 @@
     });
   });
 
-  // キーで選んだ候補が見える位置まで、一覧をスクロールする
-  $effect(() => {
-    void index;
-    void hits;
-    queueMicrotask(() => document.querySelector<HTMLElement>('.bookmark-search-list [aria-selected="true"]')?.scrollIntoView?.({ block: 'nearest' }));
-  });
+  // 選んだ候補へのスクロールは SuggestList がする（マウスで選んだ候補は追わない。ここでもすると、ホイールのスクロールとぶつかる）
 
   function pick(e: NavEntry, how: How = 'here'): void {
     if (typed ? !typedHits.some((hit) => hit.key === e.key) : search && (!matches(e, parsed) || (available && !available(e)))) return;

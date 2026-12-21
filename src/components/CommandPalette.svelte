@@ -34,19 +34,12 @@
     });
   });
 
-  let listEl: HTMLElement | undefined = $state();
-
   $effect(() => {
     void hits.length;
     if (index >= hits.length) index = 0;
   });
 
-  // キーで選んだ候補が見える位置まで、一覧をスクロールする
-  $effect(() => {
-    void index;
-    void hits;
-    queueMicrotask(() => listEl?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView?.({ block: 'nearest' }));
-  });
+  // 選んだ候補へのスクロールは SuggestList がする（マウスで選んだ候補は追わない）
 
   function pick(a: PaletteAction): void {
     onclose();
@@ -72,7 +65,7 @@
 <Modal title="コマンドパレット" {onclose} width={540}>
   <TextInput bind:value={query} placeholder="操作・グループ・キー名で絞り込み…" aria-label="コマンドパレット" autocomplete="off" spellcheck={false} onkeydown={onKey} />
   {#if hits.length > 0}
-    <div bind:this={listEl}>
+    <div>
       <SuggestList bind:this={list} items={hits} bind:index label="コマンド一覧" key={(a) => a.id} class="command-palette-list scroll" onpick={(a) => pick(a)} {onclose}>
         {#snippet item(a)}
           <div class="command-palette-row">
