@@ -147,7 +147,7 @@ const sideNames = (): string[] => [...target.querySelectorAll('.places .menu-ite
 const key = (k: string, ctrlKey = false) => window.dispatchEvent(new KeyboardEvent('keydown', { key: k, ctrlKey, bubbles: true, cancelable: true }));
 const openJump = () => key('j', true);
 const query = (text: string) => {
-  const input = document.querySelector<HTMLInputElement>('input[aria-label="ジャンプ"]')!;
+  const input = document.querySelector<HTMLInputElement>('input[aria-label="フォルダやファイルにジャンプ"]')!;
   input.value = text;
   input.dispatchEvent(new Event('input', { bubbles: true }));
   return input;

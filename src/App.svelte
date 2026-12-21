@@ -1707,7 +1707,8 @@
   <BookmarkSearch
     entries={jumpEntries()}
     canWindow={windowControls}
-    title="ジャンプ"
+    title="フォルダやファイルにジャンプ"
+    dirsOnlyTitle="フォルダにジャンプ"
     none="まだ、ジャンプできるフォルダがありません（フォルダを開くと、ここに溜まります）"
     search={jumpSearcher}
     available={jumpAvailable}

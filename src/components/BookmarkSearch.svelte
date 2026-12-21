@@ -24,6 +24,7 @@
     canWindow,
     onclose,
     title = 'ブックマークから検索',
+    dirsOnlyTitle,
     none = 'ブックマークがありません',
     search,
     available,
@@ -35,6 +36,8 @@
     onclose: () => void;
     /** 画面の名前（見出し・読み上げ） */
     title?: string;
+    /** Title when toggled to folders-only mode via Tab (only used with `search`). */
+    dirsOnlyTitle?: string;
     /** 候補が 1 つも無いときの案内 */
     none?: string;
     /** 打つたびに呼ばれる探索（絞り込み済みの候補と語を渡す）。無ければ、渡された順に絞り込むだけ */
@@ -73,10 +76,16 @@
   );
 
   let query = $state('');
+  let dirsOnly = $state(false);
   let index = $state(0);
   let list: { keydown(e: KeyboardEvent): boolean } | undefined = $state();
 
-  const parsed = $derived(search ? jumpQuery(query) : { words: query.trim().toLowerCase().split(/\s+/).filter(Boolean), dirsOnly: false });
+  const canToggleDirsOnly = $derived(!!search && !!dirsOnlyTitle);
+  const activeTitle = $derived(search && dirsOnly && dirsOnlyTitle ? dirsOnlyTitle : title);
+  const parsed = $derived({
+    words: search ? jumpQuery(query) : query.trim().toLowerCase().split(/\s+/).filter(Boolean),
+    dirsOnly: canToggleDirsOnly && dirsOnly,
+  });
   const matches = (e: NavEntry, { words, dirsOnly }: typeof parsed) => (!e.file || (!dirsOnly && words.length > 0)) && matchesJumpEntry(e, words, !!search);
   const matched = $derived(entries.filter((e) => matches(e, parsed)));
   const typed = $derived(typedSearch?.(query) ?? null);
@@ -173,6 +182,11 @@
 
   function onKey(ev: KeyboardEvent): void {
     if (ev.isComposing) return;
+    if (canToggleDirsOnly && ev.key === 'Tab' && !ev.ctrlKey && !ev.altKey && !ev.metaKey && !ev.shiftKey) {
+      ev.preventDefault();
+      dirsOnly = !dirsOnly;
+      return;
+    }
     const hit = hits[index];
     if (hit) {
       for (const h of hints) {
@@ -187,10 +201,10 @@
   }
 </script>
 
-<Modal {title} {onclose} width={480}>
-  <TextInput bind:value={query} aria-label={title} autocomplete="off" spellcheck={false} onkeydown={onKey} />
+<Modal title={activeTitle} {onclose} width={480}>
+  <TextInput bind:value={query} aria-label={activeTitle} autocomplete="off" spellcheck={false} onkeydown={onKey} />
   {#if hits.length > 0}
-    <SuggestList bind:this={list} items={hits} bind:index label={title} key={(e) => e.key} class="bookmark-search-list scroll" onpick={(e) => pick(e)} {onclose}>
+    <SuggestList bind:this={list} items={hits} bind:index label={activeTitle} key={(e) => e.key} class="bookmark-search-list scroll" onpick={(e) => pick(e)} {onclose}>
       {#snippet item(e)}
         <span class="bookmark-search-name">{e.label}</span>
         {#if e.title}<span class="muted bookmark-search-path">{e.title}</span>{/if}
@@ -200,8 +214,11 @@
     <p class="muted bookmark-search-none">{entries.length === 0 && !search ? none : '見つかりません'}</p>
   {/if}
   {#if note}<p class="muted bookmark-search-note">{note}</p>{/if}
-  {#if hints.length > 0}
+  {#if hints.length > 0 || canToggleDirsOnly}
     <p class="muted bookmark-search-hints">
+      {#if canToggleDirsOnly}
+        <span class="bookmark-search-hint">{dirsOnly ? 'フォルダやファイルに切り替え' : 'フォルダだけに切り替え'} <kbd class="kbd">Tab</kbd></span>
+      {/if}
       {#each hints as h (h.how)}
         <span class="bookmark-search-hint">{h.label} {#each h.keys as k (k)}<kbd class="kbd">{formatHotkey(k)}</kbd>{' '}{/each}</span>
       {/each}
