@@ -273,7 +273,7 @@ describe('Fixplor の画面（このデバイスのファイル）', () => {
     for (const key of ['j', 'w']) window.dispatchEvent(new KeyboardEvent('keydown', { key, ctrlKey: true, bubbles: true, cancelable: true }));
     await settle();
     expect(called('fs_open')).toHaveLength(opened);
-    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(document.querySelector('[aria-label="フォルダやファイルにジャンプ"], [aria-label="フォルダにジャンプ"]')).toBeNull();
     expect(document.querySelector('.lightbox-file-name')!.textContent).toBe('p.png');
     // 次の画像へ
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
