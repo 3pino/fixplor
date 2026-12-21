@@ -325,9 +325,59 @@ pub fn temp_dest(name: &str) -> FsResult<PathBuf> {
     let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
     let dir = temp_root().join(format!("{nanos:x}-{}", std::process::id()));
     std::fs::create_dir_all(&dir).map_err(|e| FsError::io(&e, &dir))?;
-    // 名前は、もう 1 段のフォルダを作れない文字を除いてから使う
-    let safe: String = name.chars().map(|c| if matches!(c, '/' | '\\' | '\0') { '_' } else { c }).collect();
-    Ok(dir.join(safe))
+    Ok(dir.join(download_file_name(name, cfg!(windows))))
+}
+
+fn download_file_name(name: &str, windows: bool) -> String {
+    let safe: String = name
+        .chars()
+        .map(|c| {
+            if matches!(c, '/' | '\\' | '\0')
+                || (windows && (c < ' ' || matches!(c, ':' | '<' | '>' | '"' | '|' | '?' | '*')))
+            {
+                '_'
+            } else {
+                c
+            }
+        })
+        .collect();
+    let name = if windows {
+        safe.trim_end_matches([' ', '.'])
+    } else {
+        safe.as_str()
+    };
+    if matches!(name, "" | "." | "..") {
+        return "_".into();
+    }
+    if windows {
+        let stem = name
+            .split('.')
+            .next()
+            .unwrap_or_default()
+            .trim_end_matches(' ')
+            .to_ascii_uppercase();
+        let numbered_device = stem
+            .strip_prefix("COM")
+            .or_else(|| stem.strip_prefix("LPT"))
+            .is_some_and(|n| n.len() == 1 && n.as_bytes()[0].is_ascii_digit() || matches!(n, "¹" | "²" | "³"));
+        if numbered_device
+            || matches!(stem.as_str(), "CON" | "CONIN$" | "CONOUT$" | "PRN" | "AUX" | "NUL")
+        {
+            return format!("_{name}");
+        }
+    }
+    name.to_string()
+}
+
+#[cfg(test)]
+#[test]
+fn download_file_name_remains_a_regular_file_on_windows() {
+    assert_eq!(download_file_name("資料.pdf", true), "資料.pdf");
+    assert_eq!(download_file_name("report.pdf:stream", true), "report.pdf_stream");
+    assert_eq!(download_file_name("Nul .txt", true), "_Nul .txt");
+    assert_eq!(download_file_name("LPT¹", true), "_LPT¹");
+    assert_eq!(download_file_name("..", true), "_");
+    assert_eq!(download_file_name("..", false), "_");
 }
 
 /// 動いている操作を中止する。動いていなければ false

@@ -33,11 +33,12 @@ fn start_on_main(window: &tauri::WebviewWindow, paths: &[String]) -> FsResult<()
     use windows::core::{HSTRING, PCWSTR};
     use windows::Win32::System::Com::{CoTaskMemFree, IDataObject};
     use windows::Win32::System::Ole::{OleInitialize, OleUninitialize, DROPEFFECT_COPY};
-    use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON};
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON};
     use windows::Win32::UI::Shell::{
         BHID_DataObject, Common::ITEMIDLIST, SHCreateShellItemArrayFromIDLists, SHDoDragDrop,
         SHParseDisplayName,
     };
+    use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_SWAPBUTTON};
 
     struct Ole;
     impl Drop for Ole {
@@ -53,6 +54,7 @@ fn start_on_main(window: &tauri::WebviewWindow, paths: &[String]) -> FsResult<()
     }
 
     let hwnd = window.hwnd().map_err(failed)?;
+    let trace = std::env::var_os("FIXPLOR_TRACE").is_some();
     unsafe {
         OleInitialize(None).map_err(failed)?;
         let _ole = Ole;
@@ -71,12 +73,81 @@ fn start_on_main(window: &tauri::WebviewWindow, paths: &[String]) -> FsResult<()
         let data: IDataObject = items
             .BindToHandler(None, &BHID_DataObject)
             .map_err(failed)?;
-        // Do not start if the mouse was released before the shell had the file list.
-        if GetAsyncKeyState(i32::from(VK_LBUTTON.0)) < 0 {
-            SHDoDragDrop(Some(hwnd), &data, None, DROPEFFECT_COPY).map_err(failed)?;
+        ensure_file_list(&data, paths)?;
+        // GetAsyncKeyState uses the physical button, unlike the WebView's pointer events.
+        let primary = if GetSystemMetrics(SM_SWAPBUTTON) == 0 {
+            VK_LBUTTON
+        } else {
+            VK_RBUTTON
+        };
+        if GetAsyncKeyState(i32::from(primary.0)) >= 0 {
+            if trace {
+                eprintln!("[fixplor] fs_drag_out: button released before native drag");
+            }
+            return Ok(());
+        }
+        if trace {
+            eprintln!("[fixplor] fs_drag_out: starting Windows drag");
+        }
+        let effect = SHDoDragDrop(Some(hwnd), &data, None, DROPEFFECT_COPY).map_err(failed)?;
+        if trace {
+            let outcome = if effect.0 & DROPEFFECT_COPY.0 != 0 {
+                "copied"
+            } else {
+                "not accepted"
+            };
+            eprintln!("[fixplor] fs_drag_out: {outcome}");
         }
         Ok(())
     }
+}
+
+#[cfg(windows)]
+fn ensure_file_list(
+    data: &windows::Win32::System::Com::IDataObject,
+    paths: &[String],
+) -> FsResult<()> {
+    use windows::Win32::Foundation::GlobalFree;
+    use windows::Win32::System::Com::{
+        DVASPECT_CONTENT, FORMATETC, STGMEDIUM, STGMEDIUM_0, TYMED_HGLOBAL,
+    };
+    use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE};
+    use windows::Win32::System::Ole::{ReleaseStgMedium, CF_HDROP};
+
+    // A shell item list alone is not enough for clients that read ordinary file drops.
+    let format = FORMATETC {
+        cfFormat: CF_HDROP.0,
+        dwAspect: DVASPECT_CONTENT.0,
+        lindex: -1,
+        tymed: TYMED_HGLOBAL.0 as u32,
+        ..Default::default()
+    };
+    unsafe {
+        if let Ok(mut medium) = data.GetData(&format) {
+            ReleaseStgMedium(&mut medium);
+            return Ok(());
+        }
+        let bytes = crate::clipboard::hdrop_bytes(paths);
+        let mem = GlobalAlloc(GMEM_MOVEABLE, bytes.len()).map_err(failed)?;
+        let ptr = GlobalLock(mem);
+        if ptr.is_null() {
+            let _ = GlobalFree(Some(mem));
+            return Err(failed("could not lock the file drop data"));
+        }
+        std::ptr::copy_nonoverlapping(bytes.as_ptr(), ptr.cast(), bytes.len());
+        let _ = GlobalUnlock(mem);
+        let mut medium = STGMEDIUM {
+            tymed: format.tymed,
+            u: STGMEDIUM_0 { hGlobal: mem },
+            ..Default::default()
+        };
+        // On success the data object owns the medium. Otherwise we still own it.
+        if let Err(e) = data.SetData(&format, &medium, true) {
+            ReleaseStgMedium(&mut medium);
+            return Err(failed(e));
+        }
+    }
+    Ok(())
 }
 
 #[cfg(target_os = "linux")]

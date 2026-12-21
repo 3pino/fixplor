@@ -66,6 +66,16 @@
 <style>
   /* Keep the same compositing layer when the slide becomes current and the track resets. */
   :global(.lightbox-track) { will-change: transform; }
+  /* Keep preparing the next file offscreen, but do not expose its viewer until it is current. */
+  :global(.lightbox-slide:not(.lightbox-slide-current) > *) { opacity: 0; }
+  :global(.lightbox-slide:not(.lightbox-slide-current)::after) {
+    content: '読み込み中…';
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    color: var(--on-scrim);
+  }
   /* Measure the delay from the start of loading, not from the end of the slide. */
   :global(.lightbox-slide .pdf-viewer-status:not([role='alert'])),
   :global(.lightbox-slide .text-viewer-status:not([role='alert'])) {

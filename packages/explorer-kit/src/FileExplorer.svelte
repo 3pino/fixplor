@@ -2157,6 +2157,11 @@
 
   /** 行を押したとき（選択モードの中では選び直す。長押しの直後は何もしない。名前の文字を押したら書き換える） */
   function rowClick(ev: MouseEvent, e: Entry, open: () => void): void {
+    if (ev.detail > 0 && dragOutClickPath === e.path) {
+      dragOutClickPath = null;
+      ev.preventDefault();
+      return;
+    }
     if (longPressed) {
       longPressed = false;
       ev.preventDefault();
@@ -2615,12 +2620,57 @@
   let mkdirBusy = $state(false);
 
   // ---- 内部 DnD（項目をフォルダ・パンくず・空きスペースへドラッグ＆ドロップ） ----
-  // ドラッグ中の項目（null なら DnD していない）。タッチの長押しと競合しないよう、HTML5 Drag API のみ
+  // The HTML drag for drop targets inside the app is separate from the OS file drag.
   let dragItems = $state<TransferItem[] | null>(null);
   let dragTarget = $state<string | null>(null);
 
   /** 名前の入力欄の中を押している（そのあいだは、項目をドラッグにせず、文字を選べるようにする） */
   let pressInRename = $state(false);
+
+  const dragOutOnPointer = !!host.dragOut && host.platform.osName() === 'windows';
+  const DRAG_OUT_DISTANCE = 5;
+  let dragOutPress = $state.raw<{ entry: Entry; pointer: number; x: number; y: number; source: Element; started: boolean } | null>(null);
+  const dragOutAllowed = (e: Entry) => !!host.dragOut && !e.trash && (!host.dragOutFilesOnly || e.kind === 'file');
+  let dragOutClickPath: string | null = null;
+
+  function armDragOut(ev: PointerEvent, e: Entry): void {
+    if (ev.button !== 0) return;
+    dragOutClickPath = null;
+    clearDragOut();
+    if (!dragOutOnPointer || ev.pointerType !== 'mouse' || !dragOutAllowed(e) || renamingPath === e.path) return;
+    const source = ev.target instanceof Element && ev.target.closest('.file-explorer-drag-out');
+    if (!source) return;
+    dragOutPress = { entry: e, pointer: ev.pointerId, x: ev.clientX, y: ev.clientY, source, started: false };
+    source.setPointerCapture?.(ev.pointerId);
+  }
+
+  function clearDragOut(): void {
+    const press = dragOutPress;
+    dragOutPress = null;
+    if (press?.source.hasPointerCapture?.(press.pointer)) press.source.releasePointerCapture(press.pointer);
+  }
+
+  function moveDragOut(ev: PointerEvent): void {
+    const press = dragOutPress;
+    if (!press || press.pointer !== ev.pointerId) return;
+    if (!(ev.buttons & 1) || !press.source.isConnected) return clearDragOut();
+    if (press.started || Math.max(Math.abs(ev.clientX - press.x), Math.abs(ev.clientY - press.y)) < DRAG_OUT_DISTANCE) return;
+    ev.preventDefault();
+    press.started = true;
+    dragOutClickPath = press.entry.path;
+    clearTimeout(renameTimer);
+    pressEnd('native drag');
+    dragOutItem(press.entry, () => {
+      if (dragOutPress !== press || !press.source.isConnected) return false;
+      clearDragOut();
+      return true;
+    });
+  }
+
+  function dragOutItem(e: Entry, begin?: () => boolean): void {
+    const entries = explorerSelection.active && explorerSelection.has(e.path) ? selectedEntries : [e];
+    host.dragOut?.(entries.filter(dragOutAllowed), begin);
+  }
 
   function startItemDrag(ev: DragEvent, e: Entry): void {
     // 名前の文字を押して書き換えに入った（入るところの）項目も、名前を変えていなければ、書き換えをやめてドラッグする（入力欄の中のドラッグは、文字の選択）
@@ -2634,15 +2684,18 @@
     }
     // タッチのなぞり（範囲の選択）の間は、項目のドラッグにしない
     if (touchDrag) { ev.preventDefault(); return; }
-    const item = transferItemOf(e);
-    const items = explorerSelection.active && explorerSelection.has(e.path) ? selectedItems : [item];
-    if (host.dragOut && ev.target instanceof Element && ev.target.closest('.file-explorer-drag-out')) {
+    if (dragOutPress || (dragOutOnPointer && dragOutClickPath === e.path) ||
+      (host.dragOut && ev.target instanceof Element && ev.target.closest('.file-explorer-drag-out'))) {
       ev.preventDefault();
-      pressEnd('dragstart');
-      host.dragOut(items.filter((i) => !i.trash).map((i) => i.path));
+      if (!dragOutOnPointer) {
+        pressEnd('dragstart');
+        dragOutItem(e);
+      }
       return;
     }
     if (!ev.dataTransfer) return;
+    const item = transferItemOf(e);
+    const items = explorerSelection.active && explorerSelection.has(e.path) ? selectedItems : [item];
     dragItems = items;
     setExplorerDragItems(items.map((i) => ({ path: i.path, kind: i.kind === 'dir' ? 'dir' : 'file' })));
     ev.dataTransfer!.effectAllowed = 'copyMove';
@@ -3104,12 +3157,20 @@
   }
 </script>
 
-<svelte:window onkeydown={(ev) => {
-  if (bodyEl?.closest('[inert]')) return;
-  searchWindowKey(ev);
-  escapeKey(ev);
-  explorerKey(ev);
-}} />
+<svelte:window
+  onpointermove={moveDragOut}
+  onpointerup={(ev) => { if (dragOutPress?.pointer === ev.pointerId) clearDragOut(); }}
+  onpointercancel={(ev) => { if (dragOutPress?.pointer === ev.pointerId) clearDragOut(); }}
+  onlostpointercapture={(ev) => { if (dragOutPress?.pointer === ev.pointerId) clearDragOut(); }}
+  onblur={clearDragOut}
+  onkeydown={(ev) => {
+    if (bodyEl?.closest('[inert]')) return;
+    if (ev.key === 'Escape') clearDragOut();
+    searchWindowKey(ev);
+    escapeKey(ev);
+    explorerKey(ev);
+  }}
+/>
 
 <div class="file-explorer" class:file-explorer-wait={waitCursor} class:file-explorer-name-fixed={colWidths.name !== undefined} role="region" aria-label="ファイルエクスプローラー" style={colStyle}
   ondragenter={explorerDragEnter}
@@ -3427,7 +3488,7 @@
           {@const thumb = dirView.view === 'grid' ? urls.thumbUrl(e) : null}
           {@const pdf = dirView.view === 'grid' ? urls.pdfSource(e) : null}
           {@const renaming = renamingPath === e.path}
-          {@const dragOut = !!host.dragOut && explorerSelection.desktop && !touchPointer && !renaming && !e.trash}
+          {@const dragOut = dragOutAllowed(e) && explorerSelection.desktop && !touchPointer && !renaming}
           {@const look = props.entryStyle?.(e) ?? null}
           <li
             class="file-explorer-item"
@@ -3439,10 +3500,11 @@
             class:file-explorer-item-cursor={explorerSelection.desktop && cursorPath === e.path}
             class:file-explorer-item-drag-target={e.kind === 'dir' && dragTarget === e.path}
             transition:itemAnim
-            draggable={!touchPointer && !(renaming && (pressInRename || renameTo !== baseName(e.path)))}
+            draggable={!touchPointer && dragOutPress?.entry.path !== e.path && !(renaming && (pressInRename || renameTo !== baseName(e.path)))}
             onpointerdown={(ev) => {
               pressInRename = ev.target instanceof Element && !!ev.target.closest('.file-explorer-rename');
               pressStart(ev, e.path);
+              armDragOut(ev, e);
             }}
             onpointermove={pressMove}
             onpointerup={() => {
@@ -3483,7 +3545,7 @@
                 </span>
               {:else}
                 <!-- 名前の文字を押すと書き換える（文字の外の行は、押すと開く） -->
-                <span class="file-explorer-name"><span class="file-explorer-name-text">{#if e.shortcut}{e.name.replace(/\.lnk$/i, '')}{:else if e.kind === 'file' && splitExt(e.name)[1]}<span class="file-explorer-name-stem">{splitExt(e.name)[0]}</span><span class="file-explorer-name-ext">{splitExt(e.name)[1]}</span>{:else}{e.name}{/if}</span></span>
+                <span class="file-explorer-name"><span class="file-explorer-name-text" class:file-explorer-drag-out={dragOut && dragOutOnPointer}>{#if e.shortcut}{e.name.replace(/\.lnk$/i, '')}{:else if e.kind === 'file' && splitExt(e.name)[1]}<span class="file-explorer-name-stem">{splitExt(e.name)[0]}</span><span class="file-explorer-name-ext">{splitExt(e.name)[1]}</span>{:else}{e.name}{/if}</span></span>
               {/if}
             {/snippet}
             {#snippet row()}
@@ -3492,7 +3554,7 @@
                 {@const isAlphaImg = !!(thumb && !isSvg && isAlphaImageName(e.name, e.mime))}
                 {@const darkAlpha = !!(thumb && (isSvg || isAlphaImg) && (thumbTones.get(thumb) ?? cachedAlphaTone(thumb)) === 'dark')}
                 <span class="file-explorer-thumb" class:file-explorer-thumb-alpha={isSvg} class:file-explorer-alpha-dark={isSvg && darkAlpha}
-                  class:file-explorer-drag-out={dragOut} draggable={dragOut ? true : undefined} title={dragOut ? '他のアプリへドラッグ' : undefined}>
+                  class:file-explorer-drag-out={dragOut} draggable={dragOut && !dragOutOnPointer ? true : undefined} title={dragOut ? '他のアプリへドラッグ' : undefined}>
                   {#if thumb}
                     <img
                       class:file-explorer-img-alpha={isAlphaImg}
@@ -3513,7 +3575,7 @@
                 {@render name()}
               {:else}
                 <!-- 詳細（選んでいるかは、行の背景の色で分かる。チェックの印は出さない） -->
-                <span class="file-explorer-icon" class:file-explorer-drag-out={dragOut} draggable={dragOut ? true : undefined} title={dragOut ? '他のアプリへドラッグ' : undefined}>
+                <span class="file-explorer-icon" class:file-explorer-drag-out={dragOut} draggable={dragOut && !dragOutOnPointer ? true : undefined} title={dragOut ? '他のアプリへドラッグ' : undefined}>
                   {@render glyph(look, iconAction, 18)}
                 </span>
                 {@render name()}

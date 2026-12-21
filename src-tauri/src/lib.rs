@@ -587,7 +587,9 @@ fn fs_open(app: tauri::AppHandle, path: String) -> FsResult<()> {
 
 #[tauri::command]
 async fn fs_drag_out(window: tauri::WebviewWindow, paths: Vec<String>) -> FsResult<()> {
-    drag_out::start(window, paths).await
+    let result = drag_out::start(window, paths).await;
+    trace("fs_drag_out", &result);
+    result
 }
 
 /// コピー・切り取りしたファイルを、OS のクリップボードへ書く（他のアプリに貼り付けられる）。

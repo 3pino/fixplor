@@ -2694,22 +2694,53 @@ describe('ドラッグの印（EXPLORER_DRAG_TYPE）', () => {
     expect(data[EXPLORER_DRAG_TYPE]).toBe('a.txt');
   });
 
-  it('hands the selected paths to the host when dragging an icon and keeps row drags internal', async () => {
+  it('starts a Windows file drag from mouse movement over the name without a browser dragstart', async () => {
     dsk.desktop = true;
-    const dragOut = vi.fn();
+    const dragOut = vi.fn<NonNullable<typeof explorer.host.dragOut>>((_entries, begin) => { begin?.(); });
     const el = await render({ explorer: { ...explorer, host: { ...explorer.host, dragOut } } });
     const row = rowOf(el, 'a.txt');
+    const name = row.querySelector('.file-explorer-name-text')!;
+    const pointer = (target: EventTarget, type: string, x: number, buttons: number) => {
+      const ev = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, button: 0, buttons });
+      Object.defineProperties(ev, { pointerType: { value: 'mouse' }, pointerId: { value: 1 } });
+      target.dispatchEvent(ev);
+      flushSync();
+    };
     explorerSelection.replace(['a.txt', 'docs']);
     flushSync();
-    const native = dragEvent('dragstart', []);
-    row.querySelector('.file-explorer-drag-out')!.dispatchEvent(native.ev);
-    expect(native.ev.defaultPrevented).toBe(true);
-    expect(dragOut.mock.calls[0][0].slice().sort()).toEqual(['a.txt', 'docs']);
-    expect(native.data[EXPLORER_DRAG_TYPE]).toBeUndefined();
-    const internal = dragEvent('dragstart', []);
-    row.querySelector('.file-explorer-name-text')!.dispatchEvent(internal.ev);
-    expect(internal.data[EXPLORER_DRAG_TYPE].split('|').sort()).toEqual(['a.txt', 'docs']);
+    pointer(name, 'pointerdown', 10, 1);
+    expect(row.draggable).toBe(false);
+    pointer(window, 'pointermove', 12, 1);
+    expect(dragOut).not.toHaveBeenCalled();
+    pointer(name, 'pointerup', 12, 0);
+    pointer(window, 'pointermove', 27, 1);
+    expect(dragOut).not.toHaveBeenCalled();
+
+    pointer(name, 'pointerdown', 10, 1);
+    pointer(window, 'pointermove', 25, 1);
+    pointer(window, 'pointermove', 40, 1);
     expect(dragOut).toHaveBeenCalledTimes(1);
+    expect(dragOut.mock.calls[0][0].map((entry) => entry.path).sort()).toEqual(['a.txt', 'docs']);
+    // The next press outside the name or icon still goes through the browser drag path.
+    const body = row.querySelector('.file-explorer-row')!;
+    pointer(body, 'pointerdown', 10, 1);
+    const internal = dragEvent('dragstart', []);
+    body.dispatchEvent(internal.ev);
+    pointer(body, 'pointerup', 25, 0);
+    expect(internal.data[EXPLORER_DRAG_TYPE].split('|').sort()).toEqual(['a.txt', 'docs']);
+  });
+
+  it('hands icon drags on Linux to the host', async () => {
+    dsk.desktop = true;
+    const dragOut = vi.fn();
+    const host = { ...explorer.host, dragOut, platform: { ...explorer.host.platform, osName: () => 'linux' } };
+    const el = await render({ explorer: { ...explorer, host } });
+    const icon = rowOf(el, 'a.txt').querySelector('.file-explorer-icon')!;
+    const native = dragEvent('dragstart', []);
+    icon.dispatchEvent(native.ev);
+    expect(native.ev.defaultPrevented).toBe(true);
+    expect(dragOut).toHaveBeenCalledWith([expect.objectContaining({ path: 'a.txt' })], undefined);
+    expect(native.data[EXPLORER_DRAG_TYPE]).toBeUndefined();
   });
 
   it('フォルダの上: この部品の印があるものだけ受ける（ほかの種類の運びは受けない）', async () => {

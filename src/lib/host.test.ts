@@ -1,4 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
+import { invoke } from '@tauri-apps/api/core';
+import * as platform from '@3pino/app-kit-web/core/platform';
+import type { Entry } from '@3pino/explorer-kit';
 import { HostState, createHost, failureText } from './host.svelte';
 import { openHref } from './fs/local';
 import { createSources } from './fs/sources';
@@ -63,6 +66,50 @@ describe('ファイルを開く（OS の既定のアプリ）', () => {
   it('失敗の文は、種類（code）から決める', () => {
     expect(failureText(new FsError('exists', 'raw os text'))).toBe('同じ名前があります');
     expect(failureText(new Error('boom'))).toBe('boom');
+  });
+});
+
+describe('Windows file drag', () => {
+  const entry: Entry = { name: 'paper.pdf', path: 'docs/paper.pdf', kind: 'file', size: 500, modified: 1, mime: null };
+
+  it('passes the absolute local paths to Windows before returning from the gesture', () => {
+    const os = vi.spyOn(platform, 'osName').mockReturnValue('windows');
+    const call = vi.mocked(invoke).mockReset().mockResolvedValue(undefined);
+    try {
+      const host = createHost(new HostState(), { open: vi.fn(), sources: createSources(), osPath: (path) => `C:\\${path.replaceAll('/', '\\')}` });
+      host.dragOut?.([entry], () => true);
+      expect(call).toHaveBeenCalledWith('fs_drag_out', { paths: ['C:\\docs\\paper.pdf'] }, undefined);
+    } finally {
+      os.mockRestore();
+      call.mockReset();
+    }
+  });
+
+  it('prepares a network file once and waits for a fresh gesture if the first one ended', async () => {
+    const os = vi.spyOn(platform, 'osName').mockReturnValue('windows');
+    const call = vi.mocked(invoke).mockReset().mockResolvedValue(undefined);
+    try {
+      let finish!: (path: string) => void;
+      const pending = new Promise<string>((resolve) => { finish = resolve; });
+      const downloadFile = vi.fn(() => pending);
+      const state = new HostState();
+      const host = createHost(state, { open: vi.fn(), sources: createSources(), downloadFile });
+      const begin = vi.fn(() => false);
+      expect(host.dragOutFilesOnly).toBe(true);
+      host.dragOut?.([entry], begin);
+      expect(downloadFile).toHaveBeenCalledWith('docs/paper.pdf');
+      expect(begin).not.toHaveBeenCalled();
+      expect(call).not.toHaveBeenCalled();
+      finish('C:\\Temp\\paper.pdf');
+      await vi.waitFor(() => expect(begin).toHaveBeenCalledTimes(1));
+      expect(call).not.toHaveBeenCalled();
+      host.dragOut?.([entry], () => true);
+      expect(call).toHaveBeenCalledWith('fs_drag_out', { paths: ['C:\\Temp\\paper.pdf'] }, undefined);
+      expect(downloadFile).toHaveBeenCalledTimes(1);
+    } finally {
+      os.mockRestore();
+      call.mockReset();
+    }
   });
 });
 

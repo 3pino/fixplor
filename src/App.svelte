@@ -42,8 +42,7 @@
   import { createPins } from './lib/fs/pins';
   import Button from '@3pino/ui-kit-web/Button.svelte';
   import { FsError, type FsPlace } from './lib/fs/types';
-  import type { Sources } from './lib/fs/sources';
-  import { HostState, createHost, externalOpener, failureText } from './lib/host.svelte';
+  import { HostState, createHost, externalOpener, failureText, type OpenSource } from './lib/host.svelte';
   import { placeLabel } from './lib/labels';
   import { entryStyleOf } from './lib/ruleStyle';
   import { viewShown } from './lib/views';
@@ -224,7 +223,7 @@
   let explorerView = $state<{ runCommand?: (id: ExplorerHotkeyId) => boolean } | undefined>();
   const viewStore = { read: () => settings.dirs, write: (map: unknown) => (settings.dirs = map) };
 
-  function makeBundle(id: string, parts: { api: ExplorerApi; urls: EntryUrls; rules: Rules; open: (path: string) => Promise<void>; sources: Sources; isMissing: (e: unknown) => boolean }, extra: Pick<Parameters<typeof createExplorer>[0], 'caps' | 'labels'>): Explorer {
+  function makeBundle(id: string, parts: OpenSource & { api: ExplorerApi; urls: EntryUrls; rules: Rules; isMissing: (e: unknown) => boolean }, extra: Pick<Parameters<typeof createExplorer>[0], 'caps' | 'labels'>): Explorer {
     let buffer = bufferOf.get(id);
     if (!buffer) {
       bufferOf.set(id, (buffer = new ExplorerBuffer()));

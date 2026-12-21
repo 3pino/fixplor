@@ -237,8 +237,9 @@ export interface ExplorerHost {
   openViewer(item: ViewerItem, gallery: () => ViewerItem[]): void;
   /** デスクトップの「開く」でも、表示できるファイルを本体の拡大表示に渡す */
   openViewableOnDesktop?: boolean;
-  /** Start a native copy-only drag from the item icon. Unavailable for places without OS paths. */
-  dragOut?: (paths: string[]) => void;
+  /** Prepare a native copy-only drag. Call begin just before handing off a held pointer. */
+  dragOut?: (entries: readonly Entry[], begin?: () => boolean) => void;
+  dragOutFilesOnly?: boolean;
   viewerKind(name: string, mime?: string | null): string | null;
   /** プレビュー（Space など）で開ける種類。省くと viewerKind を使う */
   previewKind?: (name: string, mime?: string | null) => string | null;

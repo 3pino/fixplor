@@ -45,6 +45,7 @@ export type DavFs = {
   sources: Sources;
   /** ファイルを、このデバイスの一時のフォルダへ受け取ってから、既定のアプリで開く */
   open(path: string): Promise<void>;
+  downloadFile(path: string): Promise<string>;
   isMissing(e: unknown): boolean;
   /** 前面の一覧や ETag に触れず、索引用の直下のフォルダを読む */
   indexEntries(path: string): Promise<NetworkJumpListing>;
@@ -201,15 +202,16 @@ export function createDavFs(options: DavOptions): DavFs {
     nameError: (_dir, name) => basicNameError(name),
   };
 
+  const downloadFile = (path: string): Promise<string> => run<string>(`${proto}_download`, { ...at, path, job: newJob('dl') });
   return {
     api,
     urls,
     rules,
     base,
     sources,
+    downloadFile,
     async open(path) {
-      const local = await run<string>(`${proto}_download`, { ...at, path, job: newJob('dl') });
-      await run<void>('fs_open', { path: local });
+      await run<void>('fs_open', { path: await downloadFile(path) });
     },
     async indexEntries(path) {
       const all = await baseRun<DavEntry[]>(`${proto}_list`, { ...at, path, indexOnly: true });
