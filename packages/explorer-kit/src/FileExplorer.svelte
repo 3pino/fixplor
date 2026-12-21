@@ -1223,7 +1223,8 @@
     }
     pasting = true;
     const verb = f.op === 'move' ? '移動' : 'コピー';
-    const task = explorerTasks.start(`${f.label} から ${f.items.length}項目を${verb}`, f.items.length);
+    const ctl = new AbortController();
+    const task = explorerTasks.start(`${f.label} から ${f.items.length}項目を${verb}`, f.items.length, () => ctl.abort());
     host.toast(`${f.label} から ${f.items.length} 件を${verb}しています…`);
     try {
       const r = await crossTransfer({
@@ -1234,9 +1235,12 @@
         to: { api, index: dirIndex },
         errorText: (e) => host.errorText(e),
         onItem: (done, total, name) => task.progress(done, total, name),
+        signal: ctl.signal,
       });
       if (f.op === 'move') f.done(r.done);
-      if (r.failed.length > 0) {
+      if (r.aborted) {
+        host.toast(`${verb}を中止しました`);
+      } else if (r.failed.length > 0) {
         task.fail(r.failed[0].message);
         host.toast(`${r.failed.length} 件を${verb}できませんでした: ${r.failed[0].message}`, 'error');
       } else {
@@ -1245,8 +1249,12 @@
         else host.toast(`${r.done.length} 件を${verb}しました`);
       }
     } catch (e) {
-      task.fail(host.errorText(e));
-      host.toast(host.errorText(e), 'error');
+      if (ctl.signal.aborted) {
+        host.toast(`${verb}を中止しました`);
+      } else {
+        task.fail(host.errorText(e));
+        host.toast(host.errorText(e), 'error');
+      }
     } finally {
       pasting = false;
     }

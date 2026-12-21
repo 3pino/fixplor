@@ -192,8 +192,31 @@ export function createDavFs(options: DavOptions): DavFs {
     api.transferConcurrency = 4;
     // このデバイスとの間は、中身を画面に通さず、Rust の中で流す（大きいファイルも、メモリに載せない）
     api.putNative = async (path, native) => entry(await run<DavEntry>('smbnet_put_local', { ...at, path, local: native, job: newJob('up') }));
-    api.getNative = async (path, native) => {
-      await run<unknown>('smbnet_get_local', { ...at, path, dest: native, job: newJob('dl') });
+    api.getNative = async (path, native, signal) => {
+      if (signal?.aborted) throw new FsError('aborted', '中止しました');
+      const job = newJob('dl');
+      let settled = false;
+      let tries = 0;
+      let retryTimer: ReturnType<typeof setTimeout> | undefined;
+      const cancel = (): void => {
+        if (settled) return;
+        void run<boolean>('dav_cancel', { job }).then(
+          (ok) => {
+            if (!ok && !settled && signal?.aborted && ++tries < 10) {
+              retryTimer = setTimeout(cancel, 25);
+            }
+          },
+          () => {},
+        );
+      };
+      signal?.addEventListener('abort', cancel, { once: true });
+      try {
+        await run<unknown>('smbnet_get_local', { ...at, path, dest: native, job });
+      } finally {
+        settled = true;
+        clearTimeout(retryTimer);
+        signal?.removeEventListener('abort', cancel);
+      }
     };
   }
 

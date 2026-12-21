@@ -844,7 +844,18 @@ async fn read_into(file: &smbrs::File, total: u64, out: &mut tokio::fs::File, pa
     out.flush().await.map_err(|e| FsError::io(&e, path))
 }
 
-/// SMB のファイルを、このデバイスの `path` へ書く（`fresh` なら新しく作る。同名があれば失敗）。失敗したら、書きかけを消す
+/// Removes a partially written local file if the future returns an error or is aborted (dropped).
+struct RemoveOnDrop(Option<std::path::PathBuf>);
+
+impl Drop for RemoveOnDrop {
+    fn drop(&mut self) {
+        if let Some(path) = self.0.take() {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+}
+
+/// SMB のファイルを、このデバイスの `path` へ書く（`fresh` なら新しく作る。同名があれば失敗）。失敗や中止では、書きかけを消す
 async fn receive(conn: &Conn, rel: &str, path: &Path, fresh: bool, progress: &Option<Progress>) -> FsResult<()> {
     let at = need(&conn.root, rel)?;
     let r = open(conn, &at, &read_data()).await?;
@@ -852,7 +863,7 @@ async fn receive(conn: &Conn, rel: &str, path: &Path, fresh: bool, progress: &Op
         close(&r).await;
         return Err(FsError::new("not_found", "ファイルではありません"));
     };
-    let mut created = false;
+    let mut guard = RemoveOnDrop(None);
     let res: FsResult<()> = async {
         let total = file.get_len().await.map_err(err)?;
         let mut opts = tokio::fs::OpenOptions::new();
@@ -863,14 +874,14 @@ async fn receive(conn: &Conn, rel: &str, path: &Path, fresh: bool, progress: &Op
             opts.create(true).truncate(true);
         }
         let mut out = opts.open(path).await.map_err(|e| FsError::io(&e, path))?;
-        created = true;
+        guard.0 = Some(path.to_path_buf());
         read_into(&file, total, &mut out, path, progress).await?;
         out.sync_all().await.map_err(|e| FsError::io(&e, path))
     }
     .await;
     let _ = file.handle().close().await;
-    if res.is_err() && created {
-        let _ = tokio::fs::remove_file(path).await;
+    if res.is_ok() {
+        guard.0 = None;
     }
     res
 }
@@ -883,13 +894,15 @@ pub async fn get_local(conn: &Conn, rel: &str, dest: &Path, progress: Option<Pro
     crate::fs::commit_temp(&tmp, dest)
 }
 
-/// ファイルを、`dest` へ受け取る（`dest.part` へ書き終えてから付け替える。失敗では `.part` を残さない）
+/// ファイルを、`dest` へ受け取る（`dest.part` へ書き終えてから付け替える。失敗・中止では `.part` を残さない）
 pub async fn download(conn: &Conn, rel: &str, dest: &Path, progress: Option<Progress>) -> FsResult<()> {
     let part = std::path::PathBuf::from(format!("{}.part", dest.display()));
+    let mut guard = RemoveOnDrop(None);
     receive(conn, rel, &part, false, &progress).await?;
+    guard.0 = Some(part.clone());
     let res = tokio::fs::rename(&part, dest).await.map_err(|e| FsError::io(&e, dest));
-    if res.is_err() {
-        let _ = tokio::fs::remove_file(&part).await;
+    if res.is_ok() {
+        guard.0 = None;
     }
     res
 }
@@ -926,5 +939,24 @@ mod range_tests {
     #[tokio::test]
     async fn 途中でファイルが短くなったら失敗を返す() {
         assert!(read_full_range(&Source { end: 3 }, &mut [0; 4], 0).await.is_err());
+    }
+
+    #[test]
+    fn remove_on_drop_deletes_file_unless_disarmed() {
+        let dir = tempfile::tempdir().unwrap();
+        let partial = dir.path().join("partial.tmp");
+        std::fs::write(&partial, b"part").unwrap();
+        {
+            let _guard = RemoveOnDrop(Some(partial.clone()));
+        }
+        assert!(!partial.exists(), "armed guard must remove partial file on drop");
+
+        let kept = dir.path().join("kept.tmp");
+        std::fs::write(&kept, b"done").unwrap();
+        {
+            let mut guard = RemoveOnDrop(Some(kept.clone()));
+            guard.0 = None;
+        }
+        assert!(kept.exists(), "disarmed guard must keep finished file");
     }
 }

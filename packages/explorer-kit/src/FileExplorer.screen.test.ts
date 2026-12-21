@@ -7,7 +7,7 @@ import FileExplorer from './FileExplorer.svelte';
 import { DOUBLE_CLICK_MS, EXPLORER_DRAG_TYPE } from './ops';
 import { explorerTasks } from './stores/tasks.svelte';
 import { explorerHistory } from './history';
-import type { Entry } from './types';
+import type { Entry, ExplorerApi } from './types';
 import { SCREEN_RULES, downloadFile, dsk, osDrop, entry, explorer, explorerBuffer, explorerSelection, explorerView, fileExplorer, h, listing, resetUi, dirIndex, switchPlace, place, scopeAs, ui } from './test-support/screen.svelte';
 
 // 画面の流れの試験（書き込み・同名の確認・選択・貼り付け・ゴミ箱・置き場所が変わったとき・戻る・拡大表示など）。
@@ -3578,6 +3578,57 @@ describe('パス欄・同じフォルダへの貼り付け', () => {
     await new Promise((r) => setTimeout(r, 20));
     expect(h.move).not.toHaveBeenCalled();
     expect(el.querySelector('.file-explorer-rename')).toBeNull();
+  });
+
+  it('cancels a cross-place paste task and aborts getNative without an error toast', async () => {
+    const origForeign = explorer.foreign;
+    const origNativePath = explorer.api.nativePath;
+    let seenSignal: AbortSignal | undefined;
+    const remoteApi = {
+      list: async () => [{ ...entry('big.bin'), path: 'big.bin' }],
+      listAll: async () => [{ ...entry('big.bin'), path: 'big.bin' }],
+      getNative: vi.fn(
+        (_path: string, _native: string, signal?: AbortSignal) =>
+          new Promise<void>((_resolve, reject) => {
+            seenSignal = signal;
+            signal?.addEventListener('abort', () => reject(Object.assign(new Error('中止しました'), { code: 'aborted' })), { once: true });
+          }),
+      ),
+      remove: vi.fn(async () => {}),
+    } as unknown as ExplorerApi;
+    explorerTasks.list = [];
+    ui.toasts.length = 0;
+    explorer.api.nativePath = (p: string) => `/tmp/${p}`;
+    explorer.foreign = () => ({
+      op: 'move',
+      items: [{ path: 'big.bin', kind: 'file' }],
+      at: Date.now() + 1000,
+      label: 'SMB',
+      source: {
+        api: remoteApi,
+        urls: { href: (e) => e.path, readUrl: (e) => e.path, thumbUrl: () => null, pdfSource: () => null },
+        index: { state: () => undefined, ensure: () => {}, invalidate: () => {} },
+        trash: false,
+      },
+      done: vi.fn(),
+    });
+    try {
+      const el = await render();
+      pasteClick(el);
+      await vi.waitFor(() => expect(remoteApi.getNative).toHaveBeenCalledOnce());
+      const task = explorerTasks.list[0];
+      expect(task.status).toBe('running');
+      expect(task.cancel).toBeTypeOf('function');
+      explorerTasks.dismiss(task.id);
+      await vi.waitFor(() => expect(seenSignal?.aborted).toBe(true));
+      await new Promise((r) => setTimeout(r, 20));
+      expect(remoteApi.remove).not.toHaveBeenCalled();
+      expect(ui.toasts.some((t) => t.kind === 'error')).toBe(false);
+      expect(ui.toasts.some((t) => t.text.includes('中止しました'))).toBe(true);
+    } finally {
+      explorer.foreign = origForeign;
+      explorer.api.nativePath = origNativePath;
+    }
   });
 });
 

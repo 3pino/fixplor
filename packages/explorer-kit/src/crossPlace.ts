@@ -30,6 +30,8 @@ export type CrossResult = {
   /** 同名があったので運ばなかった項目（元のパス） */
   skipped: string[];
   failed: { path: string; message: string }[];
+  /** Set to true when cancelled via `signal`. */
+  aborted?: boolean;
 };
 
 export type CrossOptions = {
@@ -40,13 +42,15 @@ export type CrossOptions = {
   to: CrossDest;
   errorText: (e: unknown) => string;
   /** 中身を読む（既定は fetch） */
-  read?: (url: string) => Promise<Blob>;
+  read?: (url: string, signal?: AbortSignal) => Promise<Blob>;
   /** 運んだファイルの数（進み具合） */
   onFile?: (name: string) => void;
   /** ルートの 1 件が進んだとき */
   onItem?: (done: number, total: number, name: string) => void;
   /** 同時に進める操作（ファイル 1 件を運ぶ・フォルダを作って中を読む・元を消す）の数（既定 4） */
   concurrency?: number;
+  /** Cancels in-flight and queued transfers when aborted. */
+  signal?: AbortSignal;
 };
 
 const CROSS_CONCURRENCY = 4;
@@ -68,8 +72,13 @@ function limiter(n: number): <T>(fn: () => Promise<T>) => Promise<T> {
   };
 }
 
-async function fetchBlob(url: string): Promise<Blob> {
-  const res = await fetch(url);
+const abortError = (): Error & { code: 'aborted' } => Object.assign(new Error('中止しました'), { code: 'aborted' as const });
+
+const isAbortError = (e: unknown): boolean =>
+  !!e && typeof e === 'object' && ((e as { code?: unknown }).code === 'aborted' || (e as { name?: unknown }).name === 'AbortError');
+
+async function fetchBlob(url: string, signal?: AbortSignal): Promise<Blob> {
+  const res = await fetch(url, { signal });
   if (!res.ok) throw new Error(`読めませんでした（${res.status}）`);
   return res.blob();
 }
@@ -83,9 +92,12 @@ async function fetchBlob(url: string): Promise<Blob> {
  */
 export async function crossTransfer(o: CrossOptions): Promise<CrossResult> {
   const read = o.read ?? fetchBlob;
+  const isAborted = (): boolean => o.signal?.aborted === true;
+  if (isAborted()) return { done: [], skipped: [], failed: [], aborted: true };
   const limit = limiter(Math.max(1, o.concurrency ?? CROSS_CONCURRENCY));
   const listAll = (p: string): Promise<Entry[]> => (o.from.api.listAll ?? o.from.api.list).call(o.from.api, p);
   const existing = new Set((await o.to.api.list(o.destDir)).map((e) => e.name));
+  if (isAborted()) return { done: [], skipped: [], failed: [], aborted: true };
   /** 元のフォルダごとの一覧（項目の Entry を引く） */
   const parents = new Map<string, Promise<Entry[]>>();
   const entryOf = async (path: string): Promise<Entry> => {
@@ -98,6 +110,7 @@ export async function crossTransfer(o: CrossOptions): Promise<CrossResult> {
 
   /** ファイル 1 件を運ぶ。このデバイスのパスで渡せるなら、中身を画面に通さない */
   async function carryFile(e: Entry, target: string): Promise<void> {
+    if (isAborted()) throw abortError();
     const fromNative = o.to.api.putNative ? (o.from.api.nativePath?.(e.path) ?? null) : null;
     if (fromNative !== null) {
       await o.to.api.putNative!(target, fromNative);
@@ -105,21 +118,39 @@ export async function crossTransfer(o: CrossOptions): Promise<CrossResult> {
     }
     const toNative = o.from.api.getNative ? (o.to.api.nativePath?.(target) ?? null) : null;
     if (toNative !== null) {
-      await o.from.api.getNative!(e.path, toNative);
+      if (o.signal !== undefined) await o.from.api.getNative!(e.path, toNative, o.signal);
+      else await o.from.api.getNative!(e.path, toNative);
       return;
     }
-    const blob = await read(o.from.urls.readUrl(e));
-    await o.to.api.upload(target, new File([blob], e.name, { type: e.mime ?? blob.type })).promise;
+    const blob = await read(o.from.urls.readUrl(e), o.signal);
+    if (isAborted()) throw abortError();
+    const handle = o.to.api.upload(target, new File([blob], e.name, { type: e.mime ?? blob.type }));
+    const onAbort = (): void => handle.abort();
+    o.signal?.addEventListener('abort', onAbort, { once: true });
+    try {
+      if (isAborted()) {
+        handle.abort();
+        throw abortError();
+      }
+      await handle.promise;
+    } finally {
+      o.signal?.removeEventListener('abort', onAbort);
+    }
   }
 
   /** 運ぶ。フォルダの中身は同時に進め、全部が終わってから、最初の失敗を返す（途中で止めない） */
   async function carry(e: Entry, target: string): Promise<void> {
+    if (isAborted()) throw abortError();
     if (e.kind === 'dir') {
       const children = await limit(async () => {
+        if (isAborted()) throw abortError();
         await o.to.api.mkdir(target);
+        if (isAborted()) throw abortError();
         return listAll(e.path);
       });
+      if (isAborted()) throw abortError();
       const results = await Promise.allSettled(children.map((child) => carry(child, childPath(target, child.name))));
+      if (isAborted()) throw abortError();
       const bad = results.find((r): r is PromiseRejectedResult => r.status === 'rejected');
       if (bad) throw bad.reason;
       return;
@@ -128,11 +159,12 @@ export async function crossTransfer(o: CrossOptions): Promise<CrossResult> {
     o.onFile?.(e.name);
   }
 
-  type Outcome = { kind: 'done' } | { kind: 'skipped' } | { kind: 'failed'; message: string };
+  type Outcome = { kind: 'done' } | { kind: 'skipped' } | { kind: 'aborted' } | { kind: 'failed'; message: string };
   let processed = 0;
   const total = o.items.length;
   const outcomes = await Promise.all(
     o.items.map(async (item): Promise<Outcome> => {
+      if (isAborted()) return { kind: 'aborted' };
       const name = item.name ?? baseName(item.path);
       if (existing.has(name)) {
         o.onItem?.(++processed, total, name);
@@ -143,9 +175,11 @@ export async function crossTransfer(o: CrossOptions): Promise<CrossResult> {
       const target = childPath(o.destDir, name);
       try {
         await carry(await entryOf(item.path), target);
+        if (isAborted()) return { kind: 'aborted' };
         if (o.op === 'move') {
           const api = o.from.api;
           await limit(async () => {
+            if (isAborted()) throw abortError();
             if (o.from.trash && (api.trashable?.(item.path) ?? true)) await api.trash(item.path);
             else if (api.remove) await api.remove(item.path);
             else throw new Error('元を消せませんでした（コピーは済んでいます）');
@@ -154,19 +188,23 @@ export async function crossTransfer(o: CrossOptions): Promise<CrossResult> {
         }
         return { kind: 'done' };
       } catch (e) {
+        if (isAborted() || isAbortError(e)) return { kind: 'aborted' };
         return { kind: 'failed', message: o.errorText(e) };
       } finally {
         o.to.index.invalidate(target);
-        o.onItem?.(++processed, total, name);
+        if (!isAborted()) o.onItem?.(++processed, total, name);
       }
     }),
   );
   const result: CrossResult = { done: [], skipped: [], failed: [] };
+  let aborted = isAborted();
   outcomes.forEach((r, i) => {
     const path = o.items[i].path;
     if (r.kind === 'done') result.done.push(path);
     else if (r.kind === 'skipped') result.skipped.push(path);
+    else if (r.kind === 'aborted') aborted = true;
     else result.failed.push({ path, message: r.message });
   });
+  if (aborted) result.aborted = true;
   return result;
 }

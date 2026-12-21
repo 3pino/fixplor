@@ -105,6 +105,38 @@ describe('SFTP（接続先が sftp:// なら、sftp_* のコマンド。書き�
     }
   });
 
+  it('SMB getNative cancels via dav_cancel with the same job id and skips calling Rust when already aborted', async () => {
+    const pre = new AbortController();
+    pre.abort();
+    const first = make(() => undefined, { base: 'smb://nas.local/public/' });
+    await expect(first.fs.api.getNative!('a.bin', '/tmp/a.bin', pre.signal)).rejects.toMatchObject({ code: 'aborted' });
+    expect(first.calls).toEqual([]);
+
+    const ctl = new AbortController();
+    let rejectDownload!: (e: unknown) => void;
+    const second = make(
+      (cmd) => {
+        if (cmd === 'smbnet_get_local') {
+          return new Promise((_res, rej) => {
+            rejectDownload = rej;
+          });
+        }
+        if (cmd === 'dav_cancel') {
+          rejectDownload(Object.assign(new Error('中止しました'), { code: 'aborted' }));
+          return true;
+        }
+        return undefined;
+      },
+      { base: 'smb://nas.local/public/' },
+    );
+    const pending = second.fs.api.getNative!('a.bin', '/tmp/a.bin', ctl.signal);
+    await vi.waitFor(() => expect(second.calls.some((c) => c.cmd === 'smbnet_get_local')).toBe(true));
+    const dlJob = (second.calls.find((c) => c.cmd === 'smbnet_get_local')!.args as { job: string }).job;
+    ctl.abort();
+    await expect(pending).rejects.toMatchObject({ code: 'aborted' });
+    expect(second.calls.find((c) => c.cmd === 'dav_cancel')?.args).toEqual({ job: dlJob });
+  });
+
   it('FTP（ftp://・ftps://）は ftp_*。書き込みの続き・中止は共通', async () => {
     for (const base of ['ftp://nas.example/pub/', 'ftps://nas.example/']) {
       const { fs, calls } = make((cmd) => (cmd === 'dav_put_finish' ? raw('n.txt', { path: 'n.txt' }) : [raw('a.txt')]), { base });
