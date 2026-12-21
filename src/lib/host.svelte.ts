@@ -6,6 +6,7 @@ import FixplorPdfThumb from '../components/FixplorPdfThumb.svelte';
 import type { LightboxItem } from '@3pino/viewer-kit-web/viewers/types';
 import { errorText } from './labels';
 import { openHref, pathOfOpenHref } from './fs/local';
+import { tauriCall } from './fs/call';
 import type { Sources } from './fs/sources';
 import { FsError } from './fs/types';
 import { canWriteFiles, fileClipboard, peekClipboard } from './osClipboard';
@@ -78,6 +79,8 @@ export function externalOpener(state: HostState, fs: Pick<OpenSource, 'open'>): 
 
 export function createHost(state: HostState, fs: OpenSource): ExplorerHost {
   const openExternally = externalOpener(state, fs);
+  const osPath = fs.osPath;
+  const nativeFiles = !!osPath && canWriteFiles(osName());
   /** 拡大表示の「保存」は、既定のアプリで開く（表示の URL ではなく、項目のパスで） */
   const forViewer = (item: ViewerItem): LightboxItem => {
     const path = fs.sources.pathOf(item.src);
@@ -88,6 +91,13 @@ export function createHost(state: HostState, fs: OpenSource): ExplorerHost {
     confirm: (opts) => state.confirm(opts),
     addBack: (run) => state.addBack(run),
     openViewer: (item, gallery) => state.shell.openLightbox(forViewer(item), () => gallery().map(forViewer)),
+    dragOut: nativeFiles ? (paths) => {
+      const absolute = paths.map(osPath);
+      if (!absolute.length || absolute.some((p) => !p)) return;
+      void tauriCall('fs_drag_out', { paths: absolute }).catch((e) => {
+        state.toast(`ファイルを渡せませんでした: ${failureText(e)}`, 'error');
+      });
+    } : undefined,
     viewerKind: basicViewerKind,
     previewKind: basicPreviewKind,
     isImage: isImageName,
@@ -116,7 +126,7 @@ export function createHost(state: HostState, fs: OpenSource): ExplorerHost {
       readNativeImage: async () => null,
       textName: () => `貼り付け ${new Date().toISOString().slice(0, 19).replace(/[T:]/g, '-')}.txt`,
       // コピー・切り取りは、このデバイスのファイルならファイルとして OS に渡す（Windows・Linux）。WebDAV・Android は、アプリの中のバッファだけ（コピーした時点のクリップボードの中身を控えて、貼るときに比べる）
-      files: fs.osPath && canWriteFiles(osName()) ? fileClipboard(fs.osPath) : undefined,
+      files: nativeFiles ? fileClipboard(osPath) : undefined,
     },
     download: {
       file: openExternally,

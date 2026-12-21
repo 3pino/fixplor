@@ -843,6 +843,7 @@ describe('証明書の固定（自己署名・私的 CA の https）', () => {
 describe('拡大表示（写真・PDF）', () => {
   it('ネットワークの場所の画像も、開くと既定アプリへ。プレビューは Rust の中継で表示して Esc で閉じる', async () => {
     fake.dav.set('p.png', { kind: 'file', etag: 'e' });
+    fake.dav.set('q.png', { kind: 'file', etag: 'q' });
     places.add('自宅', 'https://nas.example/dav/');
     app = mount(App, { target });
     await settle();
@@ -863,6 +864,11 @@ describe('拡大表示（写真・PDF）', () => {
     const src = view.querySelector('img')!.getAttribute('src')!;
     expect(src).toMatch(/^fixdav:\/\/localhost\//);
     expect(decodeURIComponent(decodeURIComponent(src))).toContain('https://nas.example/dav/');
+    const incoming = view.querySelector<HTMLImageElement>('img[alt="q.png"]');
+    expect(incoming).not.toBeNull();
+    view.querySelector<HTMLButtonElement>('.lightbox-next')!.click();
+    await vi.waitFor(() => expect(view.querySelector('.lightbox-file-name')?.textContent).toBe('q.png'));
+    expect(view.querySelector('.lightbox-slide-current img')).toBe(incoming);
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     await settle();
     expect(document.querySelector('.lightbox')).toBeNull();

@@ -2694,6 +2694,24 @@ describe('ドラッグの印（EXPLORER_DRAG_TYPE）', () => {
     expect(data[EXPLORER_DRAG_TYPE]).toBe('a.txt');
   });
 
+  it('hands the selected paths to the host when dragging an icon and keeps row drags internal', async () => {
+    dsk.desktop = true;
+    const dragOut = vi.fn();
+    const el = await render({ explorer: { ...explorer, host: { ...explorer.host, dragOut } } });
+    const row = rowOf(el, 'a.txt');
+    explorerSelection.replace(['a.txt', 'docs']);
+    flushSync();
+    const native = dragEvent('dragstart', []);
+    row.querySelector('.file-explorer-drag-out')!.dispatchEvent(native.ev);
+    expect(native.ev.defaultPrevented).toBe(true);
+    expect(dragOut.mock.calls[0][0].slice().sort()).toEqual(['a.txt', 'docs']);
+    expect(native.data[EXPLORER_DRAG_TYPE]).toBeUndefined();
+    const internal = dragEvent('dragstart', []);
+    row.querySelector('.file-explorer-name-text')!.dispatchEvent(internal.ev);
+    expect(internal.data[EXPLORER_DRAG_TYPE].split('|').sort()).toEqual(['a.txt', 'docs']);
+    expect(dragOut).toHaveBeenCalledTimes(1);
+  });
+
   it('フォルダの上: この部品の印があるものだけ受ける（ほかの種類の運びは受けない）', async () => {
     const el = await render();
     const li = (n: string) => [...el.querySelectorAll<HTMLElement>('.file-explorer-item')].find((x) => x.textContent?.includes(n))!;

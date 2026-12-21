@@ -1,4 +1,5 @@
 pub mod clipboard;
+mod drag_out;
 #[cfg(any(windows, target_os = "linux"))]
 mod desktop;
 mod diagnostics;
@@ -584,6 +585,11 @@ fn fs_open(app: tauri::AppHandle, path: String) -> FsResult<()> {
         .map_err(|e| FsError::new("io", format!("開けませんでした: {e}")))
 }
 
+#[tauri::command]
+async fn fs_drag_out(window: tauri::WebviewWindow, paths: Vec<String>) -> FsResult<()> {
+    drag_out::start(window, paths).await
+}
+
 /// コピー・切り取りしたファイルを、OS のクリップボードへ書く（他のアプリに貼り付けられる）。
 /// `op` は copy か move。`token` は、書いたものの印（貼り付けのとき、まだ自分が書いたままかを確認する）。Windows・Linux だけ
 #[tauri::command]
@@ -748,6 +754,7 @@ pub fn run() {
             fs_open_with_list,
             fs_open_with,
             fs_open,
+            fs_drag_out,
             clipboard_set_files,
             clipboard_token,
             clipboard_peek,

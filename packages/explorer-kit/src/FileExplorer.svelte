@@ -2636,6 +2636,13 @@
     if (touchDrag) { ev.preventDefault(); return; }
     const item = transferItemOf(e);
     const items = explorerSelection.active && explorerSelection.has(e.path) ? selectedItems : [item];
+    if (host.dragOut && ev.target instanceof Element && ev.target.closest('.file-explorer-drag-out')) {
+      ev.preventDefault();
+      pressEnd('dragstart');
+      host.dragOut(items.filter((i) => !i.trash).map((i) => i.path));
+      return;
+    }
+    if (!ev.dataTransfer) return;
     dragItems = items;
     setExplorerDragItems(items.map((i) => ({ path: i.path, kind: i.kind === 'dir' ? 'dir' : 'file' })));
     ev.dataTransfer!.effectAllowed = 'copyMove';
@@ -3420,6 +3427,7 @@
           {@const thumb = dirView.view === 'grid' ? urls.thumbUrl(e) : null}
           {@const pdf = dirView.view === 'grid' ? urls.pdfSource(e) : null}
           {@const renaming = renamingPath === e.path}
+          {@const dragOut = !!host.dragOut && explorerSelection.desktop && !touchPointer && !renaming && !e.trash}
           {@const look = props.entryStyle?.(e) ?? null}
           <li
             class="file-explorer-item"
@@ -3483,7 +3491,8 @@
                 {@const isSvg = !!(thumb && isSvgName(e.name, e.mime))}
                 {@const isAlphaImg = !!(thumb && !isSvg && isAlphaImageName(e.name, e.mime))}
                 {@const darkAlpha = !!(thumb && (isSvg || isAlphaImg) && (thumbTones.get(thumb) ?? cachedAlphaTone(thumb)) === 'dark')}
-                <span class="file-explorer-thumb" class:file-explorer-thumb-alpha={isSvg} class:file-explorer-alpha-dark={isSvg && darkAlpha}>
+                <span class="file-explorer-thumb" class:file-explorer-thumb-alpha={isSvg} class:file-explorer-alpha-dark={isSvg && darkAlpha}
+                  class:file-explorer-drag-out={dragOut} draggable={dragOut ? true : undefined} title={dragOut ? '他のアプリへドラッグ' : undefined}>
                   {#if thumb}
                     <img
                       class:file-explorer-img-alpha={isAlphaImg}
@@ -3492,6 +3501,7 @@
                       alt=""
                       loading="lazy"
                       decoding="async"
+                      draggable="false"
                       onload={(ev) => {
                         if (isSvg || isAlphaImg) thumbTones.set(thumb, probeImgTone(ev.currentTarget as HTMLImageElement));
                       }}
@@ -3503,7 +3513,7 @@
                 {@render name()}
               {:else}
                 <!-- 詳細（選んでいるかは、行の背景の色で分かる。チェックの印は出さない） -->
-                <span class="file-explorer-icon">
+                <span class="file-explorer-icon" class:file-explorer-drag-out={dragOut} draggable={dragOut ? true : undefined} title={dragOut ? '他のアプリへドラッグ' : undefined}>
                   {@render glyph(look, iconAction, 18)}
                 </span>
                 {@render name()}
@@ -4554,6 +4564,7 @@
     outline: 1px solid var(--accent);
     outline-offset: -1px;
   }
+  .file-explorer-drag-out { cursor: grab; }
   /* アイコン（詳細）。選択モードの印と同じ箱（18px）に入れ、置き換えても位置がずれないようにする */
   .file-explorer-icon {
     flex: none;

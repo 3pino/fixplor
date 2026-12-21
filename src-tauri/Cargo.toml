@@ -77,7 +77,7 @@ jsonc-parser = { version = "0.34", features = ["serde"] }
 gtk = "0.18"
 [target.'cfg(windows)'.dependencies]
 # Win32_NetworkManagement_WNet は、SMB の共有へ資格情報つきでつなぐ（smb/）。Win32_Storage_FileSystem は、ドライブの種類（フォルダのインデックスの根）。Win32_System_Threading は、インデックスを作るスレッドの優先度。Win32_System_Com・Win32_UI_Shell は、ショートカット（.lnk）を作る。Win32_System_Environment・Win32_Graphics_Gdi・Win32_UI_WindowsAndMessaging は、「アプリを選択して開く」の一覧のアイコン
-windows = { version = "0.62", features = ["Win32_Foundation", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_NetworkManagement_WNet", "Win32_Storage_FileSystem", "Win32_System_Threading", "Win32_System_Com", "Win32_UI_Shell", "Win32_System_Environment", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging"] }
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_NetworkManagement_WNet", "Win32_Storage_FileSystem", "Win32_System_Threading", "Win32_System_Com", "Win32_UI_Shell", "Win32_System_Ole", "Win32_UI_Shell_Common", "Win32_UI_Input_KeyboardAndMouse", "Win32_System_Environment", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging"] }
 # 「アプリを選択して開く」のアイコン（HICON）を PNG にする（fs/openwith_win.rs）。tauri が使っているものと同じ
 png = "0.18"
 

@@ -64,13 +64,11 @@
 />
 
 <style>
-  /* Don't flash a loading label when a prefetched slide is about to finish. Keep errors immediate. */
-  :global(.lightbox-slide:not(.lightbox-slide-current) .pdf-viewer-status:not([role='alert'])),
-  :global(.lightbox-slide:not(.lightbox-slide-current) .text-viewer-status:not([role='alert'])) {
-    visibility: hidden;
-  }
-  :global(.lightbox-slide-current .pdf-viewer-status:not([role='alert'])),
-  :global(.lightbox-slide-current .text-viewer-status:not([role='alert'])) {
+  /* Keep the same compositing layer when the slide becomes current and the track resets. */
+  :global(.lightbox-track) { will-change: transform; }
+  /* Measure the delay from the start of loading, not from the end of the slide. */
+  :global(.lightbox-slide .pdf-viewer-status:not([role='alert'])),
+  :global(.lightbox-slide .text-viewer-status:not([role='alert'])) {
     animation: preview-loading 300ms step-end both;
   }
   @keyframes preview-loading {

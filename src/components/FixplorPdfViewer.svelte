@@ -21,6 +21,7 @@
   let count = $state(0);
   let ratio = $state(Math.SQRT2);
   let error = $state<string | null>(null);
+  let firstPaint = $state(false);
   let zoom = $state(PDF_MIN_ZOOM);
   let scroller: HTMLDivElement | undefined = $state();
   let pagesEl: HTMLDivElement | undefined = $state();
@@ -34,6 +35,7 @@
     doc = null;
     count = 0;
     error = null;
+    firstPaint = false;
     zoom = PDF_MIN_ZOOM;
     void (async () => {
       const pdfjs = await loadPdfjs();
@@ -58,32 +60,40 @@
   function page(canvas: HTMLCanvasElement, arg: { doc: PDFDocumentProxy; n: number; width: number }) {
     let cur = arg;
     let visible = false;
-    let drawn = 0;
+    let drawing: typeof arg | undefined;
     let task: RenderTask | null = null;
 
     async function draw(): Promise<void> {
-      if (!visible || drawn === cur.width) return;
-      const { doc: d, n, width } = cur;
-      drawn = width;
+      if ((!visible && cur.n !== 1) || drawing === cur) return;
+      const request = drawing = cur;
+      const { doc: d, n, width } = request;
       task?.cancel();
       task = null;
-      const p = await d.getPage(n);
-      if (cur.width !== width || cur.doc !== d) return;
-      const base = p.getViewport({ scale: 1 });
-      const px = Math.min(width * Math.min(2, window.devicePixelRatio || 1), MAX_CANVAS_WIDTH);
-      const viewport = p.getViewport({ scale: px / base.width });
-      canvas.width = Math.ceil(viewport.width);
-      canvas.height = Math.ceil(viewport.height);
-      canvas.style.aspectRatio = `${viewport.width} / ${viewport.height}`;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) return;
-      ctx.fillStyle = '#fff';
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-      task = p.render({ canvasContext: ctx, viewport });
       try {
+        const p = await d.getPage(n);
+        if (drawing !== request || cur !== request) return;
+        const base = p.getViewport({ scale: 1 });
+        const px = Math.min(width * Math.min(2, window.devicePixelRatio || 1), MAX_CANVAS_WIDTH);
+        const viewport = p.getViewport({ scale: px / base.width });
+        // Keep the old frame until the next one is complete. Prepare page one even offscreen.
+        const frame = document.createElement('canvas');
+        frame.width = Math.ceil(viewport.width);
+        frame.height = Math.ceil(viewport.height);
+        const ctx = frame.getContext('2d');
+        const target = canvas.getContext('2d');
+        if (!ctx || !target) throw new Error('Canvas unavailable');
+        task = p.render({ canvasContext: ctx, viewport, background: '#fff' });
         await task.promise;
-      } catch {
-        // 描き直しで取り消した
+        if (drawing !== request || cur !== request) return;
+        canvas.width = frame.width;
+        canvas.height = frame.height;
+        canvas.style.aspectRatio = `${viewport.width} / ${viewport.height}`;
+        target.drawImage(frame, 0, 0);
+        if (n === 1) firstPaint = true;
+      } catch (e) {
+        if (drawing === request && n === 1 && !firstPaint) {
+          error = errorText ? errorText(e) : defaultErrorText();
+        }
       }
     }
 
@@ -98,16 +108,16 @@
             { root: scroller, rootMargin: '600px 0px' },
           );
     if (io) io.observe(canvas);
-    else {
-      visible = true;
-      void draw();
-    }
+    else visible = true;
+    void draw();
     return {
       update(next: { doc: PDFDocumentProxy; n: number; width: number }) {
+        if (next.doc === cur.doc && next.width === cur.width) return;
         cur = next;
         void draw();
       },
       destroy() {
+        drawing = undefined;
         io?.disconnect();
         task?.cancel();
       },
@@ -192,23 +202,24 @@
 <div class="pdf-viewer scroll scroll-x" class:pdf-viewer-zoomed={zoomed} bind:this={scroller} bind:clientWidth={scrollerWidth} use:zoomGesture={gesture}>
   {#if error}
     <p class="pdf-viewer-status" role="alert">PDF を開けませんでした: {error}</p>
-  {:else if !doc}
-    <p class="pdf-viewer-status">読み込み中…</p>
   {:else}
-    <div class="pdf-viewer-pages" bind:this={pagesEl}>
-      {#each { length: count } as _, i (i)}
-        <canvas
-          class="pdf-viewer-page"
-          aria-label="{i + 1} ページ目"
-          style:width="{pageWidth}px"
-          style:aspect-ratio="1 / {ratio}"
-          use:page={{ doc, n: i + 1, width: pageWidth }}
-        ></canvas>
-      {/each}
-    </div>
+    {#if !firstPaint}<p class="pdf-viewer-status pdf-viewer-loading">読み込み中…</p>{/if}
+    {#if doc}
+      <div class="pdf-viewer-pages" class:pdf-viewer-unpainted={!firstPaint} bind:this={pagesEl}>
+        {#each { length: count } as _, i (i)}
+          <canvas
+            class="pdf-viewer-page"
+            aria-label="{i + 1} ページ目"
+            style:width="{pageWidth}px"
+            style:aspect-ratio="1 / {ratio}"
+            use:page={{ doc, n: i + 1, width: pageWidth }}
+          ></canvas>
+        {/each}
+      </div>
+    {/if}
   {/if}
 </div>
-{#if doc && active}
+{#if doc && firstPaint && active && !error}
   <div class="pdf-viewer-zoom">
     <span class="pdf-viewer-count">{count} ページ</span>
     <IconButton label="縮小" disabled={zoom <= PDF_MIN_ZOOM} onclick={() => setZoom(stepZoom(zoom, -1))}><ZoomOut size={20} /></IconButton>
@@ -236,9 +247,10 @@
     padding: var(--space-4) var(--space-7) calc(env(safe-area-inset-bottom) + 72px);
     box-sizing: border-box;
   }
+  .pdf-viewer-unpainted { visibility: hidden; }
+  .pdf-viewer-loading { position: absolute; inset: 0 0 auto; }
   .pdf-viewer-page {
     display: block;
-    background: #fff;
     border-radius: var(--radius-xs);
     box-shadow: var(--shadow-media);
   }
