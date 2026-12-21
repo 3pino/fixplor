@@ -10,7 +10,7 @@ it('renders the first page before an adjacent slide becomes visible and shows it
   let finish!: () => void;
   const rendered = new Promise<void>((resolve) => (finish = resolve));
   const render = vi.fn(() => ({ promise: rendered, cancel: vi.fn() }));
-  const getPage = vi.fn(async () => ({ getViewport: ({ scale }: { scale: number }) => ({ width: 600 * scale, height: 800 * scale }), render }));
+  const getPage = vi.fn(async (_page: number) => ({ getViewport: ({ scale }: { scale: number }) => ({ width: 600 * scale, height: 800 * scale }), render }));
   getDocument.mockReturnValue({ promise: Promise.resolve({ numPages: 2, getPage }), destroy: async () => {} });
   const drawImage = vi.fn();
   const context = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ drawImage } as unknown as CanvasRenderingContext2D);
@@ -18,6 +18,10 @@ it('renders the first page before an adjacent slide becomes visible and shows it
   vi.stubGlobal('IntersectionObserver', class {
     observe() {}
     disconnect() {}
+  });
+  vi.stubGlobal('ResizeObserver', class {
+    observe() {}
+    unobserve() {}
   });
   const target = document.createElement('div');
   document.body.append(target);
