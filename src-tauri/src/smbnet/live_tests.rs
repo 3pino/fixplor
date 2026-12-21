@@ -165,3 +165,35 @@ async fn 表示の中継の読み取りは_大きい範囲も途中からも正�
     assert!(got == data[start as usize..=end as usize]);
     ops::remove(&c, &dir).await.unwrap();
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn cancelling_get_local_stops_transfer_and_leaves_no_temp_file() {
+    use crate::webdav::commands::{run_job, Jobs};
+    use std::sync::atomic::AtomicBool;
+    use std::sync::Arc;
+
+    let Some(c) = conn() else { return };
+    let dir = format!("fixplor/{}", unique("cancel-dl"));
+    ops::mkdir(&c, &dir).await.unwrap();
+    let data = pattern(20 * MIB, 6);
+    put(&c, &format!("{dir}/big.bin"), &data).await;
+
+    let dst_dir = tempfile::tempdir().unwrap();
+    let dest = dst_dir.path().join("big.bin");
+    let jobs = Arc::new(Jobs::default());
+    let jobs_cb = jobs.clone();
+    let fired = Arc::new(AtomicBool::new(false));
+    let fired_cb = fired.clone();
+    let progress: crate::webdav::Progress = Arc::new(move |_done, _total| {
+        if !fired_cb.swap(true, Ordering::SeqCst) {
+            jobs_cb.cancel("dl-cancel-test");
+        }
+    });
+    let res = run_job(&jobs, Some("dl-cancel-test"), ops::get_local(&c, &format!("{dir}/big.bin"), &dest, Some(progress))).await;
+    assert!(fired.load(Ordering::SeqCst), "progress should have fired before completion");
+    assert_eq!(res.unwrap_err().code, "aborted");
+    assert!(jobs.is_empty());
+    let leftovers: Vec<_> = std::fs::read_dir(dst_dir.path()).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+    assert!(leftovers.is_empty(), "partial or destination file left behind: {leftovers:?}");
+    ops::remove(&c, &dir).await.unwrap();
+}

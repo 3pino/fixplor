@@ -36,7 +36,7 @@ jobs:
             - Linux: `.deb`（Debian・Ubuntu）、`.AppImage`
             - Android: `fixplor_*_android-arm64.apk`
 
-            インストール済みのアプリは、自分で新しい版を見つけて入れ替えます（左下の「fixplor v…」→「バージョン情報」）。
+            インストール済みのアプリは、手で更新を確認して入れ替えます（左下の「fixplor v…」→ 設定タブの「バージョン」→「アップデートを確認」）。
 
   bundle:
     needs: create-release

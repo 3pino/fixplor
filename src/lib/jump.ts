@@ -38,10 +38,10 @@ export type JumpFound = { key: string; dir: string | null; file?: true; score: n
 
 export type JumpResult = { hits: JumpFound[]; index: { state: IndexState; count: number } };
 
-/** 先頭の区切りだけがフォルダ限定の指定。末尾の区切りは照合から除く。 */
-export function jumpQuery(raw: string): { words: string[]; dirsOnly: boolean } {
+/** Split a jump query into lowercase words. Path separators are normalized and leading/trailing slashes are trimmed. */
+export function jumpQuery(raw: string): string[] {
   const text = raw.trim().replaceAll('\\', '/');
-  return { words: text.replace(/^\/+|\/+$/g, '').trim().toLowerCase().split(/\s+/).filter(Boolean), dirsOnly: text.startsWith('/') };
+  return text.replace(/^\/+|\/+$/g, '').trim().toLowerCase().split(/\s+/).filter(Boolean);
 }
 
 /** 全部の語が、画面に出す名前かパスに含まれるか。 */

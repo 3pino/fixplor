@@ -158,20 +158,65 @@ describe('探索（フォルダへジャンプ）', () => {
     expect(document.body.textContent).toContain('作成中です');
   });
 
-  it('先頭の区切りを打つと、次の答えを待たずファイルを選べなくする', async () => {
+  it('toggles folders-only mode with Tab instead of leading slashes and updates title and hint', async () => {
     const open = vi.fn();
     const file: NavEntry = { ...named('file', 'docs.txt', open), file: true };
     const folder = named('dir', 'docs');
-    const { runs, search } = mountSearch();
-    app = mount(BookmarkSearch, { target: document.body, props: { entries: [folder], canWindow: false, onclose: () => {}, search } });
-    await type('docs/');
+    const runs: { words: string[]; dirsOnly: boolean; publish: (a: SearchAnswer) => void }[] = [];
+    const search: Searcher = ({ words, dirsOnly }, publish) => {
+      runs.push({ words, dirsOnly, publish });
+      return () => {};
+    };
+    app = mount(BookmarkSearch, {
+      target: document.body,
+      props: {
+        entries: [folder],
+        canWindow: false,
+        title: 'フォルダやファイルにジャンプ',
+        dirsOnlyTitle: 'フォルダにジャンプ',
+        onclose: () => {},
+        search,
+      },
+    });
+    const dialog = () => document.querySelector('[role="dialog"]')!;
+    expect(dialog().getAttribute('aria-label')).toBe('フォルダやファイルにジャンプ');
+    expect(document.body.textContent).toContain('フォルダだけに切り替え');
+    expect(document.body.textContent).toContain('Tab');
+
+    await type('\\docs');
     expect(runs.at(-1)?.words).toEqual(['docs']);
+    expect(runs.at(-1)?.dirsOnly).toBe(false);
     runs.at(-1)!.publish({ hits: [file, folder] });
     await settle();
     expect(shown()).toEqual(['docs.txt', 'docs']);
-    await type('\\docs');
+
+    await type('/docs/');
+    expect(runs.at(-1)?.dirsOnly).toBe(false);
+    runs.at(-1)!.publish({ hits: [file, folder] });
+    await settle();
+    expect(shown()).toEqual(['docs.txt', 'docs']);
+
+    // Tab switches to folders-only immediately without waiting for the next search result
+    const tabEv = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true });
+    input().dispatchEvent(tabEv);
+    await settle();
+    expect(tabEv.defaultPrevented).toBe(true);
+    expect(dialog().getAttribute('aria-label')).toBe('フォルダにジャンプ');
+    expect(document.body.textContent).toContain('フォルダやファイルに切り替え');
+    expect(runs.at(-1)?.dirsOnly).toBe(true);
     expect(shown()).toEqual(['docs']);
     await press('Enter');
     expect(open).not.toHaveBeenCalled();
+
+    // Modified Tab does not toggle mode
+    const ctrlTab = new KeyboardEvent('keydown', { key: 'Tab', ctrlKey: true, bubbles: true, cancelable: true });
+    input().dispatchEvent(ctrlTab);
+    await settle();
+    expect(dialog().getAttribute('aria-label')).toBe('フォルダにジャンプ');
+
+    // Tab switches back to folders and files
+    await press('Tab');
+    expect(dialog().getAttribute('aria-label')).toBe('フォルダやファイルにジャンプ');
+    expect(runs.at(-1)?.dirsOnly).toBe(false);
   });
 });

@@ -104,50 +104,62 @@ afterEach(() => {
 });
 
 describe('アプリの更新', () => {
-  it('外枠の下に「Fixplor v0.1.0」の行。最新なら点は出ない。起動時に、静かに確認する', async () => {
+  it('shows Fixplor v0.1.0 without checking for updates or showing a toast on startup', async () => {
     app = mount(App, { target });
     await settle();
     expect(aboutRow().textContent).toContain('Fixplor v0.1.0');
     expect(dot()).toBeNull();
-    expect(h.state.log).toEqual(['check']);
-    expect(localStorage.getItem(CHECKED_AT_KEY)).not.toBeNull();
+    expect(h.state.log).toEqual([]);
+    expect(localStorage.getItem(CHECKED_AT_KEY)).toBeNull();
+    expect(localStorage.getItem(NOTIFIED_KEY)).toBeNull();
     expect(document.querySelector('.toast')).toBeNull();
   });
 
-  it('画面を閉じると、裏の確認も止まる（フォーカスが戻っても確認しない）', async () => {
+  it('does not check or notify when the window regains focus', async () => {
+    h.state.update = { version: '0.2.0', body: '直したこと\n- あれ' };
     app = mount(App, { target });
     await settle();
-    void unmount(app);
-    app = undefined;
-    h.state.log.length = 0;
     localStorage.setItem(CHECKED_AT_KEY, '0');
     window.dispatchEvent(new Event('focus'));
     await settle();
     expect(h.state.log).toEqual([]);
+    expect(localStorage.getItem(NOTIFIED_KEY)).toBeNull();
+    expect(document.querySelector('.toast')).toBeNull();
+    expect(dot()).toBeNull();
   });
 
-  it('新しい版があると、トースト（1 回だけ）と行の点。「設定を開く」で、設定のタブが開く', async () => {
+  it('does not notify automatically when a newer version exists, and shows it after manual check', async () => {
     h.state.update = { version: '0.2.0', body: '直したこと\n- あれ' };
     app = mount(App, { target });
     await settle();
-    expect(document.querySelector('.toast')!.textContent).toContain('新しいバージョン v0.2.0 があります');
-    expect(localStorage.getItem(NOTIFIED_KEY)).toBe('0.2.0');
-    expect(dot()!.getAttribute('aria-label')).toBe('新しいバージョンがあります');
-    button('設定を開く').click();
+    expect(h.state.log).toEqual([]);
+    expect(document.querySelector('.toast')).toBeNull();
+    expect(localStorage.getItem(NOTIFIED_KEY)).toBeNull();
+    expect(dot()).toBeNull();
+    aboutRow().click();
     await settle();
+    button('アップデートを確認').click();
+    await settle();
+    expect(h.state.log).toEqual(['check']);
+    expect(document.querySelector('.toast')).toBeNull();
+    expect(localStorage.getItem(NOTIFIED_KEY)).toBeNull();
     expect(modalText()).toContain('バージョン');
     expect(modalText()).toContain('v0.1.0');
     expect(modalText()).toContain('新しいバージョンがあります: v0.2.0');
-    expect(modalText()).not.toContain('あれ'); // リリースノートは出さない
+    expect(modalText()).not.toContain('あれ');
+    button('「設定」のタブを閉じる').click();
+    await settle();
+    expect(dot()!.getAttribute('aria-label')).toBe('新しいバージョンがあります');
   });
 
-  it('「アップデート」: 進みを出し、終わったらアプリを起動し直す', async () => {
+  it('shows download progress and relaunches after manual check and update', async () => {
     h.state.update = { version: '0.2.0', body: '' };
     app = mount(App, { target });
     await settle();
     aboutRow().click();
     await settle();
-    // 取得の途中で止めて、進みの表示を見る
+    button('アップデートを確認').click();
+    await settle();
     h.state.holdDownload = () => {};
     button('アップデート').click();
     await settle();
@@ -161,7 +173,7 @@ describe('アプリの更新', () => {
     expect(modalText()).toContain('アップデートしています');
   });
 
-  it('「アップデートを確認」: 最新なら「最新です」。新しい版が無いときに、押せる（確認中は押せない）', async () => {
+  it('checks manually and reports when already on the latest version', async () => {
     app = mount(App, { target });
     await settle();
     aboutRow().click();
@@ -170,17 +182,17 @@ describe('アプリの更新', () => {
     button('アップデートを確認').click();
     await settle();
     expect(document.querySelector('.toast')!.textContent).toContain('最新です');
-    expect(h.state.log.filter((l) => l === 'check')).toHaveLength(2);
-    // 設定のタブは、タブの × で閉じる（ダイアログではない）
+    expect(h.state.log.filter((l) => l === 'check')).toHaveLength(1);
     button('「設定」のタブを閉じる').click();
     await settle();
     expect(modalText()).toBe('');
   });
 
-  it('確認に失敗すると、理由とリリースページを出す（裏の確認は黙って、手で押したときだけ）', async () => {
+  it('shows the error message and release page button when manual check fails', async () => {
     h.state.checkError = 'ネットワークに接続できません';
     app = mount(App, { target });
     await settle();
+    expect(h.state.log).toEqual([]);
     expect(document.querySelector('.toast')).toBeNull();
     aboutRow().click();
     await settle();

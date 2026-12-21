@@ -483,7 +483,7 @@ describe('タブ', () => {
     fake.tree.set('C:/Users/me/AppData/Roaming/prefs.ini', 'file');
     await start();
     await key('j');
-    const input = document.querySelector<HTMLInputElement>('input[aria-label="ジャンプ"]')!;
+    const input = document.querySelector<HTMLInputElement>('input[aria-label="フォルダやファイルにジャンプ"]')!;
     input.value = '%appdata%';
     input.dispatchEvent(new Event('input', { bubbles: true }));
     await settle();
@@ -501,7 +501,7 @@ describe('タブ', () => {
     fake.tree.set('C:/Users/me/AppData/Roaming/mirror.txt', 'file');
     await start();
     await key('j');
-    const input = document.querySelector<HTMLInputElement>('input[aria-label="ジャンプ"]')!;
+    const input = document.querySelector<HTMLInputElement>('input[aria-label="フォルダやファイルにジャンプ"]')!;
     const type = async (text: string) => {
       input.value = text;
       input.dispatchEvent(new Event('input', { bubbles: true }));
@@ -1021,7 +1021,7 @@ describe('左の欄: ブックマークとドライブ・戻る／進む', () =>
     // 開く
     await key('j');
     const dialog = document.querySelector('[role="dialog"]')!;
-    expect(dialog.getAttribute('aria-label')).toBe('ジャンプ');
+    expect(dialog.getAttribute('aria-label')).toBe('フォルダやファイルにジャンプ');
     const options = (): string[] => [...document.querySelectorAll('[role="dialog"] [role="option"] .bookmark-search-name')].map((o) => o.textContent ?? '');
     // いま見ている docs は出さない（me のブックマークは、履歴と重ならない）
     expect(options().sort()).toEqual(['home', 'me', 'pics']);
@@ -1135,19 +1135,26 @@ describe('左の欄: ブックマークとドライブ・戻る／進む', () =>
   };
   const jumpNames = () => [...document.querySelectorAll('.bookmark-search-name')].map((e) => e.textContent);
 
-  it('ジャンプ: 先頭の区切りでフォルダだけにし、末尾の区切りではファイルを除かない', async () => {
+  it('toggles folders-only jump mode with Tab instead of leading slashes', async () => {
     fake.index.dirs = ['/home/me/docs'];
     fake.index.files = ['/home/me/docs/in.txt'];
     await start();
-    await jumpText('docs/');
+    const input = await jumpText('\\docs\\');
     expect(jumpNames()).toEqual(['docs', 'in.txt']);
+    expect(document.querySelector('[role="dialog"]')?.getAttribute('aria-label')).toBe('フォルダやファイルにジャンプ');
     expect(document.querySelector('[role="dialog"] input[type="checkbox"]')).toBeNull();
-    await jumpText('\\docs\\', false);
+    expect(document.querySelector('.bookmark-search-hints')?.textContent).toContain('Tab');
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
+    await settle();
+    expect(document.querySelector('[role="dialog"]')?.getAttribute('aria-label')).toBe('フォルダにジャンプ');
     expect(jumpNames()).toEqual(['docs']);
     expect(jumpRequests().at(-1)?.[1]).toMatchObject({ req: { words: ['docs'], dirsOnly: true } });
     await jumpText('/', false);
     expect(jumpNames()).not.toContain('in.txt');
     expect(jumpRequests().at(-1)?.[1]).toMatchObject({ req: { words: [], index: false } });
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
+    await settle();
+    expect(document.querySelector('[role="dialog"]')?.getAttribute('aria-label')).toBe('フォルダやファイルにジャンプ');
   });
 
   it('ジャンプ: ファイル自体は開かず、移動先・同じ親・新しいタブで選択する', async () => {

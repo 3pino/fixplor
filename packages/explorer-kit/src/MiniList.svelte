@@ -5,6 +5,7 @@
   import type { Entry, EntryStyle } from './types';
   import { dropHint, dropName } from './stores/dropHint.svelte';
   import { EXPLORER_DRAG_TYPE, explorerDragItems } from './ops';
+  import { parentOf } from './path';
 
   // 横のビュー（親フォルダ・プレビュー）の、フォルダの中身の小さな一覧。見た目と、一覧からのドラッグの受け方は、どちらも同じ。
   //   項目を押すと onpress。current の項目は、選んでいるときと同じ背景にする。
@@ -60,7 +61,7 @@
     if (!ev.dataTransfer?.types.includes(EXPLORER_DRAG_TYPE)) return false;
     const items = explorerDragItems();
     if (!items || !explorer.dropDragged) return false;
-    return !items.some((i) => i.path === dest || (i.kind === 'dir' && dest.startsWith(i.path + '/')));
+    return !items.some((i) => i.path === dest || (i.kind === 'dir' && dest.startsWith(i.path + '/'))) && items.some((i) => parentOf(i.path) !== dest);
   }
   function dragOver(ev: DragEvent, dest: string): void {
     if (!canDrop(ev, dest)) return;

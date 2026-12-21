@@ -7,7 +7,7 @@ import FileExplorer from './FileExplorer.svelte';
 import { DOUBLE_CLICK_MS, EXPLORER_DRAG_TYPE } from './ops';
 import { explorerTasks } from './stores/tasks.svelte';
 import { explorerHistory } from './history';
-import type { Entry } from './types';
+import type { Entry, ExplorerApi } from './types';
 import { SCREEN_RULES, downloadFile, dsk, osDrop, entry, explorer, explorerBuffer, explorerSelection, explorerView, fileExplorer, h, listing, resetUi, dirIndex, switchPlace, place, scopeAs, ui } from './test-support/screen.svelte';
 
 // 画面の流れの試験（書き込み・同名の確認・選択・貼り付け・ゴミ箱・置き場所が変わったとき・戻る・拡大表示など）。
@@ -2754,6 +2754,45 @@ describe('ドラッグの印（EXPLORER_DRAG_TYPE）', () => {
     li('docs').dispatchEvent(other);
     expect(other.defaultPrevented).toBe(false);
   });
+
+  it('ignores drops onto the original folder without moving, copying, or creating a task', async () => {
+    const el = await render();
+    const li = (n: string) => [...el.querySelectorAll<HTMLElement>('.file-explorer-item')].find((x) => x.textContent?.includes(n))!;
+    const body = el.querySelector<HTMLElement>('.file-explorer-body')!;
+    const rootCrumb = el.querySelector<HTMLButtonElement>('.file-explorer-crumb')!;
+    explorerTasks.list = [];
+
+    li('a.txt').dispatchEvent(dragEvent('dragstart', []).ev);
+    const overBody = dragEvent('dragover', [EXPLORER_DRAG_TYPE]).ev;
+    body.dispatchEvent(overBody);
+    expect(overBody.defaultPrevented).toBe(false);
+    const overCrumb = dragEvent('dragover', [EXPLORER_DRAG_TYPE]).ev;
+    rootCrumb.dispatchEvent(overCrumb);
+    expect(overCrumb.defaultPrevented).toBe(false);
+
+    body.dispatchEvent(dragEvent('drop', [EXPLORER_DRAG_TYPE]).ev);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(h.move).not.toHaveBeenCalled();
+    expect(h.copy).not.toHaveBeenCalled();
+    expect(explorerTasks.list).toEqual([]);
+
+    // Ctrl+drop onto the original folder (e.g. via breadcrumb or bookmark) is also a no-op
+    li('a.txt').dispatchEvent(dragEvent('dragstart', []).ev);
+    const copyDrop = dragEvent('drop', [EXPLORER_DRAG_TYPE]).ev;
+    Object.defineProperty(copyDrop, 'ctrlKey', { value: true });
+    rootCrumb.dispatchEvent(copyDrop);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(h.move).not.toHaveBeenCalled();
+    expect(h.copy).not.toHaveBeenCalled();
+    expect(explorerTasks.list).toEqual([]);
+
+    li('a.txt').dispatchEvent(dragEvent('dragstart', []).ev);
+    await explorer.dropDragged?.('', 'move');
+    await explorer.dropDragged?.('', 'copy');
+    expect(h.move).not.toHaveBeenCalled();
+    expect(h.copy).not.toHaveBeenCalled();
+    expect(explorerTasks.list).toEqual([]);
+  });
 });
 
 describe('ゴミ箱の無い置き場所（caps.trash が偽）の削除は、確認のうえ完全に削除する', () => {
@@ -3539,6 +3578,57 @@ describe('パス欄・同じフォルダへの貼り付け', () => {
     await new Promise((r) => setTimeout(r, 20));
     expect(h.move).not.toHaveBeenCalled();
     expect(el.querySelector('.file-explorer-rename')).toBeNull();
+  });
+
+  it('cancels a cross-place paste task and aborts getNative without an error toast', async () => {
+    const origForeign = explorer.foreign;
+    const origNativePath = explorer.api.nativePath;
+    let seenSignal: AbortSignal | undefined;
+    const remoteApi = {
+      list: async () => [{ ...entry('big.bin'), path: 'big.bin' }],
+      listAll: async () => [{ ...entry('big.bin'), path: 'big.bin' }],
+      getNative: vi.fn(
+        (_path: string, _native: string, signal?: AbortSignal) =>
+          new Promise<void>((_resolve, reject) => {
+            seenSignal = signal;
+            signal?.addEventListener('abort', () => reject(Object.assign(new Error('中止しました'), { code: 'aborted' })), { once: true });
+          }),
+      ),
+      remove: vi.fn(async () => {}),
+    } as unknown as ExplorerApi;
+    explorerTasks.list = [];
+    ui.toasts.length = 0;
+    explorer.api.nativePath = (p: string) => `/tmp/${p}`;
+    explorer.foreign = () => ({
+      op: 'move',
+      items: [{ path: 'big.bin', kind: 'file' }],
+      at: Date.now() + 1000,
+      label: 'SMB',
+      source: {
+        api: remoteApi,
+        urls: { href: (e) => e.path, readUrl: (e) => e.path, thumbUrl: () => null, pdfSource: () => null },
+        index: { state: () => undefined, ensure: () => {}, invalidate: () => {} },
+        trash: false,
+      },
+      done: vi.fn(),
+    });
+    try {
+      const el = await render();
+      pasteClick(el);
+      await vi.waitFor(() => expect(remoteApi.getNative).toHaveBeenCalledOnce());
+      const task = explorerTasks.list[0];
+      expect(task.status).toBe('running');
+      expect(task.cancel).toBeTypeOf('function');
+      explorerTasks.dismiss(task.id);
+      await vi.waitFor(() => expect(seenSignal?.aborted).toBe(true));
+      await new Promise((r) => setTimeout(r, 20));
+      expect(remoteApi.remove).not.toHaveBeenCalled();
+      expect(ui.toasts.some((t) => t.kind === 'error')).toBe(false);
+      expect(ui.toasts.some((t) => t.text.includes('中止しました'))).toBe(true);
+    } finally {
+      explorer.foreign = origForeign;
+      explorer.api.nativePath = origNativePath;
+    }
   });
 });
 

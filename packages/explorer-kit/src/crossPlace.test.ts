@@ -154,4 +154,71 @@ describe('置き場所をまたぐ貼り付け', () => {
     // 全部運べなかったので、元は消さない
     expect(from.api.trash).not.toHaveBeenCalled();
   });
+
+  it('passes signal to getNative when cancelling and skips deleting source or starting queued items', async () => {
+    const ctl = new AbortController();
+    let seenSignal: AbortSignal | undefined;
+    const net = source({ '': [file('a.bin'), file('b.bin')] }, { trash: false });
+    net.api.getNative = vi.fn(
+      (_path: string, _native: string, signal?: AbortSignal) =>
+        new Promise<void>((_resolve, reject) => {
+          seenSignal = signal;
+          signal?.addEventListener('abort', () => reject(Object.assign(new Error('中止しました'), { code: 'aborted' })), { once: true });
+        }),
+    );
+    const here = dest();
+    here.api.nativePath = vi.fn((p: string) => `/home/u/${p}`);
+
+    const pending = crossTransfer({
+      op: 'move',
+      items: [{ path: 'a.bin', kind: 'file' }, { path: 'b.bin', kind: 'file' }],
+      destDir: 'dl',
+      from: net,
+      to: here,
+      errorText: (e) => (e as Error).message,
+      concurrency: 1,
+      signal: ctl.signal,
+    });
+    await vi.waitFor(() => expect(net.api.getNative).toHaveBeenCalledTimes(1));
+    ctl.abort();
+    const r = await pending;
+    expect(seenSignal?.aborted).toBe(true);
+    expect(net.api.getNative).toHaveBeenCalledTimes(1);
+    expect(r).toEqual({ done: [], skipped: [], failed: [], aborted: true });
+    expect(net.api.remove).not.toHaveBeenCalled();
+  });
+
+  it('aborts in-flight upload fallback when signal is aborted and does not delete source', async () => {
+    const ctl = new AbortController();
+    const from = source({ '': [file('a.bin')] }, { trash: false });
+    const abortUpload = vi.fn();
+    let rejectUpload!: (err: unknown) => void;
+    const to = dest();
+    to.api.upload = vi.fn(() => ({
+      promise: new Promise<Entry>((_res, rej) => {
+        rejectUpload = rej;
+      }),
+      abort: () => {
+        abortUpload();
+        rejectUpload(Object.assign(new Error('中止しました'), { code: 'aborted' }));
+      },
+    }));
+
+    const pending = crossTransfer({
+      op: 'move',
+      items: [{ path: 'a.bin', kind: 'file' }],
+      destDir: '',
+      from,
+      to,
+      errorText: (e) => (e as Error).message,
+      read,
+      signal: ctl.signal,
+    });
+    await vi.waitFor(() => expect(to.api.upload).toHaveBeenCalledTimes(1));
+    ctl.abort();
+    const r = await pending;
+    expect(abortUpload).toHaveBeenCalledOnce();
+    expect(r).toEqual({ done: [], skipped: [], failed: [], aborted: true });
+    expect(from.api.remove).not.toHaveBeenCalled();
+  });
 });
