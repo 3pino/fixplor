@@ -790,19 +790,28 @@ pub async fn read_range(conn: &Conn, rel: &str, range: Range) -> FsResult<Vec<u8
 }
 
 /// `out` を、`start` から埋める（`BLOCK` ずつ、同時に `DEPTH` 個まで読む）。途中でファイルが終わったら失敗
+// 表示の中継（`tauri::async_runtime::spawn` の中）から呼ばれる。stream の組み合わせ（クロージャーが参照を返す）だと、
+// コンパイラーが Send を証明できないので、名前のある async fn を FuturesUnordered に積む
 async fn read_full_range<F: ReadAt + Sync>(file: &F, out: &mut [u8], start: u64) -> FsResult<()> {
-    let parts = stream::iter(out.chunks_mut(BLOCK).enumerate())
-        .map(move |(i, part)| async move {
-            let want = part.len();
-            if read_up_to(file, part, start + (i * BLOCK) as u64).await? < want {
-                return Err(FsError::new("io", "ファイルの途中で読み取りが終わりました"));
-            }
-            Ok(())
-        })
-        .buffer_unordered(DEPTH);
-    let mut parts = std::pin::pin!(parts);
-    while let Some(r) = parts.next().await {
-        r?;
+    let mut parts = out.chunks_mut(BLOCK).enumerate();
+    let mut running = futures_util::stream::FuturesUnordered::new();
+    loop {
+        while running.len() < DEPTH {
+            let Some((i, part)) = parts.next() else { break };
+            running.push(read_exact_at(file, part, start + (i * BLOCK) as u64));
+        }
+        match running.next().await {
+            Some(r) => r?,
+            None => return Ok(()),
+        }
+    }
+}
+
+/// `part` をちょうど埋める。途中でファイルが終わったら失敗
+async fn read_exact_at<F: ReadAt + Sync>(file: &F, part: &mut [u8], pos: u64) -> FsResult<()> {
+    let want = part.len();
+    if read_up_to(file, part, pos).await? < want {
+        return Err(FsError::new("io", "ファイルの途中で読み取りが終わりました"));
     }
     Ok(())
 }
