@@ -1,9 +1,4 @@
 # fixplor wording rules (tab separated: kind<TAB>bad<TAB>good).
 # Shared rules live in github:3pino/works (scripts/typos.tsv).
-word	まとめて入れる	一括インストール
-word	入れるコマンド	インストールコマンド
 word	入れ方	インストール方法
-word	入れるものはありません	すべてインストール済み
-word	入れておくと	インストールしておくと
 word	入っていません	未インストール
-word	アプリを選んで開く	アプリを選択して開く

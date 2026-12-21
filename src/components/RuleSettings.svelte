@@ -173,7 +173,7 @@
       <h3 class="rule-sub">条件（すべてに合うとき）</h3>
       {#each d.conditions as c, i (i)}
         <div class="rule-cond" data-condition={i}>
-          <select class="select rule-field" aria-label="調べるもの" value={c.field} onchange={(ev) => setCondition(i, { field: ev.currentTarget.value as RuleField })}>
+          <select class="select rule-field" aria-label="確認する項目" value={c.field} onchange={(ev) => setCondition(i, { field: ev.currentTarget.value as RuleField })}>
             {#each FIELDS as f (f)}<option value={f}>{FIELD_LABEL[f]}</option>{/each}
           </select>
           <select class="select rule-op" aria-label="比べ方" value={c.op} disabled={CHOICES[c.field] !== undefined} onchange={(ev) => setCondition(i, { op: ev.currentTarget.value as RuleOp })}>
