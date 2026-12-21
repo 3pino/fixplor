@@ -251,7 +251,7 @@
         const anchors = jumpAnchors({ place: id, dir }, gitRoot);
         const freq = jumpFrequencies();
         const items: JumpItem[] = entries.map((e) => ({ key: e.path, place: id, dir: e.path, names: [e.name], freq: e.kind === 'dir' ? freq.get(`${id}\n${e.path}`) ?? null : null }));
-        return fs.rankNameSearch(jumpQuery(text).words, items, anchors);
+        return fs.rankNameSearch(jumpQuery(text), items, anchors);
       },
       api: parts.api,
       urls: parts.urls,
