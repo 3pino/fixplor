@@ -8,6 +8,11 @@
 //!
 //! 書き込みは、同じフォルダの一時の名前（`.名前.fixplor-part`）へ書いてから付け替える。
 //! 移動は、同じ共有の中だけ。共有をまたぐ移動は、コピーして消す。
+//!
+//! 速さのために:
+//!  - SMB の中のコピーは、まずサーバーの中で済ませる（`FSCTL_SRV_COPYCHUNK`。中身がネットワークを通らない）。使えなければ、読んで書く
+//!  - 読み書きは、`BLOCK` ずつ、同時に `DEPTH` 個まで要求を出す（往復の時間で頭打ちにしない）
+//!  - フォルダのコピーは、ファイルを同時に `FILES_AT_ONCE` 件まで運ぶ
 
 use super::pool::Conn;
 use crate::fs::{FsError, FsResult, Kind};
@@ -15,18 +20,31 @@ use crate::webdav::url::segments;
 use crate::webdav::{DavEntry, Progress, SIZE_DIR_LIMIT};
 use bytes::Bytes;
 use futures_util::future::BoxFuture;
-use futures_util::StreamExt;
+use futures_util::{stream, StreamExt};
 use smbrs::binrw_util::prelude::FileTime;
+use smbrs::resource::SetLen;
 use smbrs::{
     CreateOptions, DirAccessMask, Directory, Error as SmbError, FileAccessMask, FileAttributes, FileCreateArgs, FileDirectoryInformation, FileDispositionInformation, FileRenameInformation, GetLen, ReadAt, Resource,
-    ResourceHandle, Status, WriteAt,
+    ResourceHandle, SrvCopychunkCopy, SrvCopychunkItem, SrvRequestResumeKeyRequest, Status, WriteAt,
 };
 use std::path::Path;
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
-use tokio::io::AsyncWriteExt;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::sync::Semaphore;
 
 /// 1 回に読み書きする大きさ
 const BLOCK: usize = 1024 * 1024;
+
+/// 1 つのファイルで、同時に出す読み書きの要求の数
+pub(super) const DEPTH: usize = 8;
+
+/// フォルダのコピーで、同時に運ぶファイルの数
+const FILES_AT_ONCE: usize = 4;
+
+/// server-side copy の 1 回の要求のチャンクの数（1 チャンク `BLOCK`）。
+/// Windows と Samba の既定の上限（256 チャンク・1 チャンク 1 MiB・合計 16 MiB）に収める
+const SRV_COPY_CHUNKS: usize = 16;
 
 /// 1601-01-01 から 1970-01-01 までのミリ秒
 const FILETIME_EPOCH_MS: i64 = 11_644_473_600_000;
@@ -393,6 +411,11 @@ async fn rename(conn: &Conn, from: &At, to: &At, replace: bool) -> FsResult<()> 
         return Err(FsError::new("unsupported", "共有をまたいだ名前の付け替えはできません"));
     }
     let dir = is_dir(conn, from).await?;
+    rename_known(conn, from, to, replace, dir).await
+}
+
+/// `rename`（フォルダかどうかが分かっているとき。聞き直さない）
+async fn rename_known(conn: &Conn, from: &At, to: &At, replace: bool, dir: bool) -> FsResult<()> {
     let r = open(conn, from, &delete_access(dir)).await?;
     let res = match handle(&r) {
         Some(h) => h.set_info(FileRenameInformation { replace_if_exists: replace.into(), root_directory: 0, file_name: to.path.as_str().into() }).await.map_err(err),
@@ -424,6 +447,27 @@ fn new_file_args() -> FileCreateArgs {
     a
 }
 
+/// コピーの宛先（server-side copy は、宛先にも読む権限を求める）
+fn copy_dest_args() -> FileCreateArgs {
+    let mut a = new_file_args();
+    a.desired_access = a.desired_access.with_file_read_data(true);
+    a
+}
+
+/// `buf` を埋めるまで読む（ファイルの終わりなら、そこまで）。読めた大きさを返す
+async fn read_up_to<F: ReadAt + Sync>(file: &F, buf: &mut [u8], mut pos: u64) -> FsResult<usize> {
+    let mut filled = 0;
+    while filled < buf.len() {
+        let n = file.read_at(&mut buf[filled..], pos).await.map_err(err)?;
+        if n == 0 {
+            break;
+        }
+        filled += n;
+        pos += n as u64;
+    }
+    Ok(filled)
+}
+
 /// 全部書く（途中で止まらない）
 async fn write_all(file: &smbrs::File, mut data: &[u8], mut offset: u64) -> FsResult<()> {
     while !data.is_empty() {
@@ -437,8 +481,36 @@ async fn write_all(file: &smbrs::File, mut data: &[u8], mut offset: u64) -> FsRe
     Ok(())
 }
 
+/// 1 つ分を書く（書けた大きさを返す）
+async fn write_part(file: &smbrs::File, part: Bytes, at: u64) -> FsResult<u64> {
+    write_all(file, &part, at).await?;
+    Ok(part.len() as u64)
+}
+
+/// `rx` の中身を、先頭から順に書く（`BLOCK` ずつ、同時に `DEPTH` 個まで）。書けた大きさを返す
+async fn write_stream(file: &smbrs::File, rx: tokio::sync::mpsc::Receiver<Bytes>, size: u64, progress: &Option<Progress>) -> FsResult<u64> {
+    let mut next = 0u64;
+    let parts = stream::unfold(rx, |mut rx| async move { rx.recv().await.map(|c| (c, rx)) })
+        .flat_map(|chunk: Bytes| stream::iter((0..chunk.len()).step_by(BLOCK).map(move |o| chunk.slice(o..(o + BLOCK).min(chunk.len())))))
+        .map(|part| {
+            let at = next;
+            next += part.len() as u64;
+            write_part(file, part, at)
+        })
+        .buffer_unordered(DEPTH);
+    let mut parts = std::pin::pin!(parts);
+    let mut written = 0u64;
+    while let Some(n) = parts.next().await {
+        written += n?;
+        if let Some(p) = progress {
+            p(written, size.max(written));
+        }
+    }
+    Ok(written)
+}
+
 /// 中身を受け取りながら書く（`rx` が閉じたら終わり。`size` と合わなければ、書きかけを捨てて失敗にする）
-pub async fn put_stream(conn: &Conn, rel: &str, size: u64, if_match: Option<String>, mut rx: tokio::sync::mpsc::Receiver<Bytes>, progress: Option<Progress>) -> FsResult<DavEntry> {
+pub async fn put_stream(conn: &Conn, rel: &str, size: u64, if_match: Option<String>, rx: tokio::sync::mpsc::Receiver<Bytes>, progress: Option<Progress>) -> FsResult<DavEntry> {
     if rel.is_empty() {
         return Err(FsError::new("invalid", "いちばん上には書けません"));
     }
@@ -453,23 +525,11 @@ pub async fn put_stream(conn: &Conn, rel: &str, size: u64, if_match: Option<Stri
         close(&res).await;
         return Err(FsError::new("io", "SMB: 書きかけのファイルを作れません"));
     };
-    let mut done = 0u64;
-    let written: FsResult<()> = async {
-        while let Some(chunk) = rx.recv().await {
-            for part in chunk.chunks(BLOCK) {
-                write_all(&file, part, done).await?;
-                done += part.len() as u64;
-            }
-            if let Some(p) = &progress {
-                p(done, size);
-            }
-        }
-        if done != size {
-            return Err(FsError::new("io", "送信が途中で止まりました"));
-        }
-        Ok(())
-    }
-    .await;
+    let written = match write_stream(&file, rx, size, &progress).await {
+        Ok(n) if n == size => Ok(()),
+        Ok(_) => Err(FsError::new("io", "送信が途中で止まりました")),
+        Err(e) => Err(e),
+    };
     let _ = file.handle().close().await;
     drop(file);
     if let Err(e) = written {
@@ -481,8 +541,85 @@ pub async fn put_stream(conn: &Conn, rel: &str, size: u64, if_match: Option<Stri
         let _ = delete_one(conn, &tmp, false).await;
         return Err(e);
     }
-    rename(conn, &tmp, &dest, true).await?;
+    rename_known(conn, &tmp, &dest, true, false).await?;
     stat(conn, rel).await
+}
+
+/// このデバイスのファイルを、SMB の `rel` へ書く（新しく作る。同名があれば `exists`）。中身は画面を通さず、Rust の中で流す
+pub async fn put_local(conn: &Conn, rel: &str, src: &Path, progress: Option<Progress>) -> FsResult<DavEntry> {
+    let file = tokio::fs::File::open(src).await.map_err(|e| FsError::io(&e, src))?;
+    let meta = file.metadata().await.map_err(|e| FsError::io(&e, src))?;
+    if meta.is_dir() {
+        return Err(FsError::new("is_dir", "ファイルではありません"));
+    }
+    let size = meta.len();
+    let (tx, rx) = tokio::sync::mpsc::channel::<Bytes>(2);
+    let (read, put) = futures_util::join!(send_file(file, size, src, tx), put_stream(conn, rel, size, None, rx, progress));
+    // 読めなかったときは、書く側の「途中で止まりました」より、読めなかった理由を返す
+    read?;
+    put
+}
+
+/// このデバイスのファイルを読んで、`tx` へ順に渡す。読むのは `size` まで（読んでいる間に伸びた分は送らない）
+async fn send_file(file: tokio::fs::File, size: u64, src: &Path, tx: tokio::sync::mpsc::Sender<Bytes>) -> FsResult<()> {
+    let mut file = file.take(size);
+    loop {
+        let mut buf = vec![0u8; 4 * BLOCK];
+        let mut filled = 0;
+        while filled < buf.len() {
+            let n = file.read(&mut buf[filled..]).await.map_err(|e| FsError::io(&e, src))?;
+            if n == 0 {
+                break;
+            }
+            filled += n;
+        }
+        if filled == 0 {
+            return Ok(());
+        }
+        buf.truncate(filled);
+        // 書く側が先に止まった（失敗）。理由は書く側が返す
+        if tx.send(Bytes::from(buf)).await.is_err() {
+            return Ok(());
+        }
+    }
+}
+
+/// サーバーの中でコピーする（`FSCTL_SRV_COPYCHUNK`。中身はネットワークを通らない）。サーバーの上限に収まるよう、`SRV_COPY_CHUNKS` 個ずつ要求する
+async fn srv_copy(from: &smbrs::File, to: &smbrs::File, total: u64) -> smbrs::Result<()> {
+    to.set_len(total).await?;
+    let key = from.fsctl(SrvRequestResumeKeyRequest(())).await?.resume_key;
+    let mut pos = 0u64;
+    while pos < total {
+        let chunks: Vec<SrvCopychunkItem> = (0..SRV_COPY_CHUNKS as u64)
+            .map(|i| pos + i * BLOCK as u64)
+            .take_while(|&s| s < total)
+            .map(|s| SrvCopychunkItem { source_offset: s, target_offset: s, length: (total - s).min(BLOCK as u64) as u32 })
+            .collect();
+        let res = to.fsctl(SrvCopychunkCopy { source_key: key, chunks }).await?;
+        let wrote = u64::from(res.total_bytes_written);
+        if wrote == 0 {
+            return Err(SmbError::InvalidState("server-side copy: コピーが進みません".to_string()));
+        }
+        pos += wrote;
+    }
+    Ok(())
+}
+
+/// 読んで書いてコピーする（server-side copy が使えないとき。`BLOCK` ずつ、同時に `DEPTH` 個まで）
+async fn copy_by_client(from: &smbrs::File, to: &smbrs::File, total: u64) -> FsResult<()> {
+    let blocks = stream::iter((0..total).step_by(BLOCK))
+        .map(move |pos| async move {
+            let len = (total - pos).min(BLOCK as u64) as usize;
+            let mut buf = vec![0u8; len];
+            let n = read_up_to(from, &mut buf, pos).await?;
+            write_all(to, &buf[..n], pos).await
+        })
+        .buffer_unordered(DEPTH);
+    let mut blocks = std::pin::pin!(blocks);
+    while let Some(r) = blocks.next().await {
+        r?;
+    }
+    Ok(())
 }
 
 /// 1 つのファイルを、一時の名前へ書き写してから付け替える
@@ -493,7 +630,12 @@ async fn copy_file(conn: &Conn, src: &At, dst: &At) -> FsResult<()> {
         return Err(FsError::new("is_dir", "ファイルではありません"));
     };
     let tmp = part_at(dst);
-    let w = match open(conn, &tmp, &new_file_args()).await {
+    // 書くだけの権限の共有では、読む権限を付けて開けない（そのときは server-side copy を使わない）
+    let w = match open(conn, &tmp, &copy_dest_args()).await {
+        Err(e) if e.code == "denied" => open(conn, &tmp, &new_file_args()).await,
+        other => other,
+    };
+    let w = match w {
         Ok(w) => w,
         Err(e) => {
             let _ = from.handle().close().await;
@@ -507,17 +649,23 @@ async fn copy_file(conn: &Conn, src: &At, dst: &At) -> FsResult<()> {
     };
     let copied: FsResult<()> = async {
         let total = from.get_len().await.map_err(err)?;
-        let mut buf = vec![0u8; BLOCK];
-        let mut pos = 0u64;
-        while pos < total {
-            let n = from.read_at(&mut buf, pos).await.map_err(err)?;
-            if n == 0 {
-                break;
+        let off = if src.same_share(dst) { &conn.srv_copy_off_same } else { &conn.srv_copy_off_cross };
+        if total > 0 && to.access().file_read_data() && !off.load(Ordering::Relaxed) {
+            match srv_copy(&from, &to, total).await {
+                Ok(()) => return Ok(()),
+                Err(e) => {
+                    let e = err(e);
+                    if e.code == "offline" {
+                        return Err(e);
+                    }
+                    // この接続では、もう試さない（対応していないサーバーで、毎回失敗しないように）
+                    off.store(true, Ordering::Relaxed);
+                    eprintln!("[smb] server-side copy が使えないので、読んで書きます: {}", e.message);
+                    to.set_len(0).await.map_err(err)?;
+                }
             }
-            write_all(&to, &buf[..n], pos).await?;
-            pos += n as u64;
         }
-        Ok(())
+        copy_by_client(&from, &to, total).await
     }
     .await;
     let _ = from.handle().close().await;
@@ -526,20 +674,24 @@ async fn copy_file(conn: &Conn, src: &At, dst: &At) -> FsResult<()> {
         let _ = delete_one(conn, &tmp, false).await;
         return Err(e);
     }
-    rename(conn, &tmp, dst, true).await
+    rename_known(conn, &tmp, dst, true, false).await
 }
 
-fn copy_path<'a>(conn: &'a Conn, src: At, dst: At) -> BoxFuture<'a, FsResult<()>> {
+/// コピーする（フォルダは中身ごと）。ファイルは、`gate` の数まで同時に運ぶ。
+/// 失敗しても、始めた他のコピーは最後まで待つ（途中で止めると、一時のファイルが残る）。最初の失敗を返す
+fn copy_path<'a>(conn: &'a Conn, src: At, dst: At, dir: bool, gate: &'a Semaphore) -> BoxFuture<'a, FsResult<()>> {
     Box::pin(async move {
-        if is_dir(conn, &src).await? {
-            make_dir(conn, &dst).await?;
-            for (name, ..) in read_dir(conn, &src, false).await? {
-                copy_path(conn, src.child(&name), dst.child(&name)).await?;
-            }
-            Ok(())
-        } else {
-            copy_file(conn, &src, &dst).await
+        let permit = gate.acquire().await.map_err(|_| FsError::new("aborted", "中止しました"))?;
+        if !dir {
+            let r = copy_file(conn, &src, &dst).await;
+            drop(permit);
+            return r;
         }
+        make_dir(conn, &dst).await?;
+        let children = read_dir(conn, &src, false).await?;
+        drop(permit);
+        let results = futures_util::future::join_all(children.into_iter().map(|(name, child_dir, ..)| copy_path(conn, src.child(&name), dst.child(&name), child_dir, gate))).await;
+        results.into_iter().collect::<FsResult<Vec<()>>>().map(|_| ())
     })
 }
 
@@ -582,7 +734,9 @@ pub async fn mv(conn: &Conn, from: &str, to: &str, overwrite: bool) -> FsResult<
     if f.same_share(&t) {
         rename(conn, &f, &t, false).await?;
     } else {
-        copy_path(conn, f.clone(), t).await?;
+        let gate = Semaphore::new(FILES_AT_ONCE);
+        let dir = is_dir(conn, &f).await?;
+        copy_path(conn, f.clone(), t, dir, &gate).await?;
         remove_path(conn, f).await?;
     }
     stat(conn, to).await
@@ -594,14 +748,16 @@ pub async fn copy(conn: &Conn, from: &str, to: &str, overwrite: bool) -> FsResul
     }
     let (f, t) = (need_path(&conn.root, from)?, need_path(&conn.root, to)?);
     check_transfer(conn, &f, &t, overwrite, false).await?;
+    let dir = is_dir(conn, &f).await?;
     if exists(conn, &t).await? {
         // ファイルをファイルで上書きするときは、書き終えてから付け替える（途中で失敗しても、前の中身が残る）。それ以外は、先に消す
-        let both_files = !is_dir(conn, &f).await? && !is_dir(conn, &t).await?;
+        let both_files = !dir && !is_dir(conn, &t).await?;
         if !both_files {
             remove_path(conn, t.clone()).await?;
         }
     }
-    copy_path(conn, f, t).await?;
+    let gate = Semaphore::new(FILES_AT_ONCE);
+    copy_path(conn, f, t, dir, &gate).await?;
     stat(conn, to).await
 }
 
@@ -633,50 +789,96 @@ pub async fn read_range(conn: &Conn, rel: &str, range: Range) -> FsResult<Vec<u8
     Ok(out)
 }
 
-async fn read_full_range(file: &impl ReadAt, out: &mut [u8], start: u64) -> FsResult<()> {
-    let mut filled = 0;
-    while filled < out.len() {
-        let end = (filled + BLOCK).min(out.len());
-        let n = file.read_at(&mut out[filled..end], start + filled as u64).await.map_err(err)?;
-        if n == 0 {
-            return Err(FsError::new("io", "ファイルの途中で読み取りが終わりました"));
-        }
-        filled += n;
+/// `out` を、`start` から埋める（`BLOCK` ずつ、同時に `DEPTH` 個まで読む）。途中でファイルが終わったら失敗
+async fn read_full_range<F: ReadAt + Sync>(file: &F, out: &mut [u8], start: u64) -> FsResult<()> {
+    let parts = stream::iter(out.chunks_mut(BLOCK).enumerate())
+        .map(move |(i, part)| async move {
+            let want = part.len();
+            if read_up_to(file, part, start + (i * BLOCK) as u64).await? < want {
+                return Err(FsError::new("io", "ファイルの途中で読み取りが終わりました"));
+            }
+            Ok(())
+        })
+        .buffer_unordered(DEPTH);
+    let mut parts = std::pin::pin!(parts);
+    while let Some(r) = parts.next().await {
+        r?;
     }
     Ok(())
 }
 
-/// ファイルを、`dest` へ受け取る（`dest.part` へ書き終えてから付け替える。失敗では `.part` を残さない）
-pub async fn download(conn: &Conn, rel: &str, dest: &Path, progress: Option<Progress>) -> FsResult<()> {
+/// `file` の中身を、`out`（パスは `path`）へ先頭から順に書く（読むのは `BLOCK` ずつ、同時に `DEPTH` 個まで）。
+/// 読んでいる間にファイルが短くなったら、読めたところまで
+async fn read_into(file: &smbrs::File, total: u64, out: &mut tokio::fs::File, path: &Path, progress: &Option<Progress>) -> FsResult<()> {
+    let blocks = stream::iter((0..total).step_by(BLOCK))
+        .map(move |pos| async move {
+            let want = (total - pos).min(BLOCK as u64) as usize;
+            let mut buf = vec![0u8; want];
+            let n = read_up_to(file, &mut buf, pos).await?;
+            buf.truncate(n);
+            Ok::<_, FsError>((buf, want))
+        })
+        .buffered(DEPTH);
+    let mut blocks = std::pin::pin!(blocks);
+    let mut done = 0u64;
+    while let Some(block) = blocks.next().await {
+        let (buf, want) = block?;
+        out.write_all(&buf).await.map_err(|e| FsError::io(&e, path))?;
+        done += buf.len() as u64;
+        if let Some(p) = progress {
+            p(done, total.max(done));
+        }
+        if buf.len() < want {
+            break;
+        }
+    }
+    out.flush().await.map_err(|e| FsError::io(&e, path))
+}
+
+/// SMB のファイルを、このデバイスの `path` へ書く（`fresh` なら新しく作る。同名があれば失敗）。失敗したら、書きかけを消す
+async fn receive(conn: &Conn, rel: &str, path: &Path, fresh: bool, progress: &Option<Progress>) -> FsResult<()> {
     let at = need(&conn.root, rel)?;
     let r = open(conn, &at, &read_data()).await?;
     let Resource::File(file) = r else {
         close(&r).await;
         return Err(FsError::new("not_found", "ファイルではありません"));
     };
-    let part = std::path::PathBuf::from(format!("{}.part", dest.display()));
-    let res = async {
+    let mut created = false;
+    let res: FsResult<()> = async {
         let total = file.get_len().await.map_err(err)?;
-        let mut out = tokio::fs::File::create(&part).await.map_err(|e| FsError::io(&e, &part))?;
-        let mut buf = vec![0u8; BLOCK];
-        let mut done = 0u64;
-        while done < total {
-            let n = file.read_at(&mut buf, done).await.map_err(err)?;
-            if n == 0 {
-                break;
-            }
-            out.write_all(&buf[..n]).await.map_err(|e| FsError::io(&e, &part))?;
-            done += n as u64;
-            if let Some(p) = &progress {
-                p(done, total.max(done));
-            }
+        let mut opts = tokio::fs::OpenOptions::new();
+        opts.write(true);
+        if fresh {
+            opts.create_new(true);
+        } else {
+            opts.create(true).truncate(true);
         }
-        out.flush().await.map_err(|e| FsError::io(&e, &part))?;
-        drop(out);
-        tokio::fs::rename(&part, dest).await.map_err(|e| FsError::io(&e, dest))
+        let mut out = opts.open(path).await.map_err(|e| FsError::io(&e, path))?;
+        created = true;
+        read_into(&file, total, &mut out, path, progress).await?;
+        out.sync_all().await.map_err(|e| FsError::io(&e, path))
     }
     .await;
     let _ = file.handle().close().await;
+    if res.is_err() && created {
+        let _ = tokio::fs::remove_file(path).await;
+    }
+    res
+}
+
+/// SMB のファイルを、このデバイスの `dest` へ受け取る。ローカルの `write_file` と同じ決まり
+/// （一時の名前へ書いてから付け替える。同名のファイルは置き換える。同名の確認は呼ぶ側が先にする）。中身は画面を通さない
+pub async fn get_local(conn: &Conn, rel: &str, dest: &Path, progress: Option<Progress>) -> FsResult<crate::fs::Entry> {
+    let tmp = crate::fs::write_temp_for(dest)?;
+    receive(conn, rel, &tmp, true, &progress).await?;
+    crate::fs::commit_temp(&tmp, dest)
+}
+
+/// ファイルを、`dest` へ受け取る（`dest.part` へ書き終えてから付け替える。失敗では `.part` を残さない）
+pub async fn download(conn: &Conn, rel: &str, dest: &Path, progress: Option<Progress>) -> FsResult<()> {
+    let part = std::path::PathBuf::from(format!("{}.part", dest.display()));
+    receive(conn, rel, &part, false, &progress).await?;
+    let res = tokio::fs::rename(&part, dest).await.map_err(|e| FsError::io(&e, dest));
     if res.is_err() {
         let _ = tokio::fs::remove_file(&part).await;
     }

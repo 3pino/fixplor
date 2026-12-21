@@ -7,6 +7,7 @@ use percent_encoding::percent_decode_str;
 use smbrs::{Client, ClientConfig, UncPath};
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -28,6 +29,10 @@ pub struct Conn {
     shares: tokio::sync::Mutex<HashSet<String>>,
     /// 共有の一覧のための接続（IPC$）をしたか
     ipc: tokio::sync::Mutex<bool>,
+    /// サーバーの中のコピー（server-side copy）が、同じ共有の中で使えなかった（この接続では、もう試さない）
+    pub srv_copy_off_same: AtomicBool,
+    /// 同じく、共有をまたいで使えなかった
+    pub srv_copy_off_cross: AtomicBool,
 }
 
 /// 認証の資格情報が無いときの名前
@@ -155,8 +160,16 @@ pub async fn session(conns: &Conns, place: &str, base: &str) -> FsResult<Arc<Con
     cfg.connection.allow_unsigned_guest_access = guest;
     // サーバーが署名を必須としていない場合、非署名の応答も許可する（署名があれば検証する）
     cfg.connection.allow_unsigned_if_not_required = true;
-    let conn = Arc::new(Conn {
-        base: url.as_str().to_string(),
+    let conn = Arc::new(new_conn(cfg, url.as_str().to_string(), host, root, user, pass, guest));
+    conns.smbnet.put(place, conn.clone());
+    Ok(conn)
+}
+
+fn new_conn(mut cfg: ClientConfig, base: String, host: String, root: Vec<String>, user: String, pass: String, guest: bool) -> Conn {
+    // 読み書きを同時に出す（ops::DEPTH 個 × 1 MiB = 16 クレジットずつ）。他の操作の分も残す
+    cfg.connection.credits_backlog = Some(CREDITS);
+    Conn {
+        base,
         host,
         root,
         client: Client::new(cfg),
@@ -165,9 +178,23 @@ pub async fn session(conns: &Conns, place: &str, base: &str) -> FsResult<Arc<Con
         guest,
         shares: Default::default(),
         ipc: Default::default(),
-    });
-    conns.smbnet.put(place, conn.clone());
-    Ok(conn)
+        srv_copy_off_same: AtomicBool::new(false),
+        srv_copy_off_cross: AtomicBool::new(false),
+    }
+}
+
+/// サーバーに求めるクレジットの数（同時に出せる要求の量。1 MiB の読み書きで 16）
+const CREDITS: u16 = 512;
+
+/// 試験用: 資格情報を直に渡して接続を作る（`FIXPLOR_SMB_TEST` の試験）
+#[cfg(test)]
+pub fn connect_for_test(base: &str, user: &str, pass: &str) -> FsResult<Conn> {
+    let url = parse_any(base)?;
+    let (host, root) = parse_base(base)?;
+    let mut cfg = ClientConfig::default();
+    cfg.connection.port = url.port();
+    cfg.connection.allow_unsigned_if_not_required = true;
+    Ok(new_conn(cfg, url.as_str().to_string(), host, root, user.to_string(), pass.to_string(), false))
 }
 
 /// 接続をやり直すべき失敗（切断・認証失敗・入出力異常）は、壊れた接続をプールから外す

@@ -25,7 +25,7 @@ pub use deps::{which, Found};
 pub use entry::{abs, entry_of, list, Entry, Kind};
 pub use error::{FsError, FsResult};
 pub use lnk::link_dir;
-pub use ops::{copy, copy_many, mkdir, move_many, os_trash_restore, os_trash_restore_many, remove, remove_many, rename, size, size_within, trash, trash_many, write_file, BatchEntryResult, BatchPathResult, BatchUnitResult, Size};
+pub use ops::{commit_temp, copy, copy_many, mkdir, move_many, os_trash_restore, os_trash_restore_many, remove, remove_many, rename, size, size_within, trash, trash_many, write_file, write_temp_for, BatchEntryResult, BatchPathResult, BatchUnitResult, Size};
 pub use places::{places, start_dir, Place};
 pub use search::{search, Limits, Outcome, Partial};
 pub use launch::launch_dir;

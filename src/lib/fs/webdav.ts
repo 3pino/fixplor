@@ -187,6 +187,16 @@ export function createDavFs(options: DavOptions): DavFs {
     },
   };
 
+  if (proto === 'smbnet') {
+    // 同じ置き場所の中のコピー・移動は、何件かを同時に送る（コピーは、サーバーの中で済む）
+    api.transferConcurrency = 4;
+    // このデバイスとの間は、中身を画面に通さず、Rust の中で流す（大きいファイルも、メモリに載せない）
+    api.putNative = async (path, native) => entry(await run<DavEntry>('smbnet_put_local', { ...at, path, local: native, job: newJob('up') }));
+    api.getNative = async (path, native) => {
+      await run<unknown>('smbnet_get_local', { ...at, path, dest: native, job: newJob('dl') });
+    };
+  }
+
   /** 中身を読む URL（資格情報は Rust の中継が付ける） */
   const read = (e: Entry): string => sources.note(davProxyUrl(id, base, e.path, `${e.modified}-${e.size}`, proxySrc), e.path);
   const urls: EntryUrls = {

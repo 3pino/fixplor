@@ -1,0 +1,167 @@
+//! 本物の SMB サーバーを使う試験（CI の Linux で、Samba を立てて動かす）。
+//! `FIXPLOR_SMB_TEST`（接続先。例 `smb://127.0.0.1/`）・`FIXPLOR_SMB_USER`・`FIXPLOR_SMB_PASS` が無ければ、何もしないで通る。
+//! サーバーには、書ける共有 `fixplor` と `fixplor2` が要る。
+
+use super::ops::{self, Range};
+use super::pool::{connect_for_test, Conn};
+use bytes::Bytes;
+use std::sync::atomic::Ordering;
+
+const MIB: usize = 1024 * 1024;
+
+fn conn() -> Option<Conn> {
+    let base = std::env::var("FIXPLOR_SMB_TEST").ok().filter(|s| !s.is_empty())?;
+    let user = std::env::var("FIXPLOR_SMB_USER").unwrap_or_default();
+    let pass = std::env::var("FIXPLOR_SMB_PASS").unwrap_or_default();
+    Some(connect_for_test(&base, &user, &pass).expect("接続先を読めません"))
+}
+
+/// 試験ごとのフォルダの名前（並べて動かしてもぶつからない）
+fn unique(name: &str) -> String {
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+    format!("t-{name}-{nanos:x}")
+}
+
+fn pattern(len: usize, seed: u64) -> Vec<u8> {
+    (0..len).map(|i| ((i as u64 * 31 + seed) % 251) as u8).collect()
+}
+
+/// 画面からの書き込みと同じく、中身を流して書く（区切りは BLOCK と揃えない）
+async fn put(c: &Conn, rel: &str, data: &[u8]) {
+    let (tx, rx) = tokio::sync::mpsc::channel::<Bytes>(2);
+    let owned = data.to_vec();
+    let sender = async move {
+        for ch in owned.chunks(3 * MIB + 7) {
+            if tx.send(Bytes::copy_from_slice(ch)).await.is_err() {
+                return;
+            }
+        }
+    };
+    let (_, r) = futures_util::join!(sender, ops::put_stream(c, rel, data.len() as u64, None, rx, None));
+    r.unwrap();
+}
+
+async fn read_all(c: &Conn, rel: &str, len: usize) -> Vec<u8> {
+    if len == 0 {
+        return Vec::new();
+    }
+    ops::read_range(c, rel, Range { start: 0, end: len as u64 - 1 }).await.unwrap()
+}
+
+/// フォルダの中に、書きかけ（`.fixplor-part`）が残っていない
+async fn no_parts(c: &Conn, dir: &str) {
+    let names: Vec<String> = ops::list(c, dir, false).await.unwrap().into_iter().map(|e| e.name).collect();
+    assert!(names.iter().all(|n| !n.contains("fixplor-part")), "書きかけが残っています: {names:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn 大きいファイルを_同じ共有の中で_サーバーの中だけでコピーする() {
+    let Some(c) = conn() else { return };
+    let dir = format!("fixplor/{}", unique("srv"));
+    ops::mkdir(&c, &dir).await.unwrap();
+    // 1 回の要求の上限（16 MiB）を超える大きさ
+    let data = pattern(20 * MIB + 5, 1);
+    put(&c, &format!("{dir}/a.bin"), &data).await;
+    ops::copy(&c, &format!("{dir}/a.bin"), &format!("{dir}/b.bin"), false).await.unwrap();
+    assert!(read_all(&c, &format!("{dir}/b.bin"), data.len()).await == data);
+    assert!(!c.srv_copy_off_same.load(Ordering::Relaxed), "server-side copy が使われていません");
+    no_parts(&c, &dir).await;
+    ops::remove(&c, &dir).await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn サーバーの中のコピーが使えないときは_読んで書く() {
+    let Some(c) = conn() else { return };
+    c.srv_copy_off_same.store(true, Ordering::Relaxed);
+    let dir = format!("fixplor/{}", unique("client"));
+    ops::mkdir(&c, &dir).await.unwrap();
+    let data = pattern(9 * MIB + 3, 2);
+    put(&c, &format!("{dir}/a.bin"), &data).await;
+    ops::copy(&c, &format!("{dir}/a.bin"), &format!("{dir}/b.bin"), false).await.unwrap();
+    assert!(read_all(&c, &format!("{dir}/b.bin"), data.len()).await == data);
+    no_parts(&c, &dir).await;
+    ops::remove(&c, &dir).await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn 共有をまたいでコピーする() {
+    let Some(c) = conn() else { return };
+    let name = unique("cross");
+    let (src, dst) = (format!("fixplor/{name}"), format!("fixplor2/{name}"));
+    ops::mkdir(&c, &src).await.unwrap();
+    let data = pattern(3 * MIB + 1, 3);
+    put(&c, &format!("{src}/a.bin"), &data).await;
+    ops::copy(&c, &src, &dst, false).await.unwrap();
+    assert!(read_all(&c, &format!("{dst}/a.bin"), data.len()).await == data);
+    ops::remove(&c, &src).await.unwrap();
+    ops::remove(&c, &dst).await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn フォルダを中身ごとコピーする() {
+    let Some(c) = conn() else { return };
+    let dir = format!("fixplor/{}", unique("tree"));
+    let src = format!("{dir}/src");
+    ops::mkdir(&c, &dir).await.unwrap();
+    ops::mkdir(&c, &src).await.unwrap();
+    ops::mkdir(&c, &format!("{src}/sub")).await.unwrap();
+    let mut files = Vec::new();
+    for i in 0..12u64 {
+        files.push((format!("x{i}.txt"), pattern(100 + i as usize * 37, i)));
+    }
+    for i in 0..5u64 {
+        files.push((format!("sub/y{i}.txt"), pattern(i as usize * 1000, 100 + i)));
+    }
+    for (name, data) in &files {
+        put(&c, &format!("{src}/{name}"), data).await;
+    }
+    ops::copy(&c, &src, &format!("{dir}/dst"), false).await.unwrap();
+    for (name, data) in &files {
+        assert!(&read_all(&c, &format!("{dir}/dst/{name}"), data.len()).await == data, "{name} が違います");
+    }
+    let copied = ops::list(&c, &format!("{dir}/dst"), false).await.unwrap().len();
+    assert_eq!(copied, 13);
+    no_parts(&c, &format!("{dir}/dst")).await;
+    no_parts(&c, &format!("{dir}/dst/sub")).await;
+    ops::remove(&c, &dir).await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn このデバイスとの間で_画面を通さずに運ぶ() {
+    let Some(c) = conn() else { return };
+    let dir = format!("fixplor/{}", unique("local"));
+    ops::mkdir(&c, &dir).await.unwrap();
+    let local = tempfile::tempdir().unwrap();
+    let data = pattern(9 * MIB + 3, 4);
+    let src = local.path().join("a.bin");
+    std::fs::write(&src, &data).unwrap();
+
+    ops::put_local(&c, &format!("{dir}/a.bin"), &src, None).await.unwrap();
+    assert!(read_all(&c, &format!("{dir}/a.bin"), data.len()).await == data);
+    // 同名があれば、書かない
+    let again = ops::put_local(&c, &format!("{dir}/a.bin"), &src, None).await.unwrap_err();
+    assert_eq!(again.code, "exists");
+
+    let dest = local.path().join("b.bin");
+    let entry = ops::get_local(&c, &format!("{dir}/a.bin"), &dest, None).await.unwrap();
+    assert_eq!(entry.size, Some(data.len() as u64));
+    assert!(std::fs::read(&dest).unwrap() == data);
+    // 一時のファイルが残っていない
+    let names: Vec<_> = std::fs::read_dir(local.path()).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+    assert_eq!(names.len(), 2, "{names:?}");
+    no_parts(&c, &dir).await;
+    ops::remove(&c, &dir).await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn 表示の中継の読み取りは_大きい範囲も途中からも正しく返す() {
+    let Some(c) = conn() else { return };
+    let dir = format!("fixplor/{}", unique("range"));
+    ops::mkdir(&c, &dir).await.unwrap();
+    let data = pattern(12 * MIB, 5);
+    put(&c, &format!("{dir}/a.bin"), &data).await;
+    let (start, end) = (MIB as u64 + 13, 11 * MIB as u64 + 2);
+    let got = ops::read_range(&c, &format!("{dir}/a.bin"), Range { start, end }).await.unwrap();
+    assert!(got == data[start as usize..=end as usize]);
+    ops::remove(&c, &dir).await.unwrap();
+}

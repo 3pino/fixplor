@@ -2836,6 +2836,7 @@
       destEntries: new Map(fetched),
       confirm: (c) => host.confirm(c),
       api: scopedTransfer(scope),
+      concurrency: api.transferConcurrency,
       invalidate: (p) => {
         if (scope.alive()) dirIndex.invalidate(p);
       },

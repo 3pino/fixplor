@@ -580,9 +580,9 @@ fn remove_source(from: &Path) -> FsResult<()> {
     r.map_err(|e| FsError::io(&e, from))
 }
 
-/// ファイルを書く（作成・上書き）。同名のファイルは置き換える（呼ぶ側が先に確認する）。フォルダは置き換えない。
-/// 一時の名前へ書き終えてから付け替えるので、失敗しても前の中身は残る
-pub fn write_file(path: &Path, body: &[u8]) -> FsResult<Entry> {
+/// `write_file` の前半: 書いてよいかを確認して、書くための一時の名前を返す（まだ作らない）。
+/// 中身を別の所から流して書くとき（ネットワークからの受け取り）に使う。書き終えたら `commit_temp`
+pub fn write_temp_for(path: &Path) -> FsResult<PathBuf> {
     require_parent(path)?;
     match fs::symlink_metadata(path) {
         Ok(m) if m.is_dir() => return Err(FsError::new("is_dir", format!("同じ名前のフォルダがあります: {}", path.display()))),
@@ -590,7 +590,22 @@ pub fn write_file(path: &Path, body: &[u8]) -> FsResult<Entry> {
         Err(e) if e.kind() == io::ErrorKind::NotFound => {}
         Err(e) => return Err(FsError::io(&e, path)),
     }
-    let tmp = temp_sibling(path)?;
+    temp_sibling(path)
+}
+
+/// `write_file` の後半: 書き終えた一時のファイルを、`path` へ付け替える（同名のファイルは置き換える）。失敗したら、一時のファイルを片付ける
+pub fn commit_temp(tmp: &Path, path: &Path) -> FsResult<Entry> {
+    if let Err(e) = fs::rename(tmp, path) {
+        discard_temp(tmp);
+        return Err(FsError::io(&e, path));
+    }
+    entry_of(path)
+}
+
+/// ファイルを書く（作成・上書き）。同名のファイルは置き換える（呼ぶ側が先に確認する）。フォルダは置き換えない。
+/// 一時の名前へ書き終えてから付け替えるので、失敗しても前の中身は残る
+pub fn write_file(path: &Path, body: &[u8]) -> FsResult<Entry> {
+    let tmp = write_temp_for(path)?;
     let written = (|| -> io::Result<()> {
         use std::io::Write;
         let mut out = fs::OpenOptions::new().write(true).create_new(true).open(&tmp)?;
@@ -601,9 +616,5 @@ pub fn write_file(path: &Path, body: &[u8]) -> FsResult<Entry> {
         discard_temp(&tmp);
         return Err(FsError::io(&e, path));
     }
-    if let Err(e) = fs::rename(&tmp, path) {
-        discard_temp(&tmp);
-        return Err(FsError::io(&e, path));
-    }
-    entry_of(path)
+    commit_temp(&tmp, path)
 }

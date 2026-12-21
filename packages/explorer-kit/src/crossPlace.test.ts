@@ -47,12 +47,13 @@ describe('置き場所をまたぐ貼り付け', () => {
     const r = await crossTransfer({ op: 'copy', items: [{ path: 'a.txt', kind: 'file' }, { path: 'd', kind: 'dir' }], destDir: 'up', from, to, errorText: String, read });
     expect(r).toEqual({ done: ['a.txt', 'd'], skipped: [], failed: [] });
     expect(to.mkdirs).toEqual(['up/d', 'up/d/e']);
-    expect([...to.sent]).toEqual([
-      ['up/a.txt', 'src:a.txt'],
-      ['up/d/b.txt', 'src:d/b.txt'],
-      ['up/d/.env', 'src:d/.env'],
-      ['up/d/e/c.txt', 'src:d/e/c.txt'],
-    ]);
+    // 同時に運ぶので、終わる順は決まらない
+    expect(Object.fromEntries(to.sent)).toEqual({
+      'up/a.txt': 'src:a.txt',
+      'up/d/b.txt': 'src:d/b.txt',
+      'up/d/.env': 'src:d/.env',
+      'up/d/e/c.txt': 'src:d/e/c.txt',
+    });
     expect(from.api.trash).not.toHaveBeenCalled();
     expect(to.index.invalidate).toHaveBeenCalledWith('up/d');
   });
@@ -84,5 +85,73 @@ describe('置き場所をまたぐ貼り付け', () => {
     await crossTransfer({ op: 'move', items: [{ path: 'a.txt', kind: 'file' }], destDir: '', from: remote, to: dest(), errorText: String, read });
     expect(remote.api.remove).toHaveBeenCalledWith('a.txt');
     expect(remote.api.trash).not.toHaveBeenCalled();
+  });
+
+  it('このデバイスのパスで渡せるときは、中身を読まずに putNative・getNative で運ぶ', async () => {
+    const readSpy = vi.fn(read);
+    // このデバイス → ネットワーク
+    const local = source({ '': [file('a.txt')] });
+    local.api.nativePath = vi.fn((p: string) => `/home/u/${p}`);
+    const remote = dest();
+    remote.api.putNative = vi.fn(async (p: string) => file(p));
+    const up = await crossTransfer({ op: 'copy', items: [{ path: 'a.txt', kind: 'file' }], destDir: 'up', from: local, to: remote, errorText: String, read: readSpy });
+    expect(up.done).toEqual(['a.txt']);
+    expect(remote.api.putNative).toHaveBeenCalledWith('up/a.txt', '/home/u/a.txt');
+    expect(remote.api.upload).not.toHaveBeenCalled();
+
+    // ネットワーク → このデバイス
+    const net = source({ '': [file('b.txt')] });
+    net.api.getNative = vi.fn(async () => {});
+    const here = dest();
+    here.api.nativePath = vi.fn((p: string) => `/home/u/${p}`);
+    const down = await crossTransfer({ op: 'copy', items: [{ path: 'b.txt', kind: 'file' }], destDir: 'dl', from: net, to: here, errorText: String, read: readSpy });
+    expect(down.done).toEqual(['b.txt']);
+    expect(net.api.getNative).toHaveBeenCalledWith('b.txt', '/home/u/dl/b.txt');
+    expect(here.api.upload).not.toHaveBeenCalled();
+    expect(readSpy).not.toHaveBeenCalled();
+
+    // パスを解けないときは、今までどおり中身を読んで送る
+    const unknown = source({ '': [file('c.txt')] });
+    unknown.api.nativePath = vi.fn(() => null);
+    const other = dest();
+    other.api.putNative = vi.fn(async (p: string) => file(p));
+    await crossTransfer({ op: 'copy', items: [{ path: 'c.txt', kind: 'file' }], destDir: '', from: unknown, to: other, errorText: String, read: readSpy });
+    expect(other.api.putNative).not.toHaveBeenCalled();
+    expect(other.sent.get('c.txt')).toBe('src:c.txt');
+  });
+
+  it('同時に運ぶのは concurrency 件まで。結果は渡した項目の順', async () => {
+    const names = Array.from({ length: 10 }, (_, i) => `f${i}.txt`);
+    const from = source({ '': names.map(file) });
+    let active = 0;
+    let peak = 0;
+    const slow = async (url: string): Promise<Blob> => {
+      active++;
+      peak = Math.max(peak, active);
+      // 後の項目ほど早く終わる
+      await new Promise((r) => setTimeout(r, 30 - Number(url.match(/\d+/)![0]) * 2));
+      active--;
+      return new Blob([url]);
+    };
+    const to = dest();
+    const r = await crossTransfer({ op: 'copy', items: names.map((n) => ({ path: n, kind: 'file' as const })), destDir: '', from, to, errorText: String, read: slow, concurrency: 3 });
+    expect(peak).toBe(3);
+    expect(r.done).toEqual(names);
+    expect(to.sent.size).toBe(10);
+  });
+
+  it('フォルダの中で 1 件が失敗しても、他を運び終えてから、そのフォルダを失敗にする', async () => {
+    const from = source({ '': [dir('d')], d: [file('d/bad.txt'), file('d/a.txt'), file('d/b.txt')] });
+    const to = dest();
+    const failing = async (url: string): Promise<Blob> => {
+      if (url.includes('bad')) throw new Error('読めませんでした');
+      await new Promise((r) => setTimeout(r, 10));
+      return new Blob([url]);
+    };
+    const r = await crossTransfer({ op: 'move', items: [{ path: 'd', kind: 'dir' }], destDir: 'up', from, to, errorText: (e) => (e as Error).message, read: failing });
+    expect(r.failed).toEqual([{ path: 'd', message: '読めませんでした' }]);
+    expect([...to.sent.keys()].sort()).toEqual(['up/d/a.txt', 'up/d/b.txt']);
+    // 全部運べなかったので、元は消さない
+    expect(from.api.trash).not.toHaveBeenCalled();
   });
 });

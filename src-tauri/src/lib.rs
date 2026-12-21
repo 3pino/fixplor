@@ -785,6 +785,8 @@ pub fn run() {
             smbnet::commands::smbnet_remove,
             smbnet::commands::smbnet_size,
             smbnet::commands::smbnet_download,
+            smbnet::commands::smbnet_put_local,
+            smbnet::commands::smbnet_get_local,
             sftp::commands::sftp_list,
             sftp::commands::sftp_stat,
             sftp::commands::sftp_mkdir,
