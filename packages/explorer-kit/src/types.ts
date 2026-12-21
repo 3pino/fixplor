@@ -116,7 +116,18 @@ export interface ExplorerApi {
   copy(from: string, to: string, overwrite?: boolean): Promise<Entry>;
   /** 複数のコピーをまとめて行う（任意） */
   copyMany?(pairs: readonly { from: string; to: string; overwrite?: boolean }[]): Promise<{ entry?: Entry; error?: string }[]>;
+  /** この置き場所の中の移動・コピーを、同時にいくつまで送ってよいか（任意。省くと 1。moveMany・copyMany があれば、そちらを使う） */
+  transferConcurrency?: number;
   upload(path: string, file: Blob, onProgress?: (ratio: number) => void): UploadHandle;
+  /**
+   * このデバイスの中の、OS のパス（任意。デバイスの外・解けないときは null）。
+   * 置き場所をまたぐ貼り付けで、相手が putNative・getNative を持つとき、中身を画面に通さずに運ぶ
+   */
+  nativePath?(path: string): string | null;
+  /** このデバイスの OS のパス（相手の nativePath の答え）にあるファイルを、path に新しく書く（任意。同名があれば失敗） */
+  putNative?(path: string, native: string): Promise<Entry>;
+  /** path のファイルを、このデバイスの OS のパス（相手の nativePath の答え）へ受け取る（任意。同名のファイルは置き換える。確認は呼ぶ側が先にする） */
+  getNative?(path: string, native: string): Promise<void>;
   /**
    * フォルダの中（サブフォルダも）から、名前に文字を含む項目を探す（任意。持たない置き場所は、サブフォルダの検索を出さない）。
    * 見つけたものは hits で少しずつ渡す（パスは、いちばん上からの相対。Entry は一覧と同じ形）。signal が中止されたら、速やかに止めて reject する。

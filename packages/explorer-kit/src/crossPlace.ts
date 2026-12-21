@@ -45,7 +45,28 @@ export type CrossOptions = {
   onFile?: (name: string) => void;
   /** ルートの 1 件が進んだとき */
   onItem?: (done: number, total: number, name: string) => void;
+  /** 同時に進める操作（ファイル 1 件を運ぶ・フォルダを作って中を読む・元を消す）の数（既定 4） */
+  concurrency?: number;
 };
+
+const CROSS_CONCURRENCY = 4;
+
+/** 同時に `n` 個まで動かす。空いた枠は、待っているものへそのまま渡す（数を超えない） */
+function limiter(n: number): <T>(fn: () => Promise<T>) => Promise<T> {
+  let active = 0;
+  const waiting: (() => void)[] = [];
+  return async (fn) => {
+    if (active < n) active++;
+    else await new Promise<void>((r) => waiting.push(r));
+    try {
+      return await fn();
+    } finally {
+      const next = waiting.shift();
+      if (next) next();
+      else active--;
+    }
+  };
+}
 
 async function fetchBlob(url: string): Promise<Blob> {
   const res = await fetch(url);
@@ -55,13 +76,15 @@ async function fetchBlob(url: string): Promise<Blob> {
 
 /**
  * 他の置き場所の項目を、この置き場所へ運ぶ（コピー。切り取りなら、運び終えたものを元から消す）。
- * ファイルは中身を読んで送る。フォルダは作ってから中身（隠しファイルも）を順に運ぶ。
- * 宛先に同名があるものは運ばない（上書きしない）。切り取りの元は、全部運べた項目だけ消す（ゴミ箱があれば、ゴミ箱へ）
+ * ファイルは中身を読んで送る（片方がこのデバイスのパスを知り、もう片方が putNative・getNative を持つときは、画面を通さずに運ぶ）。
+ * フォルダは作ってから中身（隠しファイルも）を運ぶ。同時に `concurrency` 件まで進める。
+ * 宛先に同名があるものは運ばない（上書きしない）。切り取りの元は、全部運べた項目だけ消す（ゴミ箱があれば、ゴミ箱へ）。
+ * 結果の並びは、渡された項目の順
  */
 export async function crossTransfer(o: CrossOptions): Promise<CrossResult> {
   const read = o.read ?? fetchBlob;
+  const limit = limiter(Math.max(1, o.concurrency ?? CROSS_CONCURRENCY));
   const listAll = (p: string): Promise<Entry[]> => (o.from.api.listAll ?? o.from.api.list).call(o.from.api, p);
-  const result: CrossResult = { done: [], skipped: [], failed: [] };
   const existing = new Set((await o.to.api.list(o.destDir)).map((e) => e.name));
   /** 元のフォルダごとの一覧（項目の Entry を引く） */
   const parents = new Map<string, Promise<Entry[]>>();
@@ -73,44 +96,77 @@ export async function crossTransfer(o: CrossOptions): Promise<CrossResult> {
     return found;
   };
 
-  async function carry(e: Entry, target: string): Promise<void> {
-    if (e.kind === 'dir') {
-      await o.to.api.mkdir(target);
-      for (const child of await listAll(e.path)) await carry(child, childPath(target, child.name));
+  /** ファイル 1 件を運ぶ。このデバイスのパスで渡せるなら、中身を画面に通さない */
+  async function carryFile(e: Entry, target: string): Promise<void> {
+    const fromNative = o.to.api.putNative ? (o.from.api.nativePath?.(e.path) ?? null) : null;
+    if (fromNative !== null) {
+      await o.to.api.putNative!(target, fromNative);
+      return;
+    }
+    const toNative = o.from.api.getNative ? (o.to.api.nativePath?.(target) ?? null) : null;
+    if (toNative !== null) {
+      await o.from.api.getNative!(e.path, toNative);
       return;
     }
     const blob = await read(o.from.urls.readUrl(e));
     await o.to.api.upload(target, new File([blob], e.name, { type: e.mime ?? blob.type })).promise;
+  }
+
+  /** 運ぶ。フォルダの中身は同時に進め、全部が終わってから、最初の失敗を返す（途中で止めない） */
+  async function carry(e: Entry, target: string): Promise<void> {
+    if (e.kind === 'dir') {
+      const children = await limit(async () => {
+        await o.to.api.mkdir(target);
+        return listAll(e.path);
+      });
+      const results = await Promise.allSettled(children.map((child) => carry(child, childPath(target, child.name))));
+      const bad = results.find((r): r is PromiseRejectedResult => r.status === 'rejected');
+      if (bad) throw bad.reason;
+      return;
+    }
+    await limit(() => carryFile(e, target));
     o.onFile?.(e.name);
   }
 
+  type Outcome = { kind: 'done' } | { kind: 'skipped' } | { kind: 'failed'; message: string };
   let processed = 0;
   const total = o.items.length;
-  for (const item of o.items) {
-    const name = item.name ?? baseName(item.path);
-    if (existing.has(name)) {
-      result.skipped.push(item.path);
-      o.onItem?.(++processed, total, name);
-      continue;
-    }
-    const target = childPath(o.destDir, name);
-    try {
-      await carry(await entryOf(item.path), target);
-      existing.add(name);
-      if (o.op === 'move') {
-        const api = o.from.api;
-        if (o.from.trash && (api.trashable?.(item.path) ?? true)) await api.trash(item.path);
-        else if (api.remove) await api.remove(item.path);
-        else throw new Error('元を消せませんでした（コピーは済んでいます）');
-        o.from.index.invalidate(item.path);
+  const outcomes = await Promise.all(
+    o.items.map(async (item): Promise<Outcome> => {
+      const name = item.name ?? baseName(item.path);
+      if (existing.has(name)) {
+        o.onItem?.(++processed, total, name);
+        return { kind: 'skipped' };
       }
-      result.done.push(item.path);
-    } catch (e) {
-      result.failed.push({ path: item.path, message: o.errorText(e) });
-    } finally {
-      o.to.index.invalidate(target);
-      o.onItem?.(++processed, total, name);
-    }
-  }
+      // 同じ名前を、他の項目が使わないように押さえる
+      existing.add(name);
+      const target = childPath(o.destDir, name);
+      try {
+        await carry(await entryOf(item.path), target);
+        if (o.op === 'move') {
+          const api = o.from.api;
+          await limit(async () => {
+            if (o.from.trash && (api.trashable?.(item.path) ?? true)) await api.trash(item.path);
+            else if (api.remove) await api.remove(item.path);
+            else throw new Error('元を消せませんでした（コピーは済んでいます）');
+          });
+          o.from.index.invalidate(item.path);
+        }
+        return { kind: 'done' };
+      } catch (e) {
+        return { kind: 'failed', message: o.errorText(e) };
+      } finally {
+        o.to.index.invalidate(target);
+        o.onItem?.(++processed, total, name);
+      }
+    }),
+  );
+  const result: CrossResult = { done: [], skipped: [], failed: [] };
+  outcomes.forEach((r, i) => {
+    const path = o.items[i].path;
+    if (r.kind === 'done') result.done.push(path);
+    else if (r.kind === 'skipped') result.skipped.push(path);
+    else result.failed.push({ path, message: r.message });
+  });
   return result;
 }

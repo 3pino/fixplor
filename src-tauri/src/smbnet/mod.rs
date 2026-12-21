@@ -15,3 +15,6 @@ pub use pool::Pool;
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod live_tests;

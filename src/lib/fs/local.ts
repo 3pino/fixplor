@@ -424,6 +424,8 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
       });
       return { promise, abort: () => {} };
     },
+    // 置き場所をまたぐ貼り付けで、ネットワークの置き場所が、中身を画面に通さずに読み書きする（SMB の putNative・getNative）
+    nativePath: (path) => toOsPath(path),
     async compress(sources, destPath, format, on) {
       const job = `zip-${++searchSeq}`;
       const channel = await makeChannel<{ done: number; total: number }>();

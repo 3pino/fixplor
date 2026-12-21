@@ -120,6 +120,46 @@ pub async fn smbnet_size(conns: State<'_, Conns>, place: String, base: String, p
     Ok(SmbSize { size, files, dirs, partial })
 }
 
+/// このデバイスのファイル（`local` は OS の絶対パス）を、SMB の `path` へ書く（新しく作る。同名があれば `exists`）。
+/// 置き場所をまたぐ貼り付けで使う。中身は画面を通さない
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn smbnet_put_local(app: tauri::AppHandle, conns: State<'_, Conns>, jobs: State<'_, Jobs>, place: String, base: String, path: String, local: String, job: Option<String>) -> FsResult<DavEntry> {
+    let src = crate::fs::abs(&local)?;
+    let progress = reporter(app, job.clone());
+    run_job(&jobs, job.as_deref(), with(&conns, &place, &base, |c| {
+        let (path, src, progress) = (path.clone(), src.clone(), progress.clone());
+        async move { ops::put_local(&c, &path, &src, progress).await }
+    }))
+    .await
+}
+
+/// SMB のファイルを、このデバイスの `dest`（OS の絶対パス）へ受け取る（同名のファイルは置き換える。確認は画面が先にする）。
+/// 置き場所をまたぐ貼り付けで使う。中身は画面を通さない
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn smbnet_get_local(
+    app: tauri::AppHandle,
+    conns: State<'_, Conns>,
+    jobs: State<'_, Jobs>,
+    index: State<'_, std::sync::Arc<crate::fs::dirindex::DirIndex>>,
+    place: String,
+    base: String,
+    path: String,
+    dest: String,
+    job: Option<String>,
+) -> FsResult<crate::fs::Entry> {
+    let dest = crate::fs::abs(&dest)?;
+    let progress = reporter(app, job.clone());
+    let entry = run_job(&jobs, job.as_deref(), with(&conns, &place, &base, |c| {
+        let (path, dest, progress) = (path.clone(), dest.clone(), progress.clone());
+        async move { ops::get_local(&c, &path, &dest, progress).await }
+    }))
+    .await?;
+    index.changed(&dest);
+    Ok(entry)
+}
+
 /// ファイルを、このデバイスの一時のフォルダへ受け取って、その絶対パスを返す（開くため）
 #[tauri::command]
 pub async fn smbnet_download(app: tauri::AppHandle, conns: State<'_, Conns>, jobs: State<'_, Jobs>, place: String, base: String, path: String, job: Option<String>) -> FsResult<String> {
