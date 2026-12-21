@@ -34,7 +34,7 @@
   import { detachedStart, exitApp, hasWindowControls, onLaunchFolders, openDevtools, openTabInNewWindow, quitWindow } from './lib/windowControls';
   import { showUpdateBadge, UPDATE_BADGE_LABEL } from '@3pino/app-kit-web/updater';
   import { updater } from './lib/stores/updater.svelte';
-  import { startUpdateWatch } from '@3pino/app-kit-web/updater';
+  import { startAppShell } from '@3pino/app-kit-web/shell';
   import Lightbox from './components/Lightbox.svelte';
   import { createLocalFs, type LocalFs } from './lib/fs/local';
   import { createDavFs } from './lib/fs/webdav';
@@ -51,7 +51,6 @@
   import PreviewPane from '@3pino/explorer-kit/PreviewPane.svelte';
   import DropHint from '@3pino/explorer-kit/DropHint.svelte';
   import { allFilesGranted, fixAllFiles } from './lib/allFiles';
-  import { startBackNav, type BackNav } from '@3pino/app-kit-web/core/backNav';
   import { places as saved, type DavPlace } from './lib/places.svelte';
   import { DISNANS_HUE, readDisnansId, syncDisnansPlace, syncFileServerPlace } from './lib/disnans';
   import { hueColor } from './lib/rules';
@@ -64,12 +63,20 @@
   // 外枠（上のバー・左の場所の一覧）と、エクスプローラーの本体。
   // 本体は共有の部品（@3pino/explorer-kit）に、置き場所（このデバイス、または追加したネットワークの場所）を渡したもの。
   const host = new HostState();
-  /** Android の戻るボタン: 層（ライトボックス・パネルの戻る）の深さを WebView の履歴に合わせる（onMount で始める） */
-  let backNav: BackNav | null = null;
-  // 層が増えたり減ったりしたら、履歴の深さを合わせる（戻る操作は history の popstate で届く）
-  $effect(() => {
-    void host.shell.backDepth(0);
-    backNav?.sync();
+  // 画面の枠の起動（app-kit-web の startAppShell）: 画面の高さと拡大の止め、右クリックの既定のメニューを出さない、外部リンク、更新の確認。
+  // 戻る操作: 層（ライトボックス・パネルの戻る）の深さを WebView の履歴に合わせる（Android の戻るボタン、マウスの戻るボタン）。
+  // Alt+← と開発者ツールのキーは、設定で変えられる（hotkeys.ts。土台は扱わない）
+  startAppShell({
+    nav: { depth: () => host.shell.backDepth(0), back: () => host.back() },
+    depthKey: 'fixplorDepth',
+    backNav: 'always',
+    backKey: 'none',
+    devtools: false,
+    update: {
+      updater,
+      keyPrefix: 'fixplor',
+      notify: (version) => host.toast(`新しいバージョン v${version} があります`, 'info', { label: '設定を開く', run: openSettings }),
+    },
   });
   /** 開いている（または開いたことのある）置き場所。切り替えても、開いていたフォルダ・選びを保つ */
   type Bundle = { id: string; explorer: Explorer; open: (req: { url: string; name: string }) => Promise<void>; local?: LocalFs; dav?: { base: string } };
@@ -540,7 +547,6 @@
 
   onMount(() => {
     void initConfigPersistence();
-    backNav = startBackNav({ depth: () => host.shell.backDepth(0), back: () => host.back() }, history, window, { depthKey: 'fixplorDepth' });
     void checkAllFiles();
     // OS のキーチェーンに保管していた認証情報を、fixplor 独自の保管先へ移す（済んでいれば何もしない。置き場所を開くときの読み込みでも、同じことをする）
     if (saved.list.length > 0) {
@@ -554,13 +560,8 @@
     // Shizuku のアプリ（許可の画面）から戻ったとき、許可されたかを確認し直す
     const onFocus = () => void checkAllFiles();
     window.addEventListener('focus', onFocus);
-    // アプリの更新を、裏で確認する（対応している環境だけ。新しい版はトーストで 1 度だけ知らせる）
+    // いまの版を読む（更新の裏の確認と新しい版のトーストは startAppShell）
     void updater.loadVersion();
-    const stopWatch = startUpdateWatch({
-      updater,
-      keyPrefix: 'fixplor',
-      notify: (version) => host.toast(`新しいバージョン v${version} があります`, 'info', { label: '設定を開く', run: openSettings }),
-    });
     let stopWindowState: (() => void) | null = null;
     let stopLaunchFolders: (() => void) | undefined;
     let stopped = false;
@@ -645,9 +646,6 @@
       stopped = true;
       stopLaunchFolders?.();
       window.removeEventListener('focus', onFocus);
-      backNav?.stop();
-      backNav = null;
-      stopWatch();
       stopWindowState?.();
       networkIndex.setTargets([]);
     };
