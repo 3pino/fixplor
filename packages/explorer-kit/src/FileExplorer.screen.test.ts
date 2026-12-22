@@ -3741,6 +3741,7 @@ describe('cross-place paste undo and redo', () => {
       h.restore.mockRejectedValueOnce(Object.assign(new Error('「a.txt」は元の場所に同じ名前があるため、戻せません'), { code: 'exists' }));
       document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true, cancelable: true }));
       await vi.waitFor(() => expect(h.trash).toHaveBeenCalledWith('a.txt'));
+      await vi.waitFor(() => expect(explorerHistory.canRedo).toBe(true));
       expect(h.restore).not.toHaveBeenCalled();
       expect(remote.api.remove).not.toHaveBeenCalled();
       expect(remote.api.trash).not.toHaveBeenCalled();
@@ -3781,6 +3782,7 @@ describe('cross-place paste undo and redo', () => {
       h.trash.mockClear();
       document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true, cancelable: true }));
       await vi.waitFor(() => expect(h.trash).toHaveBeenCalledWith('new.txt'));
+      await vi.waitFor(() => expect(explorerHistory.canRedo).toBe(true));
       expect(h.trash).toHaveBeenCalledTimes(1);
     } finally {
       h.current = null;
