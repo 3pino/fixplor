@@ -127,7 +127,7 @@ pub fn trash_restore(root: &Path, id: &str) -> FsResult<String> {
     let from = dir.join(&item.id);
     let to = PathBuf::from(&item.original_path);
     if to.symlink_metadata().is_ok() {
-        return Err(FsError::new("exists", format!("元の場所に同じ名前があります: {}", to.display())));
+        return Err(FsError::new("exists", super::ops::restore_collision_message(&to)));
     }
     match to.parent() {
         Some(p) if p.is_dir() => {}

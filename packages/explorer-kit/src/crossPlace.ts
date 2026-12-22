@@ -34,6 +34,17 @@ export type CrossResult = {
   aborted?: boolean;
 };
 
+/** Record of one item completely transferred by `crossTransfer`. */
+export type CrossApplied = {
+  item: TransferItem;
+  /** Destination entry name used under `destDir`. */
+  name: string;
+  /** Destination path created under the destination place. */
+  to: string;
+  /** Source trash ID when `op === 'move'` moved the source item into restorable trash. */
+  trashId?: string;
+};
+
 export type CrossOptions = {
   op: TransferOp;
   items: readonly TransferItem[];
@@ -47,6 +58,8 @@ export type CrossOptions = {
   onFile?: (name: string) => void;
   /** ルートの 1 件が進んだとき */
   onItem?: (done: number, total: number, name: string) => void;
+  /** Called once with completed items in input order (excludes skipped, failed, and aborted items). */
+  onApplied?: (applied: CrossApplied[]) => void;
   /** 同時に進める操作（ファイル 1 件を運ぶ・フォルダを作って中を読む・元を消す）の数（既定 4） */
   concurrency?: number;
   /** Cancels in-flight and queued transfers when aborted. */
@@ -95,14 +108,14 @@ export async function crossTransfer(o: CrossOptions): Promise<CrossResult> {
   const isAborted = (): boolean => o.signal?.aborted === true;
   if (isAborted()) return { done: [], skipped: [], failed: [], aborted: true };
   const limit = limiter(Math.max(1, o.concurrency ?? CROSS_CONCURRENCY));
-  const listAll = (p: string): Promise<Entry[]> => (o.from.api.listAll ?? o.from.api.list).call(o.from.api, p);
-  const existing = new Set((await o.to.api.list(o.destDir)).map((e) => e.name));
+  const listAll = (api: ExplorerApi, p: string): Promise<Entry[]> => (api.listAll ?? api.list).call(api, p);
+  const existing = new Set((await listAll(o.to.api, o.destDir)).map((e) => e.name));
   if (isAborted()) return { done: [], skipped: [], failed: [], aborted: true };
   /** 元のフォルダごとの一覧（項目の Entry を引く） */
   const parents = new Map<string, Promise<Entry[]>>();
   const entryOf = async (path: string): Promise<Entry> => {
     const dir = parentOf(path);
-    if (!parents.has(dir)) parents.set(dir, listAll(dir));
+    if (!parents.has(dir)) parents.set(dir, listAll(o.from.api, dir));
     const found = (await parents.get(dir)!).find((e) => e.path === path);
     if (!found) throw new Error('元の項目が見つかりません');
     return found;
@@ -146,7 +159,7 @@ export async function crossTransfer(o: CrossOptions): Promise<CrossResult> {
         if (isAborted()) throw abortError();
         await o.to.api.mkdir(target);
         if (isAborted()) throw abortError();
-        return listAll(e.path);
+        return listAll(o.from.api, e.path);
       });
       if (isAborted()) throw abortError();
       const results = await Promise.allSettled(children.map((child) => carry(child, childPath(target, child.name))));
@@ -159,7 +172,7 @@ export async function crossTransfer(o: CrossOptions): Promise<CrossResult> {
     o.onFile?.(e.name);
   }
 
-  type Outcome = { kind: 'done' } | { kind: 'skipped' } | { kind: 'aborted' } | { kind: 'failed'; message: string };
+  type Outcome = { kind: 'done'; applied: CrossApplied } | { kind: 'skipped' } | { kind: 'aborted' } | { kind: 'failed'; message: string };
   let processed = 0;
   const total = o.items.length;
   const outcomes = await Promise.all(
@@ -176,17 +189,23 @@ export async function crossTransfer(o: CrossOptions): Promise<CrossResult> {
       try {
         await carry(await entryOf(item.path), target);
         if (isAborted()) return { kind: 'aborted' };
+        let trashId: string | undefined;
         if (o.op === 'move') {
           const api = o.from.api;
           await limit(async () => {
             if (isAborted()) throw abortError();
-            if (o.from.trash && (api.trashable?.(item.path) ?? true)) await api.trash(item.path);
-            else if (api.remove) await api.remove(item.path);
-            else throw new Error('元を消せませんでした（コピーは済んでいます）');
+            if (o.from.trash && (api.trashable?.(item.path) ?? true)) {
+              const trashed = await api.trash(item.path);
+              if (trashed?.id) trashId = trashed.id;
+            } else if (api.remove) {
+              await api.remove(item.path);
+            } else {
+              throw new Error('元を消せませんでした（コピーは済んでいます）');
+            }
           });
           o.from.index.invalidate(item.path);
         }
-        return { kind: 'done' };
+        return { kind: 'done', applied: { item, name, to: target, ...(trashId ? { trashId } : {}) } };
       } catch (e) {
         if (isAborted() || isAbortError(e)) return { kind: 'aborted' };
         return { kind: 'failed', message: o.errorText(e) };
@@ -197,14 +216,18 @@ export async function crossTransfer(o: CrossOptions): Promise<CrossResult> {
     }),
   );
   const result: CrossResult = { done: [], skipped: [], failed: [] };
+  const applied: CrossApplied[] = [];
   let aborted = isAborted();
   outcomes.forEach((r, i) => {
     const path = o.items[i].path;
-    if (r.kind === 'done') result.done.push(path);
-    else if (r.kind === 'skipped') result.skipped.push(path);
+    if (r.kind === 'done') {
+      result.done.push(path);
+      applied.push(r.applied);
+    } else if (r.kind === 'skipped') result.skipped.push(path);
     else if (r.kind === 'aborted') aborted = true;
     else result.failed.push({ path, message: r.message });
   });
   if (aborted) result.aborted = true;
+  if (applied.length > 0) o.onApplied?.(applied);
   return result;
 }
