@@ -1,224 +1,197 @@
+# Installs the real service on this machine and tests it, then removes it. Only for CI: needs an administrator,
+# build.ps1, build-tests.ps1 and a compiled `cargo test`.
 $ErrorActionPreference = "Stop"
-
-$ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
-$RepoRoot = Resolve-Path (Join-Path $ScriptDir "..\..")
-$BuildDir = Join-Path $ScriptDir "build"
-$MsiV1 = Join-Path $RepoRoot "src-tauri\windows-service\fixplor-ntfs-index.msi"
-$MsiV2 = Join-Path $BuildDir "fixplor-ntfs-index-upgrade.msi"
-$TestsExe = Join-Path $BuildDir "ntfs-index-tests.exe"
-$ProbeExe = Join-Path $BuildDir "ntfs-service-probe.exe"
-
-function Pack-Version([string]$Ver) {
-    if ($Ver -notmatch '^(\d+)\.(\d+)\.(\d+)') { throw "Bad version: $Ver" }
-    return (([uint32]$Matches[1]) -shl 20) -bor (([uint32]$Matches[2]) -shl 10) -bor ([uint32]$Matches[3])
-}
+$RepoRoot = Resolve-Path (Join-Path $PSScriptRoot "..\..")
+$BuildDir = Join-Path $PSScriptRoot "build"
+$Msi = Join-Path $RepoRoot "src-tauri\windows-service\fixplor-ntfs-index.msi"
+$NextMsi = Join-Path $BuildDir "next.msi"
+$ProbeExe = Join-Path $BuildDir "ntfs-index-probe.exe"
+$Service = "FixplorNtfsIndex"
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
 
 function Assert-True([bool]$Cond, [string]$Message) {
     if (-not $Cond) { throw "ASSERTION FAILED: $Message" }
 }
-
-function Wait-Ready([string]$DriveLetter) {
-    $Bit = 1 -shl ([int][char]$DriveLetter - [int][char]'A')
-    for ($i = 0; $i -lt 60; $i++) {
-        $raw = & $ProbeExe status
-        if ($LASTEXITCODE -eq 0) {
-            $res = $raw | ConvertFrom-Json
-            if ($res.ok -and (($res.ready -band $Bit) -ne 0)) {
-                return $res
-            }
-        }
+function Probe { (& $ProbeExe @args) | ConvertFrom-Json }
+function Paths($Answer) { , @($Answer.hits | ForEach-Object { $_.path }) }
+function Test-Live([string]$Name) {
+    Push-Location (Join-Path $RepoRoot "src-tauri")
+    try {
+        cargo test --locked --lib $Name -- --ignored --nocapture
+        Assert-True ($LASTEXITCODE -eq 0) "Rust test $Name"
+    } finally { Pop-Location }
+}
+function Invoke-Msi([string]$Arguments) {
+    $p = Start-Process msiexec.exe -ArgumentList "$Arguments /qn /norestart /l*v `"$BuildDir\msi.log`"" -Wait -PassThru
+    if ($p.ExitCode -ne 0) { Get-Content "$BuildDir\msi.log" -Tail 60 | Write-Host }
+    return $p.ExitCode
+}
+function Wait-Ready {
+    foreach ($i in 1..180) {
+        $s = Probe status
+        if ($s.ok -and ($s.ready -band 4) -and $s.building -eq 0) { return $s }
         Start-Sleep -Seconds 1
     }
-    throw "Timed out waiting for drive ${DriveLetter}: to become ready in FixplorNtfsIndex"
+    throw "Timed out waiting for C: (last answer: $($s | ConvertTo-Json -Compress))"
+}
+# Searches once. Everything in $Present must come back together, and nothing in $Absent.
+function Assert-Search($Answer, [string[]]$Present, [string[]]$Absent, [string]$What) {
+    Assert-True $Answer.ok "$What answered: $($Answer | ConvertTo-Json -Compress)"
+    $paths = Paths $Answer
+    Assert-True (($Answer.complete -band 4) -ne 0) "$What is complete"
+    foreach ($p in $Present) { Assert-True ($paths -ccontains $p) "$What returns $p, got: $($paths -join ' | ')" }
+    foreach ($p in $Absent) { Assert-True ($paths -notcontains $p) "$What must not return $p" }
 }
 
-function Wait-Search([string]$Word, [string]$MatchPath, [bool]$ExpectPresent, [string]$DirsOnly = "0") {
-    for ($i = 0; $i -lt 30; $i++) {
-        $raw = & $ProbeExe search $DirsOnly $Word
-        if ($LASTEXITCODE -eq 0) {
-            $res = $raw | ConvertFrom-Json
-            $found = @($res.hits | Where-Object { $_.path -ieq $MatchPath }).Count -gt 0
-            if ($found -eq $ExpectPresent) { return }
-        }
-        Start-Sleep -Milliseconds 500
-    }
-    throw "Timed out waiting for search('$Word') present=$ExpectPresent for $MatchPath"
-}
-
-Write-Host "1. Running C++ unit tests..."
-& $TestsExe
-if ($LASTEXITCODE -ne 0) { throw "Unit tests failed" }
-
-$Conf = Get-Content (Join-Path $RepoRoot "src-tauri\tauri.conf.json") -Raw | ConvertFrom-Json
-$BaseVersion = $Conf.version
-if ($BaseVersion -notmatch '^(\d+)\.(\d+)\.(\d+)') { throw "Invalid base version" }
-$UpgradeVersion = "$($Matches[1]).$($Matches[2]).$([int]$Matches[3] + 1)"
-
-$TestDrive = "C"
-$TempRoot = Join-Path "C:\" ("fxidx-ci-" + [guid]::NewGuid().ToString("N").Substring(0, 8))
-$SiblingRoot = "$TempRoot-sibling"
-$PublicDir = Join-Path $TempRoot "public"
-$SecretDir = Join-Path $TempRoot "secret"
-$IgnoredDir = Join-Path $TempRoot "node_modules"
-$JunctionDir = Join-Path $TempRoot "junction"
-$TestUser = "fxci" + (Get-Random -Minimum 1000 -Maximum 9999)
-$TestPassPlain = "Fx!" + [guid]::NewGuid().ToString("N").Substring(0, 12) + "aA9"
-$TestPass = ConvertTo-SecureString $TestPassPlain -AsPlainText -Force
-$CreatedUser = $false
-$Installed = $false
+$Id = [guid]::NewGuid().ToString("N").Substring(0, 8)
+$Token = "fxci$Id"
+$Root = "C:\fxidx-$Id"
+$Sibling = "$Root-sibling"
+$User = "fxci" + (Get-Random -Minimum 1000 -Maximum 9999)
+$Password = "Fx!" + [guid]::NewGuid().ToString("N").Substring(0, 12) + "aA9"
 
 try {
-    Write-Host "2. Installing MSI ($BaseVersion)..."
-    $p = Start-Process msiexec.exe -ArgumentList "/i `"$MsiV1`" /qn /norestart /l*v `"$BuildDir\install-v1.log`"" -Wait -PassThru
-    Assert-True ($p.ExitCode -eq 0) "MSI install exit code was $($p.ExitCode)"
-    $Installed = $true
+    Write-Host "::group::Install through the app's own code"
+    Test-Live "live_1_install"
+    Write-Host "::endgroup::"
 
-    Write-Host "3. Verifying SCM registration, quoted ImagePath, SID type, and minimal privileges..."
-    $SvcKey = Get-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Services\FixplorNtfsIndex"
-    Assert-True ($SvcKey.ImagePath.StartsWith('"') -or $SvcKey.ImagePath.Contains('Program Files')) "ImagePath exists: $($SvcKey.ImagePath)"
-    Assert-True ($SvcKey.ImagePath.Trim().StartsWith('"')) "ImagePath must be quoted: $($SvcKey.ImagePath)"
-    Assert-True ($SvcKey.ServiceSidType -eq 1) "ServiceSidType must be 1 (got $($SvcKey.ServiceSidType))"
-    $Privs = @($SvcKey.RequiredPrivileges | Where-Object { $_ }) | Sort-Object
-    $ExpectedPrivs = @("SeChangeNotifyPrivilege", "SeImpersonatePrivilege", "SeManageVolumePrivilege") | Sort-Object
-    Assert-True ((($Privs -join ",") -eq ($ExpectedPrivs -join ","))) "RequiredPrivileges mismatch: $($Privs -join ',')"
+    Write-Host "Registration"
+    $Key = Get-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Services\$Service"
+    Assert-True ($Key.ImagePath.StartsWith('"C:\Program Files\')) "ImagePath is quoted: $($Key.ImagePath)"
+    Assert-True ($Key.ServiceSidType -eq 1) "ServiceSidType"
+    $Privileges = (@($Key.RequiredPrivileges | Where-Object { $_ }) | Sort-Object) -join ","
+    Assert-True ($Privileges -eq "SeChangeNotifyPrivilege,SeImpersonatePrivilege,SeManageVolumePrivilege") "RequiredPrivileges: $Privileges"
 
-    $status = Wait-Ready $TestDrive
-    Assert-True ($status.version -eq (Pack-Version $BaseVersion)) "Unexpected service version: $($status.version)"
-    Write-Host "   Service ready on drive ${TestDrive}: (pid=$($status.pid), version=$($status.version))"
+    Write-Host "Search as administrator"
+    New-Item -ItemType Directory -Force "$Root\public", "$Root\secret", "$Root\node_modules", $Sibling | Out-Null
+    $A = "$Root\public\$Token a.txt"; $B = "$Root\public\$Token much longer name.txt"; $C = "$Sibling\$Token.txt"
+    $Secret = "$Root\secret\$Token secret.txt"; $Ignored = "$Root\node_modules\$Token.txt"; $Hidden = "$Root\public\$Token hidden.txt"
+    $Dot = "$Root\public\.$Token.txt"; $Cloud = "$Root\public\$Token cloud.txt"; $Link = "$Root\public\$Token link.txt"
+    foreach ($f in $A, $B, $C, $Secret, $Ignored, $Hidden, $Dot, $Cloud, $Link) { Set-Content -LiteralPath $f "x" }
+    (Get-Item -LiteralPath $Hidden).Attributes = "Hidden"
+    cmd.exe /c "mklink /J `"$Root\junction`" `"$Root\public`"" | Out-Null
+    Assert-True (Probe mark plain $Cloud).ok "mark a reparse point that is not a link"
+    Assert-True (Probe mark surrogate $Link).ok "mark a reparse point that stands for another place"
+    # One search right after the change: no waiting, every folder below C:\ and every file of a folder.
+    $r = Probe all $Token --ignore node_modules
+    Assert-Search $r @($A, $B, $C, $Secret, $Cloud) @($Ignored, $Hidden, $Dot, $Link, "$Root\junction\$Token a.txt") "administrator"
+    Write-Host "  $($r.hits.Count) hits in $($r.ms) ms"
+    Assert-Search (Probe folders "fxidx-$Id") @($Root, $Sibling, "$Root\public", "$Root\secret") @("$Root\junction") "folders"
 
-    Write-Host "4. Testing live MFT, USN create/rename/delete, ignore, hidden, junction, and bad packet..."
-    New-Item -ItemType Directory -Force -Path $PublicDir, $SecretDir, $IgnoredDir | Out-Null
-    $Token = "fxci" + [guid]::NewGuid().ToString("N").Substring(0, 10)
-    $PubFile = Join-Path $PublicDir "${Token}_pub.txt"
-    $RenamedFile = Join-Path $PublicDir "${Token}_moved.txt"
-    $HiddenFile = Join-Path $PublicDir "${Token}_hid.txt"
-    $DotFile = Join-Path $PublicDir ".${Token}_dot.txt"
-    $IgnFile = Join-Path $IgnoredDir "${Token}_ign.txt"
-    $SecFile = Join-Path $SecretDir "${Token}_sec.txt"
-    Set-Content -Path $PubFile -Value "public"
-    Set-Content -Path $HiddenFile -Value "hidden"
-    (Get-Item $HiddenFile).Attributes = 'Hidden'
-    Set-Content -Path $DotFile -Value "dot"
-    Set-Content -Path $IgnFile -Value "ignored"
-    Set-Content -Path $SecFile -Value "secret"
-    cmd.exe /c "mklink /J `"$JunctionDir`" `"$PublicDir`"" | Out-Null
+    Write-Host "Changes"
+    Rename-Item -LiteralPath $A "$Token renamed.txt"
+    $A2 = "$Root\public\$Token renamed.txt"
+    Assert-Search (Probe all $Token) @($A2, $B) @($A) "after a rename"
+    # One of two names of a file goes away. The other must stay, whichever the index had.
+    New-Item -ItemType HardLink -Path "$Root\public\$Token hard.txt" -Target $B | Out-Null
+    Assert-Search (Probe all $Token) @() @() "with two names"
+    Remove-Item -LiteralPath $B
+    Assert-Search (Probe all $Token) @("$Root\public\$Token hard.txt") @($B) "after removing the first name"
+    New-Item -ItemType HardLink -Path $B -Target "$Root\public\$Token hard.txt" | Out-Null
+    Remove-Item -LiteralPath $B
+    Assert-Search (Probe all $Token) @("$Root\public\$Token hard.txt") @($B) "after removing the second name"
+    Rename-Item -LiteralPath $Sibling "fxidx-$Id-moved"
+    $Sibling = "$Root-moved"; $C = "$Sibling\$Token.txt"
+    Assert-Search (Probe all $Token) @($C) @("$Root-sibling\$Token.txt") "after renaming a folder"
 
-    Wait-Search $Token $PubFile $true
-    # Rename reflected via USN journal
-    Rename-Item -Path $PubFile -NewName "${Token}_moved.txt"
-    Wait-Search $Token $RenamedFile $true
-    Wait-Search $Token $PubFile $false
-
-    # Hidden, dot-file, junction, and ignored paths must not appear
-    $raw = & $ProbeExe search 0 $Token --ignore "node_modules"
-    Assert-True ($LASTEXITCODE -eq 0) "probe search failed"
-    $res = $raw | ConvertFrom-Json
-    $paths = @($res.hits | ForEach-Object { $_.path.ToLowerInvariant() })
-    Assert-True ($paths -contains $RenamedFile.ToLowerInvariant()) "renamed file present"
-    Assert-True ($paths -notcontains $HiddenFile.ToLowerInvariant()) "hidden file excluded"
-    Assert-True ($paths -notcontains $DotFile.ToLowerInvariant()) "dot file excluded"
-    Assert-True ($paths -notcontains $IgnFile.ToLowerInvariant()) "ignored file excluded"
-    Assert-True (($paths | Where-Object { $_ -like "*junction*" }).Count -eq 0) "junction excluded"
-
-    # 1 回の検索で、同じ親の下の全部が返ること（ドライブ直下の別フォルダ 2 つ・同じフォルダのファイル 2 つ）。
-    New-Item -ItemType Directory -Force -Path $SiblingRoot | Out-Null
-    $SiblingFile = Join-Path $SiblingRoot "${Token}_sibling.txt"
-    $SecondFile = Join-Path $PublicDir "${Token}_second.txt"
-    Set-Content -Path $SiblingFile -Value "sibling root"
-    Set-Content -Path $SecondFile -Value "same folder"
-    $Expected = @($RenamedFile, $SecondFile, $SiblingFile, $SecFile) | ForEach-Object { $_.ToLowerInvariant() }
-    $missing = $Expected
-    for ($i = 0; $i -lt 20 -and $missing.Count -gt 0; $i++) {
-        Start-Sleep -Milliseconds 500
-        $res = (& $ProbeExe search 0 $Token) | ConvertFrom-Json
-        $paths = @($res.hits | ForEach-Object { $_.path.ToLowerInvariant() })
-        $missing = @($Expected | Where-Object { $paths -notcontains $_ })
+    Write-Host "Search as an ordinary user"
+    New-LocalUser -Name $User -Password (ConvertTo-SecureString $Password -AsPlainText -Force) | Out-Null
+    Add-LocalGroupMember -Group "Users" -Member $User
+    New-Item -ItemType Directory -Force "$Root\bin", "$Root\out" | Out-Null
+    Copy-Item $ProbeExe "$Root\bin\probe.exe"
+    & icacls.exe $Root /grant "${User}:(OI)(CI)RX" | Out-Null
+    & icacls.exe "$Root\out" /grant "${User}:(OI)(CI)M" | Out-Null
+    & icacls.exe "$Root\secret" /inheritance:r /grant "SYSTEM:(OI)(CI)F" /grant "Administrators:(OI)(CI)F" | Out-Null
+    $Credential = New-Object System.Management.Automation.PSCredential($User, (ConvertTo-SecureString $Password -AsPlainText -Force))
+    function Probe-AsUser([string]$Arguments) {
+        $p = Start-Process cmd.exe -ArgumentList "/c `"`"$Root\bin\probe.exe`" $Arguments > `"$Root\out\answer.json`"`"" `
+            -Credential $Credential -WorkingDirectory "$Root\out" -Wait -PassThru -WindowStyle Hidden
+        Assert-True ($p.ExitCode -eq 0) "probe $Arguments as a user: $($p.ExitCode)"
+        return Get-Content "$Root\out\answer.json" -Raw -Encoding utf8 | ConvertFrom-Json
     }
-    Assert-True ($missing.Count -eq 0) "one search must return every sibling. missing: $($missing -join ', ') / returned: $($paths -join ', ')"
+    Assert-Search (Probe-AsUser "all $Token") @($A2, $C) @($Secret) "user"
+    Assert-Search (Probe-AsUser "folders fxidx-$Id") @($Root, $Sibling, "$Root\secret") @() "user, folders" # the folder itself is listed by its parent
+    Assert-Search (Probe all $Token) @($A2, $C, $Secret) @() "administrator again"
+    $profileFile = Join-Path $env:USERPROFILE "$Token profile.txt"
+    Set-Content -LiteralPath $profileFile "x"
+    Assert-Search (Probe all $Token) @($profileFile) @() "own profile"
+    Assert-Search (Probe-AsUser "all $Token") @($A2) @($profileFile) "someone else's profile"
+    Remove-Item -LiteralPath $profileFile
+    $r = Probe-AsUser "rights"
+    Assert-True ($r.writeDac -eq 5 -and $r.writeOwner -eq 5 -and $r.all -eq 5 -and $r.createInstance -eq 5) "access denied (5) for every other right: $($r | ConvertTo-Json -Compress)"
+    $p = Start-Process sc.exe -ArgumentList "stop $Service" -Credential $Credential -WorkingDirectory "$Root\out" -Wait -PassThru -WindowStyle Hidden
+    Assert-True ($p.ExitCode -eq 5) "a user cannot stop the service ($($p.ExitCode))"
 
-    # Malformed request rejected cleanly
-    $badRaw = & $ProbeExe bad
-    Assert-True ($LASTEXITCODE -eq 0 -and (($badRaw | ConvertFrom-Json).rejected)) "bad packet rejected"
+    Write-Host "Clients that do not answer"
+    Assert-True (Probe malformed).rejected "malformed request"
+    $hold = Start-Process $ProbeExe -ArgumentList "hold 20000" -PassThru -WindowStyle Hidden
+    Start-Sleep -Milliseconds 300
+    $r = Probe all $Token
+    Assert-Search $r @($A2) @() "while every pipe was held"
+    Write-Host "  answered $($r.ms) ms after connecting to a held pipe"
+    Stop-Process -Id $hold.Id
 
-    # Delete reflected via USN journal
-    Remove-Item -Path $RenamedFile -Force
-    Wait-Search $Token $RenamedFile $false
-    Set-Content -Path $PubFile -Value "public-again"
-    Wait-Search $Token $PubFile $true
+    Write-Host "Idle"
+    # Nobody asks: the service must not wake up at all.
+    $process = Get-Process -Name "fixplor-index-service"
+    Start-Sleep -Seconds 3
+    $switches = { (Get-CimInstance Win32_PerfRawData_PerfProc_Thread -Filter "IDProcess=$($process.Id)" | Measure-Object ContextSwitchesPersec -Sum).Sum }
+    $before = & $switches
+    $cpu = (Get-Process -Id $process.Id).TotalProcessorTime.TotalMilliseconds
+    Start-Sleep -Seconds 20
+    $woke = (& $switches) - $before
+    $cpu = (Get-Process -Id $process.Id).TotalProcessorTime.TotalMilliseconds - $cpu
+    $process = Get-Process -Id $process.Id
+    Write-Host "  context switches in 20 s: $woke, CPU: $cpu ms, private memory: $([math]::Round($process.PrivateMemorySize64 / 1MB, 1)) MB"
+    Assert-True ($woke -lt 20) "idle service woke up $woke times"
 
-    Write-Host "5. Testing standard (non-admin) user pipe ACL and MFT visibility isolation..."
-    New-LocalUser -Name $TestUser -Password $TestPass -AccountNeverExpires -PasswordNeverExpires | Out-Null
-    Add-LocalGroupMember -Group "Users" -Member $TestUser
-    $CreatedUser = $true
+    Write-Host "Search time on this machine"
+    foreach ($word in "a", "microsoft", "請求書", "dll", $Token) {
+        $times = foreach ($i in 1..5) { $r = Probe all $word; $r.ms }
+        Write-Host "  '$word': $($r.hits.Count) hits, complete=$($r.complete), ms: $($times -join ', ')"
+    }
 
-    # Allow test user to run probe from a readable folder, read PublicDir, deny SecretDir.
-    $ProbeDir = Join-Path $TempRoot "bin"
-    New-Item -ItemType Directory -Force -Path $ProbeDir | Out-Null
-    $UserProbe = Join-Path $ProbeDir "probe.exe"
-    $UserOut = Join-Path $PublicDir "out.json"
-    $UserRightsOut = Join-Path $PublicDir "rights.json"
-    Copy-Item $ProbeExe $UserProbe
-    & icacls.exe $TempRoot /grant "${TestUser}:(OI)(CI)RX" | Out-Null
-    & icacls.exe $PublicDir /grant "${TestUser}:(OI)(CI)M" | Out-Null
-    & icacls.exe $SecretDir /inheritance:r /grant "SYSTEM:(OI)(CI)F" /grant "Administrators:(OI)(CI)F" /deny "${TestUser}:(OI)(CI)F" | Out-Null
+    Write-Host "::group::The app with the service"
+    Test-Live "live_2_jump_uses_the_service"
+    Test-Live "live_3_startup_does_not_crawl_covered_drives"
+    Write-Host "::endgroup::"
 
-    $Cred = New-Object System.Management.Automation.PSCredential($TestUser, $TestPass)
-    $sp = Start-Process -FilePath "cmd.exe" `
-        -ArgumentList "/c `"`"$UserProbe`" search 0 $Token > `"$UserOut`"`"" `
-        -Credential $Cred -WorkingDirectory $PublicDir -Wait -PassThru -WindowStyle Hidden
-    Assert-True ($sp.ExitCode -eq 0) "non-admin probe exited with $($sp.ExitCode)"
-    $userRes = Get-Content $UserOut -Raw | ConvertFrom-Json
-    Assert-True ($userRes.ok) "non-admin probe succeeded"
-    $userPaths = @($userRes.hits | ForEach-Object { $_.path.ToLowerInvariant() })
-    Assert-True ($userPaths -contains $PubFile.ToLowerInvariant()) "non-admin sees public file"
-    Assert-True ($userPaths -notcontains $SecFile.ToLowerInvariant()) "non-admin MUST NOT see denied file"
+    Write-Host "Stopping with silent clients connected"
+    $hold = Start-Process $ProbeExe -ArgumentList "hold 20000" -PassThru -WindowStyle Hidden
+    Start-Sleep -Milliseconds 200
+    $time = Measure-Command { Stop-Service $Service }
+    Stop-Process -Id $hold.Id
+    Write-Host "  stopped in $([int]$time.TotalMilliseconds) ms"
+    Assert-True ($time.TotalSeconds -lt 3) "stops at once"
+    Start-Service $Service
+    Wait-Ready | Out-Null
 
-    $spRights = Start-Process -FilePath "cmd.exe" `
-        -ArgumentList "/c `"`"$UserProbe`" rights > `"$UserRightsOut`"`"" `
-        -Credential $Cred -WorkingDirectory $PublicDir -Wait -PassThru -WindowStyle Hidden
-    $rightsText = if (Test-Path $UserRightsOut) { (Get-Content $UserRightsOut -Raw).Trim() } else { "<missing>" }
-    Write-Host "   non-admin rights probe (exit=$($spRights.ExitCode)): $rightsText"
-    Assert-True ($spRights.ExitCode -eq 0) "non-admin rights probe exited with $($spRights.ExitCode): $rightsText"
-    $rights = $rightsText | ConvertFrom-Json
-    Assert-True ($rights.blockedWriteDac -and $rights.blockedWriteOwner -and $rights.blockedGenericAll -and $rights.blockedServerPipe) "non-admin forbidden pipe rights denied: $rightsText"
+    Write-Host "::group::The app when the service stops"
+    Test-Live "live_4_falls_back_when_the_service_stops"
+    Write-Host "::endgroup::"
 
-    $spStop = Start-Process -FilePath "sc.exe" -ArgumentList "stop FixplorNtfsIndex" `
-        -Credential $Cred -WorkingDirectory $PublicDir -Wait -PassThru -WindowStyle Hidden
-    Assert-True ($spStop.ExitCode -ne 0) "non-admin must not be able to stop FixplorNtfsIndex (exit=$($spStop.ExitCode))"
-    Write-Host "   non-admin sc stop denied (exit=$($spStop.ExitCode))"
+    Write-Host "Update and downgrade"
+    & (Join-Path $PSScriptRoot "build.ps1") -Revision 999 -OutMsi $NextMsi
+    Assert-True ((Invoke-Msi "/i `"$NextMsi`"") -eq 0) "update"
+    Wait-Ready | Out-Null
+    Assert-True ((Invoke-Msi "/i `"$Msi`"") -ne 0) "an older service does not replace a newer one"
+    Assert-Search (Probe all $Token) @($A2) @() "after the update"
 
-    Write-Host "6. Testing MSI upgrade ($BaseVersion -> $UpgradeVersion)..."
-    & (Join-Path $ScriptDir "build.ps1") -Version $UpgradeVersion -OutMsi $MsiV2
-    $pUp = Start-Process msiexec.exe -ArgumentList "/i `"$MsiV2`" /qn /norestart /l*v `"$BuildDir\upgrade-v2.log`"" -Wait -PassThru
-    Assert-True ($pUp.ExitCode -eq 0) "MSI upgrade exit code was $($pUp.ExitCode)"
-    $statusV2 = Wait-Ready $TestDrive
-    Assert-True ($statusV2.version -eq (Pack-Version $UpgradeVersion)) "Upgraded service version mismatch: $($statusV2.version)"
+    Write-Host "NSIS hooks"
+    & (Join-Path $PSScriptRoot "test-hooks.ps1")
 
-    Write-Host "7. Testing MSI uninstall leaves nothing behind..."
-    $pUn = Start-Process msiexec.exe -ArgumentList "/x `"$MsiV2`" /qn /norestart /l*v `"$BuildDir\uninstall.log`"" -Wait -PassThru
-    Assert-True ($pUn.ExitCode -eq 0) "MSI uninstall exit code was $($pUn.ExitCode)"
-    $Installed = $false
-    Assert-True (-not (Get-Service -Name "FixplorNtfsIndex" -ErrorAction SilentlyContinue)) "Service still present after uninstall"
-    Assert-True (-not (Test-Path "C:\Program Files\Fixplor\IndexService\fixplor-index-service.exe")) "Service binary still present after uninstall"
-    Assert-True (-not (Test-Path "HKLM:\SYSTEM\CurrentControlSet\Services\FixplorNtfsIndex")) "Service registry key still present after uninstall"
-
-    Write-Host "All Windows NTFS service integration tests passed!"
+    Write-Host "Removal"
+    Assert-True ((Invoke-Msi "/x `"$NextMsi`"") -eq 0) "uninstall"
+    Assert-True (-not (Get-Service $Service -ErrorAction SilentlyContinue)) "service is gone"
+    Assert-True (-not (Test-Path "C:\Program Files\Fixplor")) "files are gone"
+    Assert-True (-not (Test-Path "HKLM:\SYSTEM\CurrentControlSet\Services\$Service")) "registry key is gone"
+    Write-Host "NTFS index service tests passed"
 }
 finally {
-    if ($Installed) {
-        if (Test-Path $MsiV2) { Start-Process msiexec.exe -ArgumentList "/x `"$MsiV2`" /qn /norestart" -Wait | Out-Null }
-        if (Test-Path $MsiV1) { Start-Process msiexec.exe -ArgumentList "/x `"$MsiV1`" /qn /norestart" -Wait | Out-Null }
+    foreach ($m in $NextMsi, $Msi) {
+        if ((Get-Service $Service -ErrorAction SilentlyContinue) -and (Test-Path $m)) { Invoke-Msi "/x `"$m`"" | Out-Null }
     }
-    if ($CreatedUser) {
-        Remove-LocalUser -Name $TestUser -ErrorAction SilentlyContinue
-    }
-    if (Test-Path $JunctionDir) {
-        cmd.exe /c "rmdir `"$JunctionDir`"" | Out-Null
-    }
-    if (Test-Path $SiblingRoot) {
-        Remove-Item -Path $SiblingRoot -Recurse -Force -ErrorAction SilentlyContinue
-    }
-    if (Test-Path $TempRoot) {
-        Remove-Item -Path $TempRoot -Recurse -Force -ErrorAction SilentlyContinue
-    }
+    Remove-LocalUser -Name $User -ErrorAction SilentlyContinue
+    if (Test-Path "$Root\junction") { cmd.exe /c "rmdir `"$Root\junction`"" }
+    Remove-Item -LiteralPath $Root, $Sibling -Recurse -Force -ErrorAction SilentlyContinue
 }

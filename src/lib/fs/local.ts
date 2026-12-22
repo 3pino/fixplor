@@ -37,16 +37,24 @@ export type LocalOptions = {
 type RawHit = { key: string; path: string; file?: boolean; score: number };
 type RawJump = { hits: RawHit[]; index: { state: IndexState; count: number } };
 
+/** NTFS 索引サービス（Windows。任意）の様子。ドライブは `C:` の形 */
 export type NtfsServiceStatus = {
-  state: 'active' | 'stopped' | 'notInstalled' | 'unavailable';
+  /** incompatible: サービスとアプリの、通信の形が合わない */
+  state: 'notInstalled' | 'stopped' | 'starting' | 'active' | 'incompatible' | 'unavailable';
   drives: string[];
-  version: string;
+  building: string[];
+  tooLarge: string[];
+  /** 入っているサービスの版（アプリの版とは別。無ければ 0） */
+  revision: number;
   updateAvailable: boolean;
   installerAvailable: boolean;
-  installed: boolean;
 };
 
-export type NtfsServiceAction = 'completed' | 'cancelled';
+export type NtfsService = {
+  status(): Promise<NtfsServiceStatus | null>;
+  /** 管理者の確認が出る。install は更新も兼ねる */
+  run(action: 'install' | 'start' | 'uninstall'): Promise<'completed' | 'cancelled'>;
+};
 
 export type LocalFs = {
   api: ExplorerApi;
@@ -83,14 +91,8 @@ export type LocalFs = {
   dirIndexConfigure(ignore: string[], rebuild: boolean): Promise<void>;
   /** インデックスの状態（Android は null） */
   dirIndexStatus(): Promise<{ building: boolean; count: number; updated: number; tookMs: number } | null>;
-  /** Windows の NTFS インデックスサービスの状態（Windows 以外は null） */
-  ntfsServiceStatus(): Promise<NtfsServiceStatus | null>;
-  /** Windows の NTFS インデックスサービスをインストール・更新する */
-  ntfsServiceInstall(): Promise<NtfsServiceAction>;
-  /** 停止中の Windows NTFS インデックスサービスを開始する */
-  ntfsServiceStart(): Promise<NtfsServiceAction>;
-  /** Windows の NTFS インデックスサービスを削除する */
-  ntfsServiceUninstall(): Promise<NtfsServiceAction>;
+  /** Windows の NTFS 索引サービス（Windows 以外は null） */
+  ntfsService: NtfsService | null;
   /** 画面のパス → OS の絶対パス（場所の欄に出す）。Windows のいちばん上は空文字 */
   osPath(path: string): string;
   fromOsPath(abs: string): string;
@@ -561,19 +563,7 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
       if (!android) await run<void>('fs_dir_index_configure', { ignore, rebuild });
     },
     dirIndexStatus: async () => (android ? null : run<{ building: boolean; count: number; updated: number; tookMs: number }>('fs_dir_index_status')),
-    ntfsServiceStatus: async () => (windows ? run<NtfsServiceStatus | null>('fs_ntfs_service_status').catch(() => null) : null),
-    ntfsServiceInstall: async () => {
-      if (!windows) return 'cancelled';
-      return run<NtfsServiceAction>('fs_ntfs_service_install');
-    },
-    ntfsServiceStart: async () => {
-      if (!windows) return 'cancelled';
-      return run<NtfsServiceAction>('fs_ntfs_service_start');
-    },
-    ntfsServiceUninstall: async () => {
-      if (!windows) return 'cancelled';
-      return run<NtfsServiceAction>('fs_ntfs_service_uninstall');
-    },
+    ntfsService: windows ? { status: () => run('fs_ntfs_service_status'), run: (action) => run('fs_ntfs_service_run', { action }) } : null,
     osPath: (path) => toOsPath(path) ?? '',
     fromOsPath: (abs) => relOf(abs) ?? abs,
     isMissing: (e) => e instanceof FsError && (e.code === 'not_found' || e.code === 'not_dir'),

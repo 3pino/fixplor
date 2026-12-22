@@ -1,5 +1,6 @@
 //! ローカル索引を操作とは別のスレッドで更新する。通知は変更の手がかりにし、一覧の読み直しに成功してから反映する。
 
+use super::super::ntfs_service::{path_drive_bit, Drives};
 use super::*;
 use notify::event::{CreateKind, ModifyKind, RemoveKind};
 use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
@@ -11,6 +12,8 @@ const QUEUE_LIMIT: usize = 1024;
 const BATCH_SIZE: usize = 16;
 const TICK: Duration = Duration::from_millis(150);
 const RECHECK: Duration = Duration::from_secs(60);
+/// NTFS 索引サービスが初めて読んでいるあいだの、確認の間隔
+const RECHECK_WAITING: Duration = Duration::from_secs(2);
 const SAVE_DELAY: Duration = Duration::from_secs(30);
 const REBUILD_AFTER_LOSS: Duration = Duration::from_secs(3600);
 
@@ -20,6 +23,39 @@ pub(super) struct Work {
     missed: AtomicBool,
     pub(super) rebuild: AtomicBool,
     pub(super) check: AtomicBool,
+    /// 根とサービスの様子を、次の定期の確認を待たずに調べ直す
+    pub(super) recheck: AtomicBool,
+    /// サービスが答えきれなかったドライブ（文字ごとに 1 ビット）
+    pub(super) short: std::sync::atomic::AtomicU32,
+    /// 最後に尋ねたとき、サービスが答えなかった
+    pub(super) failed: AtomicBool,
+    /// サービスが受け持つドライブがある
+    pub(super) covered: AtomicBool,
+}
+
+/// どの根を調べるか
+#[derive(Default)]
+pub(super) struct Plan {
+    crawl: Vec<PathBuf>,
+    /// NTFS 索引サービスが受け持つ根。調べず、前に調べた分を残す
+    covered: Vec<PathBuf>,
+    skip: HashSet<PathBuf>,
+    /// サービスが読み終えるのを待っている
+    waiting: bool,
+}
+
+impl Plan {
+    /// `short`: サービスが答えきれなかったドライブ（受け持っていても調べる）
+    pub(super) fn new(roots: Vec<PathBuf>, skip: HashSet<PathBuf>, service: Drives, short: u32) -> Self {
+        let has = |root: &PathBuf, mask: u32| root.to_str().and_then(path_drive_bit).is_some_and(|bit| mask & !short & bit != 0);
+        let waiting = roots.iter().any(|r| has(r, service.building));
+        let (covered, crawl) = roots.into_iter().partition(|r| has(r, service.ready | service.building));
+        Self { crawl, covered, skip, waiting }
+    }
+
+    fn has(&self, root: &PathBuf) -> bool {
+        self.crawl.contains(root) || self.covered.contains(root)
+    }
 }
 
 impl Work {
@@ -134,81 +170,61 @@ fn real_path(path: &Path) -> bool {
     path.ancestors().all(|p| std::fs::symlink_metadata(p).is_ok_and(|meta| is_local_dir(&meta)))
 }
 
-pub(super) fn spawn(index: &Arc<DirIndex>, mounts: impl Fn() -> (Vec<PathBuf>, HashSet<PathBuf>) + Send + 'static) {
+/// `plan` は、答えきれなかったドライブ（`Work::short`）を受け取る。起動して最初の走査の前にも呼ぶ
+pub(super) fn spawn(index: &Arc<DirIndex>, plan: impl Fn(u32) -> Plan + Send + 'static) {
     let weak = Arc::downgrade(index);
     let work = index.work.clone();
     let _ = std::thread::Builder::new().name("dir-index".into()).spawn(move || {
         lower_priority();
         let mut watches = Watches::new(work.clone());
-        let (mut roots, mut skip) = mounts();
-        let mut recheck_at = Instant::now() + RECHECK;
+        let mut current = Plan::default();
+        let mut recheck_at = Instant::now();
         let mut rebuild_at = Instant::now() + MAX_AGE;
         let mut save_at = None;
         let mut first = true;
-        #[cfg(windows)]
-        let mut service_init_since: Option<Instant> = None;
         // 通知漏れのときは、次のバッチから監視先を少しずつ読み直す。
         let mut recover = VecDeque::new();
         while let Some(index) = weak.upgrade() {
             let now = Instant::now();
             let manual = work.rebuild.load(Ordering::Relaxed);
             let check = work.check.swap(false, Ordering::Relaxed);
-            let mut rebuild = manual || now >= rebuild_at || ((first || check) && index.stale(MAX_AGE));
-            if manual || now >= recheck_at {
-                #[cfg(windows)]
-                let (next_roots, next_skip, defer_crawl) = {
-                    let (all_roots, skip) = mounts();
-                    let cov = super::super::ntfs_service::coverage();
-                    let uncovered: Vec<PathBuf> = all_roots
-                        .into_iter()
-                        .filter(|r| !r.to_str().and_then(super::super::ntfs_service::path_drive_bit).is_some_and(|b| cov.ready_mask & b != 0))
-                        .collect();
-                    let defer = if cov.running && cov.ready_mask == 0 && !uncovered.is_empty() && !manual {
-                        let since = *service_init_since.get_or_insert(now);
-                        now.duration_since(since) < Duration::from_secs(15)
-                    } else {
-                        service_init_since = None;
-                        false
-                    };
-                    (uncovered, skip, defer)
-                };
-                #[cfg(not(windows))]
-                let (next_roots, next_skip, defer_crawl) = {
-                    let (r, s) = mounts();
-                    (r, s, false)
-                };
-                rebuild |= roots != next_roots;
-                if skip != next_skip {
-                    rebuild_at = rebuild_at.min(now + REBUILD_AFTER_LOSS);
-                }
-                for root in &roots {
-                    if !next_roots.contains(root) {
-                        watches.remove(root);
+            let mut rebuild = manual || now >= rebuild_at;
+            // 無くなった根があれば、調べる根が無くても、その分を消す
+            let mut gone = false;
+            if manual || work.recheck.swap(false, Ordering::Relaxed) || now >= recheck_at {
+                let next = plan(work.short.load(Ordering::Relaxed));
+                if !first {
+                    gone = current.crawl.iter().chain(&current.covered).any(|root| !next.has(root));
+                    rebuild |= gone || next.crawl.iter().any(|root| !current.crawl.contains(root));
+                    if current.skip != next.skip {
+                        rebuild_at = rebuild_at.min(now + REBUILD_AFTER_LOSS);
                     }
                 }
-                roots = next_roots;
-                skip = next_skip;
-                recheck_at = now + if defer_crawl { Duration::from_secs(2) } else { RECHECK };
-                if defer_crawl {
-                    rebuild = false;
+                for root in current.crawl.iter().filter(|root| !next.crawl.contains(root)) {
+                    watches.remove(root);
                 }
+                current = next;
+                work.covered.store(!current.covered.is_empty(), Ordering::Relaxed);
+                recheck_at = Instant::now() + if current.waiting { RECHECK_WAITING } else { RECHECK };
                 recover = watches.recheck();
-                for root in &roots {
+                for root in &current.crawl {
                     work.add(root, true);
                 }
             }
+            let Plan { crawl: roots, covered, skip, .. } = &current;
+            rebuild |= (first || check) && (index.stale(MAX_AGE) || roots.iter().any(|root| !index.has_root(root)));
             // 一つのスレッドが保存・再構築・差分反映を担当する。再構築中の通知は保留する。
             if rebuild {
                 if manual {
                     work.rebuild.store(false, Ordering::Relaxed);
                 }
-                if !roots.is_empty() {
-                    index.rebuild(&roots, &skip, Throttle::GENTLE);
+                if !roots.is_empty() || gone {
+                    index.rebuild_keeping(roots, covered, skip, Throttle::GENTLE);
                 }
                 rebuild_at = Instant::now() + MAX_AGE;
             }
             if first || rebuild {
-                for root in &roots {
+                for root in roots {
                     work.add(root, true);
                 }
             }
@@ -229,7 +245,7 @@ pub(super) fn spawn(index: &Arc<DirIndex>, mounts: impl Fn() -> (Vec<PathBuf>, H
             let mut file_updates = Vec::new();
             let mut removed_dir = false;
             for (dir, watch) in batch {
-                if !indexed(&next, &dir) || !allowed(&roots, &skip, &ignore, &dir) {
+                if !indexed(&next, &dir) || !allowed(roots, skip, &ignore, &dir) {
                     watches.remove(&dir);
                     continue;
                 }
@@ -242,7 +258,7 @@ pub(super) fn spawn(index: &Arc<DirIndex>, mounts: impl Fn() -> (Vec<PathBuf>, H
                 if watch {
                     watches.add(&dir);
                 }
-                let Ok((listed, files)) = super::read_children(&dir, &skip, &ignore, true) else { continue };
+                let Ok((listed, files)) = super::read_children(&dir, skip, &ignore, true) else { continue };
                 let before = next.len();
                 if let Some(added) = reconcile(&mut next, &dir, listed) {
                     removed_dir |= next.len() < before.saturating_add(added.len());
@@ -324,6 +340,81 @@ mod tests {
     }
 
     #[test]
+    fn drives_the_service_answers_for_are_not_crawled() {
+        let roots = || ["C:\\", "D:\\", "E:\\", "F:\\"].map(PathBuf::from).to_vec();
+        let service = Drives { ready: 1 << 2, building: 1 << 3, too_large: 1 << 4 };
+        let plan = Plan::new(roots(), HashSet::new(), service, 0);
+        assert_eq!(plan.covered, roots()[..2]);
+        assert_eq!(plan.crawl, roots()[2..]);
+        assert!(plan.waiting);
+        let plan = Plan::new(roots(), HashSet::new(), service, 0b1100);
+        assert_eq!(plan.crawl, roots());
+        assert!(!plan.waiting);
+        assert_eq!(Plan::new(roots(), HashSet::new(), Drives::default(), 0).crawl, roots());
+    }
+
+    #[test]
+    fn covered_roots_are_not_read_at_startup_but_as_soon_as_the_service_is_gone() {
+        let wait = |what: &str, ok: &dyn Fn() -> bool| {
+            let until = Instant::now() + Duration::from_secs(10);
+            while !ok() {
+                assert!(Instant::now() < until, "timed out: {what}");
+                std::thread::sleep(TICK);
+            }
+        };
+        let tmp = tempfile::tempdir().unwrap();
+        let (covered, other) = (tmp.path().join("covered"), tmp.path().join("other"));
+        std::fs::create_dir_all(covered.join("inside")).unwrap();
+        std::fs::write(covered.join("inside/note.txt"), "").unwrap();
+        std::fs::create_dir_all(other.join("plain")).unwrap();
+        let running = Arc::new(AtomicBool::new(true));
+        let index = Arc::new(DirIndex::load(None));
+        let (c, o, r) = (covered.clone(), other.clone(), running.clone());
+        spawn(&index, move |_| {
+            let (c, o) = (c.clone(), o.clone());
+            if r.load(Ordering::Relaxed) {
+                Plan { crawl: vec![o], covered: vec![c], ..Default::default() }
+            } else {
+                Plan { crawl: vec![c, o], ..Default::default() }
+            }
+        });
+        wait("the other root is read", &|| index.has_root(&other.join("plain")));
+        std::thread::sleep(TICK * 4);
+        assert!(!index.has_root(&covered) && !index.has_root(&covered.join("inside")));
+        // 定期の確認（毎分）を待たない。
+        running.store(false, Ordering::Relaxed);
+        index.recheck_service();
+        wait("the root is read without the service", &|| index.has_root(&covered.join("inside")) && !index.status().building);
+        // サービスが戻っても、調べた分は、また止まったときのために残る。
+        running.store(true, Ordering::Relaxed);
+        index.recheck_service();
+        std::thread::sleep(TICK * 3);
+        std::fs::create_dir_all(other.join("new/deep")).unwrap();
+        index.request_rebuild();
+        wait("the other root is read again", &|| index.has_root(&other.join("new/deep".replace('/', std::path::MAIN_SEPARATOR_STR))) && !index.status().building);
+        assert!(index.has_root(&covered.join("inside")));
+        assert!(index.files.read().unwrap().paths().any(|p| p.ends_with("note.txt")));
+    }
+
+    #[test]
+    fn the_service_is_not_relied_on_after_it_fell_short() {
+        let index = DirIndex::load(None);
+        let asked = || index.work.recheck.swap(false, Ordering::Relaxed);
+        index.service_answered(0);
+        assert!(!asked());
+        index.service_answered(1 << 2);
+        assert!(asked());
+        index.service_answered(1 << 2);
+        assert!(!asked());
+        // 1 回だけ答えないのは、更新などで止まったときにも起きる。
+        index.service_failed();
+        assert!(asked());
+        assert_eq!(index.work.short.load(Ordering::Relaxed), 1 << 2);
+        index.service_failed();
+        assert_eq!(index.work.short.load(Ordering::Relaxed), u32::MAX);
+    }
+
+    #[test]
     fn external_rename_updates_the_index_and_discovers_the_new_subtree() {
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path().to_path_buf();
@@ -334,7 +425,7 @@ mod tests {
         let roots = vec![root.clone()];
         // 登録後に読むテスト用の目印。変更は OS の通知だけで拾う。
         std::fs::create_dir(root.join("ready")).unwrap();
-        spawn(&index, move || (roots.clone(), HashSet::new()));
+        spawn(&index, move |_| Plan { crawl: roots.clone(), ..Default::default() });
         // 索引が保持する OS の区切りで比較する（Windows の join は引数内の `/` を変換しない）。
         let has = |path: &str| indexed(&index.dirs.read().unwrap(), &root.join(path.replace('/', std::path::MAIN_SEPARATOR_STR)));
         let wait = |path: &str, present: bool| {

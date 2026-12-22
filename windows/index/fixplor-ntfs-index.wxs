@@ -5,8 +5,9 @@
            UpgradeCode="9CFFC007-2507-4EFC-8B01-D88DC2050FCD"
            Scope="perMachine"
            Compressed="true">
+    <!-- 版は revisions.txt の番号（1.0.番号）。アプリの版とは別に進む。 -->
     <MajorUpgrade AllowSameVersionUpgrades="yes"
-                  DowngradeErrorMessage="より新しいバージョンの Fixplor NTFS インデックスサービスが既にインストールされています。" />
+                  DowngradeErrorMessage="新しい版の Fixplor NTFS インデックスサービスが、すでに入っています。" />
     <MediaTemplate EmbedCab="yes" />
 
     <StandardDirectory Id="ProgramFiles64Folder">
@@ -21,7 +22,7 @@
             <ServiceInstall Id="FixplorNtfsIndexInstall"
                             Name="FixplorNtfsIndex"
                             DisplayName="Fixplor NTFS Index Service"
-                            Description="Read-only NTFS MFT and USN journal index service for Fixplor."
+                            Description="Fixplor のジャンプ用に、NTFS のファイル名の索引を持ちます。ファイルの中身は読まず、何も書き込みません。"
                             Type="ownProcess"
                             Start="auto"
                             ErrorControl="normal"

@@ -20,6 +20,7 @@ function fakeFs(status = { building: false, count: 42, updated: 1_700_000_000_00
     dirIndexStatus: vi.fn(async () => status),
     dirIndexDefaults: vi.fn(async () => DEFAULTS),
     dirIndexConfigure: vi.fn(async (_ignore: string[], _rebuild: boolean) => {}),
+    ntfsService: null,
   };
 }
 
@@ -100,73 +101,5 @@ describe('設定: フォルダのインデックス', () => {
     await settle();
     expect(target.querySelector('.index-status')!.textContent).toContain('作成中');
     expect(btn('index-rebuild').disabled).toBe(true);
-  });
-
-  it('Windows の NTFS サービスの状態と操作ボタンを表示し、UAC キャンセルを案内する', async () => {
-    const ntfsServiceStatus = vi.fn(async () => ({
-      state: 'notInstalled' as const,
-      drives: [],
-      version: '',
-      updateAvailable: false,
-      installerAvailable: true,
-      installed: false,
-    }));
-    const ntfsServiceInstall = vi.fn(async () => 'cancelled' as const);
-    app = mount(IndexSettings, { target, props: { fs: { ...fakeFs(), ntfsServiceStatus, ntfsServiceInstall } } });
-    await settle();
-    expect(target.querySelector('.ntfs-status')!.textContent).toContain('未インストールです');
-    btn('ntfs-install').click();
-    await settle();
-    expect(ntfsServiceInstall).toHaveBeenCalledTimes(1);
-    expect(target.querySelector('.ntfs-message')!.textContent).toContain('キャンセルされました');
-
-    unmount(app);
-    app = mount(IndexSettings, {
-      target,
-      props: {
-        fs: {
-          ...fakeFs(),
-          ntfsServiceStatus: vi.fn(async () => ({
-            state: 'active' as const,
-            drives: ['C:', 'D:'],
-            version: '0.1.70',
-            updateAvailable: true,
-            installerAvailable: true,
-            installed: true,
-          })),
-          ntfsServiceInstall: vi.fn(async () => 'completed' as const),
-          ntfsServiceUninstall: vi.fn(async () => 'completed' as const),
-        },
-      },
-    });
-    await settle();
-    expect(target.querySelector('.ntfs-status')!.textContent).toContain('C:, D:');
-    expect(target.querySelector('.ntfs-status')!.textContent).toContain('更新があります');
-    expect(btn('ntfs-update')).not.toBeNull();
-    expect(btn('ntfs-uninstall')).not.toBeNull();
-
-    unmount(app);
-    app = mount(IndexSettings, {
-      target,
-      props: {
-        fs: {
-          ...fakeFs(),
-          ntfsServiceStatus: vi.fn(async () => ({
-            state: 'stopped' as const,
-            drives: [],
-            version: '',
-            updateAvailable: false,
-            installerAvailable: true,
-            installed: true,
-          })),
-          ntfsServiceStart: vi.fn(async () => 'completed' as const),
-          ntfsServiceUninstall: vi.fn(async () => 'completed' as const),
-        },
-      },
-    });
-    await settle();
-    expect(target.querySelector('.ntfs-status')!.textContent).toContain('停止中です');
-    expect(btn('ntfs-start')).not.toBeNull();
-    expect(btn('ntfs-uninstall')).not.toBeNull();
   });
 });

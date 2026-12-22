@@ -5,15 +5,13 @@
   import Button from '@3pino/ui-kit-web/Button.svelte';
   import Section from '@3pino/ui-kit-web/Section.svelte';
   import StatusLine from '@3pino/ui-kit-web/StatusLine.svelte';
-  import type { LocalFs, NtfsServiceAction, NtfsServiceStatus } from '../lib/fs/local';
+  import type { LocalFs, NtfsService, NtfsServiceStatus } from '../lib/fs/local';
   import { cleanIgnore, indexIgnore } from '../lib/indexIgnore.svelte';
 
   // 設定の「インデックス」: 「ジャンプ」の、ディスク全体のインデックスに入れないもの（1 行に 1 つ）と、インデックスの状態。
   // 保存すると、インデックスをすぐ裏で作り直す。「初期値に戻す」は、書き換えを破棄して、既定の一覧にする（保存は、押すまでしない）。
-  type IndexFs = Pick<LocalFs, 'dirIndexStatus' | 'dirIndexDefaults' | 'dirIndexConfigure'> &
-    Partial<Pick<LocalFs, 'ntfsServiceStatus' | 'ntfsServiceInstall' | 'ntfsServiceStart' | 'ntfsServiceUninstall'>>;
-
-  let { fs }: { fs: IndexFs } = $props();
+  // Windows では、NTFS 索引サービス（任意）の様子と操作も出す。
+  let { fs }: { fs: Pick<LocalFs, 'dirIndexStatus' | 'dirIndexDefaults' | 'dirIndexConfigure' | 'ntfsService'> } = $props();
 
   let defaults = $state.raw<string[]>([]);
   /** 編集中の文字（保存済みの一覧、無ければ既定） */
@@ -24,6 +22,7 @@
   let ntfsMessage = $state('');
   let loaded = $state(false);
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let gone = false;
 
   const saved = $derived(indexIgnore.custom ?? defaults);
   const edited = $derived(cleanIgnore(text.split('\n')));
@@ -36,30 +35,25 @@
     } catch {
       status = null;
     }
-    if (fs.ntfsServiceStatus) {
-      try {
-        ntfs = await fs.ntfsServiceStatus();
-      } catch {
-        ntfs = null;
-      }
+    try {
+      ntfs = (await fs.ntfsService?.status()) ?? null;
+    } catch {
+      ntfs = null;
     }
     // 作っているあいだは、様子を見に来る
     clearTimeout(timer);
-    if (status?.building) timer = setTimeout(() => void refresh(), 2000);
+    if (gone) return;
+    if (status?.building || ntfs?.state === 'starting' || ntfs?.building.length) timer = setTimeout(() => void refresh(), 2000);
   }
 
-  async function runNtfsAction(action: () => Promise<NtfsServiceAction>): Promise<void> {
-    if (ntfsBusy) return;
+  async function runService(action: Parameters<NtfsService['run']>[0]): Promise<void> {
+    if (ntfsBusy || !fs.ntfsService) return;
     ntfsBusy = true;
     ntfsMessage = '';
     try {
-      const outcome = await action();
-      if (outcome === 'cancelled') {
-        ntfsMessage = '管理者権限の確認がキャンセルされました。従来の方法で動作しています。';
-      }
+      if ((await fs.ntfsService.run(action)) === 'cancelled') ntfsMessage = 'キャンセルされました。何も変えていません。';
     } catch (e) {
-      const detail = e instanceof Error ? e.message : String(e);
-      ntfsMessage = `操作できませんでした: ${detail}`;
+      ntfsMessage = `操作できませんでした: ${e instanceof Error ? e.message : String(e)}`;
     } finally {
       ntfsBusy = false;
       await refresh();
@@ -77,7 +71,10 @@
       loaded = true;
       await refresh();
     })();
-    return () => clearTimeout(timer);
+    return () => {
+      gone = true;
+      clearTimeout(timer);
+    };
   });
 
   /** 保存して、インデックスを作り直す（既定と同じなら、保存は「既定」に戻す） */
@@ -101,51 +98,62 @@
 
   const took = (ms: number): string => (ms < 1000 ? `${ms} ミリ秒` : ms < 60_000 ? `${(ms / 1000).toFixed(1)} 秒` : `${Math.floor(ms / 60_000)} 分 ${Math.round((ms % 60_000) / 1000)} 秒`);
   const when = (ms: number): string => (ms > 0 ? new Date(ms).toLocaleString() : 'まだ作っていません');
-  const ntfsKind = (s: NtfsServiceStatus): 'ok' | 'accent' | 'warn' => {
-    if (s.state === 'active') return s.updateAvailable ? 'accent' : 'ok';
-    return 'warn';
+  const serviceKind = (s: NtfsServiceStatus): 'ok' | 'accent' | 'warn' => {
+    if (s.state === 'stopped' || s.state === 'incompatible' || s.state === 'unavailable') return 'warn';
+    return s.state === 'active' && !s.updateAvailable && s.building.length === 0 ? 'ok' : 'accent';
   };
-  const ntfsLabel = (s: NtfsServiceStatus): string => {
-    if (s.state === 'active') {
-      const ver = s.version ? ` / v${s.version}` : '';
-      const base = s.drives.length > 0 ? `利用中です（対象ドライブ: ${s.drives.join(', ')}${ver}）` : `初期化中です（v${s.version || '?'}）`;
-      return s.updateAvailable ? `${base}。更新があります` : base;
-    }
-    if (s.state === 'stopped') return '停止中です（従来の方法で動作しています）';
-    if (s.state === 'notInstalled') return '未インストールです（従来の方法で動作しています）';
-    return '利用できません（従来の方法で動作しています）';
+  const serviceLabel = (s: NtfsServiceStatus): string => {
+    const list: string[] = [];
+    if (s.state === 'notInstalled') list.push('未インストールです');
+    if (s.state === 'stopped') list.push('停止中です');
+    if (s.state === 'starting') list.push('開始しています');
+    if (s.state === 'unavailable') list.push('応答がありません');
+    if (s.state === 'incompatible') list.push(s.updateAvailable ? 'この Fixplor では使えない古い版です' : 'この Fixplor では使えない新しい版です。Fixplor を更新してください');
+    if (s.drives.length > 0) list.push(`使用中です（${s.drives.join('・')}）`);
+    if (s.building.length > 0) list.push(`読み込み中です（${s.building.join('・')}）`);
+    if (s.tooLarge.length > 0) list.push(`件数が多すぎるため対象外です（${s.tooLarge.join('・')}）`);
+    if (list.length === 0) list.push('動作中ですが、対象のドライブがありません');
+    if (s.updateAvailable) list.push('更新があります');
+    return list.join('。');
   };
+  /** 全部をサービスが受け持ち、こちらにはまだ何も無い */
+  const unused = $derived((ntfs?.drives.length ?? 0) + (ntfs?.building.length ?? 0) > 0 && status?.count === 0 && !status.building);
 </script>
 
 <Section title="インデックス" class="index-settings">
   <p class="muted index-hint">ジャンプで使うこのデバイスのフォルダとファイルの一覧です。</p>
-  {#if status}
+  {#if status && !unused}
     <StatusLine kind={status.building ? 'accent' : 'ok'} class="index-status">
-      {#if status.building}作成中です（いまのインデックスは {status.count} 件）{:else}{status.count} 件（最後に作った時刻: {when(status.updated)}{#if status.tookMs > 0}、作成に {took(status.tookMs)}{/if}）{/if}
+      {#if status.building}作成中です（いまのインデックスは {status.count} 件）{:else}{ntfs?.drives.length ? 'サービスが使えないドライブ用: ' : ''}{status.count} 件（最後に作った時刻: {when(status.updated)}{#if status.tookMs > 0}、作成に {took(status.tookMs)}{/if}）{/if}
     </StatusLine>
   {/if}
   {#if ntfs}
     <div class="ntfs-service">
-      <p class="field-label">NTFS インデックスサービス</p>
-      <p class="muted index-hint">NTFS 管理表（MFT）と USN ジャーナルでジャンプの索引を高速化します。サービスのみ管理者権限で動作し、Fixplor 本体は通常権限のままです。管理者権限の確認を断っても、従来の方法で利用できます。</p>
-      <StatusLine kind={ntfsKind(ntfs)} class="ntfs-status">{ntfsLabel(ntfs)}</StatusLine>
+      <p class="field-label">NTFS インデックスサービス（任意）</p>
+      <p class="muted index-hint">NTFS のドライブを、フォルダを走査せずに素早く探せるようにします。Windows のサービスとしてインストールされ、このデバイスの全員の Fixplor が使います。無くてもジャンプは使えます。</p>
+      <StatusLine kind={serviceKind(ntfs)} class="ntfs-status">{serviceLabel(ntfs)}</StatusLine>
       {#if ntfsMessage}
         <p class="muted index-hint ntfs-message">{ntfsMessage}</p>
       {/if}
       <div class="index-actions">
-        {#if ntfs.state === 'notInstalled' && ntfs.installerAvailable && fs.ntfsServiceInstall}
-          <Button class="ntfs-install" variant="primary" disabled={ntfsBusy} onclick={() => void runNtfsAction(fs.ntfsServiceInstall!)}>サービスをインストール</Button>
+        {#if ntfs.installerAvailable && ntfs.state === 'notInstalled'}
+          <Button class="ntfs-install" disabled={ntfsBusy} onclick={() => void runService('install')}>サービスをインストール</Button>
+        {:else if ntfs.installerAvailable && ntfs.updateAvailable}
+          <Button class="ntfs-update" disabled={ntfsBusy} onclick={() => void runService('install')}>サービスを更新</Button>
         {/if}
-        {#if ntfs.state === 'active' && ntfs.updateAvailable && ntfs.installerAvailable && fs.ntfsServiceInstall}
-          <Button class="ntfs-update" variant="primary" disabled={ntfsBusy} onclick={() => void runNtfsAction(fs.ntfsServiceInstall!)}>サービスを更新</Button>
+        {#if ntfs.state === 'stopped'}
+          <Button class="ntfs-start" disabled={ntfsBusy} onclick={() => void runService('start')}>サービスを開始</Button>
         {/if}
-        {#if ntfs.state === 'stopped' && fs.ntfsServiceStart}
-          <Button class="ntfs-start" variant="primary" disabled={ntfsBusy} onclick={() => void runNtfsAction(fs.ntfsServiceStart!)}>サービスを開始</Button>
+        {#if ntfs.state === 'unavailable'}
+          <Button class="ntfs-retry" disabled={ntfsBusy} onclick={() => void refresh()}>もう一度確認</Button>
         {/if}
-        {#if ntfs.installed && fs.ntfsServiceUninstall}
-          <Button class="ntfs-uninstall" disabled={ntfsBusy} onclick={() => void runNtfsAction(fs.ntfsServiceUninstall!)}>サービスを削除</Button>
+        {#if ntfs.revision > 0}
+          <Button class="ntfs-uninstall" disabled={ntfsBusy} onclick={() => void runService('uninstall')}>サービスを削除</Button>
         {/if}
       </div>
+      {#if ntfs.installerAvailable && (ntfs.state === 'notInstalled' || ntfs.updateAvailable)}
+        <p class="muted index-hint ntfs-message">管理者の確認が出ます（署名していないので、発行元は「不明」です）。Fixplor 本体は、使っている人が書き換えられる場所にあります。他の人のアカウントで管理者のパスワードを入力するのは、その人を信頼できるときのみにしてください。</p>
+      {/if}
     </div>
   {/if}
   <label class="field-label" for="index-ignore">入れないもの（1 行に 1 つ）</label>

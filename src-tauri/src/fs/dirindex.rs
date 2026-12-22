@@ -5,6 +5,7 @@
 //! - **邪魔をしない**: 数フォルダ読むごとに少し眠る（`Throttle`）。根の中は 1 つのスレッドで、順に深さ優先で下りる。
 //! - 入れないもの（`Ignore`。利用者が設定で編集できる。既定は `default_ignore`）: 名前（`*`・`?` が使える。`.*` は `.` で始まるもの）か、パス（`/` か `\` を含む。その下も入れない）。
 //!   これとは別に、いつも入れないもの: OS が作る仮想・ネットワークのマウント先（`/proc/self/mounts` の種類で見分ける）・シンボリックリンク・ジャンクション。Windows は、固定ドライブと取り外せるドライブだけ。
+//! - Windows の NTFS 索引サービス（`ntfs_service.rs`）が受け持つドライブは調べない。前に調べた分は、サービスが止まったときのために残す。
 //! - 入れないものを変えたら、保存のインデックスは古い扱い（保存に、作ったときのリストの印を持つ）。設定から、すぐ作り直せる。
 //! - 名前に改行を含むものは入れない。読めないフォルダは飛ばす。
 //! - 探すのは、大文字小文字を区別しない部分一致（全部の語を含むもの）。並べ方は `jump.rs`（名前の当たり方・頻度・基準点からの近さ）。`search` は、名前・浅さ・短さだけの簡易な並べ方。
@@ -399,6 +400,51 @@ impl DirIndex {
         let _ = path;
     }
 
+    /// NTFS 索引サービスが受け持つドライブを、すぐに調べ直す（インストール・削除のあとなど）
+    pub fn recheck_service(&self) {
+        #[cfg(any(windows, target_os = "linux"))]
+        self.work.recheck.store(true, Ordering::Relaxed);
+    }
+
+    /// サービスが答えた。`short` は答えきれなかったドライブで、アプリを終えるまでこちらのインデックスにも入れる
+    pub fn service_answered(&self, short: u32) {
+        #[cfg(any(windows, target_os = "linux"))]
+        {
+            self.work.failed.store(false, Ordering::Relaxed);
+            if short & !self.work.short.fetch_or(short, Ordering::Relaxed) != 0 {
+                self.recheck_service();
+            }
+        }
+        let _ = short;
+    }
+
+    /// サービスが無かった。さっきまで受け持っていたなら、すぐにこちらで調べ始める
+    pub fn service_absent(&self) {
+        #[cfg(any(windows, target_os = "linux"))]
+        if self.work.covered.load(Ordering::Relaxed) {
+            self.recheck_service();
+        }
+    }
+
+    #[cfg(all(test, windows))]
+    pub fn service_shortfall(&self) -> u32 {
+        self.work.short.load(Ordering::Relaxed)
+    }
+
+    /// サービスは動いているのに答えなかった。止まっただけなら調べ直せば分かる。続けて答えなければ、全部のドライブをこちらで調べる
+    pub fn service_failed(&self) {
+        #[cfg(any(windows, target_os = "linux"))]
+        if self.work.failed.swap(true, Ordering::Relaxed) {
+            self.work.short.store(u32::MAX, Ordering::Relaxed);
+        }
+        self.recheck_service();
+    }
+
+    /// このドライブ（根）を調べたことがあるか
+    pub fn has_root(&self, root: &Path) -> bool {
+        root.to_str().is_some_and(|r| self.dirs.read().unwrap().binary_search_by(|p| p.as_str().cmp(r)).is_ok())
+    }
+
     pub fn request_rebuild(&self) {
         #[cfg(any(windows, target_os = "linux"))]
         self.work.rebuild.store(true, Ordering::Relaxed);
@@ -459,7 +505,13 @@ impl DirIndex {
     /// 根の下を調べて、インデックスを作り直す（呼んだスレッドで、終わるまで。他で作っている最中なら、何もしない）。作れたら保存する
     #[cfg(any(test, windows, target_os = "linux"))]
     pub fn rebuild(&self, roots: &[PathBuf], skip_mounts: &HashSet<PathBuf>, throttle: Throttle) -> bool {
-        if roots.is_empty() || self.building.swap(true, Ordering::SeqCst) {
+        self.rebuild_keeping(roots, &[], skip_mounts, throttle)
+    }
+
+    /// `rebuild` と同じ。`keep` の下は調べず、今あるものを残す
+    #[cfg(any(test, windows, target_os = "linux"))]
+    fn rebuild_keeping(&self, roots: &[PathBuf], keep: &[PathBuf], skip_mounts: &HashSet<PathBuf>, throttle: Throttle) -> bool {
+        if (roots.is_empty() && keep.is_empty()) || self.building.swap(true, Ordering::SeqCst) {
             return false;
         }
         let mut updated = false;
@@ -486,12 +538,14 @@ impl DirIndex {
             scanned.extend(rest);
             failed.extend(unread);
             // 空のフォルダと読めないフォルダは別。読み切れなかった範囲は、前の中身を残す。
-            if roots.iter().all(|r| failed.contains(r)) {
+            if !roots.is_empty() && roots.iter().all(|r| failed.contains(r)) {
                 self.partial.write().unwrap().clear();
                 break;
             }
+            failed.extend(keep.iter().cloned());
             let dirs = retain_unread(&old, scanned, &failed, skip_mounts, &ignore);
             let mut files = files.into_inner().unwrap();
+            files.keep_under(&self.files.read().unwrap(), keep);
             files.prune(&dirs);
             *self.dirs.write().unwrap() = Arc::new(dirs);
             *self.files.write().unwrap() = Arc::new(files);
@@ -893,7 +947,7 @@ pub fn default_skip_mounts() -> HashSet<PathBuf> {
 /// 起動時の確認・変更通知・設定からの作り直しを、同じ裏のスレッドで扱う。
 pub fn spawn_background(index: &Arc<DirIndex>) {
     #[cfg(any(windows, target_os = "linux"))]
-    maintenance::spawn(index, || (default_roots(), default_skip_mounts()));
+    maintenance::spawn(index, |short| maintenance::Plan::new(default_roots(), default_skip_mounts(), super::ntfs_service::drives(), short));
     let _ = index;
 }
 
