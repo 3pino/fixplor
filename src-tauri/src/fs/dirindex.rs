@@ -5,6 +5,7 @@
 //! - **邪魔をしない**: 数フォルダ読むごとに少し眠る（`Throttle`）。根の中は 1 つのスレッドで、順に深さ優先で下りる。
 //! - 入れないもの（`Ignore`。利用者が設定で編集できる。既定は `default_ignore`）: 名前（`*`・`?` が使える。`.*` は `.` で始まるもの）か、パス（`/` か `\` を含む。その下も入れない）。
 //!   これとは別に、いつも入れないもの: OS が作る仮想・ネットワークのマウント先（`/proc/self/mounts` の種類で見分ける）・シンボリックリンク・ジャンクション。Windows は、固定ドライブと取り外せるドライブだけ。
+//! - Windows の NTFS 索引サービス（`ntfs_service.rs`）が受け持つドライブは調べない。前に調べた分は、サービスが止まったときのために残す。
 //! - 入れないものを変えたら、保存のインデックスは古い扱い（保存に、作ったときのリストの印を持つ）。設定から、すぐ作り直せる。
 //! - 名前に改行を含むものは入れない。読めないフォルダは飛ばす。
 //! - 探すのは、大文字小文字を区別しない部分一致（全部の語を含むもの）。並べ方は `jump.rs`（名前の当たり方・頻度・基準点からの近さ）。`search` は、名前・浅さ・短さだけの簡易な並べ方。
@@ -299,7 +300,13 @@ impl DirIndex {
 
     /// 全部の語を含むフォルダを、`jump` の点数で上位 `limit` 件（`exclude` のものは除く）。(点数, OS のパス)。`cancel` が立ったら、空を返す。
     /// 初めて作っている最中は、読めた分から探す
+    #[cfg(test)]
     pub fn search_ranked(&self, q: &super::jump::Query, limit: usize, anchors: &super::jump::Anchors, place: &str, exclude: &HashSet<String>, cancel: &AtomicBool) -> Vec<(f64, String)> {
+        self.search_ranked_excluding_drives(q, limit, anchors, place, exclude, 0, cancel)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn search_ranked_excluding_drives(&self, q: &super::jump::Query, limit: usize, anchors: &super::jump::Anchors, place: &str, exclude: &HashSet<String>, skip_drives: u32, cancel: &AtomicBool) -> Vec<(f64, String)> {
         use super::jump::{normal, score_found, top};
         if q.words.is_empty() || limit == 0 {
             return Vec::new();
@@ -319,6 +326,9 @@ impl DirIndex {
                 if n.is_multiple_of(4096) && cancel.load(Ordering::Relaxed) {
                     return Vec::new();
                 }
+                if skip_drives != 0 && super::ntfs_service::path_drive_bit(path).is_some_and(|b| skip_drives & b != 0) {
+                    continue;
+                }
                 if !super::jump::matches_path(path, q) || (dedupe && !seen.insert(path.as_str())) {
                     continue;
                 }
@@ -336,7 +346,12 @@ impl DirIndex {
     }
 
     /// ファイルをフォルダと同じ点数で探す。この間も差分更新を止めない。
+    #[cfg(test)]
     pub fn search_files(&self, q: &super::jump::Query, limit: usize, anchors: &super::jump::Anchors, place: &str, cancel: &AtomicBool) -> Vec<(f64, String)> {
+        self.search_files_excluding_drives(q, limit, anchors, place, 0, cancel)
+    }
+
+    pub fn search_files_excluding_drives(&self, q: &super::jump::Query, limit: usize, anchors: &super::jump::Anchors, place: &str, skip_drives: u32, cancel: &AtomicBool) -> Vec<(f64, String)> {
         use super::jump::{matches_path, score_found, top};
         if q.words.is_empty() || limit == 0 {
             return Vec::new();
@@ -346,6 +361,9 @@ impl DirIndex {
         for (i, path) in snapshot.paths().enumerate() {
             if i.is_multiple_of(4096) && cancel.load(Ordering::Relaxed) {
                 return Vec::new();
+            }
+            if skip_drives != 0 && super::ntfs_service::path_drive_bit(path).is_some_and(|b| skip_drives & b != 0) {
+                continue;
             }
             if matches_path(path, q) {
                 found.push((score_found(path, q, anchors, place), path.clone()));
@@ -362,6 +380,10 @@ impl DirIndex {
         Ignore::new(&self.ignore.read().unwrap())
     }
 
+    pub fn ignore_patterns(&self) -> Vec<String> {
+        self.ignore.read().unwrap().clone()
+    }
+
     /// 開いたフォルダは裏で監視し、直下を再検査する。一覧の表示を待たせない。
     pub fn observe(&self, dir: &Path) {
         #[cfg(any(windows, target_os = "linux"))]
@@ -376,6 +398,60 @@ impl DirIndex {
             self.work.add(parent, false);
         }
         let _ = path;
+    }
+
+    /// NTFS 索引サービスが受け持つドライブを、すぐに調べ直す（インストール・削除のあとなど）
+    pub fn recheck_service(&self) {
+        #[cfg(any(windows, target_os = "linux"))]
+        self.work.recheck.store(true, Ordering::Relaxed);
+    }
+
+    /// サービスが答えた。`short` は答えきれなかったドライブ。2 回続いたら、アプリを終えるまでこちらのインデックスにも入れる
+    /// （PC を起動した直後など、最初の 1 回のみ間に合わないことがあるため）
+    pub fn service_answered(&self, short: u32) {
+        #[cfg(any(windows, target_os = "linux"))]
+        {
+            self.work.failed.store(false, Ordering::Relaxed);
+            let again = short & self.work.last_short.swap(short, Ordering::Relaxed);
+            if again & !self.work.short.fetch_or(again, Ordering::Relaxed) != 0 {
+                self.recheck_service();
+            }
+        }
+        let _ = short;
+    }
+
+    /// サービスが無かった。さっきまで受け持っていたなら、すぐにこちらで調べ始める
+    pub fn service_absent(&self) {
+        #[cfg(any(windows, target_os = "linux"))]
+        if self.work.covered.load(Ordering::Relaxed) {
+            self.recheck_service();
+        }
+    }
+
+    /// `root` の下を（作っている途中の分も含めて）1 つでも読んだか
+    #[cfg(all(test, windows))]
+    pub fn has_read_under(&self, root: &Path) -> bool {
+        let under = |list: &[String]| list.iter().any(|p| Path::new(p).starts_with(root));
+        under(&self.dirs.read().unwrap()) || self.partial.read().unwrap().iter().any(|c| under(c))
+    }
+
+    #[cfg(all(test, windows))]
+    pub fn service_shortfall(&self) -> u32 {
+        self.work.short.load(Ordering::Relaxed)
+    }
+
+    /// サービスは動いているのに答えなかった。止まっただけなら調べ直せば分かる。続けて答えなければ、全部のドライブをこちらで調べる
+    pub fn service_failed(&self) {
+        #[cfg(any(windows, target_os = "linux"))]
+        if self.work.failed.swap(true, Ordering::Relaxed) {
+            self.work.short.store(u32::MAX, Ordering::Relaxed);
+        }
+        self.recheck_service();
+    }
+
+    /// このドライブ（根）を調べたことがあるか
+    pub fn has_root(&self, root: &Path) -> bool {
+        root.to_str().is_some_and(|r| self.dirs.read().unwrap().binary_search_by(|p| p.as_str().cmp(r)).is_ok())
     }
 
     pub fn request_rebuild(&self) {
@@ -438,7 +514,13 @@ impl DirIndex {
     /// 根の下を調べて、インデックスを作り直す（呼んだスレッドで、終わるまで。他で作っている最中なら、何もしない）。作れたら保存する
     #[cfg(any(test, windows, target_os = "linux"))]
     pub fn rebuild(&self, roots: &[PathBuf], skip_mounts: &HashSet<PathBuf>, throttle: Throttle) -> bool {
-        if roots.is_empty() || self.building.swap(true, Ordering::SeqCst) {
+        self.rebuild_keeping(roots, &[], skip_mounts, throttle)
+    }
+
+    /// `rebuild` と同じ。`keep` の下は調べず、今あるものを残す
+    #[cfg(any(test, windows, target_os = "linux"))]
+    fn rebuild_keeping(&self, roots: &[PathBuf], keep: &[PathBuf], skip_mounts: &HashSet<PathBuf>, throttle: Throttle) -> bool {
+        if (roots.is_empty() && keep.is_empty()) || self.building.swap(true, Ordering::SeqCst) {
             return false;
         }
         let mut updated = false;
@@ -465,12 +547,14 @@ impl DirIndex {
             scanned.extend(rest);
             failed.extend(unread);
             // 空のフォルダと読めないフォルダは別。読み切れなかった範囲は、前の中身を残す。
-            if roots.iter().all(|r| failed.contains(r)) {
+            if !roots.is_empty() && roots.iter().all(|r| failed.contains(r)) {
                 self.partial.write().unwrap().clear();
                 break;
             }
+            failed.extend(keep.iter().cloned());
             let dirs = retain_unread(&old, scanned, &failed, skip_mounts, &ignore);
             let mut files = files.into_inner().unwrap();
+            files.keep_under(&self.files.read().unwrap(), keep);
             files.prune(&dirs);
             *self.dirs.write().unwrap() = Arc::new(dirs);
             *self.files.write().unwrap() = Arc::new(files);
@@ -872,7 +956,7 @@ pub fn default_skip_mounts() -> HashSet<PathBuf> {
 /// 起動時の確認・変更通知・設定からの作り直しを、同じ裏のスレッドで扱う。
 pub fn spawn_background(index: &Arc<DirIndex>) {
     #[cfg(any(windows, target_os = "linux"))]
-    maintenance::spawn(index, || (default_roots(), default_skip_mounts()));
+    maintenance::spawn(index, |short| maintenance::Plan::new(default_roots(), default_skip_mounts(), super::ntfs_service::drives(), short));
     let _ = index;
 }
 
@@ -1153,6 +1237,25 @@ mod tests {
         *idx.dirs.write().unwrap() = Arc::new(many);
         assert!(idx.search_ranked(&Query::new(&q(&["docs"])), 5, &anchors, "local", &HashSet::new(), &AtomicBool::new(true)).is_empty());
         assert_eq!(idx.search_ranked(&Query::new(&q(&["docs"])), 5, &anchors, "local", &HashSet::new(), &AtomicBool::new(false)).len(), 5);
+    }
+
+    #[test]
+    fn 並べて探す_指定したドライブを除外する() {
+        use super::super::jump::{Anchors, Query};
+        let idx = DirIndex::load(None);
+        *idx.dirs.write().unwrap() = Arc::new(vec![r"C:\work\docs".into(), r"D:\work\docs".into()]);
+        {
+            let mut stored = idx.files.write().unwrap();
+            let files = Arc::make_mut(&mut *stored);
+            files.replace(Path::new(r"C:\work"), vec![r"C:\work\docs.txt".into()]);
+            files.replace(Path::new(r"D:\work"), vec![r"D:\work\docs.txt".into()]);
+        }
+        let anchors = Anchors::new(&[], ["local"]);
+        let c_bit = 1u32 << (b'C' - b'A');
+        let dirs = idx.search_ranked_excluding_drives(&Query::new(&q(&["docs"])), 10, &anchors, "local", &HashSet::new(), c_bit, &AtomicBool::new(false));
+        assert_eq!(dirs.into_iter().map(|(_, p)| p).collect::<Vec<_>>(), vec![r"D:\work\docs"]);
+        let files = idx.search_files_excluding_drives(&Query::new(&q(&["docs"])), 10, &anchors, "local", c_bit, &AtomicBool::new(false));
+        assert_eq!(files.into_iter().map(|(_, p)| p).collect::<Vec<_>>(), vec![r"D:\work\docs.txt"]);
     }
 
     #[test]

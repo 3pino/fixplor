@@ -68,6 +68,17 @@ impl Files {
         true
     }
 
+    /// `roots` の下にあるものを `old` から写す（上限まで）
+    #[cfg(any(test, windows, target_os = "linux"))]
+    pub(super) fn keep_under(&mut self, old: &Files, roots: &[std::path::PathBuf]) {
+        for (parent, items) in &old.by_parent {
+            let parent = Path::new(parent);
+            if roots.iter().any(|r| parent.starts_with(r)) {
+                self.replace(parent, items.to_vec());
+            }
+        }
+    }
+
     #[cfg(any(test, windows, target_os = "linux"))]
     fn remove(&mut self, parent: &str) -> bool {
         let Some(old) = self.by_parent.remove(parent) else { return false };

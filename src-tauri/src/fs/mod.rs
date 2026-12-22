@@ -10,6 +10,7 @@ mod fzf;
 pub mod grep;
 pub mod jump;
 mod lnk;
+pub mod ntfs_service;
 mod ops;
 pub mod pe_icon;
 mod places;

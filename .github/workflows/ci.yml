@@ -25,6 +25,12 @@ jobs:
       - run: npx --yes -p github:3pino/works#v0.21.0 check-pins
       - run: npx --yes -p github:3pino/works#v0.21.0 check-app fixplor
       - run: npx --yes -p github:3pino/works#v0.21.0 release-version check
+      # Windows の索引サービスの中身を変えたのに、版を上げ忘れていないか（基準は、PR では合流先、push では前のコミット）
+      - run: |
+          git fetch --depth=1 origin "$BASE"
+          node scripts/ntfs-service-revision.mjs check "$BASE"
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
       # 型と試験は、アプリと共有の部品（packages/explorer-kit。ワークスペース）の両方
       - run: npm run check
       - run: npm test
@@ -59,6 +65,14 @@ jobs:
           printf '[fixplor]\n  path = /srv/fixplor\n  read only = no\n  valid users = fixplor\n[fixplor2]\n  path = /srv/fixplor2\n  read only = no\n  valid users = fixplor\n' | sudo tee -a /etc/samba/smb.conf
           printf 'fixplor-test\nfixplor-test\n' | sudo smbpasswd -a -s fixplor
           sudo systemctl restart smbd
+      # Windows の索引サービス（windows/index/）: MSI を作ってから Rust をビルドする（アプリにハッシュを埋め込むため）
+      - name: 索引サービスの単体試験・計測と MSI
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          ./windows/index/build-tests.ps1
+          ./windows/index/build/ntfs-index-bench.exe 500000 2000000 5000000 12000000
+          ./windows/index/build.ps1
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
@@ -76,6 +90,14 @@ jobs:
           FIXPLOR_SMB_TEST: ${{ runner.os == 'Linux' && 'smb://127.0.0.1/' || '' }}
           FIXPLOR_SMB_USER: fixplor
           FIXPLOR_SMB_PASS: fixplor-test
+      # 本物のサービスを入れて、アプリの Rust（クライアントと jump.rs）から使う
+      - name: 索引サービスの結合試験
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          choco install nsis --version 3.11 -y --no-progress
+          if ($LASTEXITCODE -ne 0) { throw "choco install nsis failed ($LASTEXITCODE)" }
+          ./windows/index/test-ci.ps1
 
   # Android: APK（デバッグ・x86_64）がコンパイルできること、プラグインの JVM 試験（資格情報の保存・更新）（3pino/works の tauri-build）。
   # APK は配らない（配布は release.yml の署名つきだけ）。実機・エミュレーターでは動かさない。

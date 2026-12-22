@@ -541,6 +541,29 @@ fn fs_dir_index_status(index: tauri::State<'_, std::sync::Arc<fs::dirindex::DirI
     index.status()
 }
 
+/// NTFS 索引サービスの様子（Windows 以外は null）
+#[tauri::command]
+async fn fs_ntfs_service_status() -> FsResult<Option<fs::ntfs_service::NtfsServiceStatus>> {
+    blocking("fs_ntfs_service_status", || Ok(fs::ntfs_service::status())).await
+}
+
+/// NTFS 索引サービスの操作（管理者の確認が出る）。`action`: `install`（更新も）・`start`・`uninstall`
+#[tauri::command]
+async fn fs_ntfs_service_run(index: tauri::State<'_, std::sync::Arc<fs::dirindex::DirIndex>>, action: String) -> FsResult<fs::ntfs_service::ActionOutcome> {
+    let index = index.inner().clone();
+    blocking("fs_ntfs_service_run", move || {
+        let done = match action.as_str() {
+            "install" => fs::ntfs_service::install(),
+            "start" => fs::ntfs_service::start(),
+            "uninstall" => fs::ntfs_service::uninstall(),
+            _ => Err("知らない操作です".into()),
+        };
+        index.recheck_service();
+        done.map_err(|e| FsError::new("io", e))
+    })
+    .await
+}
+
 /// 外部のコマンド（依存）が入っているか。候補の名前を順に試して、最初に呼べたもの（名前と版）を返す。無ければ null
 #[tauri::command]
 async fn fs_which(candidates: Vec<String>) -> FsResult<Option<fs::Found>> {
@@ -794,6 +817,8 @@ pub fn run() {
             fs_dir_index_status,
             fs_dir_index_defaults,
             fs_dir_index_configure,
+            fs_ntfs_service_status,
+            fs_ntfs_service_run,
             ftp::commands::ftp_stat,
             ftp::commands::ftp_mkdir,
             ftp::commands::ftp_put_open,
