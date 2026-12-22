@@ -121,6 +121,10 @@ type Trace = { read: Map<string, TreeNode>; original?: TreeSnapshot; attempted: 
 
 const CHUNK = 4 * 1024 * 1024;
 const RANGE_AFTER = 64 * 1024 * 1024;
+const PROXY_MAX = 256 * 1024 * 1024;
+const CR_RE = /^bytes (\d+)-(\d+)\/(\d+)$/;
+
+class RangeUnsupportedError extends Error {}
 
 async function hashes(blob: Blob): Promise<Uint8Array[]> {
   const result: Uint8Array[] = [];
@@ -131,16 +135,40 @@ async function hashes(blob: Blob): Promise<Uint8Array[]> {
   return result;
 }
 
-/** Native transfers or large remote files can exceed the proxy's whole-response limit. Request bounded ranges in that case. */
+/**
+ * Native transfers or large remote files can exceed the proxy's whole-response limit.
+ * Tauri's asset protocol caps each 206 response at 1000 KiB, so stitch consecutive 206 slices until `end`.
+ */
 async function readPart(url: string, start: number, end: number, total?: number): Promise<Uint8Array<ArrayBuffer>> {
-  const res = await fetch(url, { cache: 'no-store', headers: { Range: `bytes=${start}-${end - 1}` } });
-  const prefix = `bytes ${start}-${end - 1}/`;
-  const cr = res.headers.get('Content-Range');
-  if (res.status !== 206 || !cr?.startsWith(prefix)) throw new Error('範囲を確認できないため元を残しました');
-  if (total !== undefined && cr.slice(prefix.length) !== String(total)) throw new Error('内容の長さが合わないため元を残しました');
-  const data = new Uint8Array(await res.arrayBuffer());
-  if (data.length !== end - start) throw new Error('内容の長さが合わないため元を残しました');
-  return data;
+  const out = new Uint8Array(end - start);
+  let pos = start;
+  let seenTotal = total;
+  while (pos < end) {
+    const res = await fetch(url, { cache: 'no-store', headers: { Range: `bytes=${pos}-${end - 1}` } });
+    if (res.status === 200 && pos === start) {
+      res.body?.cancel?.().catch(() => {});
+      throw new RangeUnsupportedError('範囲を確認できないため元を残しました');
+    }
+    const cr = res.headers.get('Content-Range');
+    const m = cr ? CR_RE.exec(cr) : null;
+    if (res.status !== 206 || !m) throw new Error('範囲を確認できないため元を残しました');
+    const rs = Number(m[1]);
+    const re = Number(m[2]);
+    const rt = Number(m[3]);
+    if (!Number.isSafeInteger(rs) || !Number.isSafeInteger(re) || !Number.isSafeInteger(rt)) {
+      throw new Error('範囲を確認できないため元を残しました');
+    }
+    if (rs !== pos || re < rs || re >= end) throw new Error('範囲を確認できないため元を残しました');
+    if (seenTotal !== undefined && rt !== seenTotal) throw new Error('内容の長さが合わないため元を残しました');
+    if (re >= rt) throw new Error('内容の長さが合わないため元を残しました');
+    seenTotal = rt;
+    const data = new Uint8Array(await res.arrayBuffer());
+    const got = re - rs + 1;
+    if (got === 0 || data.length !== got) throw new Error('内容の長さが合わないため元を残しました');
+    out.set(data, pos - start);
+    pos += got;
+  }
+  return out;
 }
 
 /** Computes SHA-256 chunk digests by reading bounded Range slices so files over PROXY_MAX (256 MiB) never hit 413. */
@@ -162,7 +190,11 @@ function sameDigests(a: readonly Uint8Array[], b: readonly Uint8Array[]): boolea
 export async function verifyDigests(url: string, size: number, sent: readonly Uint8Array[], read = fetchBlob): Promise<boolean> {
   if (!globalThis.crypto?.subtle) throw new Error('内容を照合できません');
   if (read === fetchBlob && size > RANGE_AFTER) {
-    return sameDigests(sent, await hashesByRange(url, size));
+    try {
+      return sameDigests(sent, await hashesByRange(url, size));
+    } catch (e) {
+      if (!(e instanceof RangeUnsupportedError) || size > PROXY_MAX) throw e;
+    }
   }
   const received = await read(url);
   if (received.size !== size) return false;
@@ -186,22 +218,29 @@ export async function verifyPair(
       if (!(await verifyDigests(b.urls.readUrl(y), n.size, sent, read))) throw mismatch();
       continue;
     }
-    if (read === fetchBlob && n.size > RANGE_AFTER) {
-      for (let pos = 0; pos < n.size; pos += CHUNK) {
-        const end = Math.min(n.size, pos + CHUNK);
-        const [l, r] = await Promise.all([readPart(a.urls.readUrl(x), pos, end, n.size), readPart(b.urls.readUrl(y), pos, end, n.size)]);
+    let useWhole = !(read === fetchBlob && n.size > RANGE_AFTER);
+    if (!useWhole) {
+      try {
+        for (let pos = 0; pos < n.size; pos += CHUNK) {
+          const end = Math.min(n.size, pos + CHUNK);
+          const [l, r] = await Promise.all([readPart(a.urls.readUrl(x), pos, end, n.size), readPart(b.urls.readUrl(y), pos, end, n.size)]);
+          if (l.some((v, i) => v !== r[i])) throw mismatch();
+        }
+      } catch (e) {
+        if (e instanceof RangeUnsupportedError && n.size <= PROXY_MAX) useWhole = true;
+        else throw e;
+      }
+    }
+    if (useWhole) {
+      const first = await read(a.urls.readUrl(x));
+      const second = await read(b.urls.readUrl(y));
+      if (first.size !== second.size || first.size !== n.size) throw mismatch();
+      const chunk = 1024 * 1024;
+      for (let pos = 0; pos < first.size; pos += chunk) {
+        const l = new Uint8Array(await first.slice(pos, pos + chunk).arrayBuffer());
+        const r = new Uint8Array(await second.slice(pos, pos + chunk).arrayBuffer());
         if (l.some((v, i) => v !== r[i])) throw mismatch();
       }
-      continue;
-    }
-    const first = await read(a.urls.readUrl(x));
-    const second = await read(b.urls.readUrl(y));
-    if (first.size !== second.size || first.size !== n.size) throw mismatch();
-    const chunk = 1024 * 1024;
-    for (let pos = 0; pos < first.size; pos += chunk) {
-      const l = new Uint8Array(await first.slice(pos, pos + chunk).arrayBuffer());
-      const r = new Uint8Array(await second.slice(pos, pos + chunk).arrayBuffer());
-      if (l.some((v, i) => v !== r[i])) throw mismatch();
     }
   }
   // Recheck the side being removed, including on retries and after trash restoration.
@@ -317,6 +356,10 @@ export async function crossTransfer(o: CrossOptions): Promise<CrossResult> {
     // Untrusted (missing or coarse) timestamps cannot prove a side stayed unchanged: re-read both sides' bytes right before deleting.
     if (nowState === 'unknown' || finalState === 'unknown') {
       await verifyPair(o.from, item.path, o.to, target, trace.read, read);
+      const finalAgain = await readTree(o.to.api, target, snapshot);
+      if (!finalAgain || compareTree(snapshot, finalAgain) === 'changed') throw new Error('貼り付け先を確認できないため、元を残しました');
+      const nowAgain = await readTree(o.from.api, item.path, trace.read);
+      if (!nowAgain || compareTree(trace.read, nowAgain) === 'changed') throw new Error('貼り付けている間に元が変わったので、移動をやめました（元は残っています）');
     }
     if (isAborted()) throw abortError();
     try {

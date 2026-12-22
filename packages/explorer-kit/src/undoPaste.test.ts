@@ -2,7 +2,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { crossTransfer, verifyDigests, verifyPair, type CrossApplied, type CrossResult } from './crossPlace';
 import { copyEntry, createEntry, crossCopyEntry, crossMoveEntry, ExplorerHistory, groupEntry, HistoryBlockedError, HistoryBusyError, HistoryDeclinedError, moveEntry, type HistoryEnv } from './history';
-import { readTree } from './placeOps';
+import { compareTree, readTree } from './placeOps';
 import type { ConfirmOptions } from './types';
 import { memoryPlace, readMemory, type MemoryPlace } from './test-support/memoryPlace';
 
@@ -198,6 +198,132 @@ describe('undoing a copy in a place without a trash', () => {
       const b = memoryPlace({ 'in/big.bin': '' }, { trash: false });
       const snap = new Map([['', { kind: 'file' as const, size, modified: 1000 }]]);
       await verifyPair(a.source, 'big.bin', b.source, 'in/big.bin', snap, undefined, new Map([['', expected]]));
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it('stitches 1000 KiB truncated 206 responses for local large files (cases a, b, c) and rejects bad ranges', async () => {
+    const TAURI_MAX = 1000 * 1024;
+    const size = 65 * 1024 * 1024;
+    const chunk = 4 * 1024 * 1024;
+    const fill = (start: number, end: number): Uint8Array<ArrayBuffer> => {
+      const out = new Uint8Array(end - start);
+      for (let i = 0; i < out.length; i++) out[i] = ((start + i) * 31) & 0xff;
+      return out;
+    };
+    const expected: Uint8Array[] = [];
+    for (let pos = 0; pos < size; pos += chunk) {
+      expected.push(new Uint8Array(await crypto.subtle.digest('SHA-256', fill(pos, Math.min(size, pos + chunk)))));
+    }
+    const localReads: string[] = [];
+    let mode: 'ok' | 'gap' | 'reverse' | 'over' | 'badTotal' | 'shortBody' | 'cont200' = 'ok';
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = String(input);
+      const isLocal = url.startsWith('asset://');
+      const range = new Headers(init?.headers).get('Range');
+      if (!range) return new Response('too large', { status: 413 });
+      const m = /^bytes=(\d+)-(\d+)$/.exec(range)!;
+      const start = Number(m[1]);
+      const reqEnd = Number(m[2]);
+      if (isLocal) localReads.push(range);
+      if (isLocal && mode === 'cont200' && start > 0) return new Response(new Uint8Array(1), { status: 200 });
+      const end = isLocal ? Math.min(reqEnd, start + TAURI_MAX - 1) : reqEnd;
+      if (isLocal && mode === 'gap') return new Response(fill(start + 1, end + 1), { status: 206, headers: { 'Content-Range': `bytes ${start + 1}-${end}/${size}` } });
+      if (isLocal && mode === 'reverse') return new Response(new Uint8Array(0), { status: 206, headers: { 'Content-Range': `bytes ${start}-${start - 1}/${size}` } });
+      if (isLocal && mode === 'over') return new Response(fill(start, reqEnd + 2), { status: 206, headers: { 'Content-Range': `bytes ${start}-${reqEnd + 1}/${size}` } });
+      if (isLocal && mode === 'badTotal') return new Response(fill(start, end + 1), { status: 206, headers: { 'Content-Range': `bytes ${start}-${end}/${size + 1}` } });
+      if (isLocal && mode === 'shortBody') return new Response(fill(start, end), { status: 206, headers: { 'Content-Range': `bytes ${start}-${end}/${size}` } });
+      return new Response(fill(start, end + 1), { status: 206, headers: { 'Content-Range': `bytes ${start}-${end}/${size}` } });
+    });
+    try {
+      const snap = new Map([['', { kind: 'file' as const, size, modified: 60_000 }]]);
+      const remote = memoryPlace({ 'big.bin': '' }, { trash: false });
+      const local = memoryPlace({ 'in/big.bin': '' }, { trash: false });
+      remote.source.urls = { href: (e) => e.path, readUrl: () => 'fixdav://localhost/big.bin', thumbUrl: () => null, pdfSource: () => null };
+      local.source.urls = { href: (e) => e.path, readUrl: () => 'asset://localhost/big.bin', thumbUrl: () => null, pdfSource: () => null };
+      // Case a: remote -> local with recorded digests (destination is Tauri asset).
+      await verifyPair(remote.source, 'big.bin', local.source, 'in/big.bin', snap, undefined, new Map([['', expected]]));
+      expect(localReads.length).toBeGreaterThan(expected.length);
+      expect(localReads[0]).toBe(`bytes=0-${chunk - 1}`);
+      expect(localReads[1]).toBe(`bytes=${TAURI_MAX}-${chunk - 1}`);
+
+      // Case b: local <-> SMB without digests (both sides read by Range).
+      localReads.length = 0;
+      await verifyPair(local.source, 'in/big.bin', remote.source, 'big.bin', snap);
+      expect(localReads.length).toBeGreaterThan(expected.length);
+
+      // Case c: cut from local with untrusted mtime (60_000) runs 2nd digest-less verifyPair.
+      const src = memoryPlace({ 'big.bin': '' }, { trash: false });
+      const dst = memoryPlace({ 'in/': '' }, { trash: false });
+      src.nodes.get('big.bin')!.modified = 60_000;
+      src.source.api.nativePath = (p) => `/${p}`;
+      src.source.urls = { href: (e) => e.path, readUrl: () => 'asset://localhost/big.bin', thumbUrl: () => null, pdfSource: () => null };
+      dst.source.urls = { href: (e) => e.path, readUrl: () => 'fixdav://localhost/big.bin', thumbUrl: () => null, pdfSource: () => null };
+      dst.source.api.putNative = async (target) => {
+        dst.nodes.set(target, { kind: 'file', body: '', modified: 60_000 });
+        return { name: 'big.bin', path: target, kind: 'file', size, modified: 60_000, mime: null };
+      };
+      const origList = src.source.api.list.bind(src.source.api);
+      src.source.api.list = async (d) => (await origList(d)).map((e) => (e.name === 'big.bin' ? { ...e, size } : e));
+      const origDstList = dst.source.api.list.bind(dst.source.api);
+      dst.source.api.list = async (d) => (await origDstList(d)).map((e) => (e.name === 'big.bin' ? { ...e, size } : e));
+      localReads.length = 0;
+      const r = await crossTransfer({
+        op: 'move',
+        items: [{ path: 'big.bin', kind: 'file' }],
+        destDir: 'in',
+        from: src.source,
+        to: dst.source,
+        errorText,
+      });
+      expect(r.done).toEqual(['big.bin']);
+      expect(src.nodes.has('big.bin')).toBe(false);
+      // Both 1st and 2nd verifyPair read the 1000 KiB-truncated local file.
+      expect(localReads.length).toBeGreaterThan(expected.length * 2);
+
+      // Invalid / non-advancing 206 responses and continuation 200 all fail safely.
+      for (const bad of ['gap', 'reverse', 'over', 'badTotal', 'shortBody', 'cont200'] as const) {
+        mode = bad;
+        await expect(verifyDigests('asset://localhost/big.bin', size, expected)).rejects.toThrow(/範囲|長さ/);
+      }
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it('falls back to whole GET when a server returns 200 for <= 256 MiB and keeps the source above 256 MiB', async () => {
+    const size = 64 * 1024 * 1024 + 1;
+    const chunk = 4 * 1024 * 1024;
+    const body = new Uint8Array(size);
+    body[0] = 7;
+    body[size - 1] = 9;
+    const expected: Uint8Array[] = [];
+    for (let pos = 0; pos < size; pos += chunk) {
+      expected.push(new Uint8Array(await crypto.subtle.digest('SHA-256', body.slice(pos, Math.min(size, pos + chunk)))));
+    }
+    let sawNonRange = false;
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
+      const range = new Headers(init?.headers).get('Range');
+      if (!range) {
+        sawNonRange = true;
+        return new Response(body, { status: 200 });
+      }
+      return new Response(null, { status: 200 });
+    });
+    try {
+      expect(await verifyDigests('fixdav://localhost/no-range', size, expected)).toBe(true);
+      expect(sawNonRange).toBe(true);
+      const a = memoryPlace({ 'f': '' }, { trash: false });
+      const b = memoryPlace({ 'in/f': '' }, { trash: false });
+      await verifyPair(a.source, 'f', b.source, 'in/f', new Map([['', { kind: 'file' as const, size, modified: 1000 }]]));
+
+      // Above 256 MiB, 200 must never fall back to a whole GET.
+      sawNonRange = false;
+      const huge = 256 * 1024 * 1024 + 1;
+      await expect(verifyDigests('fixdav://localhost/huge', huge, expected)).rejects.toThrow('範囲を確認できない');
+      await expect(verifyPair(a.source, 'f', b.source, 'in/f', new Map([['', { kind: 'file' as const, size: huge, modified: 1000 }]]))).rejects.toThrow('範囲を確認できない');
+      expect(sawNonRange).toBe(false);
     } finally {
       fetchSpy.mockRestore();
     }
@@ -593,6 +719,89 @@ describe('cancelling and failing halfway', () => {
     to.before = (action) => { if (action === 'upload') { coarse.put('c', 'x'); coarse.nodes.get('c')!.modified = 60000; } };
     await paste('move', coarse, to, ['c']);
     expect(coarse.dump().c).toBe('x');
+  });
+
+  it('re-checks both trees after the second byte-verify pass when mtime is unknown', async () => {
+    // crossPlace.ts removeSource: 1st read of d/b.txt is carryFile, 2nd is the 2nd (digest-less) verifyPair.
+    const from = memoryPlace({ 'd/a.txt': 'aaa', 'd/b.txt': 'bbb' }, { mtime: false, trash: false });
+    const to = memoryPlace({ 'in/': '' }, { mtime: false, trash: false });
+    let srcBReads = 0;
+    const result = await crossTransfer({
+      op: 'move',
+      items: [{ path: 'd', kind: 'dir' }],
+      destDir: 'in',
+      from: from.source,
+      to: to.source,
+      errorText,
+      read: async (url) => {
+        if (url.endsWith(':d/b.txt') && ++srcBReads === 2) from.put('d/a.txt', 'aaaa');
+        return readMemory(url);
+      },
+    });
+    expect(srcBReads).toBe(2);
+    expect(result.failed[0].message).toContain('元が変わった');
+    expect(from.dump()['d/a.txt']).toBe('aaaa');
+
+    // history.ts removeStale: 1st read of in/d/b.txt is 1st verifyPair, 2nd is 2nd verifyPair.
+    const f2 = memoryPlace({ 'd/a.txt': 'aaa', 'd/b.txt': 'bbb' }, { mtime: false, trash: false });
+    const t2 = memoryPlace({ 'in/': '' }, { mtime: false, trash: false });
+    const moved = await paste('move', f2, t2, ['d']);
+    t2.before = (op) => {
+      if (op === 'remove') throw new Error('busy');
+    };
+    let inStale = false;
+    let staleBReads = 0;
+    const e = crossMoveEntry({
+      from: f2.source,
+      to: t2.source,
+      errorText,
+      read: async (url) => {
+        if (inStale && url.endsWith(':in/d/b.txt') && ++staleBReads === 2) t2.put('in/d/new.txt', 'late');
+        return readMemory(url);
+      },
+      where: (d) => `share/${d}`,
+    }, moved.applied);
+    await expect(e.undo(undefined, screen().env)).rejects.toThrow('busy');
+    t2.before = () => {};
+    inStale = true;
+    await expect(e.undo(undefined, screen().env)).rejects.toThrow('確認中に内容が変わりました');
+    expect(staleBReads).toBe(2);
+    expect(t2.dump()['in/d/new.txt']).toBe('late');
+  });
+
+  it('treats differing non-zero coarse timestamps as changed while identical coarse ones remain unknown', async () => {
+    const snap = (modified: number) => new Map([['', { kind: 'file' as const, size: 3, modified }]]);
+    expect(compareTree(snap(60_000), snap(120_000))).toBe('changed');
+    expect(compareTree(snap(60_000), snap(60_500))).toBe('changed');
+    expect(compareTree(snap(60_000), snap(60_000))).toBe('unknown');
+    expect(compareTree(snap(0), snap(60_000))).toBe('unknown');
+    expect(compareTree(snap(61_234), snap(61_234))).toBe('same');
+
+    const from = memoryPlace({ 'a.txt': 'aaa' }, { trash: false });
+    const to = memoryPlace({ 'in/': '' }, { trash: false });
+    from.nodes.get('a.txt')!.modified = 60_000;
+    const copy = await paste('copy', from, to, ['a.txt']);
+    to.put('in/a.txt', 'bbb');
+    to.nodes.get('in/a.txt')!.modified = 120_000;
+    const { env, asked } = screen();
+    await expect(entryFor('copy', from, to, copy.applied).undo(undefined, env)).rejects.toBeInstanceOf(HistoryBlockedError);
+    expect(asked).toEqual([]);
+    expect(to.dump()['in/a.txt']).toBe('bbb');
+  });
+
+  it('keeps destination intact and reports 413 when undoing a >256 MiB cut fails on whole GET', async () => {
+    const from = memoryPlace({ 'big.bin': 'x' }, { trash: false });
+    const to = memoryPlace({ 'in/': '' }, { trash: false });
+    const moved = await paste('move', from, to, ['big.bin']);
+    const e = crossMoveEntry({
+      from: from.source,
+      to: to.source,
+      errorText,
+      read: async () => { throw new Error('読めませんでした（413）'); },
+    }, moved.applied);
+    await expect(e.undo(undefined, screen().env)).rejects.toThrow('413');
+    expect(to.dump()['in/big.bin']).toBe('x');
+    expect(from.dump()).toEqual({});
   });
 
   it('a cut whose source cannot be removed is reported but not applied', async () => {

@@ -112,8 +112,8 @@ export function compareTree(known: TreeSnapshot, now: TreeSnapshot): TreeState {
     if (n.link) return 'changed';
     if (n.kind === 'dir') continue;
     if (k.size !== n.size) return 'changed';
+    if (k.modified !== 0 && n.modified !== 0 && k.modified !== n.modified) return 'changed';
     if (isUntrustedTime(k.modified) || isUntrustedTime(n.modified)) unknown = true;
-    else if (k.modified !== n.modified) return 'changed';
   }
   return unknown ? 'unknown' : 'same';
 }

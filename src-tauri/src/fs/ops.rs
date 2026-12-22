@@ -179,7 +179,7 @@ pub(super) fn move_by_copy(from: &Path, to: &Path, overwrite: bool, cancel: &Ato
         check_parents(path)?;
         let meta = fs::symlink_metadata(path).map_err(|e| FsError::io(&e, path))?;
         reject_reparse(&meta)?;
-        let result = if meta.is_dir() { fs::remove_dir(path) } else { fs::remove_file(path) };
+        let result = if meta.is_dir() { remove_empty_dir(path, &meta) } else { fs::remove_file(path) };
         result.map_err(|e| {
             FsError::new(
                 "partial",
@@ -898,6 +898,32 @@ fn check_parents(path: &Path) -> FsResult<()> {
     Ok(())
 }
 
+fn remove_empty_dir(path: &Path, meta: &fs::Metadata) -> io::Result<()> {
+    #[cfg(windows)]
+    {
+        if !meta.is_symlink() {
+            let perms = meta.permissions();
+            if perms.readonly() {
+                if fs::read_dir(path)?.next().transpose()?.is_some() {
+                    return Err(io::Error::from(io::ErrorKind::DirectoryNotEmpty));
+                }
+                let mut writable = perms.clone();
+                writable.set_readonly(false);
+                fs::set_permissions(path, writable)?;
+                if let Err(e) = fs::remove_dir(path) {
+                    return Err(match fs::set_permissions(path, perms) {
+                        Ok(()) => e,
+                        Err(re) => io::Error::new(e.kind(), format!("{e}（読み取り専用属性を戻せませんでした: {re}）")),
+                    });
+                }
+                return Ok(());
+            }
+        }
+    }
+    let _ = meta;
+    fs::remove_dir(path)
+}
+
 /// Removes a single file (never a directory) or an empty directory (never recursively).
 pub fn remove_empty(path: &Path, expect_dir: bool) -> FsResult<()> {
     check_parents(path)?;
@@ -907,7 +933,7 @@ pub fn remove_empty(path: &Path, expect_dir: bool) -> FsResult<()> {
         if !meta.is_dir() || meta.is_symlink() {
             return Err(FsError::new("not_dir", format!("フォルダではありません: {}", path.display())));
         }
-        fs::remove_dir(path).map_err(|e| FsError::io(&e, path))
+        remove_empty_dir(path, &meta).map_err(|e| FsError::io(&e, path))
     } else {
         if meta.is_dir() {
             return Err(FsError::new("is_dir", format!("フォルダは消せません: {}", path.display())));

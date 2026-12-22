@@ -668,6 +668,25 @@ fn rename_changes_only_the_case_without_replace() {
     assert_eq!(read(&b), "data");
 }
 
+#[cfg(windows)]
+#[test]
+fn remove_empty_removes_readonly_empty_dir_and_keeps_non_empty_readonly() {
+    let d = tempdir().unwrap();
+    let dir = d.path().join("ro-dir");
+    stdfs::create_dir(&dir).unwrap();
+    let child = dir.join("child.txt");
+    write(&child, "keep");
+    let mut ro = stdfs::symlink_metadata(&dir).unwrap().permissions();
+    ro.set_readonly(true);
+    stdfs::set_permissions(&dir, ro).unwrap();
+    assert_eq!(super::ops::remove_empty(&dir, true).unwrap_err().code, "not_empty");
+    assert!(stdfs::symlink_metadata(&dir).unwrap().permissions().readonly());
+    assert_eq!(read(&child), "keep");
+    stdfs::remove_file(&child).unwrap();
+    super::ops::remove_empty(&dir, true).unwrap();
+    assert!(!dir.exists());
+}
+
 #[test]
 fn remove_empty_never_deletes_a_non_empty_dir_or_wrong_kind() {
     let d = tempdir().unwrap();

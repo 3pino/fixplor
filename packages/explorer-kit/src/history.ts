@@ -578,6 +578,9 @@ export function crossMoveEntry(ctx: CrossHistoryContext, moves: readonly CrossAp
         if (oldAfter === null || oldAfter === 'changed' || keepAfter === null || keepAfter === 'changed') throw new Error('確認中に内容が変わりました');
         if (oldAfter === 'unknown' || keepAfter === 'unknown') {
           await verifyPair(old.place, old.path, keep.place, keep.path, now, ctx.read);
+          const oldAgain = await unchanged(old);
+          const keepAgain = await unchanged(keep);
+          if (oldAgain === null || oldAgain === 'changed' || keepAgain === null || keepAgain === 'changed') throw new Error('確認中に内容が変わりました');
         }
         old.trashId = await takeAwayTree(old.place, old.path, now, plannedTrash);
       }
