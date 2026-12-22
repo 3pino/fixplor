@@ -103,7 +103,7 @@ export function planTransfer(
     const same = sameNameEntry(rules, destEntries, destDir, name);
     if (!same) return { item, name, to, kind: 'create' };
     // ゴミ箱から元へ戻すときは、上書きしない（同じ名前があれば戻せない。置き場所の決まり）
-    if (op === 'move' && item.trash?.where === 'item') return blocked('同じ名前があるので、元の場所へ戻せません');
+    if (op === 'move' && item.trash?.where === 'item') return blocked(`「${name}」は元の場所に同じ名前があるため、戻せません`);
     // 上書きの先は既存の項目の名前（特別なフォルダの中は大文字・小文字を区別しない）
     if (same.kind === 'dir') return blocked('同じ名前のフォルダがあります');
     return { item, name, to: childPath(destDir, same.name), kind: 'overwrite' };

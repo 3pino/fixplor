@@ -226,6 +226,15 @@ pub fn remove_many(paths: &[PathBuf]) -> Vec<BatchUnitResult> {
     })
 }
 
+/// Format a collision error when restoring from trash onto an existing name.
+pub(crate) fn restore_collision_message(path: &Path) -> String {
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| path.to_string_lossy().into_owned());
+    format!("「{name}」は元の場所に同じ名前があるため、戻せません")
+}
+
 /// OS のゴミ箱から、元の場所へ戻す。戻したパスを返す。元の場所に同じ名前があれば、戻さない（`exists`）
 #[cfg(any(target_os = "windows", target_os = "linux"))]
 pub fn os_trash_restore(id: &str) -> FsResult<String> {
@@ -236,7 +245,7 @@ pub fn os_trash_restore(id: &str) -> FsResult<String> {
         .ok_or_else(|| FsError::new("not_found", "ゴミ箱に見つかりません（空にしたか、他で戻したようです）"))?;
     let path = item.original_path();
     trash::os_limited::restore_all([item]).map_err(|e| match e {
-        trash::Error::RestoreCollision { .. } => FsError::new("exists", "元の場所に同じ名前があるので、戻せません"),
+        trash::Error::RestoreCollision { .. } => FsError::new("exists", restore_collision_message(&path)),
         e => FsError::new("io", format!("ゴミ箱から戻せませんでした: {e}")),
     })?;
     Ok(path.to_string_lossy().into_owned())
@@ -283,12 +292,13 @@ pub fn os_trash_restore_many(ids: &[String]) -> FsResult<Vec<BatchPathResult>> {
                     error: Some("ゴミ箱に見つかりません（空にしたか、他で戻したようです）".into()),
                 };
             };
-            let path = item.original_path().to_string_lossy().into_owned();
+            let path = item.original_path();
+            let path_str = path.to_string_lossy().into_owned();
             match trash::os_limited::restore_all([item]) {
-                Ok(()) => BatchPathResult { path: Some(path), error: None },
+                Ok(()) => BatchPathResult { path: Some(path_str), error: None },
                 Err(trash::Error::RestoreCollision { .. }) => BatchPathResult {
                     path: None,
-                    error: Some("元の場所に同じ名前があるので、戻せません".into()),
+                    error: Some(restore_collision_message(&path)),
                 },
                 Err(e) => BatchPathResult {
                     path: None,

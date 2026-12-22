@@ -605,3 +605,15 @@ fn copy_move_remove_many_run_batch_and_preserve_per_item_errors() {
     assert!(!mv.join("a.txt").exists());
     assert!(!mv.join("b.txt").exists());
 }
+
+#[test]
+fn restore_collision_message_includes_item_name_and_reason() {
+    assert_eq!(
+        super::ops::restore_collision_message(Path::new("/home/me/Downloads/report.pdf")),
+        "「report.pdf」は元の場所に同じ名前があるため、戻せません"
+    );
+    assert_eq!(
+        super::ops::restore_collision_message(Path::new("/")),
+        "「/」は元の場所に同じ名前があるため、戻せません"
+    );
+}

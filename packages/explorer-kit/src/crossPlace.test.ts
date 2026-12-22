@@ -221,4 +221,59 @@ describe('置き場所をまたぐ貼り付け', () => {
     expect(r).toEqual({ done: [], skipped: [], failed: [], aborted: true });
     expect(from.api.remove).not.toHaveBeenCalled();
   });
+
+  it('reports applied items in input order with trashId and excludes skipped, failed, and aborted items', async () => {
+    const from = source({
+      '': [file('a.txt'), file('skip.txt'), file('bad.txt'), file('alias-src')],
+    });
+    const to = dest([file('dest/skip.txt')]);
+    const failing = async (url: string): Promise<Blob> => {
+      if (url.includes('bad')) throw new Error('boom');
+      return new Blob([url]);
+    };
+    let applied: unknown[] = [];
+    const r = await crossTransfer({
+      op: 'move',
+      items: [
+        { path: 'a.txt', kind: 'file' },
+        { path: 'skip.txt', kind: 'file' },
+        { path: 'bad.txt', kind: 'file' },
+        { path: 'alias-src', kind: 'file', name: 'renamed.txt' },
+      ],
+      destDir: 'dest',
+      from,
+      to,
+      errorText: (e) => (e as Error).message,
+      read: failing,
+      onApplied: (list) => {
+        applied = list;
+      },
+    });
+    expect(r.done).toEqual(['a.txt', 'alias-src']);
+    expect(r.skipped).toEqual(['skip.txt']);
+    expect(r.failed).toEqual([{ path: 'bad.txt', message: 'boom' }]);
+    expect(applied).toEqual([
+      { item: { path: 'a.txt', kind: 'file' }, name: 'a.txt', to: 'dest/a.txt', trashId: 't' },
+      { item: { path: 'alias-src', kind: 'file', name: 'renamed.txt' }, name: 'renamed.txt', to: 'dest/renamed.txt', trashId: 't' },
+    ]);
+  });
+
+  it('uses destination listAll so hidden files with the same name are skipped', async () => {
+    const from = source({ '': [file('.env'), file('ok.txt')] });
+    const to = dest();
+    to.api.list = vi.fn(async () => []);
+    to.api.listAll = vi.fn(async () => [file('up/.env')]);
+    const r = await crossTransfer({
+      op: 'copy',
+      items: [{ path: '.env', kind: 'file' }, { path: 'ok.txt', kind: 'file' }],
+      destDir: 'up',
+      from,
+      to,
+      errorText: String,
+      read,
+    });
+    expect(r.skipped).toEqual(['.env']);
+    expect(r.done).toEqual(['ok.txt']);
+    expect([...to.sent.keys()]).toEqual(['up/ok.txt']);
+  });
 });
