@@ -20,6 +20,7 @@ function fakeFs(status = { building: false, count: 42, updated: 1_700_000_000_00
     dirIndexStatus: vi.fn(async () => status),
     dirIndexDefaults: vi.fn(async () => DEFAULTS),
     dirIndexConfigure: vi.fn(async (_ignore: string[], _rebuild: boolean) => {}),
+    ntfsService: null,
   };
 }
 

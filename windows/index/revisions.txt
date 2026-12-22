@@ -1,0 +1,2 @@
+# サービスの版と、その中身の SHA-256。scripts/ntfs-service-revision.mjs が書く
+1 dedb1604e70c2f2b0e064c2c13b3b3da92b99beaeb3cf481115df882992a728f

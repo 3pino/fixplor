@@ -48,6 +48,10 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
+      - name: Build Windows NTFS index service and MSI
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./windows/index/build.ps1
       # Node・Rust・依存ライブラリ・npm ci・ビルド（3pino/works の tauri-build）。
       # タグのとき: 更新の成果物（.sig）を作る設定にして（常に作る設定にすると、秘密鍵の無い手元・手動のビルドが失敗する）、
       #   下書きのリリースへ配布物と .sig を載せる（latest.json は publish で作る）。手動のとき: 作って、成果物として残す

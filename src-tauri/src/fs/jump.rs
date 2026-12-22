@@ -11,11 +11,13 @@
 //!   語が空のときは、照合点が無い。開いたことがあるものを、開いてないものより先にする。
 //!   重みは、使いながら調整する前提のヒューリスティック（下の定数）。
 
-use super::dirindex::{contains_ci, DirIndex, IndexState};
+use super::dirindex::{contains_ci, DirIndex, Ignore, IndexState};
 use super::fzf;
+use super::ntfs_service::{path_drive_bit, Answer, Reply, ServiceHit};
 use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 
 /// 距離がこれだけ増えるごとに、加点が半分になる
@@ -260,19 +262,76 @@ pub struct Response {
     pub index: IndexNote,
 }
 
+/// NTFS 索引サービス（Windows。任意）に尋ねる。使えなければ `None`。
+/// 動いているのに答えきれなかったドライブは、アプリの中のインデックスに入れさせる
+fn ask_service(index: &DirIndex, req: &Request, q: &Query, cancel: &AtomicBool) -> Option<Answer> {
+    let hints: Vec<String> = req.anchors.iter().filter(|a| a.place == req.local && a.kind != "home" && strength(&a.kind) > 0.0).map(|a| segments(&a.dir).collect::<Vec<_>>().join("\\")).collect();
+    let query = super::ntfs_service::Query { words: &q.words, dirs_only: req.dirs_only, ignores: &index.ignore_patterns(), hints: &hints };
+    match super::ntfs_service::search(&query, cancel) {
+        Reply::Found(answer) => {
+            index.service_answered(answer.drives.ready & !answer.complete);
+            Some(answer)
+        }
+        Reply::Failed => {
+            index.service_failed();
+            None
+        }
+        Reply::Absent => {
+            index.service_absent();
+            None
+        }
+        Reply::Cancelled => None,
+    }
+}
+
+/// サービスの答えのうち、出してよいもの。条件はサービスも見ているが、送りきれなかった語や除外もあるので、もう一度見る
+fn service_hits(answer: Answer, dirs_only: bool, q: &Query, ignore: &Ignore, exclude: &HashSet<String>) -> Vec<ServiceHit> {
+    let ready = answer.drives.ready;
+    let allowed = |hit: &ServiceHit| {
+        let root = path_drive_bit(&hit.path).filter(|bit| ready & bit != 0).and_then(|_| hit.path.get(..3));
+        root.is_some_and(|root| !ignore.skips_under(Path::new(root), Path::new(&hit.path))) && !(dirs_only && hit.file) && matches_path(&hit.path, q) && (hit.file || !exclude.contains(&normal(&hit.path)))
+    };
+    answer.hits.into_iter().filter(allowed).collect()
+}
+
+/// サービスの答えを合わせたときの、インデックスの様子。まだどちらでも探せないドライブがあれば、作っている途中
+fn state_with_service(state: IndexState, roots: &[PathBuf], answer: &Answer, indexed: impl Fn(&Path) -> bool) -> IndexState {
+    let complete = |root: &PathBuf| root.to_str().and_then(path_drive_bit).is_some_and(|bit| answer.complete & bit != 0);
+    let mut rest = roots.iter().filter(|r| !complete(r)).peekable();
+    if rest.peek().is_none() {
+        IndexState::Ready
+    } else if rest.all(|r| indexed(r)) {
+        state
+    } else {
+        IndexState::First
+    }
+}
+
 /// 候補とインデックスをまとめて探して、並べる（上位 `limit` 件）。`cancel` が立ったら、途中でやめる
 pub fn search(index: &DirIndex, req: &Request, cancel: &AtomicBool) -> Response {
     let q = Query::new(&req.words);
     let anchors = Anchors::new(&req.anchors, req.items.iter().map(|i| i.place.as_str()).chain(std::iter::once(req.local.as_str())));
     let mut hits = rank_items(&req.items, &q, &anchors);
-    let note = index.note();
+    let mut note = index.note();
     if req.index && !q.words.is_empty() {
-        let exclude: HashSet<String> = req.exclude.iter().map(|d| normal(d)).collect();
-        let found = index.search_ranked(&q, req.limit, &anchors, &req.local, &exclude, cancel);
+        let mut exclude: HashSet<String> = req.exclude.iter().map(|d| normal(d)).collect();
+        let service = ask_service(index, req, &q, cancel);
+        let covered = service.as_ref().map_or(0, |s| s.complete);
+        if let Some(service) = service {
+            note.0 = state_with_service(note.0, &super::dirindex::default_roots(), &service, |root| index.has_root(root));
+            let found = service_hits(service, req.dirs_only, &q, &index.ignore(), &exclude);
+            // 一部しか返らなかったドライブは、下のインデックスからも探す。同じものは 1 つにする
+            for hit in found {
+                exclude.insert(normal(&hit.path));
+                let score = score_found(&hit.path, &q, &anchors, &req.local);
+                hits.push(Hit { key: String::new(), path: hit.path, file: hit.file, score });
+            }
+        }
+        let found = index.search_ranked_excluding_drives(&q, req.limit, &anchors, &req.local, &exclude, covered, cancel);
         hits.extend(found.into_iter().map(|(score, path)| Hit { key: String::new(), path, file: false, score }));
         if !req.dirs_only {
-            let files = index.search_files(&q, req.limit, &anchors, &req.local, cancel);
-            hits.extend(files.into_iter().map(|(score, path)| Hit { key: String::new(), path, file: true, score }));
+            let files = index.search_files_excluding_drives(&q, req.limit, &anchors, &req.local, covered, cancel);
+            hits.extend(files.into_iter().filter(|(_, path)| !exclude.contains(&normal(path))).map(|(score, path)| Hit { key: String::new(), path, file: true, score }));
         }
         hits.sort_by(|a, b| order(a.score, b.score));
     }
@@ -282,8 +341,8 @@ pub fn search(index: &DirIndex, req: &Request, cancel: &AtomicBool) -> Response 
 
 #[cfg(test)]
 mod tests {
+    use super::super::ntfs_service::Drives;
     use super::*;
-    use std::path::Path;
 
     fn item(dir: &str, freq: Option<f64>) -> Item {
         item_in("local", dir, freq, &[dir.rsplit('/').next().unwrap_or("")])
@@ -495,6 +554,27 @@ mod tests {
         let got = search(&idx, &req, &AtomicBool::new(false));
         assert_eq!(got.hits.len(), 1);
         assert!(!got.hits[0].file && Path::new(&got.hits[0].path).ends_with("Notes-old"));
+    }
+
+    #[test]
+    fn サービスの答えは_条件に合うものだけ使う() {
+        let hit = |path: &str, file| ServiceHit { path: path.into(), file };
+        let answer = Answer { drives: Drives { ready: 1 << 2, ..Default::default() }, complete: 1 << 2, hits: vec![hit(r"C:\docs\report", false), hit(r"C:\docs\report.txt", true), hit(r"C:\docs\other.txt", true), hit(r"C:\seen\report", false), hit(r"D:\report", false)] };
+        let exclude = HashSet::from([normal(r"C:\seen\report")]);
+        let paths = |dirs_only| service_hits(answer.clone(), dirs_only, &words(&["report"]), &Ignore::default(), &exclude).into_iter().map(|h| h.path).collect::<Vec<_>>();
+        assert_eq!(paths(false), [r"C:\docs\report", r"C:\docs\report.txt"]);
+        assert_eq!(paths(true), [r"C:\docs\report"]);
+    }
+
+    #[test]
+    fn 探せないドライブが残っているあいだは_作成中と伝える() {
+        let roots = [r"C:\", r"D:\"].map(PathBuf::from);
+        let answer = |complete| Answer { complete, ..Default::default() };
+        let state = |complete, indexed: bool| state_with_service(IndexState::Rebuilding, &roots, &answer(complete), |_| indexed);
+        assert_eq!(state(0b1100, false), IndexState::Ready);
+        assert_eq!(state(0b0100, false), IndexState::First);
+        assert_eq!(state(0b0100, true), IndexState::Rebuilding);
+        assert_eq!(state(0, false), IndexState::First);
     }
 
     #[test]
