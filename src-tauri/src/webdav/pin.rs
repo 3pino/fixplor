@@ -110,7 +110,7 @@ impl Pins {
     pub fn set(&self, place: &str, base: &str, fingerprint: &str) -> FsResult<()> {
         let url = parse_any(base)?;
         if !matches!(url.scheme(), "https" | "ftps" | "sftp") {
-            return Err(FsError::new("invalid", "証明書・ホスト鍵の固定は https・ftps・sftp の接続先だけです"));
+            return Err(FsError::new("invalid", "証明書・ホスト鍵を固定できるのは https・ftps・sftp の接続先のみです"));
         }
         let fp = parse_fingerprint(fingerprint)?;
         let mut map = self.map.lock().unwrap();
@@ -236,7 +236,7 @@ pub struct Probe {
 pub async fn probe(base: &str) -> FsResult<Probe> {
     let url = parse_base(base)?;
     if url.scheme() != "https" {
-        return Err(FsError::new("invalid", "証明書の確認は https の接続先だけです"));
+        return Err(FsError::new("invalid", "証明書を確認できるのは https の接続先のみです"));
     }
     // 1. 通常の確認（認証なし）。通れば固定は要らない
     match super::build_client().head(url.clone()).timeout(Duration::from_secs(20)).send().await {
