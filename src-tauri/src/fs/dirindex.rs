@@ -304,6 +304,7 @@ impl DirIndex {
         self.search_ranked_excluding_drives(q, limit, anchors, place, exclude, 0, cancel)
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn search_ranked_excluding_drives(&self, q: &super::jump::Query, limit: usize, anchors: &super::jump::Anchors, place: &str, exclude: &HashSet<String>, skip_drives: u32, cancel: &AtomicBool) -> Vec<(f64, String)> {
         use super::jump::{normal, score_found, top};
         if q.words.is_empty() || limit == 0 {
@@ -1180,8 +1181,12 @@ mod tests {
         use super::super::jump::{Anchors, Query};
         let idx = DirIndex::load(None);
         *idx.dirs.write().unwrap() = Arc::new(vec![r"C:\work\docs".into(), r"D:\work\docs".into()]);
-        idx.files.write().unwrap().replace(Path::new(r"C:\work"), vec![r"C:\work\docs.txt".into()]);
-        idx.files.write().unwrap().replace(Path::new(r"D:\work"), vec![r"D:\work\docs.txt".into()]);
+        {
+            let mut stored = idx.files.write().unwrap();
+            let files = Arc::make_mut(&mut *stored);
+            files.replace(Path::new(r"C:\work"), vec![r"C:\work\docs.txt".into()]);
+            files.replace(Path::new(r"D:\work"), vec![r"D:\work\docs.txt".into()]);
+        }
         let anchors = Anchors::new(&[], ["local"]);
         let c_bit = 1u32 << (b'C' - b'A');
         let dirs = idx.search_ranked_excluding_drives(&Query::new(&q(&["docs"])), 10, &anchors, "local", &HashSet::new(), c_bit, &AtomicBool::new(false));

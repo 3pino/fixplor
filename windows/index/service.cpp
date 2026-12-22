@@ -99,7 +99,7 @@ struct Caller {
             return false;
         }
         // Defense-in-depth alongside pipe SDDL and PIPE_REJECT_REMOTE_CLIENTS.
-        if (is_member_of(token.get(), WinNetworkSid) || is_member_of(token.get(), WinAnonymousLogonSid)) {
+        if (is_member_of(token.get(), WinNetworkSid) || is_member_of(token.get(), WinAnonymousSid)) {
             return false;
         }
         return true;

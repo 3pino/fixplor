@@ -61,6 +61,7 @@ pub enum ActionOutcome {
     Cancelled,
 }
 
+#[cfg_attr(not(windows), allow(dead_code))]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct RawResponse {
     pub ready: u32,
@@ -68,6 +69,7 @@ pub(crate) struct RawResponse {
     pub hits: Vec<ServiceHit>,
 }
 
+#[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) fn pack_version(ver: &str) -> u32 {
     let mut parts = ver.split('.');
     let Some(major) = parts.next().and_then(|s| s.parse::<u32>().ok()) else { return 0 };
@@ -81,6 +83,7 @@ pub(crate) fn pack_version(ver: &str) -> u32 {
     (major << 20) | (minor << 10) | patch
 }
 
+#[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) fn format_version(packed: u32) -> String {
     if packed == 0 {
         return String::new();
@@ -100,6 +103,7 @@ pub fn path_drive_bit(path: &str) -> Option<u32> {
     }
 }
 
+#[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) fn drives_from_mask(mask: u32) -> Vec<String> {
     (0u8..26u8)
         .filter(|&i| (mask & (1u32 << i)) != 0)
@@ -107,6 +111,7 @@ pub(crate) fn drives_from_mask(mask: u32) -> Vec<String> {
         .collect()
 }
 
+#[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) fn is_valid_guid(s: &str) -> bool {
     let b = s.as_bytes();
     if b.len() != 38 || b[0] != b'{' || b[37] != b'}' {
@@ -124,6 +129,7 @@ pub(crate) fn is_valid_guid(s: &str) -> bool {
     true
 }
 
+#[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) fn encode_request(op: u8, words: &[String], ignores: &[String]) -> Option<Vec<u8>> {
     if op > 2 {
         return None;
@@ -174,12 +180,14 @@ pub(crate) fn encode_request(op: u8, words: &[String], ignores: &[String]) -> Op
     Some(out)
 }
 
+#[cfg_attr(not(windows), allow(dead_code))]
 fn is_valid_response_path(path: &str) -> bool {
     path_drive_bit(path).is_some()
         && path.as_bytes().get(2) == Some(&b'\\')
         && !path.chars().any(|c| (c as u32) < 32)
 }
 
+#[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) fn decode_response(buf: &[u8]) -> Option<RawResponse> {
     if buf.len() < 16 || buf.len() > MAX_RESPONSE_BYTES || &buf[0..4] != b"FXR2" {
         return None;
@@ -210,8 +218,8 @@ pub(crate) fn decode_response(buf: &[u8]) -> Option<RawResponse> {
         }
         units.clear();
         units.reserve(len);
-        for chunk in buf[pos..end].chunks_exact(2) {
-            units.push(u16::from_le_bytes([chunk[0], chunk[1]]));
+        for &[lo, hi] in buf[pos..end].as_chunks::<2>().0 {
+            units.push(u16::from_le_bytes([lo, hi]));
         }
         pos = end;
         let path = String::from_utf16(&units).ok()?;
