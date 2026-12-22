@@ -54,7 +54,7 @@ jobs:
       - name: Linux の依存ライブラリ
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev patchelf
-      # SMB の試験（smbnet/live_tests.rs）が使うサーバー。書ける共有を 2 つ（共有をまたぐコピーの試験）
+      # SMB の試験（smbnet/live_tests.rs）が使うサーバー。書ける共有を 2 つと、同じフォルダを指す別名（共有をまたぐ移動の試験）
       - name: Samba
         if: runner.os == 'Linux'
         run: |
@@ -62,7 +62,7 @@ jobs:
           sudo useradd -M -s /usr/sbin/nologin fixplor
           sudo mkdir -p /srv/fixplor /srv/fixplor2
           sudo chown fixplor /srv/fixplor /srv/fixplor2
-          printf '[fixplor]\n  path = /srv/fixplor\n  read only = no\n  valid users = fixplor\n[fixplor2]\n  path = /srv/fixplor2\n  read only = no\n  valid users = fixplor\n' | sudo tee -a /etc/samba/smb.conf
+          printf '[fixplor]\n  path = /srv/fixplor\n  read only = no\n  valid users = fixplor\n[fixplor_alias]\n  path = /srv/fixplor\n  read only = no\n  valid users = fixplor\n[fixplor2]\n  path = /srv/fixplor2\n  read only = no\n  valid users = fixplor\n' | sudo tee -a /etc/samba/smb.conf
           printf 'fixplor-test\nfixplor-test\n' | sudo smbpasswd -a -s fixplor
           sudo systemctl restart smbd
       # Windows の索引サービス（windows/index/）: MSI を作ってから Rust をビルドする（アプリにハッシュを埋め込むため）

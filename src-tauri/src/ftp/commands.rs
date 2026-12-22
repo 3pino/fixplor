@@ -5,9 +5,8 @@ use super::ops;
 use super::pool::{lease, with};
 use crate::fs::{FsError, FsResult};
 use crate::sftp::commands::SftpSize;
-use crate::webdav::commands::{index_listing, reporter, run_job, temp_dest, Conns, Jobs, Puts};
+use crate::webdav::commands::{index_listing, reporter, run_job, run_stoppable, settle, stop_signal, temp_dest, until_stopped, Conns, Jobs, Puts};
 use crate::webdav::DavEntry;
-use futures_util::future::abortable;
 use std::time::Duration;
 use tauri::State;
 
@@ -25,6 +24,14 @@ pub async fn ftp_list(conns: State<'_, Conns>, place: String, base: String, path
     // データ接続の返事が来ないとき、他の置き場所のインデックスを待たせない。
     // タイムアウトで借りた接続はプールに戻らない。
     tokio::time::timeout(Duration::from_secs(20), list).await.map_err(|_| FsError::new("offline", "接続がタイムアウトしました"))?
+}
+
+#[tauri::command]
+pub async fn ftp_check_cut(conns: State<'_, Conns>, place: String, base: String, path: String) -> FsResult<()> {
+    with(&conns, &place, &base, |c| {
+        let path = path.clone();
+        async move { ops::check_cut(&c, &path).await }
+    }).await
 }
 
 #[tauri::command]
@@ -65,9 +72,9 @@ pub async fn ftp_put_open(
     let progress = reporter(app, Some(job.clone()));
     let (tx, rx) = tokio::sync::mpsc::channel::<bytes::Bytes>(2);
     let all = conns.inner().clone();
-    let (fut, handle) = abortable(async move { ops::put_stream(held, all, place, base, path, size, if_match, rx, progress).await });
-    jobs.add(&job, handle);
-    let task = tokio::spawn(async move { fut.await.unwrap_or_else(|_| Err(FsError::new("aborted", "中止しました"))) });
+    let stop = stop_signal(&jobs, Some(&job));
+    let rx = until_stopped(stop.clone(), rx);
+    let task = tokio::spawn(settle(stop, async move { ops::put_stream(held, all, place, base, path, size, if_match, rx, progress).await }));
     puts.insert(&job, tx, task);
     Ok(())
 }
@@ -82,16 +89,22 @@ pub async fn ftp_move(conns: State<'_, Conns>, place: String, base: String, from
 }
 
 #[tauri::command]
-pub async fn ftp_copy(conns: State<'_, Conns>, place: String, base: String, from: String, to: String, overwrite: Option<bool>) -> FsResult<DavEntry> {
-    ops::copy(&conns, &place, &base, &from, &to, overwrite.unwrap_or(false)).await
+#[allow(clippy::too_many_arguments)]
+pub async fn ftp_copy(conns: State<'_, Conns>, jobs: State<'_, Jobs>, place: String, base: String, from: String, to: String, overwrite: Option<bool>, job: Option<String>) -> FsResult<DavEntry> {
+    run_stoppable(&jobs, job.as_deref(), |stop| ops::copy(&conns, &place, &base, &from, &to, overwrite.unwrap_or(false), stop)).await
 }
 
 /// 完全に削除する（元に戻せない）
 #[tauri::command]
-pub async fn ftp_remove(conns: State<'_, Conns>, place: String, base: String, path: String) -> FsResult<()> {
+pub async fn ftp_remove(conns: State<'_, Conns>, place: String, base: String, path: String, expect_kind: Option<crate::fs::Kind>) -> FsResult<()> {
     with(&conns, &place, &base, |c| {
         let path = path.clone();
-        async move { ops::remove(&c, &path).await }
+        async move {
+            match expect_kind {
+                Some(kind) => ops::remove_empty(&c, &path, kind == crate::fs::Kind::Dir).await,
+                None => ops::remove(&c, &path).await,
+            }
+        }
     })
     .await
 }

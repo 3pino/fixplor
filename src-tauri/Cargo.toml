@@ -65,6 +65,9 @@ tauri-plugin-process = "2"
 # 資格情報（WebDAV のユーザー名・パスワード）は OS のキーチェーンへ（Linux: Secret Service・Windows: 資格情報マネージャー）。openssl は使わない
 keyring = "4"
 
+[target.'cfg(any(target_os = "linux", target_os = "android"))'.dependencies]
+rustix = { version = "1", features = ["fs"] }
+
 [target.'cfg(any(windows, target_os = "linux"))'.dependencies]
 # トレイに残り、ログイン時にウィンドウを出さずに起動する
 tauri = { version = "2", features = ["tray-icon"] }
@@ -78,6 +81,7 @@ jsonc-parser = { version = "0.34", features = ["serde"] }
 [target.'cfg(target_os = "linux")'.dependencies]
 gtk = "0.18"
 [target.'cfg(windows)'.dependencies]
+# Win32_Storage_FileSystem・Win32_System_Registry はゴミ箱の設定確認にも使う（fs/recycle.rs）。
 # Win32_NetworkManagement_WNet は、SMB の共有へ資格情報つきでつなぐ（smb/）。Win32_Storage_FileSystem は、ドライブの種類（フォルダのインデックスの根）。Win32_System_Threading は、インデックスを作るスレッドの優先度。Win32_System_Com・Win32_UI_Shell は、ショートカット（.lnk）を作る。Win32_System_Environment・Win32_Graphics_Gdi・Win32_UI_WindowsAndMessaging は、「アプリを選択して開く」の一覧のアイコン。Win32_Security・Win32_System_IO・Win32_System_Pipes・Win32_System_Services は NTFS の索引サービスとの通信、Win32_System_ApplicationInstallationAndServicing・Win32_System_Registry・Win32_System_SystemInformation はそのインストール（fs/ntfs_service/）
 windows = { version = "0.62", features = ["Win32_Foundation", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_NetworkManagement_WNet", "Win32_Storage_FileSystem", "Win32_System_Threading", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_UI_Shell", "Win32_System_Ole", "Win32_UI_Shell_Common", "Win32_UI_Input_KeyboardAndMouse", "Win32_System_Environment", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging", "Win32_Security", "Win32_System_IO", "Win32_System_Pipes", "Win32_System_Services", "Win32_System_ApplicationInstallationAndServicing", "Win32_System_Registry", "Win32_System_SystemInformation"] }
 # 「アプリを選択して開く」のアイコン（HICON）を PNG にする（fs/openwith_win.rs）。tauri が使っているものと同じ

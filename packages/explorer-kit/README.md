@@ -77,7 +77,8 @@ npm test -w @3pino/explorer-kit        # 決まり・状態・画面の試験（
 - 置き場所や本体に依ることは、`types.ts` のインターフェースに足す（部品の中で、OS や通信を直接さわらない）。
 - 部品の公開インターフェース（型・関数）を変えたら、`package.json` の版を上げる（ワークスペースなので、タグは打たない）。
 
-元に戻す・やり直しの履歴（`explorerHistory`。`history.ts`）は、アプリで 1 つ持ちます（名前の変更・移動・コピー・新しいファイル・ゴミ箱へ移す。ゴミ箱から戻せる置き場所のみ）。
+元に戻す・やり直しの履歴（`explorerHistory`。`history.ts`）は、アプリで 1 つ持ちます（名前の変更・移動・コピー・新しいファイル・ゴミ箱へ移す）。ゴミ箱の無い置き場所へのコピーを戻すときは、確認のうえ `api.remove` で完全に削除します。貼り付けたあとに変わったものは消しません。戻せない操作のあとの Ctrl+Z は、そのことを知らせて止まります。
+置き場所が `api.stat(path)`（1 件を読む。任意）と、`move`・`copy`・`putNative`・`getNative` の `signal`（中止。任意）を持つと、確かめが速くなり、大きなファイルの途中でも中止できます。
 
 本体は、`<FileExplorer>` に次の部品（Snippet）を渡して、画面に足せます: `headerItem`（上端の行に足す部品。引数は ID: `back`・`forward`・`up`・`hidden`。並びと出す／出さないは `menuLayout.header`）・`menu`（≡ のメニューに足す項目。引数は ID（`back`・`forward`・`up`・`hidden`）と、閉じる関数。並びと出す／出さないは `menuLayout.popup`）・`entryMenu`（項目の右クリックのメニューの終わりの項目。1 件を選んでいるとき。引数は、選んだ項目とメニューを閉じる関数）。戻る・進むの履歴は `explorer.nav`（`back()`・`forward()`・`future`）。
 

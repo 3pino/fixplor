@@ -364,6 +364,25 @@ impl Dav {
         Ok(())
     }
 
+    /// Removes a single file (never a directory) or an empty directory (checks it is empty before sending DELETE).
+    pub async fn remove_empty(&self, rel: &str, expect_dir: bool) -> FsResult<()> {
+        if rel.is_empty() {
+            return Err(FsError::new("invalid", "いちばん上は消せません"));
+        }
+        let entry = self.stat(rel).await?;
+        if expect_dir {
+            if entry.kind != Kind::Dir {
+                return Err(FsError::new("not_dir", format!("フォルダではありません: {rel}")));
+            }
+            if !self.list(rel).await?.is_empty() {
+                return Err(FsError::new("not_empty", format!("フォルダが空ではありません: {rel}")));
+            }
+        } else if entry.kind == Kind::Dir {
+            return Err(FsError::new("is_dir", format!("フォルダは消せません: {rel}")));
+        }
+        self.remove(rel).await
+    }
+
     /// フォルダの大きさ（中のファイルの合計）。深さ無限の PROPFIND は断るサーバーがあるので、1 段ずつ読む。
     /// 読むフォルダが `SIZE_DIR_LIMIT` を超えたら、途中までの値で `partial`
     pub async fn size(&self, rel: &str) -> FsResult<(u64, u64, u64, bool)> {
@@ -410,10 +429,11 @@ impl Dav {
         let rb = self.req(Method::GET, join(&self.base, rel, false)?);
         let mut res = self.send(rb, Ctx::Read).await?;
         let total = res.content_length().unwrap_or(0);
-        let part = PathBuf::from(format!("{}.part", dest.display()));
-        let mut guard = PartGuard(Some(part.clone()));
+        let part = crate::fs::write_temp_for(dest)?;
+        let mut guard = PartGuard(None);
         let io = |e: std::io::Error| FsError::io(&e, &part);
-        let mut file = tokio::fs::File::create(&part).await.map_err(io)?;
+        let mut file = tokio::fs::OpenOptions::new().write(true).create_new(true).open(&part).await.map_err(io)?;
+        guard.0 = Some(part.clone());
         let mut done = 0u64;
         while let Some(chunk) = res.chunk().await.map_err(|e| net_error(&e))? {
             file.write_all(&chunk).await.map_err(io)?;
@@ -424,7 +444,7 @@ impl Dav {
         }
         file.flush().await.map_err(io)?;
         drop(file);
-        tokio::fs::rename(&part, dest).await.map_err(|e| FsError::io(&e, dest))?;
+        crate::fs::publish(&part, dest, false).map_err(|e| FsError::io(&e, dest))?;
         guard.0 = None;
         Ok(())
     }

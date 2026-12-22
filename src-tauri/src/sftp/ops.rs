@@ -6,18 +6,20 @@
 //!  - 上書きは、一覧で読んだ「版」（更新時刻と大きさ。`DavEntry.etag`）が同じときだけ。変わっていれば `precondition`
 //!  - 移動・コピーは、上書きを明示したときだけ上書きする
 //!
-//! 書き込みは、同じフォルダの一時の名前（`.名前.fixplor-part`）へ書いてから付け替える（途中で止まっても、前の中身が残る）。
+//! 書き込みは、同じフォルダの一時の名前（排他的な固有名）へ書いてから付け替える（途中で止まっても、前の中身が残る）。
 //! SFTP にはサーバー側のコピーが無いので、コピーは読んで書き直す。
 
 use crate::fs::{FsError, FsResult, Kind};
 use crate::webdav::url::segments;
+use crate::webdav::commands::{aborted, Stop};
 use crate::webdav::{DavEntry, Progress, SIZE_DIR_LIMIT};
+use futures_util::future::{select, Either};
 use bytes::Bytes;
 use futures_util::future::BoxFuture;
 use russh_sftp::client::error::Error as SftpError;
 use russh_sftp::client::fs::Metadata;
 use russh_sftp::client::SftpSession;
-use russh_sftp::protocol::StatusCode;
+use russh_sftp::protocol::{OpenFlags, StatusCode};
 use std::io::SeekFrom;
 use std::path::Path;
 use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
@@ -158,7 +160,59 @@ pub async fn remove(sftp: &SftpSession, root: &str, rel: &str) -> FsResult<()> {
     if rel.is_empty() {
         return Err(FsError::new("invalid", "いちばん上は消せません"));
     }
-    remove_path(sftp, remote(root, rel)?).await
+    let full = remote(root, rel)?;
+    check_parents(sftp, &full).await?;
+    remove_path(sftp, full).await
+}
+
+/// Removes a single file (never a directory) or an empty directory (never recursively).
+pub async fn remove_empty(sftp: &SftpSession, root: &str, rel: &str, expect_dir: bool) -> FsResult<()> {
+    if rel.is_empty() {
+        return Err(FsError::new("invalid", "いちばん上は消せません"));
+    }
+    let full = remote(root, rel)?;
+    check_parents(sftp, &full).await?;
+    let m = sftp.symlink_metadata(full.clone()).await.map_err(err)?;
+    if m.file_type().is_symlink() {
+        return Err(FsError::new("unsupported", format!("リンクは消せません: {rel}")));
+    }
+    if expect_dir {
+        if !is_dir(&m) {
+            return Err(FsError::new("not_dir", format!("フォルダではありません: {rel}")));
+        }
+        if let Err(e) = sftp.remove_dir(full.clone()).await {
+            // SFTP v3 uses generic Failure for non-empty directories.
+            if sftp.read_dir(full).await.is_ok_and(|rd| rd.into_iter().next().is_some()) {
+                return Err(FsError::new("not_empty", format!("フォルダが空ではありません: {rel}")));
+            }
+            return Err(err(e));
+        }
+        Ok(())
+    } else {
+        if is_dir(&m) {
+            return Err(FsError::new("is_dir", format!("フォルダは消せません: {rel}")));
+        }
+        sftp.remove_file(full).await.map_err(err)
+    }
+}
+
+pub async fn check_cut(sftp: &SftpSession, root: &str, rel: &str) -> FsResult<()> {
+    let full = remote(root, rel)?;
+    check_parents(sftp, &full).await?;
+    let m = sftp.symlink_metadata(full).await.map_err(err)?;
+    if m.file_type().is_symlink() {
+        return Err(FsError::new("unsupported", format!("リンクを経由する移動はできません: {rel}")));
+    }
+    Ok(())
+}
+
+async fn check_parents(sftp: &SftpSession, full: &str) -> FsResult<()> {
+    for (i, _) in full.match_indices('/').filter(|(i, _)| *i > 0) {
+        if sftp.symlink_metadata(full[..i].to_owned()).await.map_err(err)?.file_type().is_symlink() {
+            return Err(FsError::new("unsupported", "リンクを経由する削除はできません"));
+        }
+    }
+    Ok(())
 }
 
 /// フォルダの大きさ（中のファイルの合計）。読むフォルダが `SIZE_DIR_LIMIT` を超えたら、途中までの値で `partial`。
@@ -190,17 +244,19 @@ pub async fn size(sftp: &SftpSession, root: &str, rel: &str) -> FsResult<(u64, u
 
 /// 書きかけのファイルの名前（同じフォルダの、隠しファイル）
 fn part_name(dest: &str) -> String {
-    let (dir, name) = dest.rsplit_once('/').unwrap_or(("", dest));
-    format!("{dir}/.{name}.fixplor-part")
+    staging_name(dest)
 }
 
 /// 書きかけを、本来の名前へ付け替える。同名があれば、置き換える（OpenSSH の `posix-rename` があれば、それで）
-async fn finish_rename(sftp: &SftpSession, tmp: &str, dest: &str) -> FsResult<()> {
+async fn finish_rename(sftp: &SftpSession, tmp: &str, dest: &str, overwrite: bool) -> FsResult<()> {
     if exists(sftp, dest).await? {
+        if !overwrite {
+            return Err(FsError::new("exists", "同じ名前があります"));
+        }
         if matches!(sftp.posix_rename(tmp.to_string(), dest.to_string()).await, Ok(true)) {
             return Ok(());
         }
-        sftp.remove_file(dest.to_string()).await.map_err(err)?;
+        return Err(FsError::new("unsupported", "安全に置き換えられません"));
     }
     sftp.rename(tmp.to_string(), dest.to_string()).await.map_err(err)
 }
@@ -236,7 +292,7 @@ pub async fn put_stream(
     let dest = remote(root, rel)?;
     check_precondition(sftp, &dest, if_match.as_deref()).await?;
     let tmp = part_name(&dest);
-    let mut file = sftp.create(tmp.clone()).await.map_err(err)?;
+    let mut file = sftp.open_with_flags(tmp.clone(), OpenFlags::CREATE | OpenFlags::EXCLUDE | OpenFlags::WRITE).await.map_err(err)?;
     let mut done = 0u64;
     let written: FsResult<()> = async {
         while let Some(chunk) = rx.recv().await {
@@ -263,25 +319,23 @@ pub async fn put_stream(
         let _ = sftp.remove_file(tmp).await;
         return Err(e);
     }
-    finish_rename(sftp, &tmp, &dest).await?;
+    finish_rename(sftp, &tmp, &dest, if_match.is_some()).await.map_err(|mut e| {
+        e.message.push_str(&format!("（一時項目が残っている場合があります: {tmp}）"));
+        e
+    })?;
     stat(sftp, root, rel).await
 }
 
 /// 1 つのファイルを、一時の名前へ書き写してから付け替える
 async fn copy_file(sftp: &SftpSession, src: &str, dst: &str) -> FsResult<()> {
     let mut r = sftp.open(src.to_string()).await.map_err(err)?;
-    let tmp = part_name(dst);
-    let mut w = sftp.create(tmp.clone()).await.map_err(err)?;
+    let mut w = sftp.open_with_flags(dst.to_owned(), OpenFlags::CREATE | OpenFlags::EXCLUDE | OpenFlags::WRITE).await.map_err(err)?;
     let copied = match tokio::io::copy(&mut r, &mut w).await {
         Ok(_) => w.shutdown().await,
         Err(e) => Err(e),
     };
     drop(w);
-    if let Err(e) = copied {
-        let _ = sftp.remove_file(tmp).await;
-        return Err(io_err(e));
-    }
-    finish_rename(sftp, &tmp, dst).await
+    copied.map_err(io_err)
 }
 
 fn copy_path(sftp: &SftpSession, src: String, dst: String) -> BoxFuture<'_, FsResult<()>> {
@@ -329,29 +383,53 @@ pub async fn mv(sftp: &SftpSession, root: &str, from: &str, to: &str, overwrite:
         return Err(FsError::new("invalid", "いちばん上は動かせません"));
     }
     let (f, t) = (remote(root, from)?, remote(root, to)?);
+    check_parents(sftp, &f).await?;
+    check_parents(sftp, &t).await?;
     check_transfer(sftp, &f, &t, overwrite, true).await?;
-    if exists(sftp, &t).await? {
-        remove_path(sftp, t.clone()).await?;
-    }
-    sftp.rename(f, t).await.map_err(err)?;
-    stat(sftp, root, to).await
+    // Never unlink the destination: its parent could be an alias for the source parent.
+    finish_rename(sftp, &f, &t, overwrite).await?;
+    stat_done(sftp, root, to).await
 }
 
-pub async fn copy(sftp: &SftpSession, root: &str, from: &str, to: &str, overwrite: bool) -> FsResult<DavEntry> {
+/// The transfer itself is done, but its result could not be read. `partial` keeps it from being taken for a plain failure (and from being repeated)
+async fn stat_done(sftp: &SftpSession, root: &str, rel: &str) -> FsResult<DavEntry> {
+    stat(sftp, root, rel).await.map_err(|e| FsError::new("partial", format!("終わりましたが、結果を確認できませんでした: {}", e.message)))
+}
+
+static STAGING_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// A new hidden name in the folder of `dest` (separated by `/`). Items are copied there first, so an unfinished copy never has the real name
+pub(crate) fn staging_name(dest: &str) -> String {
+    let n = STAGING_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    let name = format!(".fixplor-{nanos:x}-{n}.part");
+    match dest.rsplit_once('/') {
+        Some((dir, _)) => format!("{dir}/{name}"),
+        None => name,
+    }
+}
+
+/// コピー。隠した別の名前へ写し終えてから、付け替える（失敗・中止では、宛先に何も残さない）
+pub async fn copy(sftp: &SftpSession, root: &str, from: &str, to: &str, overwrite: bool, stop: Stop) -> FsResult<DavEntry> {
     if from.is_empty() || to.is_empty() {
         return Err(FsError::new("invalid", "いちばん上はコピーできません"));
     }
     let (f, t) = (remote(root, from)?, remote(root, to)?);
     check_transfer(sftp, &f, &t, overwrite, false).await?;
-    if exists(sftp, &t).await? {
-        // ファイルをファイルで上書きするときは、書き終えてから付け替える（途中で失敗しても、前の中身が残る）。それ以外は、先に消す
-        let both_files = !is_dir(&sftp.metadata(f.clone()).await.map_err(err)?) && !is_dir(&sftp.metadata(t.clone()).await.map_err(err)?);
-        if !both_files {
-            remove_path(sftp, t.clone()).await?;
-        }
-    }
-    copy_path(sftp, f, t).await?;
-    stat(sftp, root, to).await
+    let tmp = staging_name(&t);
+    let copied = match select(stop, copy_path(sftp, f.clone(), tmp.clone())).await {
+        Either::Left(_) => Err(aborted()),
+        Either::Right((r, _)) => r,
+    };
+    copied.map_err(|mut e| {
+        e.message.push_str(&format!("（一時項目が残っている場合があります: {tmp}）"));
+        e
+    })?;
+    finish_rename(sftp, &tmp, &t, overwrite).await.map_err(|mut e| {
+        e.message.push_str(&format!("（一時項目が残っている場合があります: {tmp}）"));
+        e
+    })?;
+    stat_done(sftp, root, to).await
 }
 
 /// ファイルの大きさ（表示の中継用。フォルダは `not_found`）
@@ -429,9 +507,9 @@ pub async fn download(sftp: &SftpSession, root: &str, rel: &str, dest: &Path, pr
     let full = remote(root, rel)?;
     let total = sftp.metadata(full.clone()).await.map_err(err)?.len();
     let mut r = sftp.open(full).await.map_err(err)?;
-    let part = std::path::PathBuf::from(format!("{}.part", dest.display()));
+    let part = crate::fs::write_temp_for(dest)?;
+    let mut out = tokio::fs::OpenOptions::new().write(true).create_new(true).open(&part).await.map_err(|e| FsError::io(&e, &part))?;
     let res = async {
-        let mut out = tokio::fs::File::create(&part).await.map_err(|e| FsError::io(&e, &part))?;
         let mut buf = vec![0u8; 256 * 1024];
         let mut done = 0u64;
         loop {
@@ -447,7 +525,7 @@ pub async fn download(sftp: &SftpSession, root: &str, rel: &str, dest: &Path, pr
         }
         out.flush().await.map_err(|e| FsError::io(&e, &part))?;
         drop(out);
-        tokio::fs::rename(&part, dest).await.map_err(|e| FsError::io(&e, dest))
+        crate::fs::publish(&part, dest, false).map_err(|e| FsError::io(&e, dest))
     }
     .await;
     if res.is_err() {

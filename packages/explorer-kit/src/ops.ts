@@ -80,6 +80,23 @@ export function permanentDeleteConfirm(items: readonly { path: string; kind: 'fi
   return { title: `${items.length} 件を完全に削除しますか`, body: '完全に削除します。元に戻せません', okLabel: '完全に削除', danger: true };
 }
 
+/**
+ * 貼り付けを元に戻すために、ゴミ箱の無い場所から完全に削除する確認の文（文の形は permanentDeleteConfirm と同じ）。
+ * where: 削除する場所 / kept: 貼り付けたあとに変わったので残す項目 / unknown: 変わったかを確認できない項目の数
+ */
+export function undoPasteConfirm(
+  paths: readonly string[],
+  where: string,
+  kept: readonly string[] = [],
+  unknown = 0,
+): { title: string; body: string; okLabel: string; danger: true } {
+  const title = paths.length === 1 ? `「${baseName(paths[0])}」を完全に削除しますか` : `${paths.length} 件を完全に削除しますか`;
+  const lines = [`貼り付けを元に戻すため、「${where}」から完全に削除します。元に戻せません`];
+  if (kept.length > 0) lines.push(`貼り付けたあとに変わった${kept.length === 1 ? `「${baseName(kept[0])}」` : ` ${kept.length} 件`}は、削除せずに残します`);
+  if (unknown > 0) lines.push(`${unknown === paths.length ? '' : `このうち ${unknown} 件は、`}貼り付けたあとに変わったかを確認できません。変えた覚えがあれば、キャンセルしてください`);
+  return { title, body: lines.join('\n'), okLabel: '完全に削除', danger: true };
+}
+
 /** 同名のファイルを上書きする確認の文（必ず確認する）。特別なフォルダの中は、置き場所の文（Rules.texts.overwriteBody）があればそれ */
 export function overwriteConfirm(rules: Rules, path: string): { title: string; body: string; okLabel: string; danger: true } {
   const name = baseName(path);

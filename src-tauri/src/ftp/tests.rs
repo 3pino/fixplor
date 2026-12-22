@@ -5,7 +5,7 @@ use super::ops::{self, err, part_rel};
 use super::pool::{lease, with};
 use crate::fs::Kind;
 use crate::sftp::ops::Range;
-use crate::webdav::commands::Conns;
+use crate::webdav::commands::{never, Conns};
 use crate::webdav::secret::MemoryStore;
 use bytes::Bytes;
 use std::collections::{BTreeMap, BTreeSet};
@@ -444,16 +444,15 @@ async fn 書き込み_作成_上書き_版が変わっていれば断る() {
     assert_eq!(fake.file("/pub/new.txt").unwrap(), b"hello world");
     // 書きかけの一時ファイルは残らない
     assert!(fake.file(&format!("/{}", part_rel("pub/new.txt"))).is_none());
-    assert!(!fake.names().iter().any(|n| n.contains("fixplor-part")));
+    assert!(!fake.names().iter().any(|n| n.contains("fixplor-")));
     // 同名への「作成」は、黙って上書きしない
     assert_eq!(put(&conns, &base, "pub/new.txt", b"x", None).await.unwrap_err().code, "exists");
     // 読んだ版が違えば、上書きしない
     assert_eq!(put(&conns, &base, "pub/new.txt", b"x", Some("0-0".into())).await.unwrap_err().code, "precondition");
     assert_eq!(fake.file("/pub/new.txt").unwrap(), b"hello world");
-    // 読んだ版が同じなら、上書きする（先に消してから付け替える）
-    let again = put(&conns, &base, "pub/new.txt", b"short", made.etag.clone()).await.unwrap();
-    assert_eq!(again.size, Some(5));
-    assert_eq!(fake.file("/pub/new.txt").unwrap(), b"short");
+    // This server refuses RNTO over an existing file. Never delete the old one first.
+    assert!(put(&conns, &base, "pub/new.txt", b"short", made.etag.clone()).await.is_err());
+    assert_eq!(fake.file("/pub/new.txt").unwrap(), b"hello world");
     // 送る大きさが合わなければ、書きかけを捨てて失敗にする
     let held = lease(&conns, "p", &base, false).await.unwrap();
     let (tx, rx) = tokio::sync::mpsc::channel::<Bytes>(2);
@@ -510,7 +509,7 @@ async fn 受け取る_ファイルへ書いて_part_を残さない() {
 }
 
 #[tokio::test]
-async fn 移動_上書きを明示したときだけ_置き換える() {
+async fn 移動_上書きを明示しても先に消さない() {
     let fake = start(FULL).await;
     let conns = conns_with(&fake.base(), None);
     let base = fake.base();
@@ -521,12 +520,21 @@ async fn 移動_上書きを明示したときだけ_置き換える() {
     let blocked = with(&conns, "p", &base, |c| async move { ops::mv(&c, "pub/a2.txt", "pub/b.txt", false).await }).await.unwrap_err();
     assert_eq!(blocked.code, "exists");
     assert_eq!(fake.file("/pub/b.txt").unwrap(), b"hello");
-    // 上書きを明示すれば、置き換える（既存の名前へ付け替えられないサーバーでも、先に消す）
-    with(&conns, "p", &base, |c| async move { ops::mv(&c, "pub/a2.txt", "pub/b.txt", true).await }).await.unwrap();
-    assert_eq!(fake.file("/pub/b.txt").unwrap(), b"abc");
+    assert!(with(&conns, "p", &base, |c| async move { ops::mv(&c, "pub/a2.txt", "pub/b.txt", true).await }).await.is_err());
+    assert_eq!(fake.file("/pub/b.txt").unwrap(), b"hello");
+    assert_eq!(fake.file("/pub/a2.txt").unwrap(), b"abc");
     // 自分の中へは移せない
     let into_self = with(&conns, "p", &base, |c| async move { ops::mv(&c, "pub", "pub/in", false).await }).await.unwrap_err();
     assert_eq!(into_self.code, "into_self");
+}
+
+#[tokio::test]
+async fn upload_does_not_touch_the_old_staging_name() {
+    let fake = start(FULL).await;
+    let conns = conns_with(&fake.base(), None);
+    put(&conns, &fake.base(), "pub/.x.fixplor-part", b"mine", None).await.unwrap();
+    put(&conns, &fake.base(), "pub/x", b"new", None).await.unwrap();
+    assert_eq!(fake.file("/pub/.x.fixplor-part").unwrap(), b"mine");
 }
 
 #[tokio::test]
@@ -548,16 +556,51 @@ async fn コピー_フォルダは中身ごと_宛先がファイルなら断る
     let fake = start(FULL).await;
     let conns = conns_with(&fake.base(), None);
     let base = fake.base();
-    let copied = ops::copy(&conns, "p", &base, "pub", "pub2", false).await.unwrap();
+    let copied = ops::copy(&conns, "p", &base, "pub", "pub2", false, never()).await.unwrap();
     assert_eq!((copied.name.as_str(), copied.kind), ("pub2", Kind::Dir));
     assert_eq!(fake.file("/pub2/b.txt").unwrap(), b"hello");
     assert_eq!(fake.file("/pub2/digits.bin").unwrap(), b"0123456789");
     assert!(fake.file("/pub/b.txt").is_some(), "元は残る");
-    assert_eq!(ops::copy(&conns, "p", &base, "a.txt", "pub/b.txt", false).await.unwrap_err().code, "exists");
-    // 上書きを明示すれば、ファイルで置き換える
-    ops::copy(&conns, "p", &base, "a.txt", "pub/b.txt", true).await.unwrap();
-    assert_eq!(fake.file("/pub/b.txt").unwrap(), b"abc");
-    assert!(!fake.names().iter().any(|n| n.contains("fixplor-part")));
+    assert_eq!(ops::copy(&conns, "p", &base, "a.txt", "pub/b.txt", false, never()).await.unwrap_err().code, "exists");
+    assert!(!fake.names().iter().any(|n| n.contains("fixplor-")));
+    assert!(ops::copy(&conns, "p", &base, "a.txt", "pub/b.txt", true, never()).await.is_err());
+    assert_eq!(fake.file("/pub/b.txt").unwrap(), b"hello");
+}
+
+#[tokio::test]
+async fn a_cancelled_copy_leaves_nothing_at_the_destination() {
+    use crate::webdav::commands::{run_stoppable, Jobs};
+    let fake = start(FULL).await;
+    let conns = conns_with(&fake.base(), None);
+    let base = fake.base();
+    let before = fake.names();
+    let jobs = Jobs::default();
+    let r = run_stoppable(&jobs, Some("j"), |stop| {
+        assert!(jobs.cancel("j"));
+        ops::copy(&conns, "p", &base, "pub", "pub2", false, stop)
+    })
+    .await;
+    assert_eq!(r.unwrap_err().code, "aborted");
+    assert!(jobs.is_empty());
+    assert_eq!(fake.names(), before);
+}
+
+#[tokio::test]
+async fn a_cancelled_put_removes_its_unfinished_file() {
+    use crate::webdav::commands::{settle, stop_signal, until_stopped, Jobs};
+    let fake = start(FULL).await;
+    let conns = conns_with(&fake.base(), None);
+    let base = fake.base();
+    let jobs = Jobs::default();
+    let stop = stop_signal(&jobs, Some("j"));
+    let held = lease(&conns, "p", &base, false).await.unwrap();
+    let (tx, rx) = tokio::sync::mpsc::channel(2);
+    let rx = until_stopped(stop.clone(), rx);
+    let task = tokio::spawn(settle(stop, ops::put_stream(held, conns.clone(), "p".into(), base.clone(), "pub/cut.txt".into(), 100, None, rx, None)));
+    tx.send(Bytes::from_static(b"abc")).await.unwrap();
+    assert!(jobs.cancel("j"));
+    assert_eq!(task.await.unwrap().unwrap_err().code, "aborted");
+    assert!(!fake.names().iter().any(|n| n.contains("cut.txt")), "{:?}", fake.names());
 }
 
 #[tokio::test]
@@ -617,6 +660,6 @@ fn サーバーの返事は_画面が分岐に使う名前になる() {
 
 #[test]
 fn 書きかけの名前は_同じフォルダの隠しファイル() {
-    assert_eq!(part_rel("a.txt"), ".a.txt.fixplor-part");
-    assert_eq!(part_rel("pub/b.txt"), "pub/.b.txt.fixplor-part");
+    assert_ne!(part_rel("a.txt"), part_rel("a.txt"));
+    assert!(part_rel("pub/b.txt").starts_with("pub/.fixplor-"));
 }

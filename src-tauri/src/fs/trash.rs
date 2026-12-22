@@ -133,7 +133,7 @@ pub fn trash_restore(root: &Path, id: &str) -> FsResult<String> {
         Some(p) if p.is_dir() => {}
         _ => return Err(FsError::new("parent_missing", format!("元のフォルダがありません: {}", to.display()))),
     }
-    fs::rename(&from, &to).map_err(|e| FsError::io(&e, &to))?;
+    super::ops::publish(&from, &to, false).map_err(|e| FsError::io(&e, &to))?;
     let _ = fs::remove_file(meta_path(&dir, id));
     Ok(item.original_path)
 }

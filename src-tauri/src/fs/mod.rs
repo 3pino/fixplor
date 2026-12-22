@@ -12,8 +12,12 @@ pub mod jump;
 mod lnk;
 pub mod ntfs_service;
 mod ops;
+#[cfg(windows)]
+mod streams;
+pub(crate) use ops::{move_streams, publish, put_zone};
 pub mod pe_icon;
 mod places;
+mod recycle;
 mod search;
 mod launch;
 mod openwith;
@@ -26,7 +30,10 @@ pub use deps::{which, Found};
 pub use entry::{abs, entry_of, list, Entry, Kind};
 pub use error::{FsError, FsResult};
 pub use lnk::link_dir;
-pub use ops::{commit_temp, copy, copy_many, mkdir, move_many, os_trash_restore, os_trash_restore_many, remove, remove_many, rename, size, size_within, trash, trash_many, write_file, write_temp_for, BatchEntryResult, BatchPathResult, BatchUnitResult, Size};
+pub use recycle::drives_without_trash;
+#[cfg(test)]
+pub use ops::{copy, rename};
+pub use ops::{commit_new, copy_many, copy_until, mkdir, move_many, os_trash_restore, os_trash_restore_many, remove, remove_empty, remove_many, rename_until, size, size_within, trash, trash_many, write_file, write_new_file, write_temp_for, BatchEntryResult, BatchPathResult, BatchUnitResult, Size};
 pub use places::{places, start_dir, Place};
 pub use search::{search, Limits, Outcome, Partial};
 pub use launch::launch_dir;

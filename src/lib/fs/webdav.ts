@@ -4,7 +4,7 @@ import { convertFileSrc } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { PDF_THUMB_MAX_BYTES } from '@3pino/viewer-kit-web/viewers/pdfThumb';
 import { basicNameError, isImageName, isPdfName, type Entry, type EntryUrls, type ExplorerApi, type Rules } from '@3pino/explorer-kit';
-import { runner, tauriCall, type Call } from './call';
+import { runCancellable, runner, tauriCall, type Call } from './call';
 import { openHref } from './local';
 import { createSources, type Sources } from './sources';
 import { FsError, type DavEntry } from './types';
@@ -110,10 +110,10 @@ export function createDavFs(options: DavOptions): DavFs {
    * dav_put_open（接続・ETag・大きさ）→ dav_put_chunk を順に → dav_put_finish（サーバーの答え）。
    * 途中で送れなくなったら、本当の理由（サーバーの答え・中止）は dav_put_finish が返す
    */
-  const put = async (path: string, body: Blob | ArrayBuffer | string, job: string, cancelled: () => boolean): Promise<DavEntry> => {
+  const put = async (path: string, body: Blob | ArrayBuffer | string, job: string, cancelled: () => boolean, createOnly = false): Promise<DavEntry> => {
     const blob = body instanceof Blob ? body : new Blob([body]);
     // 一覧で読んだ ETag があれば、そのものだけを上書き。無ければ作成（同名があれば exists）
-    await run<void>(`${proto}_put_open`, { ...at, path, size: blob.size, ifMatch: etags.get(path) ?? null, job });
+    await run<void>(`${proto}_put_open`, { ...at, path, size: blob.size, ifMatch: createOnly ? null : (etags.get(path) ?? null), job });
     // 開いている間に中止されたとき、取っ手が間に合わなくても止まるように
     if (cancelled()) void run<boolean>('dav_cancel', { job }).catch(() => false);
     const headers = { 'x-job': encodeURIComponent(job) };
@@ -129,7 +129,26 @@ export function createDavFs(options: DavOptions): DavFs {
     return run<DavEntry>('dav_put_finish', { job });
   };
 
+  /** A move or copy inside the place. WebDAV does it in one request on the server, which cannot be stopped; the others clean up and stop */
+  const transfer = async (op: 'move' | 'copy', from: string, to: string, overwrite: boolean | undefined, signal: AbortSignal | undefined): Promise<Entry> => {
+    const args = { ...at, from, to, overwrite: overwrite === true };
+    const stoppable = signal !== undefined && (proto === 'smbnet' || (op === 'copy' && proto !== 'dav'));
+    if (!stoppable) return entry(await run<DavEntry>(`${proto}_${op}`, args));
+    const job = newJob(op);
+    return entry(await runCancellable(signal, () => run<boolean>('dav_cancel', { job }), () => run<DavEntry>(`${proto}_${op}`, { ...args, job })));
+  };
+
   const api: ExplorerApi = {
+    ...(proto === 'sftp' || proto === 'ftp' ? {
+      moveStreams: async (path: string) => {
+        await run<void>(`${proto}_check_cut`, { ...at, path });
+        return null;
+      },
+    } : {}),
+    ...(proto === 'smbnet' ? {
+      moveStreams: (path: string) => run<number[] | null>('smbnet_move_streams', { ...at, path }),
+      putZone: (path: string, data: number[]) => run<void>('smbnet_put_zone', { ...at, path, data }),
+    } : {}),
     // サーバー側の検索は一般には無いので、手元で、浅いフォルダから読む（上限つき。search.ts）
     search: (query, on) => boundedSearch((dir) => api.list(dir), query, on),
     async list(path) {
@@ -138,6 +157,7 @@ export function createDavFs(options: DavOptions): DavFs {
     },
     // 置き場所をまたぐ貼り付け用。隠しファイルも含める
     listAll: async (path) => (await run<DavEntry[]>(`${proto}_list`, { ...at, path })).map(entry),
+    stat: async (path) => entry(await run<DavEntry>(`${proto}_stat`, { ...at, path })),
     async write(path, body) {
       return entry(await put(path, body, newJob('w'), () => false));
     },
@@ -150,19 +170,23 @@ export function createDavFs(options: DavOptions): DavFs {
       await run<void>(`${proto}_remove`, { ...at, path });
       forget(path);
     },
+    async removeEmpty(path, kind) {
+      await run<void>(`${proto}_remove`, { ...at, path, expectKind: kind });
+      forget(path);
+    },
     async size(path) {
       const s = await run<{ size: number; files: number; dirs: number; partial: boolean }>(`${proto}_size`, { ...at, path });
       // 途中までの値を、全体の値として見せない
       if (s.partial) throw new FsError('too_large', 'フォルダが大きく、数えきれませんでした');
       return { size: s.size, files: s.files, dirs: s.dirs };
     },
-    async move(from, to, overwrite) {
-      const e = entry(await run<DavEntry>(`${proto}_move`, { ...at, from, to, overwrite: overwrite === true }));
+    async move(from, to, overwrite, signal) {
+      const e = await transfer('move', from, to, overwrite, signal);
       forget(from);
       return e;
     },
-    copy: async (from, to, overwrite) => entry(await run<DavEntry>(`${proto}_copy`, { ...at, from, to, overwrite: overwrite === true })),
-    upload(path, file, onProg) {
+    copy: (from, to, overwrite, signal) => transfer('copy', from, to, overwrite, signal),
+    upload(path, file, onProg, opts) {
       const job = newJob('up');
       let aborted = false;
       const promise = (async () => {
@@ -172,7 +196,7 @@ export function createDavFs(options: DavOptions): DavFs {
         });
         try {
           if (aborted) throw new FsError('aborted', '中止しました');
-          return entry(await put(path, file, job, () => aborted));
+          return entry(await put(path, file, job, () => aborted, opts?.createOnly === true));
         } finally {
           stop();
         }
@@ -191,32 +215,13 @@ export function createDavFs(options: DavOptions): DavFs {
     // 同じ置き場所の中のコピー・移動は、何件かを同時に送る（コピーは、サーバーの中で済む）
     api.transferConcurrency = 4;
     // このデバイスとの間は、中身を画面に通さず、Rust の中で流す（大きいファイルも、メモリに載せない）
-    api.putNative = async (path, native) => entry(await run<DavEntry>('smbnet_put_local', { ...at, path, local: native, job: newJob('up') }));
+    api.putNative = async (path, native, signal) => {
+      const job = newJob('up');
+      return entry(await runCancellable(signal, () => run<boolean>('dav_cancel', { job }), () => run<DavEntry>('smbnet_put_local', { ...at, path, local: native, job })));
+    };
     api.getNative = async (path, native, signal) => {
-      if (signal?.aborted) throw new FsError('aborted', '中止しました');
       const job = newJob('dl');
-      let settled = false;
-      let tries = 0;
-      let retryTimer: ReturnType<typeof setTimeout> | undefined;
-      const cancel = (): void => {
-        if (settled) return;
-        void run<boolean>('dav_cancel', { job }).then(
-          (ok) => {
-            if (!ok && !settled && signal?.aborted && ++tries < 10) {
-              retryTimer = setTimeout(cancel, 25);
-            }
-          },
-          () => {},
-        );
-      };
-      signal?.addEventListener('abort', cancel, { once: true });
-      try {
-        await run<unknown>('smbnet_get_local', { ...at, path, dest: native, job });
-      } finally {
-        settled = true;
-        clearTimeout(retryTimer);
-        signal?.removeEventListener('abort', cancel);
-      }
+      await runCancellable(signal, () => run<boolean>('dav_cancel', { job }), () => run<unknown>('smbnet_get_local', { ...at, path, dest: native, job }));
     };
   }
 

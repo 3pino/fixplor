@@ -6,7 +6,7 @@
 //!  - 上書きは、一覧で読んだ「版」（更新時刻と大きさ。`DavEntry.etag`）が同じときだけ。変わっていれば `precondition`
 //!  - 移動・コピーは、上書きを明示したときだけ上書きする
 //!
-//! 書き込みは、同じフォルダの一時の名前（`.名前.fixplor-part`）へ書いてから付け替える。
+//! 書き込みは、同じフォルダの一時の名前（固有名を排他的に作成）へ書いてから付け替える。
 //! 移動は、同じ共有の中だけ。共有をまたぐ移動は、コピーして消す。
 //!
 //! 速さのために:
@@ -17,7 +17,9 @@
 use super::pool::Conn;
 use crate::fs::{FsError, FsResult, Kind};
 use crate::webdav::url::segments;
+use crate::webdav::commands::{aborted, until_stopped, Stop};
 use crate::webdav::{DavEntry, Progress, SIZE_DIR_LIMIT};
+use futures_util::future::{select, Either};
 use bytes::Bytes;
 use futures_util::future::BoxFuture;
 use futures_util::{stream, StreamExt};
@@ -191,7 +193,7 @@ fn read_data() -> FileCreateArgs {
 
 fn delete_access(dir: bool) -> FileCreateArgs {
     let mut a = FileCreateArgs::make_open_existing(FileAccessMask::new().with_delete(true).with_file_read_attributes(true).with_synchronize(true));
-    a.options = if dir { CreateOptions::new().with_directory_file(true) } else { CreateOptions::new().with_non_directory_file(true) };
+    a.options = CreateOptions::new().with_open_reparse_point(true).with_directory_file(dir).with_non_directory_file(!dir);
     a
 }
 
@@ -341,8 +343,24 @@ async fn delete_one(conn: &Conn, at: &At, dir: bool) -> FsResult<()> {
     res
 }
 
+async fn reject_link(conn: &Conn, at: &At) -> FsResult<()> {
+    let mut args = read_attrs();
+    args.options = CreateOptions::new().with_open_reparse_point(true);
+    let r = open(conn, at, &args).await?;
+    let attrs = match handle(&r) {
+        Some(h) => h.query_info::<smbrs::FileBasicInformation>().await.map_err(err),
+        None => Err(FsError::new("invalid", "属性を確認できません")),
+    };
+    close(&r).await;
+    if attrs?.file_attributes.reparse_point() {
+        return Err(FsError::new("unsupported", "再解析ポイントはたどれません"));
+    }
+    Ok(())
+}
+
 fn remove_path<'a>(conn: &'a Conn, at: At) -> BoxFuture<'a, FsResult<()>> {
     Box::pin(async move {
+        reject_link(conn, &at).await?;
         if is_dir(conn, &at).await? {
             for (name, dir, ..) in read_dir(conn, &at, false).await? {
                 let child = at.child(&name);
@@ -368,17 +386,50 @@ pub async fn remove(conn: &Conn, rel: &str) -> FsResult<()> {
     if at.path.is_empty() {
         return Err(FsError::new("invalid", "共有は消せません"));
     }
+    check_parents(conn, &at).await?;
     remove_path(conn, at).await
+}
+
+/// Removes a single file (never a directory) or an empty directory (never recursively).
+pub async fn remove_empty(conn: &Conn, rel: &str, expect_dir: bool) -> FsResult<()> {
+    if rel.is_empty() {
+        return Err(FsError::new("invalid", "いちばん上は消せません"));
+    }
+    let at = need(&conn.root, rel)?;
+    if at.path.is_empty() {
+        return Err(FsError::new("invalid", "共有は消せません"));
+    }
+    check_parents(conn, &at).await?;
+    reject_link(conn, &at).await?;
+    let dir = is_dir(conn, &at).await?;
+    if expect_dir && !dir {
+        return Err(FsError::new("not_dir", format!("フォルダではありません: {rel}")));
+    }
+    if !expect_dir && dir {
+        return Err(FsError::new("is_dir", format!("フォルダは消せません: {rel}")));
+    }
+    delete_one(conn, &at, expect_dir).await
+}
+
+async fn check_parents(conn: &Conn, at: &At) -> FsResult<()> {
+    for (i, _) in at.path.match_indices('\\') {
+        reject_link(conn, &At { share: at.share.clone(), path: at.path[..i].to_owned() }).await?;
+    }
+    Ok(())
 }
 
 /// フォルダの大きさ（中のファイルの合計）。読むフォルダが `SIZE_DIR_LIMIT` を超えたら、途中までの値で `partial`。
 /// 戻り値は（合計の大きさ, ファイルの数, フォルダの数, 途中で止めたか）
 pub async fn size(conn: &Conn, rel: &str) -> FsResult<(u64, u64, u64, bool)> {
+    size_within(conn, rel, SIZE_DIR_LIMIT).await
+}
+
+async fn size_within(conn: &Conn, rel: &str, dir_limit: usize) -> FsResult<(u64, u64, u64, bool)> {
     let (mut size, mut files, mut dirs) = (0u64, 0u64, 0u64);
     let mut queue = vec![rel.to_string()];
     let mut visited = 0usize;
     while let Some(dir) = queue.pop() {
-        if visited >= SIZE_DIR_LIMIT {
+        if visited >= dir_limit {
             return Ok((size, files, dirs, true));
         }
         visited += 1;
@@ -400,9 +451,7 @@ pub async fn size(conn: &Conn, rel: &str) -> FsResult<(u64, u64, u64, bool)> {
 
 /// 書きかけのファイルの名前（同じフォルダの、隠しファイル）
 fn part_at(dest: &At) -> At {
-    let (dir, name) = dest.path.rsplit_once('\\').unwrap_or(("", &dest.path));
-    let tmp = format!(".{name}.fixplor-part");
-    At { share: dest.share.clone(), path: if dir.is_empty() { tmp } else { format!("{dir}\\{tmp}") } }
+    staging_at(dest)
 }
 
 /// 名前を付け替える（同じ共有の中。`replace` なら、同名を置き換える）
@@ -442,7 +491,7 @@ async fn check_precondition(conn: &Conn, at: &At, rel: &str, if_match: Option<&s
 }
 
 fn new_file_args() -> FileCreateArgs {
-    let mut a = FileCreateArgs::make_overwrite(FileAttributes::new(), CreateOptions::new().with_non_directory_file(true));
+    let mut a = FileCreateArgs::make_create_new(FileAttributes::new(), CreateOptions::new().with_non_directory_file(true));
     a.desired_access = FileAccessMask::new().with_file_write_data(true).with_file_read_attributes(true).with_file_write_attributes(true).with_delete(true).with_synchronize(true);
     a
 }
@@ -541,12 +590,17 @@ pub async fn put_stream(conn: &Conn, rel: &str, size: u64, if_match: Option<Stri
         let _ = delete_one(conn, &tmp, false).await;
         return Err(e);
     }
-    rename_known(conn, &tmp, &dest, true, false).await?;
+    // A new file never replaces one that appeared meanwhile
+    rename_known(conn, &tmp, &dest, if_match.is_some(), false).await.map_err(|mut e| {
+        e.message.push_str(&format!("（一時項目が残っている場合があります: {}）", tmp.path));
+        e
+    })?;
     stat(conn, rel).await
 }
 
-/// このデバイスのファイルを、SMB の `rel` へ書く（新しく作る。同名があれば `exists`）。中身は画面を通さず、Rust の中で流す
-pub async fn put_local(conn: &Conn, rel: &str, src: &Path, progress: Option<Progress>) -> FsResult<DavEntry> {
+/// このデバイスのファイルを、SMB の `rel` へ書く（新しく作る。同名があれば `exists`）。中身は画面を通さず、Rust の中で流す。
+/// `stop` で止めると、書きかけを消してから失敗にする
+pub async fn put_local(conn: &Conn, rel: &str, src: &Path, stop: Stop, progress: Option<Progress>) -> FsResult<DavEntry> {
     let file = tokio::fs::File::open(src).await.map_err(|e| FsError::io(&e, src))?;
     let meta = file.metadata().await.map_err(|e| FsError::io(&e, src))?;
     if meta.is_dir() {
@@ -554,6 +608,7 @@ pub async fn put_local(conn: &Conn, rel: &str, src: &Path, progress: Option<Prog
     }
     let size = meta.len();
     let (tx, rx) = tokio::sync::mpsc::channel::<Bytes>(2);
+    let rx = until_stopped(stop, rx);
     let (read, put) = futures_util::join!(send_file(file, size, src, tx), put_stream(conn, rel, size, None, rx, progress));
     // 読めなかったときは、書く側の「途中で止まりました」より、読めなかった理由を返す
     read?;
@@ -674,7 +729,7 @@ async fn copy_file(conn: &Conn, src: &At, dst: &At) -> FsResult<()> {
         let _ = delete_one(conn, &tmp, false).await;
         return Err(e);
     }
-    rename_known(conn, &tmp, dst, true, false).await
+    rename_known(conn, &tmp, dst, false, false).await
 }
 
 /// コピーする（フォルダは中身ごと）。ファイルは、`gate` の数まで同時に運ぶ。
@@ -682,6 +737,7 @@ async fn copy_file(conn: &Conn, src: &At, dst: &At) -> FsResult<()> {
 fn copy_path<'a>(conn: &'a Conn, src: At, dst: At, dir: bool, gate: &'a Semaphore) -> BoxFuture<'a, FsResult<()>> {
     Box::pin(async move {
         let permit = gate.acquire().await.map_err(|_| FsError::new("aborted", "中止しました"))?;
+        reject_link(conn, &src).await?;
         if !dir {
             let r = copy_file(conn, &src, &dst).await;
             drop(permit);
@@ -693,6 +749,45 @@ fn copy_path<'a>(conn: &'a Conn, src: At, dst: At, dir: bool, gate: &'a Semaphor
         let results = futures_util::future::join_all(children.into_iter().map(|(name, child_dir, ..)| copy_path(conn, src.child(&name), dst.child(&name), child_dir, gate))).await;
         results.into_iter().collect::<FsResult<Vec<()>>>().map(|_| ())
     })
+}
+
+static STAGING_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// A new hidden name next to `dest`. Items are copied there first, so an unfinished copy never has the real name
+fn staging_at(dest: &At) -> At {
+    let n = STAGING_SEQ.fetch_add(1, Ordering::Relaxed);
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    let name = format!(".fixplor-{nanos:x}-{n}.part");
+    let path = match dest.path.rsplit_once('\\') {
+        Some((dir, _)) => format!("{dir}\\{name}"),
+        None => name,
+    };
+    At { share: dest.share.clone(), path }
+}
+
+/// Copies to a staging name, then renames. A failed or cancelled copy leaves nothing at the destination.
+/// `overwrite` replaces what is at `to` only after the copy is complete
+async fn copy_into_place(conn: &Conn, from: &At, to: &At, dir: bool, overwrite: bool, stop: Stop) -> FsResult<()> {
+    let tmp = staging_at(to);
+    let gate = Semaphore::new(FILES_AT_ONCE);
+    let copied = match select(stop, copy_path(conn, from.clone(), tmp.clone(), dir, &gate)).await {
+        Either::Left(_) => Err(aborted()),
+        Either::Right((r, _)) => r,
+    };
+    // A lost reply or cancelled CREATE is not proof of ownership. Never recursively clean a path.
+    copied.map_err(|mut e| {
+        e.message.push_str(&format!("（一時項目が残っている場合があります: {}）", tmp.path));
+        e
+    })?;
+    rename_known(conn, &tmp, to, overwrite && !dir, dir).await.map_err(|mut e| {
+        e.message.push_str(&format!("（一時項目が残っている場合があります: {}）", tmp.path));
+        e
+    })
+}
+
+/// The transfer itself is done, but its result could not be read. `partial` keeps it from being taken for a plain failure (and from being repeated)
+async fn stat_done(conn: &Conn, rel: &str) -> FsResult<DavEntry> {
+    stat(conn, rel).await.map_err(|e| FsError::new("partial", format!("終わりましたが、結果を確認できませんでした: {}", e.message)))
 }
 
 /// 移動・コピーの前の確認。同じもの・自分の中へは断る。宛先に同名があれば、上書きのときだけ続ける
@@ -722,43 +817,34 @@ fn need_path(root: &[String], rel: &str) -> FsResult<At> {
     Ok(at)
 }
 
-pub async fn mv(conn: &Conn, from: &str, to: &str, overwrite: bool) -> FsResult<DavEntry> {
+mod moves;
+pub(crate) use moves::{move_streams, put_zone};
+
+pub async fn mv(conn: &Conn, from: &str, to: &str, overwrite: bool, stop: Stop) -> FsResult<DavEntry> {
     if from.is_empty() || to.is_empty() {
         return Err(FsError::new("invalid", "いちばん上は動かせません"));
     }
     let (f, t) = (need_path(&conn.root, from)?, need_path(&conn.root, to)?);
     check_transfer(conn, &f, &t, overwrite, true).await?;
-    if exists(conn, &t).await? {
-        remove_path(conn, t.clone()).await?;
-    }
+    check_parents(conn, &f).await?;
+    check_parents(conn, &t).await?;
     if f.same_share(&t) {
-        rename(conn, &f, &t, false).await?;
+        rename(conn, &f, &t, overwrite).await?;
     } else {
-        let gate = Semaphore::new(FILES_AT_ONCE);
-        let dir = is_dir(conn, &f).await?;
-        copy_path(conn, f.clone(), t, dir, &gate).await?;
-        remove_path(conn, f).await?;
+        moves::across(conn, &f, &t, overwrite, stop).await?;
     }
-    stat(conn, to).await
+    stat_done(conn, to).await
 }
 
-pub async fn copy(conn: &Conn, from: &str, to: &str, overwrite: bool) -> FsResult<DavEntry> {
+pub async fn copy(conn: &Conn, from: &str, to: &str, overwrite: bool, stop: Stop) -> FsResult<DavEntry> {
     if from.is_empty() || to.is_empty() {
         return Err(FsError::new("invalid", "いちばん上はコピーできません"));
     }
     let (f, t) = (need_path(&conn.root, from)?, need_path(&conn.root, to)?);
     check_transfer(conn, &f, &t, overwrite, false).await?;
     let dir = is_dir(conn, &f).await?;
-    if exists(conn, &t).await? {
-        // ファイルをファイルで上書きするときは、書き終えてから付け替える（途中で失敗しても、前の中身が残る）。それ以外は、先に消す
-        let both_files = !dir && !is_dir(conn, &t).await?;
-        if !both_files {
-            remove_path(conn, t.clone()).await?;
-        }
-    }
-    let gate = Semaphore::new(FILES_AT_ONCE);
-    copy_path(conn, f, t, dir, &gate).await?;
-    stat(conn, to).await
+    copy_into_place(conn, &f, &t, dir, overwrite, stop).await?;
+    stat_done(conn, to).await
 }
 
 /// ファイルの大きさ（表示の中継用。フォルダは `not_found`）
@@ -886,21 +972,21 @@ async fn receive(conn: &Conn, rel: &str, path: &Path, fresh: bool, progress: &Op
     res
 }
 
-/// SMB のファイルを、このデバイスの `dest` へ受け取る。ローカルの `write_file` と同じ決まり
-/// （一時の名前へ書いてから付け替える。同名のファイルは置き換える。同名の確認は呼ぶ側が先にする）。中身は画面を通さない
+/// SMB のファイルを、このデバイスの `dest` へ新しく受け取る（同名があれば `exists`）。
+/// 一時の名前へ書いてから付け替える。中身は画面を通さない
 pub async fn get_local(conn: &Conn, rel: &str, dest: &Path, progress: Option<Progress>) -> FsResult<crate::fs::Entry> {
     let tmp = crate::fs::write_temp_for(dest)?;
     receive(conn, rel, &tmp, true, &progress).await?;
-    crate::fs::commit_temp(&tmp, dest)
+    crate::fs::commit_new(&tmp, dest)
 }
 
 /// ファイルを、`dest` へ受け取る（`dest.part` へ書き終えてから付け替える。失敗・中止では `.part` を残さない）
 pub async fn download(conn: &Conn, rel: &str, dest: &Path, progress: Option<Progress>) -> FsResult<()> {
-    let part = std::path::PathBuf::from(format!("{}.part", dest.display()));
+    let part = crate::fs::write_temp_for(dest)?;
     let mut guard = RemoveOnDrop(None);
-    receive(conn, rel, &part, false, &progress).await?;
+    receive(conn, rel, &part, true, &progress).await?;
     guard.0 = Some(part.clone());
-    let res = tokio::fs::rename(&part, dest).await.map_err(|e| FsError::io(&e, dest));
+    let res = crate::fs::publish(&part, dest, false).map_err(|e| FsError::io(&e, dest));
     if res.is_ok() {
         guard.0 = None;
     }

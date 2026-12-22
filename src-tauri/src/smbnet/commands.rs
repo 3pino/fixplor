@@ -4,9 +4,8 @@
 use super::ops;
 use super::pool::{session, with};
 use crate::fs::{FsError, FsResult};
-use crate::webdav::commands::{index_listing, reporter, run_job, temp_dest, Conns, Jobs, Puts};
+use crate::webdav::commands::{index_listing, reporter, run_job, run_stoppable, settle, stop_signal, temp_dest, until_stopped, Conns, Jobs, Puts};
 use crate::webdav::DavEntry;
-use futures_util::future::abortable;
 use tauri::State;
 
 #[tauri::command]
@@ -20,6 +19,22 @@ pub async fn smbnet_list(conns: State<'_, Conns>, place: String, base: String, p
         }
     })
     .await
+}
+
+#[tauri::command]
+pub async fn smbnet_move_streams(conns: State<'_, Conns>, place: String, base: String, path: String) -> FsResult<Option<Vec<u8>>> {
+    with(&conns, &place, &base, |c| {
+        let path = path.clone();
+        async move { ops::move_streams(&c, &path).await }
+    }).await
+}
+
+#[tauri::command]
+pub async fn smbnet_put_zone(conns: State<'_, Conns>, place: String, base: String, path: String, data: Vec<u8>) -> FsResult<()> {
+    with(&conns, &place, &base, |c| {
+        let (path, data) = (path.clone(), data.clone());
+        async move { ops::put_zone(&c, &path, &data).await }
+    }).await
 }
 
 #[tauri::command]
@@ -59,7 +74,9 @@ pub async fn smbnet_put_open(
     let progress = reporter(app, Some(job.clone()));
     let (tx, rx) = tokio::sync::mpsc::channel::<bytes::Bytes>(2);
     let smbnet = conns.smbnet.clone();
-    let (fut, handle) = abortable(async move {
+    let stop = stop_signal(&jobs, Some(&job));
+    let rx = until_stopped(stop.clone(), rx);
+    let task = tokio::spawn(settle(stop, async move {
         let res = ops::put_stream(&conn, &path, size, if_match, rx, progress).await;
         if let Err(ref e) = res {
             if super::pool::should_forget(e) {
@@ -67,37 +84,46 @@ pub async fn smbnet_put_open(
             }
         }
         res
-    });
-    jobs.add(&job, handle);
-    let task = tokio::spawn(async move { fut.await.unwrap_or_else(|_| Err(FsError::new("aborted", "中止しました"))) });
+    }));
     puts.insert(&job, tx, task);
     Ok(())
 }
 
 #[tauri::command]
-pub async fn smbnet_move(conns: State<'_, Conns>, place: String, base: String, from: String, to: String, overwrite: Option<bool>) -> FsResult<DavEntry> {
-    with(&conns, &place, &base, |c| {
-        let (from, to) = (from.clone(), to.clone());
-        async move { ops::mv(&c, &from, &to, overwrite.unwrap_or(false)).await }
+#[allow(clippy::too_many_arguments)]
+pub async fn smbnet_move(conns: State<'_, Conns>, jobs: State<'_, Jobs>, place: String, base: String, from: String, to: String, overwrite: Option<bool>, job: Option<String>) -> FsResult<DavEntry> {
+    run_stoppable(&jobs, job.as_deref(), |stop| {
+        with(&conns, &place, &base, move |c| {
+            let (from, to, stop) = (from.clone(), to.clone(), stop.clone());
+            async move { ops::mv(&c, &from, &to, overwrite.unwrap_or(false), stop).await }
+        })
     })
     .await
 }
 
 #[tauri::command]
-pub async fn smbnet_copy(conns: State<'_, Conns>, place: String, base: String, from: String, to: String, overwrite: Option<bool>) -> FsResult<DavEntry> {
-    with(&conns, &place, &base, |c| {
-        let (from, to) = (from.clone(), to.clone());
-        async move { ops::copy(&c, &from, &to, overwrite.unwrap_or(false)).await }
+#[allow(clippy::too_many_arguments)]
+pub async fn smbnet_copy(conns: State<'_, Conns>, jobs: State<'_, Jobs>, place: String, base: String, from: String, to: String, overwrite: Option<bool>, job: Option<String>) -> FsResult<DavEntry> {
+    run_stoppable(&jobs, job.as_deref(), |stop| {
+        with(&conns, &place, &base, move |c| {
+            let (from, to, stop) = (from.clone(), to.clone(), stop.clone());
+            async move { ops::copy(&c, &from, &to, overwrite.unwrap_or(false), stop).await }
+        })
     })
     .await
 }
 
 /// 完全に削除する（元に戻せない）
 #[tauri::command]
-pub async fn smbnet_remove(conns: State<'_, Conns>, place: String, base: String, path: String) -> FsResult<()> {
+pub async fn smbnet_remove(conns: State<'_, Conns>, place: String, base: String, path: String, expect_kind: Option<crate::fs::Kind>) -> FsResult<()> {
     with(&conns, &place, &base, |c| {
         let path = path.clone();
-        async move { ops::remove(&c, &path).await }
+        async move {
+            match expect_kind {
+                Some(kind) => ops::remove_empty(&c, &path, kind == crate::fs::Kind::Dir).await,
+                None => ops::remove(&c, &path).await,
+            }
+        }
     })
     .await
 }
@@ -127,14 +153,17 @@ pub async fn smbnet_size(conns: State<'_, Conns>, place: String, base: String, p
 pub async fn smbnet_put_local(app: tauri::AppHandle, conns: State<'_, Conns>, jobs: State<'_, Jobs>, place: String, base: String, path: String, local: String, job: Option<String>) -> FsResult<DavEntry> {
     let src = crate::fs::abs(&local)?;
     let progress = reporter(app, job.clone());
-    run_job(&jobs, job.as_deref(), with(&conns, &place, &base, |c| {
-        let (path, src, progress) = (path.clone(), src.clone(), progress.clone());
-        async move { ops::put_local(&c, &path, &src, progress).await }
-    }))
+    // Stopped from the inside: dropping it would leave the unfinished file on the server
+    run_stoppable(&jobs, job.as_deref(), |stop| {
+        with(&conns, &place, &base, move |c| {
+            let (path, src, stop, progress) = (path.clone(), src.clone(), stop.clone(), progress.clone());
+            async move { ops::put_local(&c, &path, &src, stop, progress).await }
+        })
+    })
     .await
 }
 
-/// SMB のファイルを、このデバイスの `dest`（OS の絶対パス）へ受け取る（同名のファイルは置き換える。確認は画面が先にする）。
+/// SMB のファイルを、このデバイスの `dest`（OS の絶対パス）へ新しく受け取る（同名があれば `exists`）。
 /// 置き場所をまたぐ貼り付けで使う。中身は画面を通さない
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]

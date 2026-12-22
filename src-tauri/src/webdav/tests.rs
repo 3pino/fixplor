@@ -320,6 +320,42 @@ async fn size_stops_at_the_limit_and_says_partial() {
     assert_eq!(dirs as usize, SIZE_DIR_LIMIT);
 }
 
+#[tokio::test]
+async fn remove_empty_refuses_non_empty_directory_without_sending_delete() {
+    let s = MockServer::start().await;
+    Mock::given(method("PROPFIND"))
+        .and(path("/dav/d"))
+        .and(header("Depth", "0"))
+        .respond_with(xml(multistatus(&[("/dav/d/", true, None, None)])))
+        .mount(&s)
+        .await;
+    Mock::given(method("PROPFIND"))
+        .and(path("/dav/d/"))
+        .and(header("Depth", "1"))
+        .respond_with(xml(multistatus(&[("/dav/d/", true, None, None), ("/dav/d/new.txt", false, Some(4), Some("e1"))])))
+        .mount(&s)
+        .await;
+    assert_eq!(dav(&s).remove_empty("d", true).await.unwrap_err().code, "not_empty");
+    assert!(requests(&s).await.iter().all(|r| r.method != "DELETE"));
+
+    let empty = MockServer::start().await;
+    Mock::given(method("PROPFIND"))
+        .and(path("/dav/e"))
+        .and(header("Depth", "0"))
+        .respond_with(xml(multistatus(&[("/dav/e/", true, None, None)])))
+        .mount(&empty)
+        .await;
+    Mock::given(method("PROPFIND"))
+        .and(path("/dav/e/"))
+        .and(header("Depth", "1"))
+        .respond_with(xml(multistatus(&[("/dav/e/", true, None, None)])))
+        .mount(&empty)
+        .await;
+    Mock::given(method("DELETE")).and(path("/dav/e")).respond_with(ResponseTemplate::new(204)).mount(&empty).await;
+    dav(&empty).remove_empty("e", true).await.unwrap();
+    assert!(requests(&empty).await.iter().any(|r| r.method == "DELETE"));
+}
+
 // ---- ダウンロード ----
 
 #[tokio::test]

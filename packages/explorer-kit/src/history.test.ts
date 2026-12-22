@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { copyEntry, createEntry, crossCopyEntry, crossMoveEntry, ExplorerHistory, moveEntry, trashEntry } from './history';
+import { readTree } from './placeOps';
 import type { CrossSource } from './crossPlace';
 import type { Entry, ExplorerApi } from './types';
 
@@ -9,6 +10,9 @@ function fakeApi(opts: { failMove?: (from: string, to: string) => boolean } = {}
   let id = 0;
   return {
     log,
+    async stat(path: string) {
+      return { name: path.split('/').pop()!, path, kind: 'file' as const, size: 1, modified: 1, mime: null };
+    },
     async move(from: string, to: string) {
       if (opts.failMove?.(from, to)) throw new Error('同じ名前があります');
       log.push(`move ${from} -> ${to}`);
@@ -77,13 +81,14 @@ describe('操作ごとの履歴', () => {
     expect(e.label).toBe('移動: 2 件');
     await expect(e.undo()).rejects.toThrow('同じ名前があります');
     expect(api.log).toEqual(['move b2 -> a2']);
+    // Only what was undone is redone (a1 never left b1).
     await e.redo();
-    expect(api.log.slice(1)).toEqual(['move a1 -> b1', 'move a2 -> b2']);
+    expect(api.log.slice(1)).toEqual(['move a2 -> b2']);
   });
 
   it('コピーは、元に戻すとコピーをゴミ箱へ入れ、やり直しは、入れたコピーを戻す', async () => {
     const api = fakeApi();
-    const e = copyEntry(api, [{ from: 'a.txt', to: 'b/a.txt' }]);
+    const e = copyEntry(api, [{ from: 'a.txt', to: 'b/a.txt', snapshot: (await readTree(api as unknown as ExplorerApi, 'b/a.txt'))! }]);
     expect(e.label).toBe('ペースト: a.txt');
     await e.undo();
     await e.redo();
@@ -105,7 +110,7 @@ describe('操作ごとの履歴', () => {
 
   it('新しいファイルは、元に戻すとゴミ箱へ入れ、やり直すと戻す', async () => {
     const api = fakeApi();
-    const e = createEntry(api, 'docs/new.txt', 'file');
+    const e = createEntry(api, 'docs/new.txt', 'file', undefined, { snapshot: (await readTree(api as unknown as ExplorerApi, 'docs/new.txt'))! });
     expect(e.label).toBe('新しいファイル: new.txt');
     await expect(e.redo()).rejects.toThrow();
     await e.undo();
@@ -129,7 +134,7 @@ function memoryPlace(initial: Record<string, string>, opts: { trash?: boolean; t
   const log: string[] = [];
   const invalidated: string[] = [];
   let seq = 0;
-  const entryOf = (path: string): Entry => ({ name: path.split('/').pop()!, path, kind: 'file', size: 1, modified: 1, mime: null });
+  const entryOf = (path: string): Entry => ({ name: path.split('/').pop()!, path, kind: 'file', size: files.get(path)?.length ?? 0, modified: 1, mime: null });
   const parent = (path: string): string => (path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '');
   const api = {
     async list(dir: string) {
@@ -198,7 +203,7 @@ describe('cross-place history entries', () => {
     const local = memoryPlace({ 'dl/a.txt': 'from-share' }, { trash: true });
     const e = crossCopyEntry(
       { from: share.source, to: local.source, errorText: (err) => (err as Error).message, read: share.read },
-      [{ item: { path: 'sub/a.txt', kind: 'file' }, name: 'a.txt', to: 'dl/a.txt' }],
+      [{ item: { path: 'sub/a.txt', kind: 'file' }, name: 'a.txt', to: 'dl/a.txt', snapshot: (await readTree(local.source.api, 'dl/a.txt'))! }],
     );
     expect(e.label).toBe('ペースト: a.txt');
     await e.undo();
@@ -216,7 +221,7 @@ describe('cross-place history entries', () => {
     const local = memoryPlace({ 'dl/a.txt': 'src' }, { trash: true, trashReturnsEmptyId: true });
     const e = crossCopyEntry(
       { from: share.source, to: local.source, errorText: (err) => (err as Error).message, read: share.read },
-      [{ item: { path: 'a.txt', kind: 'file' }, name: 'a.txt', to: 'dl/a.txt' }],
+      [{ item: { path: 'a.txt', kind: 'file' }, name: 'a.txt', to: 'dl/a.txt', snapshot: (await readTree(local.source.api, 'dl/a.txt'))! }],
     );
     await e.undo();
     expect(local.files.has('dl/a.txt')).toBe(false);
@@ -269,8 +274,8 @@ describe('cross-place history entries', () => {
     local.trashBin.set('orig-1', { path: 'docs/a.txt', body: 'orig' });
     const share = memoryPlace({ 'up/a.txt': 'orig' }, { trash: false });
     const e = crossMoveEntry(
-      { from: local.source, to: share.source, errorText: (err) => (err as Error).message, read: share.read },
-      [{ item: { path: 'docs/a.txt', kind: 'file' }, name: 'a.txt', to: 'up/a.txt', trashId: 'orig-1' }],
+      { from: local.source, to: share.source, errorText: (err) => (err as Error).message, read: (url) => local.files.has(url) ? local.read(url) : share.read(url) },
+      [{ item: { path: 'docs/a.txt', kind: 'file' }, name: 'a.txt', to: 'up/a.txt', trashId: 'orig-1', snapshot: (await readTree(share.source.api, 'up/a.txt'))!, sourceSnapshot: (await readTree(share.source.api, 'up/a.txt'))! }],
     );
     // Collision on local original stops without removing share copy.
     local.files.set('docs/a.txt', 'other');
@@ -295,8 +300,8 @@ describe('cross-place history entries', () => {
     const local = memoryPlace({}, { trash: true });
     const share = memoryPlace({ 'up/a.txt': 'from-share' }, { trash: false });
     const e = crossMoveEntry(
-      { from: local.source, to: share.source, errorText: (err) => (err as Error).message, read: share.read },
-      [{ item: { path: 'docs/a.txt', kind: 'file' }, name: 'a.txt', to: 'up/a.txt', trashId: 'emptied' }],
+      { from: local.source, to: share.source, errorText: (err) => (err as Error).message, read: (url) => local.files.has(url) ? local.read(url) : share.read(url) },
+      [{ item: { path: 'docs/a.txt', kind: 'file' }, name: 'a.txt', to: 'up/a.txt', trashId: 'emptied', snapshot: (await readTree(share.source.api, 'up/a.txt'))! }],
     );
     await e.undo();
     expect(local.files.get('docs/a.txt')).toBe('from-share');

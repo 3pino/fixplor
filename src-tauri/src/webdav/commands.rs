@@ -6,7 +6,7 @@ use super::secret::{CredInfo, CredSecret, Creds, Migrated, SecretStore};
 use super::{build_client, Dav, DavEntry, Progress};
 use crate::fs::{FsError, FsResult};
 use bytes::Bytes;
-use futures_util::future::{abortable, AbortHandle};
+use futures_util::future::{abortable, pending, select, AbortHandle, BoxFuture, Either, FutureExt, Shared};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::future::Future;
@@ -52,6 +52,69 @@ pub async fn run_job<T>(jobs: &Jobs, job: Option<&str>, fut: impl Future<Output 
     let r = fut.await;
     jobs.done(id);
     r.unwrap_or_else(|_| Err(FsError::new("aborted", "中止しました")))
+}
+
+/// Becomes ready when the job is cancelled. Unlike `run_job`, the work is not dropped: it stops by itself and cleans up what it wrote.
+pub type Stop = Shared<BoxFuture<'static, ()>>;
+
+pub fn aborted() -> FsError {
+    FsError::new("aborted", "中止しました")
+}
+
+/// The stop signal of a job. The caller removes the job with `Jobs::done`. Without a job name it never fires
+pub fn stop_signal(jobs: &Jobs, job: Option<&str>) -> Stop {
+    let (wait, handle) = abortable(pending::<()>());
+    if let Some(id) = job {
+        jobs.add(id, handle);
+    }
+    wait.map(|_| ()).boxed().shared()
+}
+
+#[cfg(test)]
+pub fn never() -> Stop {
+    stop_signal(&Jobs::default(), None)
+}
+
+/// Passes chunks on until the job is cancelled. The reader then sees a short stream, and discards its unfinished file
+pub fn until_stopped(mut stop: Stop, mut rx: tokio::sync::mpsc::Receiver<Bytes>) -> tokio::sync::mpsc::Receiver<Bytes> {
+    let (tx, out) = tokio::sync::mpsc::channel::<Bytes>(1);
+    tokio::spawn(async move {
+        loop {
+            let chunk = match select(&mut stop, Box::pin(rx.recv())).await {
+                Either::Right((Some(chunk), _)) => chunk,
+                _ => return,
+            };
+            match select(&mut stop, Box::pin(tx.send(chunk))).await {
+                Either::Right((Ok(()), _)) => {}
+                _ => return,
+            }
+        }
+    });
+    out
+}
+
+/// How long cancelled work may take to clean up (a dead connection must not keep the screen waiting)
+const CLEAN_UP: std::time::Duration = std::time::Duration::from_secs(20);
+
+/// Waits for work that stops by itself. When it was cancelled, any failure is reported as `aborted`; work that had already finished stays a success
+pub async fn settle<T>(stop: Stop, work: impl Future<Output = FsResult<T>>) -> FsResult<T> {
+    match select(stop, Box::pin(work)).await {
+        Either::Right((r, _)) => r,
+        Either::Left((_, work)) => match tokio::time::timeout(CLEAN_UP, work).await {
+            Ok(Ok(v)) => Ok(v),
+            _ => Err(aborted()),
+        },
+    }
+}
+
+/// Runs one transfer inside a place (move, copy) as a job that can be cancelled
+pub async fn run_stoppable<T, Fut: Future<Output = FsResult<T>>>(jobs: &Jobs, job: Option<&str>, work: impl FnOnce(Stop) -> Fut) -> FsResult<T> {
+    let stop = stop_signal(jobs, job);
+    let r = settle(stop.clone(), work(stop)).await;
+    if let Some(id) = job {
+        jobs.done(id);
+    }
+    r
 }
 
 /// 通信の入れ物と資格情報（アプリで 1 つ。複製は安い）
@@ -289,8 +352,12 @@ pub async fn dav_copy(conns: State<'_, Conns>, place: String, base: String, from
 
 /// 完全に削除する（元に戻せない）
 #[tauri::command]
-pub async fn dav_remove(conns: State<'_, Conns>, place: String, base: String, path: String) -> FsResult<()> {
-    conns.dav(&place, &base).await?.remove(&path).await
+pub async fn dav_remove(conns: State<'_, Conns>, place: String, base: String, path: String, expect_kind: Option<crate::fs::Kind>) -> FsResult<()> {
+    let dav = conns.dav(&place, &base).await?;
+    match expect_kind {
+        Some(kind) => dav.remove_empty(&path, kind == crate::fs::Kind::Dir).await,
+        None => dav.remove(&path).await,
+    }
 }
 
 #[derive(Serialize)]
@@ -324,7 +391,8 @@ pub fn temp_dest(name: &str) -> FsResult<PathBuf> {
     use std::time::{SystemTime, UNIX_EPOCH};
     let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
     let dir = temp_root().join(format!("{nanos:x}-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).map_err(|e| FsError::io(&e, &dir))?;
+    std::fs::create_dir_all(temp_root()).map_err(|e| FsError::io(&e, &dir))?;
+    std::fs::create_dir(&dir).map_err(|e| FsError::io(&e, &dir))?;
     Ok(dir.join(download_file_name(name, cfg!(windows))))
 }
 

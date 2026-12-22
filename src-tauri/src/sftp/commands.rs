@@ -4,9 +4,8 @@
 use super::ops;
 use super::pool::{session, with};
 use crate::fs::{FsError, FsResult};
-use crate::webdav::commands::{index_listing, reporter, run_job, temp_dest, Conns, Jobs, Puts};
+use crate::webdav::commands::{index_listing, reporter, run_job, run_stoppable, settle, stop_signal, temp_dest, until_stopped, Conns, Jobs, Puts};
 use crate::webdav::DavEntry;
-use futures_util::future::abortable;
 use tauri::State;
 
 #[tauri::command]
@@ -20,6 +19,14 @@ pub async fn sftp_list(conns: State<'_, Conns>, place: String, base: String, pat
         }
     })
     .await
+}
+
+#[tauri::command]
+pub async fn sftp_check_cut(conns: State<'_, Conns>, place: String, base: String, path: String) -> FsResult<()> {
+    with(&conns, &place, &base, |c| {
+        let path = path.clone();
+        async move { ops::check_cut(&c.sftp, &c.root, &path).await }
+    }).await
 }
 
 #[tauri::command]
@@ -58,9 +65,9 @@ pub async fn sftp_put_open(
     let conn = session(&conns, &place, &base).await?;
     let progress = reporter(app, Some(job.clone()));
     let (tx, rx) = tokio::sync::mpsc::channel::<bytes::Bytes>(2);
-    let (fut, handle) = abortable(async move { ops::put_stream(&conn.sftp, &conn.root, &path, size, if_match, rx, progress).await });
-    jobs.add(&job, handle);
-    let task = tokio::spawn(async move { fut.await.unwrap_or_else(|_| Err(FsError::new("aborted", "中止しました"))) });
+    let stop = stop_signal(&jobs, Some(&job));
+    let rx = until_stopped(stop.clone(), rx);
+    let task = tokio::spawn(settle(stop, async move { ops::put_stream(&conn.sftp, &conn.root, &path, size, if_match, rx, progress).await }));
     puts.insert(&job, tx, task);
     Ok(())
 }
@@ -75,20 +82,28 @@ pub async fn sftp_move(conns: State<'_, Conns>, place: String, base: String, fro
 }
 
 #[tauri::command]
-pub async fn sftp_copy(conns: State<'_, Conns>, place: String, base: String, from: String, to: String, overwrite: Option<bool>) -> FsResult<DavEntry> {
-    with(&conns, &place, &base, |c| {
-        let (from, to) = (from.clone(), to.clone());
-        async move { ops::copy(&c.sftp, &c.root, &from, &to, overwrite.unwrap_or(false)).await }
+#[allow(clippy::too_many_arguments)]
+pub async fn sftp_copy(conns: State<'_, Conns>, jobs: State<'_, Jobs>, place: String, base: String, from: String, to: String, overwrite: Option<bool>, job: Option<String>) -> FsResult<DavEntry> {
+    run_stoppable(&jobs, job.as_deref(), |stop| {
+        with(&conns, &place, &base, move |c| {
+            let (from, to, stop) = (from.clone(), to.clone(), stop.clone());
+            async move { ops::copy(&c.sftp, &c.root, &from, &to, overwrite.unwrap_or(false), stop).await }
+        })
     })
     .await
 }
 
 /// 完全に削除する（元に戻せない）
 #[tauri::command]
-pub async fn sftp_remove(conns: State<'_, Conns>, place: String, base: String, path: String) -> FsResult<()> {
+pub async fn sftp_remove(conns: State<'_, Conns>, place: String, base: String, path: String, expect_kind: Option<crate::fs::Kind>) -> FsResult<()> {
     with(&conns, &place, &base, |c| {
         let path = path.clone();
-        async move { ops::remove(&c.sftp, &c.root, &path).await }
+        async move {
+            match expect_kind {
+                Some(kind) => ops::remove_empty(&c.sftp, &c.root, &path, kind == crate::fs::Kind::Dir).await,
+                None => ops::remove(&c.sftp, &c.root, &path).await,
+            }
+        }
     })
     .await
 }

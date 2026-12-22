@@ -59,14 +59,15 @@
   import { baseName, parentOf } from './path';
   import { childPath, DOUBLE_CLICK_MS, EXPLORER_DRAG_DIR_TYPE, EXPLORER_DRAG_TYPE, inSpecialDir, setExplorerDragItems, overwriteConfirm, permanentDeleteConfirm, planUpload, renameAllowed, renameTarget, ruleTexts, sameNameEntry } from './ops';
   import { runTransfer, transferFailure, type TransferItem, type TransferOp, type TransferResult } from './transfer';
-  import { crossTransfer, type CrossApplied, type CrossSource, type ForeignPaste } from './crossPlace';
+  import { crossTransfer, type CrossApplied, type CrossResult, type CrossSource, type ForeignPaste } from './crossPlace';
+  import { findEntry, inspectFailed, namesText, readTree, type PlaceRef, type TreeSnapshot } from './placeOps';
   import { displayEntry, entryLabel, trashItemOf, trashPlace, virtualDir, writeBlockReason } from './trashFolder';
   import { allWholeTrash, copyBlockedReason, cutBlockedReason, deleteBlockedReason, transferItemOf } from './selection';
   import { formatSize, formatStamp } from './format';
   import { isAlphaImageName, isArchiveName, isSvgName } from './kinds';
   import type { Explorer } from './explorer';
   import { EXPLORER_HOTKEYS, matchesHotkey, type ExplorerHotkeyId, type Keymap } from './hotkeys';
-  import { copyEntry, createEntry, crossCopyEntry, crossMoveEntry, explorerHistory, moveEntry, trashEntry } from './history';
+  import { copyEntry, createEntry, crossCopyEntry, crossMoveEntry, explorerHistory, groupEntry, HistoryBlockedError, HistoryBusyError, HistoryDeclinedError, leftoverText, moveEntry, trashEntry, type HistoryEntry } from './history';
   import type { ArchiveFormat, ClipboardPeek, ColumnWidths, Entry, EntryStyle, ExplorerApi, OpenApp, OsDropEntry, ViewerItem } from './types';
 
   // エクスプローラーの画面（一覧・アイコン表示・選択・コピー・移動・ゴミ箱・名前の変更・外からの取り込み）。
@@ -821,24 +822,60 @@
   }
 
   async function runHistory(way: 'undo' | 'redo'): Promise<void> {
-    const pendingLabel = way === 'undo' ? explorerHistory.undoLabel : explorerHistory.redoLabel;
-    const task =
-      pendingLabel !== null && !explorerHistory.busy
-        ? explorerTasks.start(`${way === 'undo' ? '元に戻す' : 'やり直す'}: ${pendingLabel}`, way === 'undo' ? explorerHistory.undoTotal : explorerHistory.redoTotal)
-        : null;
+    // One at a time (a confirmation may be open).
+    if (explorerHistory.busy) return;
+    const entry = explorerHistory.peek(way);
+    const task = entry && entry.blocked === undefined ? explorerTasks.start(`${way === 'undo' ? '元に戻す' : 'やり直す'}: ${entry.label}`, entry.total ?? 1) : null;
+    const notes: string[] = [];
+    const showNotes = (): void => {
+      if (notes.length > 0) host.toast(notes.join('。'), 'error');
+    };
     try {
-      const label = await explorerHistory[way]((done, total) => task?.progress(done, total));
+      const label = await explorerHistory[way]((done, total) => task?.progress(done, total), {
+        confirm: (c) => host.confirm(c),
+        note: (text) => notes.push(text),
+        errorText: (e) => host.errorText(e),
+      });
       if (label === null) {
         task?.done();
         host.toast(way === 'undo' ? '元に戻せる操作はありません' : 'やり直せる操作はありません');
       } else {
         task?.done();
         host.toast(`${way === 'undo' ? '元に戻しました' : 'やり直しました'}: ${label}`);
+        showNotes();
       }
     } catch (e) {
+      // Nothing went wrong in these cases, so no failed task is left in the list.
+      if (e instanceof HistoryDeclinedError || e instanceof HistoryBlockedError || e instanceof HistoryBusyError) {
+        if (task) explorerTasks.dismiss(task.id);
+        showNotes();
+        if (!(e instanceof HistoryDeclinedError)) host.toast(e.message, e instanceof HistoryBlockedError ? 'error' : 'info');
+        return;
+      }
       const msg = host.errorText(e);
       task?.fail(msg);
-      host.toast(`${way === 'undo' ? '元に戻せませんでした' : 'やり直せませんでした'}: ${msg}`, 'error');
+      showNotes();
+      // An entry that keeps failing would block everything before it, so it can be given up on purpose.
+      const forget = entry ? { label: '履歴から外す', run: () => explorerHistory.drop(entry) } : undefined;
+      host.toast(`${way === 'undo' ? '元に戻せませんでした' : 'やり直せませんでした'}: ${msg}`, 'error', forget);
+    }
+  }
+
+  // ---- Recording what was done, for undo ----
+
+  const thisPlace = (): PlaceRef => ({ api, trash: explorer.caps.trash });
+  /** Names a folder of this place in a confirmation */
+  const whereText = (dir: string): string => api.nativePath?.(dir) || (dir === '' ? labels.root : `${labels.root}/${dir}`);
+
+  /** Records an item that was just created in this place */
+  async function recordCreated(path: string, kind: 'file' | 'dir', again = true): Promise<void> {
+    const place = thisPlace();
+    const release = explorerHistory.hold();
+    try {
+      const snapshot = (await readTree(api, path).catch(() => null)) ?? undefined;
+      explorerHistory.push(createEntry(api, path, kind, (p) => dirIndex.invalidate(p), { trash: place.trash, where: whereText, snapshot, again }));
+    } finally {
+      release();
     }
   }
 
@@ -930,8 +967,9 @@
     else if (is('newFile') && canCreate) run(openMkdir);
     else if (is('viewDetails')) run(() => setView('details'));
     else if (is('viewGrid')) run(() => setView('grid'));
-    else if (is('undo')) run(() => void runHistory('undo'));
-    else if (is('redo')) run(() => void runHistory('redo'));
+    // Holding the key must not run through the history (or through a notice that something cannot be undone).
+    else if (is('undo')) run(() => void (ev.repeat || runHistory('undo')));
+    else if (is('redo')) run(() => void (ev.repeat || runHistory('redo')));
   }
   function searchInputKey(ev: KeyboardEvent): void {
     if (ev.key === 'Escape') {
@@ -1049,33 +1087,33 @@
   /** 移動・コピーの API。範囲のあいだだけ呼べる（呼ぶ前と、応答のあとに確認する） */
   function scopedTransfer(scope: Scope): Pick<ExplorerApi, 'move' | 'moveMany' | 'copy' | 'copyMany'> {
     return {
-      move: async (from, to, overwrite) => {
+      move: async (from, to, overwrite, signal) => {
         assertScope(scope);
-        const r = await api.move(from, to, overwrite);
+        const r = await api.move(from, to, overwrite, signal);
         assertScope(scope);
         return r;
       },
       ...(api.moveMany
         ? {
-            moveMany: async (pairs) => {
+            moveMany: async (pairs, signal) => {
               assertScope(scope);
-              const r = await api.moveMany!(pairs);
+              const r = await api.moveMany!(pairs, signal);
               assertScope(scope);
               return r;
             },
           }
         : {}),
-      copy: async (from, to, overwrite) => {
+      copy: async (from, to, overwrite, signal) => {
         assertScope(scope);
-        const r = await api.copy(from, to, overwrite);
+        const r = await api.copy(from, to, overwrite, signal);
         assertScope(scope);
         return r;
       },
       ...(api.copyMany
         ? {
-            copyMany: async (pairs) => {
+            copyMany: async (pairs, signal) => {
               assertScope(scope);
-              const r = await api.copyMany!(pairs);
+              const r = await api.copyMany!(pairs, signal);
               assertScope(scope);
               return r;
             },
@@ -1167,8 +1205,10 @@
     }
     const h = api.upload(plan.path, file, (r) => (row.ratio = r));
     row.abort = h.abort;
+    const release = explorerHistory.hold();
     try {
       await h.promise;
+      explorerHistory.pushBarrier(`${plan.kind === 'overwrite' ? '上書き' : '取り込み'}: ${baseName(plan.path)}`);
       dropUpload(row.key);
       if (!scope.alive()) {
         // 送ったのは前の置き場所。新しい置き場所の一覧の写しには触らない
@@ -1189,6 +1229,8 @@
       if (aborted) dropUpload(row.key);
       else row.error = host.errorText(err);
       return null;
+    } finally {
+      release();
     }
   }
 
@@ -1226,6 +1268,7 @@
     const ctl = new AbortController();
     const task = explorerTasks.start(`${f.label} から ${f.items.length}項目を${verb}`, f.items.length, () => ctl.abort());
     host.toast(`${f.label} から ${f.items.length} 件を${verb}しています…`);
+    const release = explorerHistory.hold();
     let applied: CrossApplied[] = [];
     const dest: CrossSource = { api, urls: explorer.urls, index: dirIndex, trash: explorer.caps.trash };
     const errorText = (e: unknown): string => host.errorText(e);
@@ -1244,18 +1287,13 @@
         signal: ctl.signal,
       });
       if (f.op === 'move') f.done(r.done);
-      if (applied.length > 0) {
-        if (f.op === 'move') {
-          explorerHistory.push(crossMoveEntry({ from: f.source, to: dest, errorText }, applied));
-        } else if (explorer.caps.trash && explorer.caps.restore && applied.every((a) => api.trashable?.(a.to) ?? true)) {
-          explorerHistory.push(crossCopyEntry({ from: f.source, to: dest, errorText }, applied));
-        }
-      }
-      if (r.aborted) {
-        host.toast(`${verb}を中止しました`);
-      } else if (r.failed.length > 0) {
-        task.fail(r.failed[0].message);
-        host.toast(`${r.failed.length} 件を${verb}できませんでした: ${r.failed[0].message}`, 'error');
+      recordCross(f, dest, r, applied);
+      if (r.failed.length > 0) {
+        const msg = leftoverText(r.failed.map(({ path, message }) => `「${baseName(path)}」: ${message}`).join('。'), r.leftovers);
+        task.fail(msg);
+        host.toast(`${r.aborted ? `${verb}を中止しました。` : ''}${r.failed.length} 件を${verb}できませんでした: ${msg}`, 'error');
+      } else if (r.aborted) {
+        host.toast(leftoverText(cancelledText(verb, r.done.length), r.leftovers), r.leftovers ? 'error' : 'info');
       } else {
         task.done();
         if (r.skipped.length > 0) host.toast(`同じ名前があるので、${r.skipped.length} 件を${verb}しませんでした`, 'error');
@@ -1269,8 +1307,32 @@
         host.toast(host.errorText(e), 'error');
       }
     } finally {
+      release();
       pasting = false;
     }
+  }
+
+  const cancelledText = (verb: string, done: number): string => `${verb}を中止しました${done > 0 ? `（終わっていた ${done} 件は、そのまま残しています）` : ''}`;
+
+  /** Pushes one entry for one operation. What cannot be undone is told on undo, or becomes a barrier when nothing else can be undone */
+  function pushParts(label: string, parts: readonly HistoryEntry[], stays: readonly string[]): void {
+    if (parts.length > 0) explorerHistory.push(groupEntry(parts.length === 1 ? parts[0].label : label, parts, stays.length > 0 ? stays.join('。') : undefined));
+    else if (stays.length > 0) explorerHistory.pushBarrier(label, stays.join('。'));
+  }
+
+  /** Records a paste from another place: finished items, cut items whose source stayed, and what could not be cleaned up */
+  function recordCross(f: ForeignPaste, dest: CrossSource, r: CrossResult, applied: readonly CrossApplied[]): void {
+    const ctx = { from: f.source, to: dest, errorText: (e: unknown) => host.errorText(e), where: whereText };
+    const parts: HistoryEntry[] = [];
+    if (applied.length > 0) parts.push(f.op === 'move' ? crossMoveEntry(ctx, applied) : crossCopyEntry(ctx, applied));
+    // Never turn a cut that failed to remove its source into a copy entry: Ctrl+Z must keep both sides intact.
+    const whole = (r.copied ?? []).filter((c) => c.sourceIntact);
+    const broken = (r.copied ?? []).filter((c) => !c.sourceIntact);
+    const stays: string[] = [];
+    if (whole.length > 0) stays.push(`${namesText(whole.map((c) => c.to))}は、元を消せなかったため、元と貼り付け先の両方に残っています`);
+    if (broken.length > 0) stays.push(`${namesText(broken.map((c) => c.to))}は、元の一部が消えている場合があるため、元と貼り付け先の両方に残っています`);
+    if (r.leftovers) stays.push(`途中までのコピー${namesText(r.leftovers)}が、貼り付け先に残っています`);
+    pushParts(`${f.op === 'move' ? '移動' : 'ペースト'}: ${f.items.length} 件`, parts, stays);
   }
 
   // ---- OS のクリップボードとの同期 ----
@@ -1668,6 +1730,7 @@
         failed.push(`${t.label}: ${host.errorText(err)}`);
       }
     }
+    if (done.length > 0 || changed) explorerHistory.pushBarrier('ゴミ箱の項目の操作');
     if (changed) {
       host.toast(`${SERVER_CHANGED}。残りは扱っていません`, 'error');
       return;
@@ -1759,6 +1822,7 @@
     const task = explorerTasks.start(`${placeName} から ${items.length}項目を削除`, items.length);
     const failed: string[] = [];
     const succeeded: { id: string; path: string }[] = [];
+    const release = explorerHistory.hold();
     if (!permanent && api.trashMany) {
       try {
         const trashed = await api.trashMany(items.map((i) => i.path));
@@ -1770,6 +1834,13 @@
         task.progress(items.length, items.length);
       } catch (err) {
         failed.push(host.errorText(err));
+        // A batch may stop halfway: some items can already be in the trash, without a way to restore them from here.
+        const left = await Promise.all(items.map((i) => findEntry(api, i.path).then((e) => e !== null, () => true)));
+        items.forEach((i, idx) => {
+          if (left[idx]) return;
+          succeeded.push({ id: '', path: i.path });
+          if (scope.alive()) dirIndex.invalidate(i.path);
+        });
       }
     } else if (permanent && items.length > 1 && api.removeMany && explorer.caps.trash) {
       // 完全削除（caps.trash が真で Shift+Delete / trashable が偽のとき api.removeMany を使う。caps.trash=false のときは api.remove を優先する既存互換）
@@ -1809,6 +1880,7 @@
         task.progress(idx + 1, items.length, baseName(i.path));
       }
     }
+    release();
     if (failed.length > 0) task.fail(failed[0]);
     else task.done();
     const changed = !scope.alive();
@@ -1827,12 +1899,17 @@
       const restorable = permanent ? [] : succeeded.filter((s) => s.id !== '');
       const ids = restorable.map((s) => s.id);
       // 元に戻す（Ctrl+Z）の履歴。ゴミ箱から戻せる置き場所だけ
-      if (explorer.caps.restore && restorable.length > 0) explorerHistory.push(trashEntry(api, restorable, (p) => dirIndex.invalidate(p)));
+      const label = `${permanent ? '完全に削除' : 'ゴミ箱へ移動'}: ${succeeded.length === 1 ? baseName(succeeded[0].path) : `${succeeded.length} 件`}`;
+      const entry = explorer.caps.restore && restorable.length > 0 ? trashEntry(api, restorable, (p) => dirIndex.invalidate(p)) : null;
+      const lost = succeeded.length - (entry ? restorable.length : 0);
+      const stays = permanent ? '完全に削除したものは戻せません' : `${lost} 件は、ここからは戻せません。ゴミ箱を確認してください`;
+      pushParts(label, entry ? [entry] : [], lost > 0 ? [stays] : []);
+      const pushed = explorerHistory.peek('undo');
       // 取り消しは、削除した置き場所へだけ送る（restoreBatch が確認する）
       const trashServerUrl = scope.url;
       // 「取り消す」は、この部品から元へ戻せる置き場所だけ
       const undo = explorer.caps.restore && ids.length === succeeded.length && !permanent
-        ? { label: '取り消す', run: () => void restoreBatch(ids, trashServerUrl).catch((e) => host.toast(host.errorText(e), 'error')) }
+        ? { label: '取り消す', run: () => void restoreBatch(ids, trashServerUrl).then(() => pushed && explorerHistory.drop(pushed)).catch((e) => host.toast(host.errorText(e), 'error')) }
         : undefined;
       host.toast(permanent ? `${succeeded.length} 件を完全に削除しました` : `${succeeded.length} 件をゴミ箱に移しました`, 'info', undo);
     }
@@ -2321,6 +2398,7 @@
         progress: (done, total) => task.progress(done, total),
       });
       task.done();
+      explorerHistory.pushBarrier(`圧縮: ${destName}`);
       if (!scope.alive()) return;
       dirIndex.invalidate(made.path);
       host.toast(`「${destName}」を作成しました`);
@@ -2381,6 +2459,7 @@
         progress: (done, total) => task.progress(done, total),
       });
       task.done();
+      explorerHistory.pushBarrier(`解凍: ${made.name}`);
       if (!scope.alive()) return;
       dirIndex.invalidate(made.path);
       host.toast(`「${made.name}」に解凍しました`);
@@ -2854,8 +2933,18 @@
       return;
     }
     if (!fetched) return; // エラーは fetchDestEntries がトーストで通知済み
+    const release = explorerHistory.hold();
+    try {
+      await transferTo(op, items, destDir, scope, fetched);
+    } finally {
+      release();
+    }
+  }
+
+  async function transferTo(op: TransferOp, items: TransferItem[], destDir: string, scope: Scope, fetched: ReadonlyMap<string, Entry>): Promise<void> {
     const verb = op === 'move' ? '移動' : 'コピー';
-    const task = explorerTasks.start(`${dropName(destDir, labels.root)} へ ${items.length}項目を${verb}`, items.length);
+    const ctl = new AbortController();
+    const task = explorerTasks.start(`${dropName(destDir, labels.root)} へ ${items.length}項目を${verb}`, items.length, () => ctl.abort());
     const result = await runTransfer({
       rules,
       errorText: (e) => host.errorText(e),
@@ -2870,15 +2959,18 @@
         if (scope.alive()) dirIndex.invalidate(p);
       },
       onProgress: (done, total, name) => task.progress(done, total, name),
+      signal: ctl.signal,
     });
     if (!scope.alive()) {
+      // An entry would act on the new place, so nothing of this can be undone.
+      if (result.applied.length > 0 || result.failed.some((x) => x.to !== undefined)) explorerHistory.pushBarrier(`${verb}: ${items.length} 件`, SERVER_CHANGED);
       task.fail(SERVER_CHANGED);
       host.toast(SERVER_CHANGED, 'error');
       return;
     }
     // 切り取りで移動したものを外す。接続先が変わった場合は、新しいバッファには触らない。
     if (op === 'move') explorerBuffer.remove([...result.done, ...result.skipped].map((i) => i.path));
-    recordTransfer(result);
+    const told = await recordTransfer(op, items.length, result);
     // 同じフォルダへのコピー（` copy` を付けた名前になる）は、そのまま名前の書き換えに入る
     const only = result.applied.length === 1 && op === 'copy' ? result.applied[0] : null;
     if (only && parentOf(only.from) === parentOf(only.to) && parentOf(only.to) === fileExplorer.dir) {
@@ -2887,8 +2979,11 @@
         if (pendingRename === only.to) pendingRename = null;
       }, 5000);
     }
-    const msg = transferFailure(result);
-    if (msg) {
+    const failure = transferFailure(result);
+    const msg = failure === null ? null : [failure, ...told].join('。');
+    if (msg === null && result.aborted) {
+      host.toast(cancelledText(verb, result.done.length));
+    } else if (msg) {
       task.fail(msg);
       host.toast(msg, 'error');
     } else {
@@ -2922,16 +3017,43 @@
     return () => clearTimeout(t);
   });
 
-  /** 移動・コピーを、元に戻せる履歴に積む（上書きしたものは、元に戻せないので積まない。コピーは、ゴミ箱へ入れて戻すので、ゴミ箱を戻せる置き場所だけ） */
-  function recordTransfer(result: TransferResult): void {
-    const ok = result.applied.filter((a) => !a.overwrote);
+  /** 移動・コピーを、元に戻せる履歴に積む（上書きしたものは、元に戻せないことを、元に戻すときに知らせる）。
+   * Failed items are looked at too: what they left behind is recorded, or reported. Returns the sentences to show now.
+   */
+  async function recordTransfer(op: TransferOp, count: number, result: TransferResult): Promise<string[]> {
     const invalidate = (p: string): void => dirIndex.invalidate(p);
-    const moves = ok.filter((a) => a.op === 'move');
-    if (moves.length > 0) explorerHistory.push(moveEntry(api, moves, invalidate));
-    const copies = ok.filter((a) => a.op === 'copy');
-    if (copies.length > 0 && explorer.caps.trash && explorer.caps.restore && copies.every((c) => api.trashable?.(c.to) ?? true)) {
-      explorerHistory.push(copyEntry(api, copies, invalidate));
+    const place = thisPlace();
+    const told: string[] = [];
+    const stays: string[] = [];
+    const ok = result.applied.filter((a) => !a.overwrote);
+    const moves = ok.filter((a) => a.op === 'move').map(({ from, to }) => ({ from, to }));
+    const made: { from: string; to: string }[] = ok.filter((a) => a.op === 'copy').map(({ from, to }) => ({ from, to }));
+    const overwrote = result.applied.filter((a) => a.overwrote);
+    if (overwrote.length > 0) stays.push(`${namesText(overwrote.map((a) => a.to))}は上書きしたため、戻せません`);
+    for (const x of result.failed) {
+      if (x.to === undefined) continue;
+      const name = `「${baseName(x.to)}」`;
+      if (x.overwrote) {
+        stays.push(`${name}は、上書きの途中で失敗したため、戻せません`);
+        continue;
+      }
+      const left = await inspectFailed(api, x.to, x.code).catch(() => 'mixed' as const);
+      if (left === 'mixed') {
+        const text = `${name}が、貼り付け先に途中まで残っている場合があります。元と見比べてください`;
+        told.push(text);
+        stays.push(text);
+      }
     }
+    const parts: HistoryEntry[] = [];
+    if (moves.length > 0) parts.push(moveEntry(api, moves, invalidate));
+    if (made.length > 0) {
+      // Undoing these deletes for good where there is no trash, so remember what they look like now.
+      const copies: { from: string; to: string; snapshot?: TreeSnapshot }[] = [];
+      for (const c of made) copies.push({ ...c, snapshot: (await readTree(api, c.to).catch(() => null)) ?? undefined });
+      parts.push(copyEntry(api, copies, invalidate, { trash: place.trash, where: whereText }));
+    }
+    pushParts(`${op === 'move' ? '移動' : 'ペースト'}: ${count} 件`, parts, stays);
+    return told;
   }
 
   /**
@@ -3054,6 +3176,8 @@
     const task = todo.length > 0 ? explorerTasks.start(`${dropName(destDir, labels.root)} へ ${todo.length}項目をアップロード`, todo.length) : null;
     // 逐次処理（OsDropEntry は親先の順に並んでいる）
     let doneCount = 0;
+    // Taken in from outside: nothing to go back to, so the next undo must not reach for something older.
+    explorerHistory.pushBarrier(`取り込み: ${todo.length} 件`);
     for (const e of entries) {
       if (declined.has(e.rel)) continue;
       if (scopeSource.key() !== serverUrl) {
@@ -3143,7 +3267,7 @@
   async function makeShortcut(e: Entry): Promise<void> {
     try {
       const made = await api.createShortcut!(e.path);
-      if (explorer.caps.trash && explorer.caps.restore) explorerHistory.push(createEntry(api, made.path, 'file', (p) => dirIndex.invalidate(p)));
+      await recordCreated(made.path, 'file', false);
       dirIndex.invalidate(made.path);
     } catch (err) {
       host.toast(host.errorText(err), 'error');
@@ -3179,7 +3303,7 @@
     try {
       if (isDir) await api.mkdir(path);
       else await api.write(path, '');
-      if (explorer.caps.trash && explorer.caps.restore) explorerHistory.push(createEntry(api, path, isDir ? 'dir' : 'file', (p) => dirIndex.invalidate(p)));
+      await recordCreated(path, isDir ? 'dir' : 'file');
       dirIndex.invalidate(path);
       mkdirOpen = false;
     } catch (err) {

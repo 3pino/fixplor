@@ -7,6 +7,7 @@
 import type { Entry, ExplorerApi, Rules } from './types';
 import { baseName, childPath, parentOf } from './path';
 import { inSpecialDir, overwriteConfirm, ruleTexts, sameNameEntry } from './ops';
+import { errorCodeOf, isAbortError } from './placeOps';
 
 export type TransferOp = 'move' | 'copy';
 
@@ -118,9 +119,12 @@ export type TransferResult = {
   done: TransferItem[];
   /** 行った操作（元に戻すため）。上書きしたものは、元に戻せないので overwrote を真にする */
   applied: { op: TransferOp; from: string; to: string; overwrote: boolean }[];
-  failed: { item: TransferItem; message: string }[];
+  /** `to` is set when the place was asked to do it (then something may be left there). `code` is the error code, when known */
+  failed: { item: TransferItem; message: string; to?: string; code?: string; overwrote?: boolean }[];
   skipped: TransferItem[];
   declined: TransferItem[];
+  /** Cancelled by `signal`. Items that are in none of the lists were not touched */
+  aborted?: boolean;
 };
 
 export type TransferInput = {
@@ -140,6 +144,8 @@ export type TransferInput = {
   concurrency?: number;
   /** 1 件進んだとき */
   onProgress?: (done: number, total: number, name: string) => void;
+  /** Cancels: items not started yet are left alone. A running item is stopped when the place supports it, otherwise it finishes */
+  signal?: AbortSignal;
 };
 
 const TRANSFER_CONCURRENCY = 4;
@@ -183,15 +189,26 @@ export async function runTransfer(input: TransferInput): Promise<TransferResult>
     }
   };
 
+  const isAborted = (): boolean => input.signal?.aborted === true;
+  const signalArg: [AbortSignal?] = input.signal ? [input.signal] : [];
+  if (isAborted()) return { ...result, aborted: true };
   const batchFn = input.op === 'move' ? input.api.moveMany : input.api.copyMany;
   if (toRun.length > 1 && batchFn) {
     try {
-      const res = await batchFn(toRun.map((r) => ({ from: r.plan.item.path, to: r.plan.to, overwrite: r.overwrite })));
+      const res = await batchFn(
+        toRun.map((r) => ({ from: r.plan.item.path, to: r.plan.to, overwrite: r.overwrite })),
+        ...signalArg,
+      );
       for (let i = 0; i < toRun.length; i++) {
         const { plan: p, overwrite } = toRun[i];
         const r = res[i];
+        if (r?.error && r.code === 'aborted') {
+          result.aborted = true;
+          continue;
+        }
         if (r?.error) {
-          result.failed.push({ item: p.item, message: r.error });
+          result.failed.push({ item: p.item, message: r.error, to: p.to, ...(r.code ? { code: r.code } : {}), ...(overwrite ? { overwrote: true } : {}) });
+          markChanged(p.item.path, p.to);
         } else {
           result.done.push(p.item);
           result.applied.push({ op: input.op, from: p.item.path, to: p.to, overwrote: overwrite });
@@ -202,8 +219,9 @@ export async function runTransfer(input: TransferInput): Promise<TransferResult>
       return result;
     } catch (e) {
       const msg = input.errorText(e);
-      for (const { plan: p } of toRun) {
-        result.failed.push({ item: p.item, message: msg });
+      for (const { plan: p, overwrite } of toRun) {
+        result.failed.push({ item: p.item, message: msg, to: p.to, ...(overwrite ? { overwrote: true } : {}) });
+        markChanged(p.item.path, p.to);
         input.onProgress?.(++processed, total, p.name);
       }
       return result;
@@ -216,14 +234,24 @@ export async function runTransfer(input: TransferInput): Promise<TransferResult>
   let nextIdx = 0;
   const worker = async (): Promise<void> => {
     while (nextIdx < toRun.length) {
+      if (isAborted()) {
+        result.aborted = true;
+        return;
+      }
       const { plan: p, overwrite } = toRun[nextIdx++];
       try {
-        await input.api[input.op](p.item.path, p.to, overwrite);
+        await input.api[input.op](p.item.path, p.to, overwrite, ...signalArg);
         result.done.push(p.item);
         result.applied.push({ op: input.op, from: p.item.path, to: p.to, overwrote: overwrite });
         markChanged(p.item.path, p.to);
       } catch (e) {
-        result.failed.push({ item: p.item, message: input.errorText(e) });
+        if (isAborted() && isAbortError(e)) {
+          result.aborted = true;
+          return;
+        }
+        const code = errorCodeOf(e);
+        result.failed.push({ item: p.item, message: input.errorText(e), to: p.to, ...(typeof code === 'string' ? { code } : {}), ...(overwrite ? { overwrote: true } : {}) });
+        markChanged(p.item.path, p.to);
       }
       input.onProgress?.(++processed, total, p.name);
     }
@@ -235,7 +263,5 @@ export async function runTransfer(input: TransferInput): Promise<TransferResult>
 /** 結果の一言（トースト用）。失敗がなければ null */
 export function transferFailure(result: TransferResult): string | null {
   if (result.failed.length === 0) return null;
-  const first = result.failed[0];
-  const more = result.failed.length > 1 ? `（他 ${result.failed.length - 1} 件）` : '';
-  return `「${first.item.name ?? baseName(first.item.path)}」: ${first.message}${more}`;
+  return result.failed.map(({ item, message }) => `「${item.name ?? baseName(item.path)}」: ${message}`).join('。');
 }

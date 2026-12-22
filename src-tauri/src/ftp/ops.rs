@@ -1,7 +1,7 @@
 //! FTP の置き場所への操作（一覧・作成・書き込み・移動・コピー・削除・大きさ・読み出し）。
 //! 失敗は、ローカルの `fs_*`・WebDAV・SFTP と同じ `FsError.code` に写す。決まりも SFTP と同じ（`sftp/ops.rs`）:
 //!  - 黙って上書きしない（作成は同名があれば `exists`。上書きは、一覧で読んだ「版」＝更新時刻と大きさが同じときだけ）。
-//!  - 書き込みは、同じフォルダの一時の名前（`.名前.fixplor-part`）へ書いてから付け替える。
+//!  - 書き込みは、同じフォルダの一時の名前（排他的な作業フォルダ内）へ書いてから付け替える。
 //!
 //! FTP 固有のこと:
 //!  - 一覧は `MLSD`（無ければ `LIST` の文面を読む）。リンクは、先がフォルダなら、フォルダとして出す（消す・数えるときは辿らない）。
@@ -12,7 +12,10 @@ use super::pool::{with, Conn, Lease};
 use crate::fs::{FsError, FsResult, Kind};
 use crate::sftp::ops::{remote, Range};
 use crate::webdav::commands::temp_dest;
+use crate::sftp::ops::staging_name;
+use crate::webdav::commands::{aborted, Stop};
 use crate::webdav::{DavEntry, Progress, SIZE_DIR_LIMIT};
+use futures_util::future::{select, Either};
 use crate::webdav::commands::Conns;
 use bytes::Bytes;
 use futures_util::future::BoxFuture;
@@ -212,11 +215,65 @@ fn remove_path<'a>(c: &'a Conn, rel: String) -> BoxFuture<'a, FsResult<()>> {
 }
 
 /// 完全に削除する（元に戻せない。確認は画面が先に取る）。フォルダは中身ごと
+pub async fn check_cut(c: &Conn, rel: &str) -> FsResult<()> {
+    let (parent, name) = rel.rsplit_once('/').unwrap_or(("", rel));
+    let e = list_inner(c, parent, false).await?.into_iter().find(|l| l.entry.name == name);
+    if e.is_none_or(|e| e.link) {
+        return Err(FsError::new("unsupported", format!("リンクでないことを確認できません: {rel}")));
+    }
+    Ok(())
+}
+
 pub async fn remove(c: &Conn, rel: &str) -> FsResult<()> {
     if rel.is_empty() {
         return Err(FsError::new("invalid", "いちばん上は消せません"));
     }
+    for (i, _) in rel.match_indices('/') {
+        if stat_inner(c, &rel[..i], false).await?.kind != Kind::Dir {
+            return Err(FsError::new("unsupported", "リンクを経由する削除はできません"));
+        }
+    }
     remove_path(c, rel.to_string()).await
+}
+
+/// Removes a single file (never a directory) or an empty directory (never recursively).
+pub async fn remove_empty(c: &Conn, rel: &str, expect_dir: bool) -> FsResult<()> {
+    if rel.is_empty() {
+        return Err(FsError::new("invalid", "いちばん上は消せません"));
+    }
+    for (i, _) in rel.match_indices('/') {
+        if stat_inner(c, &rel[..i], false).await?.kind != Kind::Dir {
+            return Err(FsError::new("unsupported", "リンクを経由する削除はできません"));
+        }
+    }
+    let (parent, name) = rel.rsplit_once('/').unwrap_or(("", rel));
+    let found = list_inner(c, parent, false)
+        .await?
+        .into_iter()
+        .find(|l| l.entry.name == name)
+        .ok_or_else(|| FsError::new("not_found", format!("見つかりません: {rel}")))?;
+    if found.link {
+        return Err(FsError::new("unsupported", format!("リンクは消せません: {rel}")));
+    }
+    let full = remote(&c.root, rel)?;
+    if expect_dir {
+        if found.entry.kind != Kind::Dir {
+            return Err(FsError::new("not_dir", format!("フォルダではありません: {rel}")));
+        }
+        let res = c.ftp.lock().await.rmdir(&full).await;
+        if let Err(e) = res {
+            if list_inner(c, rel, false).await.is_ok_and(|items| !items.is_empty()) {
+                return Err(FsError::new("not_empty", format!("フォルダが空ではありません: {rel}")));
+            }
+            return Err(err(e));
+        }
+        Ok(())
+    } else {
+        if found.entry.kind == Kind::Dir {
+            return Err(FsError::new("is_dir", format!("フォルダは消せません: {rel}")));
+        }
+        c.ftp.lock().await.rm(&full).await.map_err(err)
+    }
 }
 
 /// フォルダの大きさ（中のファイルの合計）。読むフォルダが `SIZE_DIR_LIMIT` を超えたら、途中までの値で止める。
@@ -246,11 +303,23 @@ pub async fn size(c: &Conn, rel: &str) -> FsResult<(u64, u64, u64, bool)> {
     Ok((size, files, dirs, false))
 }
 
-/// 書きかけのファイルの名前（同じフォルダの、隠しファイル）
+/// 同じフォルダに確保する作業用ディレクトリの中のファイル
 pub fn part_rel(rel: &str) -> String {
-    match rel.rsplit_once('/') {
-        Some((dir, name)) => format!("{dir}/.{name}.fixplor-part"),
-        None => format!(".{rel}.fixplor-part"),
+    format!("{}/data", staging_name(rel))
+}
+
+// STOR truncates. Reserve a private namespace with MKD before sending any data.
+async fn reserve(c: &Conn, rel: &str) -> FsResult<String> {
+    let part = part_rel(rel);
+    let dir = remote(&c.root, part.strip_suffix("/data").unwrap())?;
+    c.ftp.lock().await.mkdir(dir).await.map_err(err)?;
+    Ok(part)
+}
+
+async fn release_dir(c: &Conn, part: &str) {
+    let Some(parent) = part.strip_suffix("/data") else { return };
+    if let Ok(dir) = remote(&c.root, parent) {
+        let _ = c.ftp.lock().await.rmdir(dir).await;
     }
 }
 
@@ -265,12 +334,9 @@ async fn check_precondition(c: &Conn, rel: &str, if_match: Option<&str>) -> FsRe
     }
 }
 
-/// 書きかけを、本来の名前へ付け替える。同名があれば、先に消す（`RNTO` は、既存の名前を上書きできない）
+/// Never emulate an unsupported RNTO by deleting the old item.
 async fn finish_rename(c: &Conn, tmp_rel: &str, rel: &str) -> FsResult<()> {
     let (tmp, dest) = (remote(&c.root, tmp_rel)?, remote(&c.root, rel)?);
-    if lookup(c, rel).await?.is_some() {
-        c.ftp.lock().await.rm(&dest).await.map_err(err)?;
-    }
     c.ftp.lock().await.rename(&tmp, &dest).await.map_err(err)
 }
 
@@ -280,8 +346,9 @@ async fn discard(conns: &Conns, place: &str, base: &str, tmp_rel: &str) {
         let tmp_rel = tmp_rel.to_string();
         async move {
             let tmp = remote(&c.root, &tmp_rel)?;
-            let mut ftp = c.ftp.lock().await;
-            ftp.rm(&tmp).await.map_err(err)
+            let result = c.ftp.lock().await.rm(&tmp).await.map_err(err);
+            release_dir(&c, &tmp_rel).await;
+            result
         }
     })
     .await;
@@ -306,11 +373,13 @@ pub async fn put_stream(
     }
     let c = lease.conn.clone();
     check_precondition(&c, &rel, if_match.as_deref()).await?;
-    let tmp_rel = part_rel(&rel);
+    let tmp_rel = reserve(&c, &rel).await?;
     let tmp = remote(&c.root, &tmp_rel)?;
+    let mut started = false;
     let written: FsResult<()> = async {
         let mut ftp = c.ftp.lock().await;
         let mut up = ftp.put_with_stream(&tmp).await.map_err(err)?;
+        started = true;
         let mut done = 0u64;
         while let Some(chunk) = rx.recv().await {
             up.write_all(&chunk).await.map_err(io_err)?;
@@ -329,13 +398,16 @@ pub async fn put_stream(
         // この接続は、転送の途中で止まったので、返さずに捨てる
         drop(c);
         drop(lease);
-        discard(&conns, &place, &base, &tmp_rel).await;
+        if started {
+            discard(&conns, &place, &base, &tmp_rel).await;
+        }
         return Err(e);
     }
     // 書いている間に、相手が変わっていないか、もう一度確認してから付け替える
     let done = async {
         check_precondition(&c, &rel, if_match.as_deref()).await?;
         finish_rename(&c, &tmp_rel, &rel).await?;
+        release_dir(&c, &tmp_rel).await;
         stat(&c, &rel).await
     }
     .await;
@@ -345,10 +417,11 @@ pub async fn put_stream(
             lease.release();
             Ok(entry)
         }
-        Err(e) => {
+        Err(mut e) => {
             drop(c);
             lease.release();
-            discard(&conns, &place, &base, &tmp_rel).await;
+            // A lost rename reply does not establish where the file is now.
+            e.message.push_str(&format!("（一時項目が残っている場合があります: {tmp_rel}）"));
             Err(e)
         }
     }
@@ -402,11 +475,11 @@ pub async fn read_range(c: &Conn, rel: &str, range: Range, total: u64) -> FsResu
 pub async fn download(c: &Conn, rel: &str, dest: &Path, progress: Option<Progress>) -> FsResult<()> {
     let total = file_size(c, rel).await?;
     let full = remote(&c.root, rel)?;
-    let part = std::path::PathBuf::from(format!("{}.part", dest.display()));
+    let part = crate::fs::write_temp_for(dest)?;
+    let mut out = tokio::fs::OpenOptions::new().write(true).create_new(true).open(&part).await.map_err(|e| FsError::io(&e, &part))?;
     let res = async {
         let mut ftp = c.ftp.lock().await;
         let mut r = ftp.retr_as_stream(&full).await.map_err(err)?;
-        let mut out = tokio::fs::File::create(&part).await.map_err(|e| FsError::io(&e, &part))?;
         let mut buf = vec![0u8; 256 * 1024];
         let mut done = 0u64;
         loop {
@@ -423,7 +496,7 @@ pub async fn download(c: &Conn, rel: &str, dest: &Path, progress: Option<Progres
         out.flush().await.map_err(|e| FsError::io(&e, &part))?;
         drop(out);
         r.finish().await.map_err(err)?;
-        tokio::fs::rename(&part, dest).await.map_err(|e| FsError::io(&e, dest))
+        crate::fs::publish(&part, dest, false).map_err(|e| FsError::io(&e, dest))
     }
     .await;
     if res.is_err() {
@@ -434,7 +507,7 @@ pub async fn download(c: &Conn, rel: &str, dest: &Path, progress: Option<Progres
 
 /// このデバイスのファイルを、一時の名前へ書いてから付け替える（コピーの書き込み側）
 async fn upload(c: &Conn, rel: &str, local: &Path) -> FsResult<()> {
-    let tmp_rel = part_rel(rel);
+    let tmp_rel = reserve(c, rel).await?;
     let tmp = remote(&c.root, &tmp_rel)?;
     let sent: FsResult<()> = async {
         let mut file = tokio::fs::File::open(local).await.map_err(|e| FsError::io(&e, local))?;
@@ -448,7 +521,10 @@ async fn upload(c: &Conn, rel: &str, local: &Path) -> FsResult<()> {
         c.broken.store(true, Ordering::Relaxed);
         return Err(e);
     }
-    finish_rename(c, &tmp_rel, rel).await
+    check_precondition(c, rel, None).await?;
+    finish_rename(c, &tmp_rel, rel).await?;
+    release_dir(c, &tmp_rel).await;
+    Ok(())
 }
 
 /// 移動・コピーの前の確認。同じもの・自分の中へは断る。宛先に同名があれば、上書きのときだけ続ける
@@ -477,36 +553,58 @@ pub async fn mv(c: &Conn, from: &str, to: &str, overwrite: bool) -> FsResult<Dav
     let (f, t) = (remote(&c.root, from)?, remote(&c.root, to)?);
     check_transfer(c, from, to, overwrite, true).await?;
     if lookup(c, to).await?.is_some() {
-        remove_path(c, to.to_string()).await?;
+        return Err(FsError::new("exists", "同じ名前への移動は安全に行えません"));
     }
     c.ftp.lock().await.rename(&f, &t).await.map_err(err)?;
-    stat(c, to).await
+    stat_done(c, to).await
 }
 
-/// コピー（ファイルは、このデバイスの一時ファイルを経由する。フォルダは、中身を 1 つずつ。接続は、その都度借りる）
-pub async fn copy(conns: &Conns, place: &str, base: &str, from: &str, to: &str, overwrite: bool) -> FsResult<DavEntry> {
+/// The transfer itself is done, but its result could not be read. `partial` keeps it from being taken for a plain failure (and from being repeated)
+async fn stat_done(c: &Conn, rel: &str) -> FsResult<DavEntry> {
+    stat(c, rel).await.map_err(|e| FsError::new("partial", format!("終わりましたが、結果を確認できませんでした: {}", e.message)))
+}
+
+/// コピー（ファイルは、このデバイスの一時ファイルを経由する。フォルダは、中身を 1 つずつ。接続は、その都度借りる）。
+/// 隠した別の名前へ写し終えてから、付け替える。失敗・中止時は一時項目が残り得る
+pub async fn copy(conns: &Conns, place: &str, base: &str, from: &str, to: &str, overwrite: bool, stop: Stop) -> FsResult<DavEntry> {
     if from.is_empty() || to.is_empty() {
         return Err(FsError::new("invalid", "いちばん上はコピーできません"));
     }
     with(conns, place, base, |c| {
         let (from, to) = (from.to_string(), to.to_string());
-        async move {
-            check_transfer(&c, &from, &to, overwrite, false).await?;
-            if let Some(old) = lookup(&c, &to).await? {
-                // ファイルをファイルで上書きするときは、書き終えてから付け替える（途中で失敗しても、前の中身が残る）。それ以外は、先に消す
-                let src = stat(&c, &from).await?;
-                if src.kind == Kind::Dir || old.kind == Kind::Dir {
-                    remove_path(&c, to.clone()).await?;
-                }
-            }
-            Ok::<(), FsError>(())
-        }
+        async move { check_transfer(&c, &from, &to, overwrite, false).await }
     })
     .await?;
-    copy_path(conns, place, base, from.to_string(), to.to_string()).await?;
+    let tmp = staging_name(to);
+    // A dropped connection cannot tell us whether a create succeeded.
+    let copied = match select(stop, copy_path(conns, place, base, from.to_string(), tmp.clone())).await {
+        Either::Left(_) => Err(aborted()),
+        Either::Right((r, _)) => r,
+    };
+    let done = match copied {
+        Err(e) => Err(e),
+        Ok(()) => {
+            with(conns, place, base, |c| {
+                let (tmp, to) = (tmp.clone(), to.to_string());
+                async move {
+                    if let Some(old) = lookup(&c, &to).await? {
+                        if !overwrite || old.kind == Kind::Dir {
+                            return Err(FsError::new("exists", "宛先に同じ名前があります"));
+                        }
+                    }
+                    finish_rename(&c, &tmp, &to).await
+                }
+            })
+            .await
+        }
+    };
+    done.map_err(|mut e| {
+        e.message.push_str(&format!("（一時項目が残っている場合があります: {tmp}）"));
+        e
+    })?;
     with(conns, place, base, |c| {
         let to = to.to_string();
-        async move { stat(&c, &to).await }
+        async move { stat_done(&c, &to).await }
     })
     .await
 }
@@ -545,12 +643,14 @@ fn copy_path<'a>(conns: &'a Conns, place: &'a str, base: &'a str, from: String, 
         }
         // ファイル: 一時ファイルへ受け取って、書き直す
         let local = temp_dest(&src.name)?;
+        let mut downloaded = false;
         let result = async {
             with(conns, place, base, |c| {
                 let (from, local) = (from.clone(), local.clone());
                 async move { download(&c, &from, &local, None).await }
             })
             .await?;
+            downloaded = true;
             with(conns, place, base, |c| {
                 let (to, local) = (to.clone(), local.clone());
                 async move { upload(&c, &to, &local).await }
@@ -558,7 +658,9 @@ fn copy_path<'a>(conns: &'a Conns, place: &'a str, base: &'a str, from: String, 
             .await
         }
         .await;
-        let _ = tokio::fs::remove_file(&local).await;
+        if downloaded {
+            let _ = tokio::fs::remove_file(&local).await;
+        }
         if let Some(dir) = local.parent() {
             let _ = tokio::fs::remove_dir(dir).await;
         }
