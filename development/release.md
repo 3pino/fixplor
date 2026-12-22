@@ -1,72 +1,26 @@
-# リリースの手順（Fixplor v X.Y.Z）
+# Fixplor のリリース手順
 
-3 アプリ共通の形（流れ・名前・鍵・「最新」の決まり）は [3pino/works の docs/release.md](https://github.com/3pino/works/blob/main/docs/release.md)。ここには Fixplor の手順を書く。
+最終更新: v0.1.71
 
-アプリ（デスクトップ）のリリースは、タグ `vX.Y.Z` を push すると `.github/workflows/release.yml` が行う。
-Disnans のプラグイン（`plugin-fixplor-vX.Y.Z`）は別のタグ・別の流れ（`plugin.yml`。`plugins/fixplor/README.md`）。
+共通の決まりは [3pino Works のリリース手順](https://github.com/3pino/works/blob/main/docs/release.md)。アプリは [Release](../.github/workflows/release.yml)、Disnans 用プラグインは [別の手順](../plugins/fixplor/README.md#配る)で公開します。
 
-## 1. 出す前に
+## 版を上げる
 
-1. 変更が `main` に入り、CI（`.github/workflows/ci.yml`）が通っている。
-2. 版を上げる。`npx --yes -p github:3pino/works#v0.21.0 release-version bump X.Y.Z` で、`scripts/version-files.txt` の 3 つを同じ値にする（タグと違うと、ワークフローが止める）:
-   - `src-tauri/tauri.conf.json` の `version`
-   - `package.json` の `version`
-   - `src-tauri/Cargo.toml` の `version`（`Cargo.lock` も更新されるので、いっしょにコミットする。CI は `--locked`）
-3. 手元で（できれば）: `npm run check && npm test && npm run build`、`cd src-tauri && cargo test --locked && cargo clippy --all-targets --locked -- -D warnings`。
-4. 版を上げたコミットを `main` に push し、CI が通るのを待つ。
+1. 変更を `main` に取り込み、GitHub Actions の CI が通っていることを確認します。
+2. `npx --yes -p github:3pino/works#v0.21.0 release-version bump X.Y.Z` を実行します。[版の一覧](../scripts/version-files.txt)には `package.json`・`package-lock.json`・`src-tauri/tauri.conf.json`・`src-tauri/Cargo.toml` があり、`src-tauri/Cargo.lock` も更新されます。変更をまとめてコミットします。
+3. 版を上げたコミットを `main` に取り込み、CI の成功を確認してから、そのコミットのタグ `vX.Y.Z` を push します。ベータ版は `X.Y.Z-beta.N` とします。
 
-## 2. 出す
+## ワークフロー
 
-```sh
-git tag vX.Y.Z          # 上げた版と同じ（先頭に v）
-git push origin vX.Y.Z  # ← これでリリースが始まる
-```
+タグの版を照合して下書きを作り、Linux（`.deb`・`.AppImage`）と Windows（`-setup.exe`）の配布物と更新署名（`.sig`）、Android arm64 の署名付き APK を載せます。全ビルドが成功すると `latest.json` を添付して公開します。正式版を GitHub Releases の「最新」にし、ベータ版はプレリリースとして公開します。手動実行は配布用のリリースを作らず、成果物をアーティファクトに残します。
 
-ワークフローがやること（3 アプリ共通。公開は最後の 1 回だけ）:
+- デスクトップの更新署名: `src-tauri/tauri.conf.json` の `plugins.updater.pubkey` と、Secrets `TAURI_SIGNING_PRIVATE_KEY`・`TAURI_SIGNING_PRIVATE_KEY_PASSWORD`。Windows のインストーラーはコード署名していません（SmartScreen の警告が出ます）。
+- Android の署名: Secrets `ANDROID_KEYSTORE_BASE64`・`ANDROID_KEYSTORE_PASSWORD`・`ANDROID_KEY_ALIAS`。別名を省く場合は `fixplor`。既存のインストールを更新するには同じ鍵が必要です。
+- プラグインは「最新」にしません。アプリが参照する `releases/latest` は正式版のアプリ用です。
 
-1. `create-release`: タグと `scripts/version-files.txt` の各ファイルの版がそろっているか確かめ、**下書き**のリリースを作る（自動のリリースノート付き）。
-2. `bundle`（Linux・Windows 並列）: `createUpdaterArtifacts` を一時的に有効にして、署名つきでビルドし、下書きへ載せる
-   （`.deb`・`.AppImage`・`x64-setup.exe` と、それぞれの `.sig`）。署名の鍵は Secrets（下の「鍵」）。
-3. `android`: 署名つきの APK を作り、下書きへ載せる。
-4. `publish`: 各 `.sig` から `latest.json` を作って添付し、下書きを外して「最新（latest）」にする。
+## 公開後の確認
 
-どのジョブも、[3pino/works](https://github.com/3pino/works) のアクション（`release-create`・`tauri-build`・`release-publish`）を呼ぶ。
-
-手動実行（Actions の Run workflow）は、作るだけ（リリースは作らず、署名もしない。成果物はアーティファクトに 14 日残る）。
-
-## 3. 出したあとの確認
-
-- リリースのページに、`fixplor_X.Y.Z_amd64.deb`・`…_amd64.AppImage`・`…_x64-setup.exe`・それぞれの `.sig`・`latest.json` がある。
-- 「最新のリリース」がこのリリース（プラグインのリリースではない）。次の 1 行で見られる:
-  `curl -sL https://github.com/3pino/fixplor/releases/latest/download/latest.json | jq '.version, (.platforms | keys)'`
-  → `"X.Y.Z"` と 5 つの platform が出れば、アプリはこの版を見つけられる。
-- 入れ替えの確認（実機。版を出すたびに行う）: 1 つ前の版を入れて起動 →（起動時と 6 時間おきに確認。すぐ見るなら左下の「fixplor v…」→「設定」のタブの「バージョン」→「アップデートを確認」）→
-  新しい版が出る → 「アップデート」→ 起動し直した版が X.Y.Z。Windows は passive インストール（進みだけ出る）、Linux は AppImage の入れ替え（`.deb` は、権限を求められることがある）。
-
-## 4. 鍵（更新の署名）
-
-鍵の決まり（置き場所・なくしたとき・変え方）は、[works の docs/release.md の「決まり」](https://github.com/3pino/works/blob/main/docs/release.md#決まり)。Fixplor の値:
-
-- 公開鍵: `src-tauri/tauri.conf.json` の `plugins.updater.pubkey`。秘密鍵とパスワード: Secrets `TAURI_SIGNING_PRIVATE_KEY`・`TAURI_SIGNING_PRIVATE_KEY_PASSWORD`
-- 作り直す（最初の 1 回）: `npm run tauri signer generate -- -w ~/.tauri/fixplor.key`（パスワードを付ける）
-- 変えるなら、新しい公開鍵を入れた版を、**古い鍵で署名して**先に配り、そのあと鍵を切り替える
-
-## 5. 注意・つまずきやすいところ
-
-- **最初の更新対応版**: 更新の確認を入れる前の版（v0.1.0）には、更新の仕組みが無い。最初に更新対応の版を入れた利用者から、次の版以降は自動で見つかる（前の版からの確認は、更新対応の版を 2 つ出して初めて実地で確かめられる）。
-- **「最新」はアプリのリリースだけ**: `releases/latest/download/latest.json` は「最新のリリース」の添付を指す。プラグインのリリース（`plugin-fixplor-v*`）が最新になると、`latest.json` が見つからず、更新の確認が止まる。
-  `plugin.yml` は `--latest=false` で作る。手で作るときも同じにする。直すには: `gh release edit <タグ> --latest=false`、アプリのリリースに `gh release edit vX.Y.Z --latest`。
-- `.sig` が無くて止まる: Secrets が無い・パスワードが違う。Actions のログで `bundle` の署名の段を見る。
-- 下書きが残る: ワークフローが途中で止まると、下書きのリリースが残る。直して同じタグで再実行するなら、残った下書きとタグを消してから（`gh release delete vX.Y.Z --cleanup-tag`）。
-- 更新の確認が失敗しても、アプリは使える（裏の確認は黙って失敗する。設定の「バージョン」で手で確認すると、理由が出る）。
-
-## 6. Android（sideload。Play には出さない）
-
-配布物の名前・署名の鍵の Secrets・環境変数の決まりは、[works の docs/release.md の「決まり」](https://github.com/3pino/works/blob/main/docs/release.md#決まり)。Fixplor の値と、Fixplor だけのこと:
-
-- 鍵の別名（`ANDROID_KEY_ALIAS`）は、省くと `fixplor`。作り方（最初の 1 回。手元で）: `keytool -genkeypair -v -keystore fixplor.jks -keyalg RSA -keysize 2048 -validity 10000 -alias fixplor`。`fixplor.jks` と控えのパスワードは、リポジトリの外の安全な場所へ。鍵は一度作ったら変えない
-- 手元で署名つきの APK を作るとき: `FIXPLOR_KEYSTORE=/path/fixplor.jks FIXPLOR_KEYSTORE_PASSWORD=… npx tauri android build --apk --target aarch64`（鍵が無ければ未署名の APK になり、入れられない）
-- **アプリの更新（Android）**: アプリは GitHub の最新のリリース（API）から APK を選び、Rust で取り（https・GitHub のホストだけ）、インストーラーへ渡す。インストーラーが「今の版と同じ署名か」を確かめるので、別の鍵の APK は入らない。`latest.json` は使わない（Tauri の更新はデスクトップだけ）
-- 「不明なアプリのインストール」の許可は、利用者が一度与える（アプリが設定画面を開く）
-- CI（`ci.yml` の `android`）は、デバッグ APK（x86_64）のコンパイルと、プラグインの JVM 試験だけ。APK は配らない
-- 確認済み（実機・GitHub の実物）: 署名つきの release APK を実際のデバイスで入れ替えること、GitHub の APK を実際に取得すること
+- 該当タグのリリースに、デスクトップの 3 形式と各 `.sig`、Android の APK、`latest.json` がそろっていることを確認します。
+- 正式版は `curl -fsSL https://github.com/3pino/fixplor/releases/latest/download/latest.json | jq '.version, (.platforms | keys)'` で版と 5 つの platform を確認します。ベータ版は正式版の「最新」を置き換えません。
+- 前の版の「設定」→「バージョン」→「アップデートを確認」から更新し、入れ替わった版を確認します。Android は `latest.json` ではなく最新の正式リリースの APK を取得し、Android のインストーラーで署名を確認します。
+- 公開前に止まった場合は、失敗したジョブと下書きの添付を確認します。署名の失敗は `bundle` または `android` のログを確認します。
