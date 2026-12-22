@@ -62,7 +62,7 @@ fn new_id(now_ms: u64, seq: u64) -> String {
 /// 保存領域の中の項目を、その領域のゴミ箱へ移す（時刻と連番は、ここで決める）。保存領域が分からなければ `unsupported`
 pub fn trash_path(path: &Path) -> FsResult<TrashItem> {
     static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let root = volume_root(path).ok_or_else(|| FsError::new("unsupported", "この場所にはゴミ箱がありません（内部ストレージと SD カードの中だけ）"))?;
+    let root = volume_root(path).ok_or_else(|| FsError::new("unsupported", "この場所にはゴミ箱がありません。ゴミ箱の対象は内部ストレージと SD カードのみです"))?;
     let now_ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
     trash_into(path, &root, now_ms, SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
 }

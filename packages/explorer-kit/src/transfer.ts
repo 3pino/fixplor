@@ -38,7 +38,7 @@ export function checkTransfer(rules: Rules, op: TransferOp, item: TransferItem, 
   if (trash?.where === 'item' && op === 'move') {
     // 移動は、元の場所へ戻すことだけ（元のパスぴったり）。他の先へは移せない
     const back = parentOf(trash.restoreTo);
-    return destDir === back ? ok : fail(`ゴミ箱の項目は、元の場所（${back === '' ? `${texts.root}の直下` : back}）へだけ戻せます`);
+    return destDir === back ? ok : fail(`ゴミ箱の項目は、元の場所（${back === '' ? `${texts.root}の直下` : back}）にのみ戻せます`);
   }
   if (item.kind === 'dir' && (destDir === item.path || destDir.startsWith(item.path + '/'))) {
     return op === 'move' ? fail('フォルダを自分の中へは移せません') : fail('フォルダを自分の中へはコピーできません');

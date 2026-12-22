@@ -250,7 +250,7 @@ try {
     assert(fit.bottom <= fit.bodyBottom + 1, `エクスプローラーが枠からはみ出している: ${JSON.stringify(fit)}`);
   });
 
-  await check('切り替え: 「ファイル」の項目は 1 つだけ（内蔵は無い）で、選ばれているのがその項目。画面は plugin-panel の中', async () => {
+  await check('切り替え: 「ファイル」の項目は 1 つのみ（内蔵項目なし）。その項目が選択され、画面は plugin-panel 内にある', async () => {
     const items = await evaluate(`[...document.querySelectorAll('.nav-bar-side button')].filter((b) => b.textContent.includes('ファイル')).map((b) => b.getAttribute('aria-current'))`);
     assert.deepEqual(items, ['page'], JSON.stringify(items));
     assert.equal(await evaluate(`!!document.querySelector('#plugin-panel[data-plugin="fixplor"] .file-explorer-crumbs')`), true);
