@@ -325,12 +325,16 @@ void search(const Query& q, Answer& answer, const Expired& expired) {
     // first, until enough is found. If too much was hidden, scan again for what comes after.
     constexpr size_t keep = 4096;
     constexpr size_t near_hits = 64;
+    // The app shows 100. Looking at a cold disk can take 10 ms per hit, so after a second this many will do.
+    constexpr size_t enough_hits = 128;
+    const ULONGLONG hurry_at = GetTickCount64() + second;
     size_t bytes = 0;
     std::unordered_set<uint64_t> seen;
     Location where;
     enum class Step { next, full, expired };
     const auto check = [&](const Candidate& c) {
         if (expired()) return Step::expired;
+        if (answer.hits.size() >= enough_hits && GetTickCount64() >= hurry_at) return Step::full;
         if (!seen.insert((static_cast<uint64_t>(c.volume) << 32) | c.record).second) return Step::next;
         Volume& v = *volumes[c.volume].second;
         {

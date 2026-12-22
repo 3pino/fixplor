@@ -25,8 +25,10 @@ pub(super) struct Work {
     pub(super) check: AtomicBool,
     /// 根とサービスの様子を、次の定期の確認を待たずに調べ直す
     pub(super) recheck: AtomicBool,
-    /// サービスが答えきれなかったドライブ（文字ごとに 1 ビット）
+    /// サービスが 2 回続けて答えきれなかったドライブ（文字ごとに 1 ビット）
     pub(super) short: std::sync::atomic::AtomicU32,
+    /// 最後に尋ねたとき、答えきれなかったドライブ
+    pub(super) last_short: std::sync::atomic::AtomicU32,
     /// 最後に尋ねたとき、サービスが答えなかった
     pub(super) failed: AtomicBool,
     /// サービスが受け持つドライブがある
@@ -400,10 +402,14 @@ mod tests {
     fn the_service_is_not_relied_on_after_it_fell_short() {
         let index = DirIndex::load(None);
         let asked = || index.work.recheck.swap(false, Ordering::Relaxed);
-        index.service_answered(0);
-        assert!(!asked());
+        // 1 回のみなら、サービスに任せたままにする。
         index.service_answered(1 << 2);
+        index.service_answered(0);
+        index.service_answered(1 << 2);
+        assert!(!asked());
+        index.service_answered(0b1100);
         assert!(asked());
+        assert_eq!(index.work.short.load(Ordering::Relaxed), 1 << 2);
         index.service_answered(1 << 2);
         assert!(!asked());
         // 1 回だけ答えないのは、更新などで止まったときにも起きる。

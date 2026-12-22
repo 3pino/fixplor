@@ -406,12 +406,14 @@ impl DirIndex {
         self.work.recheck.store(true, Ordering::Relaxed);
     }
 
-    /// サービスが答えた。`short` は答えきれなかったドライブで、アプリを終えるまでこちらのインデックスにも入れる
+    /// サービスが答えた。`short` は答えきれなかったドライブ。2 回続いたら、アプリを終えるまでこちらのインデックスにも入れる
+    /// （PC を起動した直後など、最初の 1 回のみ間に合わないことがあるため）
     pub fn service_answered(&self, short: u32) {
         #[cfg(any(windows, target_os = "linux"))]
         {
             self.work.failed.store(false, Ordering::Relaxed);
-            if short & !self.work.short.fetch_or(short, Ordering::Relaxed) != 0 {
+            let again = short & self.work.last_short.swap(short, Ordering::Relaxed);
+            if again & !self.work.short.fetch_or(again, Ordering::Relaxed) != 0 {
                 self.recheck_service();
             }
         }
