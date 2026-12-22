@@ -56,6 +56,7 @@ $UpgradeVersion = "$($Matches[1]).$($Matches[2]).$([int]$Matches[3] + 1)"
 
 $TestDrive = "C"
 $TempRoot = Join-Path "C:\" ("fxidx-ci-" + [guid]::NewGuid().ToString("N").Substring(0, 8))
+$SiblingRoot = "$TempRoot-sibling"
 $PublicDir = Join-Path $TempRoot "public"
 $SecretDir = Join-Path $TempRoot "secret"
 $IgnoredDir = Join-Path $TempRoot "node_modules"
@@ -118,6 +119,22 @@ try {
     Assert-True ($paths -notcontains $DotFile.ToLowerInvariant()) "dot file excluded"
     Assert-True ($paths -notcontains $IgnFile.ToLowerInvariant()) "ignored file excluded"
     Assert-True (($paths | Where-Object { $_ -like "*junction*" }).Count -eq 0) "junction excluded"
+
+    # 1 回の検索で、同じ親の下の全部が返ること（ドライブ直下の別フォルダ 2 つ・同じフォルダのファイル 2 つ）。
+    New-Item -ItemType Directory -Force -Path $SiblingRoot | Out-Null
+    $SiblingFile = Join-Path $SiblingRoot "${Token}_sibling.txt"
+    $SecondFile = Join-Path $PublicDir "${Token}_second.txt"
+    Set-Content -Path $SiblingFile -Value "sibling root"
+    Set-Content -Path $SecondFile -Value "same folder"
+    $Expected = @($RenamedFile, $SecondFile, $SiblingFile, $SecFile) | ForEach-Object { $_.ToLowerInvariant() }
+    $missing = $Expected
+    for ($i = 0; $i -lt 20 -and $missing.Count -gt 0; $i++) {
+        Start-Sleep -Milliseconds 500
+        $res = (& $ProbeExe search 0 $Token) | ConvertFrom-Json
+        $paths = @($res.hits | ForEach-Object { $_.path.ToLowerInvariant() })
+        $missing = @($Expected | Where-Object { $paths -notcontains $_ })
+    }
+    Assert-True ($missing.Count -eq 0) "one search must return every sibling. missing: $($missing -join ', ') / returned: $($paths -join ', ')"
 
     # Malformed request rejected cleanly
     $badRaw = & $ProbeExe bad
@@ -197,6 +214,9 @@ finally {
     }
     if (Test-Path $JunctionDir) {
         cmd.exe /c "rmdir `"$JunctionDir`"" | Out-Null
+    }
+    if (Test-Path $SiblingRoot) {
+        Remove-Item -Path $SiblingRoot -Recurse -Force -ErrorAction SilentlyContinue
     }
     if (Test-Path $TempRoot) {
         Remove-Item -Path $TempRoot -Recurse -Force -ErrorAction SilentlyContinue
