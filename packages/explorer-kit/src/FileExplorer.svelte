@@ -1325,12 +1325,12 @@
     const ctx = { from: f.source, to: dest, errorText: (e: unknown) => host.errorText(e), where: whereText };
     const parts: HistoryEntry[] = [];
     if (applied.length > 0) parts.push(f.op === 'move' ? crossMoveEntry(ctx, applied) : crossCopyEntry(ctx, applied));
-    // The source is whole, so undoing means taking the copy away. Otherwise the pasted side is the only complete one: never remove it.
+    // Never turn a cut that failed to remove its source into a copy entry: Ctrl+Z must keep both sides intact.
     const whole = (r.copied ?? []).filter((c) => c.sourceIntact);
     const broken = (r.copied ?? []).filter((c) => !c.sourceIntact);
-    if (whole.length > 0) parts.push(crossCopyEntry(ctx, whole));
     const stays: string[] = [];
-    if (broken.length > 0) stays.push(`${namesText(broken.map((c) => c.to))}は、元の一部が消えている場合があるため、貼り付け先に残します`);
+    if (whole.length > 0) stays.push(`${namesText(whole.map((c) => c.to))}は、元を消せなかったため、元と貼り付け先の両方に残っています`);
+    if (broken.length > 0) stays.push(`${namesText(broken.map((c) => c.to))}は、元の一部が消えている場合があるため、元と貼り付け先の両方に残っています`);
     if (r.leftovers) stays.push(`途中までのコピー${namesText(r.leftovers)}が、貼り付け先に残っています`);
     pushParts(`${f.op === 'move' ? '移動' : 'ペースト'}: ${f.items.length} 件`, parts, stays);
   }

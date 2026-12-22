@@ -395,6 +395,9 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
     async remove(path) {
       await run<void>('fs_remove', { path: os(path) });
     },
+    async removeEmpty(path, kind) {
+      await run<void>('fs_remove', { path: os(path), expectKind: kind });
+    },
     async removeMany(paths) {
       if (paths.length === 0) return [];
       return await run<{ error?: string }[]>('fs_remove_many', { paths: paths.map(os) });

@@ -405,11 +405,14 @@ async fn fs_os_trash_restore_many(index: tauri::State<'_, Index>, ids: Vec<Strin
 
 /// 完全に削除する（Android だけ。ゴミ箱の無い場所の確認つきの削除）
 #[tauri::command]
-async fn fs_remove(index: tauri::State<'_, Index>, path: String) -> FsResult<()> {
+async fn fs_remove(index: tauri::State<'_, Index>, path: String, expect_kind: Option<fs::Kind>) -> FsResult<()> {
     let index = index.inner().clone();
     blocking("fs_remove", move || {
         let path = fs::abs(&path)?;
-        let result = fs::remove(&path);
+        let result = match expect_kind {
+            Some(kind) => fs::remove_empty(&path, kind == fs::Kind::Dir),
+            None => fs::remove(&path),
+        };
         index.changed(&path);
         result
     })

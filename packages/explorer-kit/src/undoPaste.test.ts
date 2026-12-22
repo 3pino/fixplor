@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import { describe, expect, it } from 'vitest';
-import { crossTransfer, type CrossApplied, type CrossResult } from './crossPlace';
+import { describe, expect, it, vi } from 'vitest';
+import { crossTransfer, verifyDigests, verifyPair, type CrossApplied, type CrossResult } from './crossPlace';
 import { copyEntry, createEntry, crossCopyEntry, crossMoveEntry, ExplorerHistory, groupEntry, HistoryBlockedError, HistoryBusyError, HistoryDeclinedError, moveEntry, type HistoryEnv } from './history';
 import { readTree } from './placeOps';
 import type { ConfirmOptions } from './types';
@@ -151,11 +151,56 @@ describe('undoing a copy in a place without a trash', () => {
     expect(to.dump()).toHaveProperty(['in/a.txt'], 'edited');
   });
 
-  it('warns when the place does not tell modification times', async () => {
-    const { e } = await setup({ 'a.txt': 'a' }, ['a.txt'], { mtime: false });
+  it('warns when the place does not tell modification times and content cannot be verified', async () => {
+    const from = memoryPlace({ 'a.txt': 'a' });
+    const to = memoryPlace({ 'in/': '' }, { trash: false, mtime: false });
+    const { applied } = await paste('copy', from, to, ['a.txt']);
+    const e = crossCopyEntry({ from: from.source, to: to.source, errorText, read: async () => { throw new Error('offline'); }, where: (d) => `share/${d}` }, applied);
     const { env, asked } = screen();
     await e.undo(undefined, env);
     expect(asked[0].body).toContain('変わったかを確認できません');
+  });
+
+  it('verifies large files by Range chunks instead of a whole GET that would hit 413', async () => {
+    const size = 65 * 1024 * 1024;
+    const chunk = 4 * 1024 * 1024;
+    const makeChunk = (start: number, end: number): Uint8Array<ArrayBuffer> => new Uint8Array(end - start).fill((start / chunk) % 251);
+    const expected: Uint8Array[] = [];
+    for (let pos = 0; pos < size; pos += chunk) {
+      expected.push(new Uint8Array(await crypto.subtle.digest('SHA-256', makeChunk(pos, Math.min(size, pos + chunk)))));
+    }
+    const ranges: string[] = [];
+    let corrupt = false;
+    let badTotal = false;
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
+      const range = new Headers(init?.headers).get('Range');
+      if (!range) return new Response('too large', { status: 413 });
+      ranges.push(range);
+      const m = /^bytes=(\d+)-(\d+)$/.exec(range)!;
+      const start = Number(m[1]);
+      const end = Number(m[2]) + 1;
+      const body = makeChunk(start, end);
+      if (corrupt && start === 0) body[0] ^= 1;
+      const total = badTotal ? size + 1 : size;
+      return new Response(body, { status: 206, headers: { 'Content-Range': `bytes ${start}-${end - 1}/${total}` } });
+    });
+    try {
+      expect(await verifyDigests('fixdav://localhost/big', size, expected)).toBe(true);
+      expect(ranges[0]).toBe(`bytes=0-${chunk - 1}`);
+      expect(ranges.length).toBe(expected.length);
+      corrupt = true;
+      expect(await verifyDigests('fixdav://localhost/big', size, expected)).toBe(false);
+      corrupt = false;
+      badTotal = true;
+      await expect(verifyDigests('fixdav://localhost/big', size, expected)).rejects.toThrow('長さが合わない');
+      badTotal = false;
+      const a = memoryPlace({ 'big.bin': '' }, { trash: false });
+      const b = memoryPlace({ 'in/big.bin': '' }, { trash: false });
+      const snap = new Map([['', { kind: 'file' as const, size, modified: 1000 }]]);
+      await verifyPair(a.source, 'big.bin', b.source, 'in/big.bin', snap, undefined, new Map([['', expected]]));
+    } finally {
+      fetchSpy.mockRestore();
+    }
   });
 
   it('treats an item that is already gone as undone', async () => {
@@ -520,7 +565,37 @@ describe('cancelling and failing halfway', () => {
     expect(to.dump()['in/d/x.txt']).toBe('x');
   });
 
-  it('a cut whose source cannot be removed is reported as copied, and undo takes only the copy away', async () => {
+  it.each(['move', 'copy'] as const)('keeps and names a late child during %s removal', async (op) => {
+    const from = memoryPlace({ 'd/deep/a': 'a', 'd/b': 'b' }, { trash: false });
+    const to = memoryPlace({ 'in/': '' }, { trash: false });
+    const old = op === 'move' ? from : to;
+    const late = op === 'move' ? 'd/deep/new.txt' : 'in/d/deep/new.txt';
+    old.before = (action) => { if (action === 'remove') old.put(late, 'keep'); };
+    const { result, applied } = await paste(op, from, to, ['d']);
+    if (op === 'move') expect(result.failed[0].message).toContain('new.txt');
+    else await expect(entryFor('copy', from, to, applied).undo(undefined, screen().env)).rejects.toThrow('new.txt');
+    expect(old.dump()[late]).toBe('keep');
+  });
+
+  it('moves without timestamps and detects same-minute edits on cut and copy undo', async () => {
+    const from = memoryPlace({ a: 'a', b: 'b' }, { mtime: false, trash: false });
+    const to = memoryPlace({ 'in/': '' }, { mtime: false, trash: false });
+    const moved = await paste('move', from, to, ['a']);
+    expect(from.dump()).toEqual({ b: 'b' });
+    await entryFor('move', from, to, moved.applied).undo(undefined, screen().env);
+    expect(from.dump().a).toBe('a');
+    const copy = await paste('copy', from, to, ['b']);
+    to.put('in/b', 'z');
+    await expect(entryFor('copy', from, to, copy.applied).undo(undefined, screen().env)).rejects.toThrow();
+    expect(to.dump()['in/b']).toBe('z');
+    const coarse = memoryPlace({ c: 'c' }, { trash: false });
+    coarse.nodes.get('c')!.modified = 60000;
+    to.before = (action) => { if (action === 'upload') { coarse.put('c', 'x'); coarse.nodes.get('c')!.modified = 60000; } };
+    await paste('move', coarse, to, ['c']);
+    expect(coarse.dump().c).toBe('x');
+  });
+
+  it('a cut whose source cannot be removed is reported but not applied', async () => {
     const from = memoryPlace({ 'a.txt': 'a' }, { trash: false });
     const to = memoryPlace({ 'in/': '' }, { trash: false });
     from.before = (op) => {
@@ -530,9 +605,8 @@ describe('cancelling and failing halfway', () => {
     expect(result.done).toEqual([]);
     expect(result.failed[0].message).toContain('元にも残っています');
     expect(result.copied).toMatchObject([{ to: 'in/a.txt', sourceIntact: true }]);
-    await entryFor('copy', from, to, result.copied!).undo(undefined, screen().env);
     expect(from.dump()).toEqual({ 'a.txt': 'a' });
-    expect(to.dump()).toEqual({ 'in/': '' });
+    expect(to.dump()['in/a.txt']).toBe('a');
   });
 
   it('tells when the source is only partly removed', async () => {

@@ -170,6 +170,10 @@ export function createDavFs(options: DavOptions): DavFs {
       await run<void>(`${proto}_remove`, { ...at, path });
       forget(path);
     },
+    async removeEmpty(path, kind) {
+      await run<void>(`${proto}_remove`, { ...at, path, expectKind: kind });
+      forget(path);
+    },
     async size(path) {
       const s = await run<{ size: number; files: number; dirs: number; partial: boolean }>(`${proto}_size`, { ...at, path });
       // 途中までの値を、全体の値として見せない

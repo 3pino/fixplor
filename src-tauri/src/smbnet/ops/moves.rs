@@ -193,5 +193,14 @@ pub(super) async fn across(conn: &Conn, from: &At, to: &At, overwrite: bool, sto
         }
         Ok(())
     };
-    finish.await.map_err(|e: FsError| FsError::new("partial", format!("コピー後に元を取り除けませんでした: {}", e.message)))
+    finish.await.map_err(|e: FsError| {
+        FsError::new(
+            "partial",
+            if overwrite && !dir {
+                format!("宛先の置き換えは済みましたが、元が残っています（取り除けませんでした）: {}", e.message)
+            } else {
+                format!("コピー後に元を取り除けませんでした: {}", e.message)
+            },
+        )
+    })
 }

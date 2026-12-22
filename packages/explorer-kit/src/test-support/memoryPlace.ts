@@ -151,6 +151,19 @@ export function memoryPlace(initial: Record<string, string> = {}, opts: { trash?
             for (const p of under(path)) nodes.delete(p);
             log.push(`remove ${path}`);
           },
+          async removeEmpty(path: string, kind: 'file' | 'dir') {
+            await call('remove', path);
+            need(path);
+            const n = nodes.get(path)!;
+            if (kind === 'dir') {
+              if (n.kind !== 'dir') throw fail('not_dir');
+              if ([...nodes.keys()].some((p) => parentOf(p) === path)) throw fail('not_empty');
+            } else if (n.kind === 'dir') {
+              throw fail('is_dir');
+            }
+            nodes.delete(path);
+            log.push(`remove ${path}`);
+          },
         }),
   } as unknown as ExplorerApi;
   const place: MemoryPlace = {

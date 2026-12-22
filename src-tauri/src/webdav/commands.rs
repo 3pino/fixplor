@@ -352,8 +352,12 @@ pub async fn dav_copy(conns: State<'_, Conns>, place: String, base: String, from
 
 /// 完全に削除する（元に戻せない）
 #[tauri::command]
-pub async fn dav_remove(conns: State<'_, Conns>, place: String, base: String, path: String) -> FsResult<()> {
-    conns.dav(&place, &base).await?.remove(&path).await
+pub async fn dav_remove(conns: State<'_, Conns>, place: String, base: String, path: String, expect_kind: Option<crate::fs::Kind>) -> FsResult<()> {
+    let dav = conns.dav(&place, &base).await?;
+    match expect_kind {
+        Some(kind) => dav.remove_empty(&path, kind == crate::fs::Kind::Dir).await,
+        None => dav.remove(&path).await,
+    }
 }
 
 #[derive(Serialize)]

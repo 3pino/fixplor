@@ -86,6 +86,11 @@ export interface ExplorerApi {
    * 確認は呼び出し側が取るので、ここでは取らない
    */
   remove?(path: string): Promise<void>;
+  /**
+   * Removes one file, or one directory only when it is empty (never recursively).
+   * Optional: used to ensure verified tree deletion never removes late additions.
+   */
+  removeEmpty?(path: string, kind: EntryKind): Promise<void>;
   /** 複数の項目をまとめて完全に削除する（任意） */
   removeMany?(paths: string[]): Promise<{ error?: string }[]>;
   /**

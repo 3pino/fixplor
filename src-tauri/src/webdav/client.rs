@@ -364,6 +364,25 @@ impl Dav {
         Ok(())
     }
 
+    /// Removes a single file (never a directory) or an empty directory (checks it is empty before sending DELETE).
+    pub async fn remove_empty(&self, rel: &str, expect_dir: bool) -> FsResult<()> {
+        if rel.is_empty() {
+            return Err(FsError::new("invalid", "いちばん上は消せません"));
+        }
+        let entry = self.stat(rel).await?;
+        if expect_dir {
+            if entry.kind != Kind::Dir {
+                return Err(FsError::new("not_dir", format!("フォルダではありません: {rel}")));
+            }
+            if !self.list(rel).await?.is_empty() {
+                return Err(FsError::new("not_empty", format!("フォルダが空ではありません: {rel}")));
+            }
+        } else if entry.kind == Kind::Dir {
+            return Err(FsError::new("is_dir", format!("フォルダは消せません: {rel}")));
+        }
+        self.remove(rel).await
+    }
+
     /// フォルダの大きさ（中のファイルの合計）。深さ無限の PROPFIND は断るサーバーがあるので、1 段ずつ読む。
     /// 読むフォルダが `SIZE_DIR_LIMIT` を超えたら、途中までの値で `partial`
     pub async fn size(&self, rel: &str) -> FsResult<(u64, u64, u64, bool)> {

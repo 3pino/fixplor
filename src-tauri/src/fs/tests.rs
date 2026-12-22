@@ -639,6 +639,52 @@ fn a_link_parent_never_authorizes_recursive_removal_or_a_copy_move() {
     assert_eq!(read(&real.join("dir/data")), "keep");
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn unsupported_noreplace_falls_back_without_replacing_an_existing_item() {
+    use rustix::io::Errno;
+    let d = tempdir().unwrap();
+    let (a, b) = (d.path().join("a"), d.path().join("b"));
+    for code in [Errno::INVAL, Errno::NOSYS, Errno::OPNOTSUPP] {
+        write(&a, "a");
+        write(&b, "b");
+        assert!(super::ops::rename_fallback(&a, &b, code).is_err());
+        assert_eq!(read(&b), "b");
+        stdfs::remove_file(&b).unwrap();
+        assert!(super::ops::rename_fallback(&a, &b, Errno::ACCES).is_err());
+        super::ops::rename_fallback(&a, &b, code).unwrap();
+        assert_eq!(read(&b), "a");
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn rename_changes_only_the_case_without_replace() {
+    let d = tempdir().unwrap();
+    let (a, b) = (d.path().join("case.txt"), d.path().join("CASE.txt"));
+    write(&a, "data");
+    rename(&a, &b, false).unwrap();
+    assert_eq!(stdfs::read_dir(d.path()).unwrap().next().unwrap().unwrap().file_name(), "CASE.txt");
+    assert_eq!(read(&b), "data");
+}
+
+#[test]
+fn remove_empty_never_deletes_a_non_empty_dir_or_wrong_kind() {
+    let d = tempdir().unwrap();
+    let dir = d.path().join("dir");
+    stdfs::create_dir(&dir).unwrap();
+    let file = dir.join("child.txt");
+    write(&file, "keep");
+    assert_eq!(super::ops::remove_empty(&dir, true).unwrap_err().code, "not_empty");
+    assert_eq!(read(&file), "keep");
+    assert_eq!(super::ops::remove_empty(&dir, false).unwrap_err().code, "is_dir");
+    assert_eq!(super::ops::remove_empty(&file, true).unwrap_err().code, "not_dir");
+    super::ops::remove_empty(&file, false).unwrap();
+    assert!(!file.exists());
+    super::ops::remove_empty(&dir, true).unwrap();
+    assert!(!dir.exists());
+}
+
 #[test]
 fn publication_refuses_a_late_collision_without_a_precheck() {
     let d = tempdir().unwrap();

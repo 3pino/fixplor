@@ -11,7 +11,7 @@ import {
   nodeOf,
   pickTree,
   readTree,
-  takeAway,
+  takeAwayTree,
   type TreeNode,
   type TreeSnapshot,
 } from './placeOps';
@@ -70,6 +70,8 @@ export type CrossApplied = {
   snapshot?: TreeSnapshot;
   /** What the source looked like when it was read. */
   sourceSnapshot?: TreeSnapshot;
+  /** Per-file SHA-256 chunk digests keyed by relative path (`''` for a single file). */
+  digests?: ReadonlyMap<string, Uint8Array[]>;
 };
 
 export type CrossCopied = CrossApplied & { sourceIntact: boolean };
@@ -118,6 +120,8 @@ class SourceKeptError extends Error {
 type Trace = { read: Map<string, TreeNode>; original?: TreeSnapshot; attempted: boolean; plannedTrash: boolean; digests: Map<string, Uint8Array[]> };
 
 const CHUNK = 4 * 1024 * 1024;
+const RANGE_AFTER = 64 * 1024 * 1024;
+
 async function hashes(blob: Blob): Promise<Uint8Array[]> {
   const result: Uint8Array[] = [];
   for (let pos = 0; pos < blob.size; pos += CHUNK) {
@@ -127,18 +131,47 @@ async function hashes(blob: Blob): Promise<Uint8Array[]> {
   return result;
 }
 
-/** Native transfers can exceed the proxy's whole-response limit. Request bounded ranges in that case. */
-async function readPart(url: string, start: number, end: number): Promise<Uint8Array> {
+/** Native transfers or large remote files can exceed the proxy's whole-response limit. Request bounded ranges in that case. */
+async function readPart(url: string, start: number, end: number, total?: number): Promise<Uint8Array<ArrayBuffer>> {
   const res = await fetch(url, { cache: 'no-store', headers: { Range: `bytes=${start}-${end - 1}` } });
-  if (res.status !== 206 || !res.headers.get('Content-Range')?.startsWith(`bytes ${start}-${end - 1}/`)) throw new Error('範囲を確認できないため元を残しました');
+  const prefix = `bytes ${start}-${end - 1}/`;
+  const cr = res.headers.get('Content-Range');
+  if (res.status !== 206 || !cr?.startsWith(prefix)) throw new Error('範囲を確認できないため元を残しました');
+  if (total !== undefined && cr.slice(prefix.length) !== String(total)) throw new Error('内容の長さが合わないため元を残しました');
   const data = new Uint8Array(await res.arrayBuffer());
   if (data.length !== end - start) throw new Error('内容の長さが合わないため元を残しました');
   return data;
 }
 
+/** Computes SHA-256 chunk digests by reading bounded Range slices so files over PROXY_MAX (256 MiB) never hit 413. */
+async function hashesByRange(url: string, size: number): Promise<Uint8Array[]> {
+  const result: Uint8Array[] = [];
+  for (let pos = 0; pos < size; pos += CHUNK) {
+    const end = Math.min(size, pos + CHUNK);
+    const bytes = await readPart(url, pos, end, size);
+    result.push(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)));
+  }
+  return result;
+}
+
+function sameDigests(a: readonly Uint8Array[], b: readonly Uint8Array[]): boolean {
+  return a.length === b.length && a.every((h, i) => h.length === b[i].length && h.every((v, j) => v === b[i][j]));
+}
+
+/** Verifies that `entry` at `url` matches recorded chunk digests (using Range chunks above RANGE_AFTER). */
+export async function verifyDigests(url: string, size: number, sent: readonly Uint8Array[], read = fetchBlob): Promise<boolean> {
+  if (!globalThis.crypto?.subtle) throw new Error('内容を照合できません');
+  if (read === fetchBlob && size > RANGE_AFTER) {
+    return sameDigests(sent, await hashesByRange(url, size));
+  }
+  const received = await read(url);
+  if (received.size !== size) return false;
+  return sameDigests(sent, await hashes(received));
+}
+
 /** Re-read both versions, including after trash restoration or a failed removal. */
 export async function verifyPair(
-  a: CrossSource, left: string, b: CrossDest, right: string, expected: TreeSnapshot, read = fetchBlob, digests?: Map<string, Uint8Array[]>,
+  a: CrossSource, left: string, b: CrossDest, right: string, expected: TreeSnapshot, read = fetchBlob, digests?: ReadonlyMap<string, Uint8Array[]>,
 ): Promise<void> {
   const mismatch = () => new Error('両方の内容が一致することを確認できないため、削除しませんでした');
   if (!b.urls) throw mismatch();
@@ -148,18 +181,15 @@ export async function verifyPair(
     const x = await findEntry(a.api, rel ? childPath(left, rel) : left);
     const y = await findEntry(b.api, rel ? childPath(right, rel) : right);
     if (!x || !y || x.symlink || y.symlink) throw mismatch();
-    const sent = digests?.get(x.path);
+    const sent = digests?.get(rel);
     if (sent) {
-      const received = await read(b.urls.readUrl(y));
-      if (received.size !== n.size) throw mismatch();
-      const actual = await hashes(received);
-      if (actual.length !== sent.length || actual.some((h, i) => h.some((v, j) => v !== sent[i][j]))) throw mismatch();
+      if (!(await verifyDigests(b.urls.readUrl(y), n.size, sent, read))) throw mismatch();
       continue;
     }
-    if (read === fetchBlob && n.size > 64 * 1024 * 1024) {
+    if (read === fetchBlob && n.size > RANGE_AFTER) {
       for (let pos = 0; pos < n.size; pos += CHUNK) {
         const end = Math.min(n.size, pos + CHUNK);
-        const [l, r] = await Promise.all([readPart(a.urls.readUrl(x), pos, end), readPart(b.urls.readUrl(y), pos, end)]);
+        const [l, r] = await Promise.all([readPart(a.urls.readUrl(x), pos, end, n.size), readPart(b.urls.readUrl(y), pos, end, n.size)]);
         if (l.some((v, i) => v !== r[i])) throw mismatch();
       }
       continue;
@@ -209,7 +239,7 @@ export async function crossTransfer(o: CrossOptions): Promise<CrossResult> {
   };
 
   /** ファイル 1 件を運ぶ。このデバイスのパスで渡せるなら、中身を画面に通さない */
-  async function carryFile(e: Entry, target: string, trace: Trace): Promise<void> {
+  async function carryFile(e: Entry, target: string, rel: string, trace: Trace): Promise<void> {
     const fromNative = o.to.api.putNative ? (o.from.api.nativePath?.(e.path) ?? null) : null;
     if (fromNative !== null) {
       trace.attempted = true;
@@ -225,7 +255,7 @@ export async function crossTransfer(o: CrossOptions): Promise<CrossResult> {
       return;
     }
     const blob = await read(o.from.urls.readUrl(e), o.signal);
-    if (o.op === 'move' && blob.size === e.size && globalThis.crypto?.subtle) trace.digests.set(e.path, await hashes(blob));
+    if (blob.size === e.size && globalThis.crypto?.subtle) trace.digests.set(rel, await hashes(blob));
     if (isAborted()) throw abortError();
     trace.attempted = true;
     const handle = o.to.api.upload(target, new File([blob], e.name, { type: e.mime ?? blob.type }), undefined, { createOnly: true });
@@ -263,7 +293,7 @@ export async function crossTransfer(o: CrossOptions): Promise<CrossResult> {
     }
     await limit(async () => {
       if (isAborted()) throw abortError();
-      await carryFile(e, target, trace);
+      await carryFile(e, target, rel, trace);
       if (zone) await o.to.api.putZone?.(target, zone).catch(() => {});
     });
     o.onFile?.(e.name);
@@ -275,14 +305,22 @@ export async function crossTransfer(o: CrossOptions): Promise<CrossResult> {
     const made = await readTree(o.to.api, target, trace.read);
     if (!made || made.size !== trace.read.size || !holdsTree(made, trace.read)) throw new Error('貼り付け先の内容が元と合わないので、移動をやめました（元は残っています）');
     const snapshot = pickTree(made, trace.read);
+    const now0 = await readTree(o.from.api, item.path, trace.read);
+    if (!now0 || compareTree(trace.read, now0) === 'changed') throw new Error('貼り付けている間に元が変わったので、移動をやめました（元は残っています）');
     await verifyPair(o.from, item.path, o.to, target, trace.read, read, trace.digests);
     const final = await readTree(o.to.api, target, snapshot);
-    if (!final || compareTree(snapshot, final) !== 'same') throw new Error('貼り付け先を確認できないため、元を残しました');
+    const finalState = final ? compareTree(snapshot, final) : 'changed';
+    if (!final || finalState === 'changed') throw new Error('貼り付け先を確認できないため、元を残しました');
     const now = await readTree(o.from.api, item.path, trace.read);
-    if (!now || compareTree(trace.read, now) !== 'same') throw new Error('貼り付けている間に元が変わったので、移動をやめました（元は残っています）');
+    const nowState = now ? compareTree(trace.read, now) : 'changed';
+    if (!now || nowState === 'changed') throw new Error('貼り付けている間に元が変わったので、移動をやめました（元は残っています）');
+    // Untrusted (missing or coarse) timestamps cannot prove a side stayed unchanged: re-read both sides' bytes right before deleting.
+    if (nowState === 'unknown' || finalState === 'unknown') {
+      await verifyPair(o.from, item.path, o.to, target, trace.read, read);
+    }
     if (isAborted()) throw abortError();
     try {
-      return { trashId: await takeAway(o.from, item.path, trace.plannedTrash), snapshot };
+      return { trashId: await takeAwayTree(o.from, item.path, trace.read, trace.plannedTrash), snapshot };
     } catch (e) {
       const left = await readTree(o.from.api, item.path, trace.read).catch(() => undefined);
       if (left === null) return { trashId: '', snapshot };
@@ -326,7 +364,7 @@ export async function crossTransfer(o: CrossOptions): Promise<CrossResult> {
         }
         await carry(root, target, '', trace);
         if (isAborted()) throw abortError();
-        const applied: CrossApplied = { item, name, to: target, sourceSnapshot: trace.read };
+        const applied: CrossApplied = { item, name, to: target, sourceSnapshot: trace.read, ...(trace.digests.size > 0 ? { digests: trace.digests } : {}) };
         if (o.op === 'move') {
           const { trashId, snapshot } = await limit(() => removeSource(item, target, trace));
           o.from.index.invalidate(item.path);

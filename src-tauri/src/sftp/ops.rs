@@ -165,6 +165,37 @@ pub async fn remove(sftp: &SftpSession, root: &str, rel: &str) -> FsResult<()> {
     remove_path(sftp, full).await
 }
 
+/// Removes a single file (never a directory) or an empty directory (never recursively).
+pub async fn remove_empty(sftp: &SftpSession, root: &str, rel: &str, expect_dir: bool) -> FsResult<()> {
+    if rel.is_empty() {
+        return Err(FsError::new("invalid", "いちばん上は消せません"));
+    }
+    let full = remote(root, rel)?;
+    check_parents(sftp, &full).await?;
+    let m = sftp.symlink_metadata(full.clone()).await.map_err(err)?;
+    if m.file_type().is_symlink() {
+        return Err(FsError::new("unsupported", format!("リンクは消せません: {rel}")));
+    }
+    if expect_dir {
+        if !is_dir(&m) {
+            return Err(FsError::new("not_dir", format!("フォルダではありません: {rel}")));
+        }
+        if let Err(e) = sftp.remove_dir(full.clone()).await {
+            // SFTP v3 uses generic Failure for non-empty directories.
+            if sftp.read_dir(full).await.is_ok_and(|rd| rd.into_iter().next().is_some()) {
+                return Err(FsError::new("not_empty", format!("フォルダが空ではありません: {rel}")));
+            }
+            return Err(err(e));
+        }
+        Ok(())
+    } else {
+        if is_dir(&m) {
+            return Err(FsError::new("is_dir", format!("フォルダは消せません: {rel}")));
+        }
+        sftp.remove_file(full).await.map_err(err)
+    }
+}
+
 pub async fn check_cut(sftp: &SftpSession, root: &str, rel: &str) -> FsResult<()> {
     let full = remote(root, rel)?;
     check_parents(sftp, &full).await?;

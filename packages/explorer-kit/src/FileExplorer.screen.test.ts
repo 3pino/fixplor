@@ -4035,7 +4035,7 @@ describe('undo and cancel on the screen, on places that really change', () => {
     expect(here.dump()).toHaveProperty(['to/a.txt'], 'new');
   });
 
-  it('a cut whose source could not be removed tells so, and Ctrl+Z only takes the copy away', async () => {
+  it('a failed cut never lets Ctrl+Z remove the last copy after the source disappears', async () => {
     const nas = memoryPlace({ 'a.txt': 'a' }, { trash: false });
     nas.before = (op) => {
       if (op === 'remove') throw new Error('denied');
@@ -4044,11 +4044,11 @@ describe('undo and cancel on the screen, on places that really change', () => {
     const el = await open({}, false);
     pasteClick(el);
     await toast('元にも残っています');
+    nas.nodes.delete('a.txt');
     undo();
-    await asked();
-    ui.confirmReq!.resolve(true);
-    await vi.waitFor(() => expect(here.dump()).toEqual({}));
-    expect(nas.dump()).toEqual({ 'a.txt': 'a' });
+    await toast('元と貼り付け先の両方に残っています');
+    expect(ui.confirmReq).toBeFalsy();
+    expect(here.dump()).toEqual({ 'a.txt': 'a' });
     expect(older).not.toHaveBeenCalled();
   });
 

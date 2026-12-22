@@ -1,7 +1,7 @@
-import { crossTransfer, verifyPair, type CrossApplied, type CrossSource } from './crossPlace';
+import { crossTransfer, verifyDigests, verifyPair, type CrossApplied, type CrossSource } from './crossPlace';
 import { undoPasteConfirm } from './ops';
-import { baseName, parentOf } from './path';
-import { canTrash, compareTree, errorCodeOf, findEntry, holdsTree, namesText, readTree, removeForGood, takeAway, type PlaceRef, type TreeSnapshot, type TreeState } from './placeOps';
+import { baseName, childPath, parentOf } from './path';
+import { canTrash, compareTree, errorCodeOf, findEntry, holdsTree, namesText, readTree, removeTreeForGood, takeAwayTree, type PlaceRef, type TreeSnapshot, type TreeState } from './placeOps';
 import type { ConfirmOptions, ExplorerApi, TrashEntry } from './types';
 
 // 元に戻す・やり直す（Ctrl+Z・Ctrl+Y）の履歴。画面に依らない。アプリ全体で 1 つ（タブ・置き場所をまたぐ）。
@@ -261,6 +261,8 @@ type MadeItem = {
   path: string;
   /** What it looked like right after it was created. Without it, later changes cannot be noticed */
   snapshot?: TreeSnapshot;
+  /** Optional content check when timestamps are missing or coarse. */
+  verify?(path: string, snapshot: TreeSnapshot): Promise<TreeState>;
   /** Creates it again without overwriting. Returns what it looks like now, when it will be needed */
   again(): Promise<TreeSnapshot | undefined>;
 };
@@ -326,7 +328,10 @@ function madeEntry(o: { label: string; place: PlaceRef; where: (dir: string) => 
   const check = async (i: State): Promise<TreeState | 'gone'> => {
     if (!i.snapshot) return 'changed';
     const now = await readTree(api, i.path, i.snapshot);
-    return now ? compareTree(i.snapshot, now) : 'gone';
+    if (!now) return 'gone';
+    const state = compareTree(i.snapshot, now);
+    if (state === 'unknown' && i.verify) return i.verify(i.path, i.snapshot);
+    return state;
   };
 
   /** Asks, then deletes for good. Every item is checked before asking and once more right before it is deleted. */
@@ -349,7 +354,7 @@ function madeEntry(o: { label: string; place: PlaceRef; where: (dir: string) => 
         if (now === 'gone') gone(i);
         else if (now === 'changed' || (now === 'unknown' && is !== 'unknown')) kept.push(i);
         else {
-          await removeForGood(o.place, i.path);
+          await removeTreeForGood(o.place, i.path, i.snapshot!);
           gone(i);
         }
       } catch (e) {
@@ -478,28 +483,48 @@ export function crossCopyEntry(ctx: CrossHistoryContext, copies: readonly CrossA
     place: ctx.to,
     where: ctx.where ?? defaultWhere,
     onChange: (p) => ctx.to.index.invalidate(p),
-    items: copies.map((c) => ({
-      path: c.to,
-      snapshot: c.snapshot,
-      again: async () => {
-        await checkRedo(ctx.from.api, c.item.path, ctx.to.api, c.to);
-        let applied: CrossApplied | undefined;
-        const name = baseName(c.to);
-        const r = await crossTransfer({
-          op: 'copy',
-          items: [{ ...c.item, name }],
-          destDir: parentOf(c.to),
-          from: ctx.from,
-          to: ctx.to,
-          errorText: ctx.errorText,
-          read: ctx.read,
-          onApplied: (list) => (applied = list[0]),
-        });
-        if (r.skipped.length > 0) throw new Error(`「${name}」は同じ名前があるため、やり直せません`);
-        if (r.failed.length > 0) throw new Error(leftoverText(r.failed[0].message, r.leftovers));
-        return applied?.snapshot;
-      },
-    })),
+    items: copies.map((c) => {
+      let digests: ReadonlyMap<string, Uint8Array[]> | undefined = c.digests;
+      return {
+        path: c.to,
+        snapshot: c.snapshot,
+        verify: async (path, snapshot) => {
+          if (!digests || !ctx.to.urls) return 'unknown';
+          try {
+            for (const [rel, n] of snapshot) {
+              if (n.kind !== 'file' || n.link) continue;
+              const sent = digests.get(rel);
+              if (!sent) return 'unknown';
+              const entry = await findEntry(ctx.to.api, rel ? childPath(path, rel) : path);
+              if (!entry || entry.symlink || entry.size !== n.size) return 'changed';
+              if (!(await verifyDigests(ctx.to.urls.readUrl(entry), n.size, sent, ctx.read))) return 'changed';
+            }
+            return 'same';
+          } catch {
+            return 'unknown';
+          }
+        },
+        again: async () => {
+          await checkRedo(ctx.from.api, c.item.path, ctx.to.api, c.to);
+          let applied: CrossApplied | undefined;
+          const name = baseName(c.to);
+          const r = await crossTransfer({
+            op: 'copy',
+            items: [{ ...c.item, name }],
+            destDir: parentOf(c.to),
+            from: ctx.from,
+            to: ctx.to,
+            errorText: ctx.errorText,
+            read: ctx.read,
+            onApplied: (list) => (applied = list[0]),
+          });
+          if (r.skipped.length > 0) throw new Error(`「${name}」は同じ名前があるため、やり直せません`);
+          if (r.failed.length > 0) throw new Error(leftoverText(r.failed[0].message, r.leftovers));
+          digests = applied?.digests;
+          return applied?.snapshot;
+        },
+      };
+    }),
   });
 }
 
@@ -538,17 +563,23 @@ export function crossMoveEntry(ctx: CrossHistoryContext, moves: readonly CrossAp
     const plannedTrash = canTrash(old.place, old.path);
     try {
       const now = await readTree(old.place.api, old.path, old.snapshot);
-      if (now && (!old.snapshot || compareTree(old.snapshot, now) !== 'same')) env?.note(`${text}（移したあとに変わっているため）`);
+      if (now && (!old.snapshot || compareTree(old.snapshot, now) === 'changed')) env?.note(`${text}（移したあとに変わっているため）`);
       else if (now) {
         const keep = m.sides[m.at];
-        const unchanged = async (side: Side): Promise<boolean> => {
+        const unchanged = async (side: Side): Promise<TreeState | null> => {
           const tree = await readTree(side.place.api, side.path, side.snapshot);
-          return !!tree && !!side.snapshot && compareTree(side.snapshot, tree) === 'same';
+          return tree && side.snapshot ? compareTree(side.snapshot, tree) : null;
         };
-        if (!keep.snapshot || !holdsTree(keep.snapshot, now) || !holdsTree(now, keep.snapshot) || !(await unchanged(keep))) throw new Error('残す側を確認できません');
+        const keepState = await unchanged(keep);
+        if (!keep.snapshot || !holdsTree(keep.snapshot, now) || !holdsTree(now, keep.snapshot) || keepState === null || keepState === 'changed') throw new Error('残す側を確認できません');
         await verifyPair(old.place, old.path, keep.place, keep.path, now, ctx.read);
-        if (!(await unchanged(old)) || !(await unchanged(keep))) throw new Error('確認中に内容が変わりました');
-        old.trashId = await takeAway(old.place, old.path, plannedTrash);
+        const oldAfter = await unchanged(old);
+        const keepAfter = await unchanged(keep);
+        if (oldAfter === null || oldAfter === 'changed' || keepAfter === null || keepAfter === 'changed') throw new Error('確認中に内容が変わりました');
+        if (oldAfter === 'unknown' || keepAfter === 'unknown') {
+          await verifyPair(old.place, old.path, keep.place, keep.path, now, ctx.read);
+        }
+        old.trashId = await takeAwayTree(old.place, old.path, now, plannedTrash);
       }
     } catch (e) {
       throw new Error(`${text}: ${ctx.errorText(e)}`);

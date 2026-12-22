@@ -63,7 +63,10 @@ pub(crate) fn publish(from: &Path, to: &Path, overwrite: bool) -> io::Result<()>
     #[cfg(any(target_os = "linux", target_os = "android"))]
     {
         use rustix::fs::{renameat_with, RenameFlags, CWD};
-        renameat_with(CWD, from, CWD, to, RenameFlags::NOREPLACE).map_err(Into::into)
+        match renameat_with(CWD, from, CWD, to, RenameFlags::NOREPLACE) {
+            Ok(()) => Ok(()),
+            Err(code) => rename_fallback(from, to, code),
+        }
     }
     #[cfg(windows)]
     {
@@ -76,6 +79,20 @@ pub(crate) fn publish(from: &Path, to: &Path, overwrite: bool) -> io::Result<()>
     #[cfg(not(any(windows, target_os = "linux", target_os = "android")))]
     {
         Err(io::ErrorKind::Unsupported.into())
+    }
+}
+
+/// Falls back to an existence check + rename on filesystems where `RENAME_NOREPLACE` is unsupported (e.g. sshfs / FUSE).
+#[cfg(any(target_os = "linux", target_os = "android"))]
+pub(crate) fn rename_fallback(from: &Path, to: &Path, code: rustix::io::Errno) -> io::Result<()> {
+    use rustix::io::Errno;
+    if !matches!(code, Errno::INVAL | Errno::NOSYS | Errno::OPNOTSUPP) {
+        return Err(code.into());
+    }
+    match fs::symlink_metadata(to) {
+        Ok(_) => Err(io::Error::from(io::ErrorKind::AlreadyExists)),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => fs::rename(from, to),
+        Err(e) => Err(e),
     }
 }
 
@@ -142,7 +159,14 @@ pub(super) fn move_by_copy(from: &Path, to: &Path, overwrite: bool, cancel: &Ato
     }
     let mut after = Manifest::new();
     if record(from, &mut after).is_err() || before != after || cancel.load(Ordering::Relaxed) {
-        return Err(FsError::new("partial", "移動中に変更または中止があったため、元を残しました"));
+        return Err(FsError::new(
+            "partial",
+            if overwrite {
+                "宛先の置き換えは済みましたが、移動中に変更または中止があったため、元が残っています"
+            } else {
+                "移動中に変更または中止があったため、元を残しました"
+            },
+        ));
     }
     #[cfg(windows)]
     for path in before.keys() {
@@ -156,7 +180,16 @@ pub(super) fn move_by_copy(from: &Path, to: &Path, overwrite: bool, cancel: &Ato
         let meta = fs::symlink_metadata(path).map_err(|e| FsError::io(&e, path))?;
         reject_reparse(&meta)?;
         let result = if meta.is_dir() { fs::remove_dir(path) } else { fs::remove_file(path) };
-        result.map_err(|e| FsError::new("partial", format!("コピーは終わりましたが、元を消せませんでした: {e}")))?;
+        result.map_err(|e| {
+            FsError::new(
+                "partial",
+                if overwrite {
+                    format!("宛先の置き換えは済みましたが、元が残っています（消せませんでした）: {e}")
+                } else {
+                    format!("コピーは終わりましたが、元を消せませんでした: {e}")
+                },
+            )
+        })?;
     }
     Ok(())
 }
@@ -863,6 +896,24 @@ fn check_parents(path: &Path) -> FsResult<()> {
         }
     }
     Ok(())
+}
+
+/// Removes a single file (never a directory) or an empty directory (never recursively).
+pub fn remove_empty(path: &Path, expect_dir: bool) -> FsResult<()> {
+    check_parents(path)?;
+    let meta = fs::symlink_metadata(path).map_err(|e| FsError::io(&e, path))?;
+    reject_reparse(&meta)?;
+    if expect_dir {
+        if !meta.is_dir() || meta.is_symlink() {
+            return Err(FsError::new("not_dir", format!("フォルダではありません: {}", path.display())));
+        }
+        fs::remove_dir(path).map_err(|e| FsError::io(&e, path))
+    } else {
+        if meta.is_dir() {
+            return Err(FsError::new("is_dir", format!("フォルダは消せません: {}", path.display())));
+        }
+        fs::remove_file(path).map_err(|e| FsError::io(&e, path))
+    }
 }
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]

@@ -1,4 +1,4 @@
-import { baseName, parentOf } from './path';
+import { baseName, childPath, parentOf } from './path';
 import type { Entry, EntryKind, ExplorerApi } from './types';
 
 // Rules shared by pasting (same place and across places), undo/redo and cancel:
@@ -100,6 +100,9 @@ export function pickTree(now: TreeSnapshot, known: TreeSnapshot): TreeSnapshot {
  */
 export type TreeState = 'same' | 'changed' | 'unknown';
 
+/** True when a timestamp is missing or only accurate to the minute (such as FTP LIST or DOS listings). */
+export const isUntrustedTime = (modified: number): boolean => modified === 0 || modified % 60_000 === 0;
+
 export function compareTree(known: TreeSnapshot, now: TreeSnapshot): TreeState {
   if (known.size !== now.size) return 'changed';
   let unknown = false;
@@ -109,7 +112,7 @@ export function compareTree(known: TreeSnapshot, now: TreeSnapshot): TreeState {
     if (n.link) return 'changed';
     if (n.kind === 'dir') continue;
     if (k.size !== n.size) return 'changed';
-    if (k.modified === 0 || n.modified === 0) unknown = true;
+    if (isUntrustedTime(k.modified) || isUntrustedTime(n.modified)) unknown = true;
     else if (k.modified !== n.modified) return 'changed';
   }
   return unknown ? 'unknown' : 'same';
@@ -132,6 +135,79 @@ export async function removeForGood(place: PlaceRef, path: string): Promise<void
   if (place.api.remove) return place.api.remove(path);
   if (!place.trash) throw new Error('この置き場所は、完全な削除に対応していません');
   await place.api.purge((await place.api.trash(path)).id);
+}
+
+/**
+ * Removes only items in `manifest` (never recursively deletes new children).
+ * Files are deleted first, then directories deepest-first only when empty.
+ * Items added after verification are kept and named in the thrown error.
+ */
+export async function takeAwayTree(place: PlaceRef, root: string, manifest: TreeSnapshot, plannedTrash: boolean): Promise<string> {
+  if (plannedTrash || canTrash(place, root)) {
+    if (!canTrash(place, root)) throw new Error('ゴミ箱に入れられないため、削除しませんでした');
+    return (await place.api.trash(root))?.id ?? '';
+  }
+  if (!place.api.removeEmpty && !place.api.remove) throw new Error('元を消せませんでした（コピーは済んでいます）');
+  const entries = [...manifest.entries()].sort(([a, na], [b, nb]) => {
+    if (na.kind !== nb.kind) return na.kind === 'file' ? -1 : 1;
+    const da = a === '' ? 0 : a.split('/').length;
+    const db = b === '' ? 0 : b.split('/').length;
+    return db - da;
+  });
+  const late: string[] = [];
+  const failed: string[] = [];
+  for (const [rel, node] of entries) {
+    const path = rel === '' ? root : childPath(root, rel);
+    try {
+      if (node.kind === 'dir') {
+        const children = await listAll(place.api, path);
+        const extra = children.filter((c) => !manifest.has(rel === '' ? c.name : `${rel}/${c.name}`));
+        if (extra.length > 0) {
+          late.push(...extra.map((c) => c.path));
+          continue;
+        }
+        if (children.length > 0) continue;
+      }
+      if (place.api.removeEmpty) {
+        await place.api.removeEmpty(path, node.kind);
+      } else {
+        const cur = await findEntry(place.api, path);
+        if (!cur) continue;
+        if (cur.kind !== node.kind) {
+          late.push(path);
+          continue;
+        }
+        await place.api.remove!(path);
+      }
+    } catch (e) {
+      if (errorCodeOf(e) === 'not_found') continue;
+      if (errorCodeOf(e) === 'not_empty') {
+        const extra = await listAll(place.api, path).catch(() => []);
+        const names = extra.filter((c) => !manifest.has(rel === '' ? c.name : `${rel}/${c.name}`)).map((c) => c.path);
+        late.push(...(names.length > 0 ? names : [path]));
+        continue;
+      }
+      const msg = e instanceof Error ? e.message : String(e);
+      failed.push(path === root ? msg : `${baseName(path)}: ${msg}`);
+    }
+  }
+  if (late.length > 0 || failed.length > 0) {
+    const parts: string[] = [];
+    if (late.length > 0) parts.push(`確認後に追加された項目${namesText(late)}が残っているため、フォルダを残しました`);
+    if (failed.length > 0) parts.push(failed.join('。'));
+    throw new Error(parts.join('。'));
+  }
+  return '';
+}
+
+/** Deletes only items in `manifest` for good (never recursively removes late additions). */
+export async function removeTreeForGood(place: PlaceRef, root: string, manifest: TreeSnapshot): Promise<void> {
+  if (!place.api.removeEmpty && !place.api.remove) {
+    if (!place.trash) throw new Error('この置き場所は、完全な削除に対応していません');
+    await place.api.purge((await place.api.trash(root)).id);
+    return;
+  }
+  await takeAwayTree(place, root, manifest, false);
 }
 
 /** Removes an item whose data is safe elsewhere: to the trash when there is one, otherwise for good. Returns the trash id ('' when it cannot be restored). */

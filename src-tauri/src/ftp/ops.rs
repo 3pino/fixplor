@@ -236,6 +236,46 @@ pub async fn remove(c: &Conn, rel: &str) -> FsResult<()> {
     remove_path(c, rel.to_string()).await
 }
 
+/// Removes a single file (never a directory) or an empty directory (never recursively).
+pub async fn remove_empty(c: &Conn, rel: &str, expect_dir: bool) -> FsResult<()> {
+    if rel.is_empty() {
+        return Err(FsError::new("invalid", "いちばん上は消せません"));
+    }
+    for (i, _) in rel.match_indices('/') {
+        if stat_inner(c, &rel[..i], false).await?.kind != Kind::Dir {
+            return Err(FsError::new("unsupported", "リンクを経由する削除はできません"));
+        }
+    }
+    let (parent, name) = rel.rsplit_once('/').unwrap_or(("", rel));
+    let found = list_inner(c, parent, false)
+        .await?
+        .into_iter()
+        .find(|l| l.entry.name == name)
+        .ok_or_else(|| FsError::new("not_found", format!("見つかりません: {rel}")))?;
+    if found.link {
+        return Err(FsError::new("unsupported", format!("リンクは消せません: {rel}")));
+    }
+    let full = remote(&c.root, rel)?;
+    if expect_dir {
+        if found.entry.kind != Kind::Dir {
+            return Err(FsError::new("not_dir", format!("フォルダではありません: {rel}")));
+        }
+        let res = c.ftp.lock().await.rmdir(&full).await;
+        if let Err(e) = res {
+            if list_inner(c, rel, false).await.is_ok_and(|items| !items.is_empty()) {
+                return Err(FsError::new("not_empty", format!("フォルダが空ではありません: {rel}")));
+            }
+            return Err(err(e));
+        }
+        Ok(())
+    } else {
+        if found.entry.kind == Kind::Dir {
+            return Err(FsError::new("is_dir", format!("フォルダは消せません: {rel}")));
+        }
+        c.ftp.lock().await.rm(&full).await.map_err(err)
+    }
+}
+
 /// フォルダの大きさ（中のファイルの合計）。読むフォルダが `SIZE_DIR_LIMIT` を超えたら、途中までの値で止める。
 /// 戻り値は（合計の大きさ, ファイルの数, フォルダの数, 途中で止めたか）
 pub async fn size(c: &Conn, rel: &str) -> FsResult<(u64, u64, u64, bool)> {

@@ -95,10 +95,15 @@ pub async fn sftp_copy(conns: State<'_, Conns>, jobs: State<'_, Jobs>, place: St
 
 /// 完全に削除する（元に戻せない）
 #[tauri::command]
-pub async fn sftp_remove(conns: State<'_, Conns>, place: String, base: String, path: String) -> FsResult<()> {
+pub async fn sftp_remove(conns: State<'_, Conns>, place: String, base: String, path: String, expect_kind: Option<crate::fs::Kind>) -> FsResult<()> {
     with(&conns, &place, &base, |c| {
         let path = path.clone();
-        async move { ops::remove(&c.sftp, &c.root, &path).await }
+        async move {
+            match expect_kind {
+                Some(kind) => ops::remove_empty(&c.sftp, &c.root, &path, kind == crate::fs::Kind::Dir).await,
+                None => ops::remove(&c.sftp, &c.root, &path).await,
+            }
+        }
     })
     .await
 }

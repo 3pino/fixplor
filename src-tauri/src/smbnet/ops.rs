@@ -390,6 +390,27 @@ pub async fn remove(conn: &Conn, rel: &str) -> FsResult<()> {
     remove_path(conn, at).await
 }
 
+/// Removes a single file (never a directory) or an empty directory (never recursively).
+pub async fn remove_empty(conn: &Conn, rel: &str, expect_dir: bool) -> FsResult<()> {
+    if rel.is_empty() {
+        return Err(FsError::new("invalid", "いちばん上は消せません"));
+    }
+    let at = need(&conn.root, rel)?;
+    if at.path.is_empty() {
+        return Err(FsError::new("invalid", "共有は消せません"));
+    }
+    check_parents(conn, &at).await?;
+    reject_link(conn, &at).await?;
+    let dir = is_dir(conn, &at).await?;
+    if expect_dir && !dir {
+        return Err(FsError::new("not_dir", format!("フォルダではありません: {rel}")));
+    }
+    if !expect_dir && dir {
+        return Err(FsError::new("is_dir", format!("フォルダは消せません: {rel}")));
+    }
+    delete_one(conn, &at, expect_dir).await
+}
+
 async fn check_parents(conn: &Conn, at: &At) -> FsResult<()> {
     for (i, _) in at.path.match_indices('\\') {
         reject_link(conn, &At { share: at.share.clone(), path: at.path[..i].to_owned() }).await?;
