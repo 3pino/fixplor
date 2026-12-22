@@ -516,6 +516,36 @@ fn fs_dir_index_status(index: tauri::State<'_, std::sync::Arc<fs::dirindex::DirI
     index.status()
 }
 
+/// Optional Windows NTFS index service status (always null on non-Windows).
+#[tauri::command]
+async fn fs_ntfs_service_status() -> Option<fs::ntfs_service::NtfsServiceStatus> {
+    tauri::async_runtime::spawn_blocking(fs::ntfs_service::query_status).await.ok().flatten()
+}
+
+/// Install or update the bundled Windows NTFS index service MSI via UAC.
+#[tauri::command]
+async fn fs_ntfs_service_install() -> FsResult<fs::ntfs_service::ActionOutcome> {
+    blocking("fs_ntfs_service_install", || {
+        fs::ntfs_service::install_or_update().map_err(|e| FsError::new("io", e))
+    }).await
+}
+
+/// Start the installed Windows NTFS index service via UAC.
+#[tauri::command]
+async fn fs_ntfs_service_start() -> FsResult<fs::ntfs_service::ActionOutcome> {
+    blocking("fs_ntfs_service_start", || {
+        fs::ntfs_service::start_service().map_err(|e| FsError::new("io", e))
+    }).await
+}
+
+/// Uninstall the Windows NTFS index service MSI via UAC.
+#[tauri::command]
+async fn fs_ntfs_service_uninstall() -> FsResult<fs::ntfs_service::ActionOutcome> {
+    blocking("fs_ntfs_service_uninstall", || {
+        fs::ntfs_service::uninstall_service().map_err(|e| FsError::new("io", e))
+    }).await
+}
+
 /// 外部のコマンド（依存）が入っているか。候補の名前を順に試して、最初に呼べたもの（名前と版）を返す。無ければ null
 #[tauri::command]
 async fn fs_which(candidates: Vec<String>) -> FsResult<Option<fs::Found>> {
@@ -768,6 +798,10 @@ pub fn run() {
             fs_dir_index_status,
             fs_dir_index_defaults,
             fs_dir_index_configure,
+            fs_ntfs_service_status,
+            fs_ntfs_service_install,
+            fs_ntfs_service_start,
+            fs_ntfs_service_uninstall,
             ftp::commands::ftp_stat,
             ftp::commands::ftp_mkdir,
             ftp::commands::ftp_put_open,

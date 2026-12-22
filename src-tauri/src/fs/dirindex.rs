@@ -299,7 +299,12 @@ impl DirIndex {
 
     /// 全部の語を含むフォルダを、`jump` の点数で上位 `limit` 件（`exclude` のものは除く）。(点数, OS のパス)。`cancel` が立ったら、空を返す。
     /// 初めて作っている最中は、読めた分から探す
+    #[cfg(test)]
     pub fn search_ranked(&self, q: &super::jump::Query, limit: usize, anchors: &super::jump::Anchors, place: &str, exclude: &HashSet<String>, cancel: &AtomicBool) -> Vec<(f64, String)> {
+        self.search_ranked_excluding_drives(q, limit, anchors, place, exclude, 0, cancel)
+    }
+
+    pub fn search_ranked_excluding_drives(&self, q: &super::jump::Query, limit: usize, anchors: &super::jump::Anchors, place: &str, exclude: &HashSet<String>, skip_drives: u32, cancel: &AtomicBool) -> Vec<(f64, String)> {
         use super::jump::{normal, score_found, top};
         if q.words.is_empty() || limit == 0 {
             return Vec::new();
@@ -319,6 +324,9 @@ impl DirIndex {
                 if n.is_multiple_of(4096) && cancel.load(Ordering::Relaxed) {
                     return Vec::new();
                 }
+                if skip_drives != 0 && super::ntfs_service::path_drive_bit(path).is_some_and(|b| skip_drives & b != 0) {
+                    continue;
+                }
                 if !super::jump::matches_path(path, q) || (dedupe && !seen.insert(path.as_str())) {
                     continue;
                 }
@@ -336,7 +344,12 @@ impl DirIndex {
     }
 
     /// ファイルをフォルダと同じ点数で探す。この間も差分更新を止めない。
+    #[cfg(test)]
     pub fn search_files(&self, q: &super::jump::Query, limit: usize, anchors: &super::jump::Anchors, place: &str, cancel: &AtomicBool) -> Vec<(f64, String)> {
+        self.search_files_excluding_drives(q, limit, anchors, place, 0, cancel)
+    }
+
+    pub fn search_files_excluding_drives(&self, q: &super::jump::Query, limit: usize, anchors: &super::jump::Anchors, place: &str, skip_drives: u32, cancel: &AtomicBool) -> Vec<(f64, String)> {
         use super::jump::{matches_path, score_found, top};
         if q.words.is_empty() || limit == 0 {
             return Vec::new();
@@ -346,6 +359,9 @@ impl DirIndex {
         for (i, path) in snapshot.paths().enumerate() {
             if i.is_multiple_of(4096) && cancel.load(Ordering::Relaxed) {
                 return Vec::new();
+            }
+            if skip_drives != 0 && super::ntfs_service::path_drive_bit(path).is_some_and(|b| skip_drives & b != 0) {
+                continue;
             }
             if matches_path(path, q) {
                 found.push((score_found(path, q, anchors, place), path.clone()));
@@ -360,6 +376,10 @@ impl DirIndex {
     /// 現在の除外設定から照合器を返す（`fd` / `rg` / 組み込み検索でも同じ基準を使う）
     pub fn ignore(&self) -> Ignore {
         Ignore::new(&self.ignore.read().unwrap())
+    }
+
+    pub fn ignore_patterns(&self) -> Vec<String> {
+        self.ignore.read().unwrap().clone()
     }
 
     /// 開いたフォルダは裏で監視し、直下を再検査する。一覧の表示を待たせない。
@@ -1153,6 +1173,21 @@ mod tests {
         *idx.dirs.write().unwrap() = Arc::new(many);
         assert!(idx.search_ranked(&Query::new(&q(&["docs"])), 5, &anchors, "local", &HashSet::new(), &AtomicBool::new(true)).is_empty());
         assert_eq!(idx.search_ranked(&Query::new(&q(&["docs"])), 5, &anchors, "local", &HashSet::new(), &AtomicBool::new(false)).len(), 5);
+    }
+
+    #[test]
+    fn 並べて探す_指定したドライブを除外する() {
+        use super::super::jump::{Anchors, Query};
+        let idx = DirIndex::load(None);
+        *idx.dirs.write().unwrap() = Arc::new(vec![r"C:\work\docs".into(), r"D:\work\docs".into()]);
+        idx.files.write().unwrap().replace(Path::new(r"C:\work"), vec![r"C:\work\docs.txt".into()]);
+        idx.files.write().unwrap().replace(Path::new(r"D:\work"), vec![r"D:\work\docs.txt".into()]);
+        let anchors = Anchors::new(&[], ["local"]);
+        let c_bit = 1u32 << (b'C' - b'A');
+        let dirs = idx.search_ranked_excluding_drives(&Query::new(&q(&["docs"])), 10, &anchors, "local", &HashSet::new(), c_bit, &AtomicBool::new(false));
+        assert_eq!(dirs.into_iter().map(|(_, p)| p).collect::<Vec<_>>(), vec![r"D:\work\docs"]);
+        let files = idx.search_files_excluding_drives(&Query::new(&q(&["docs"])), 10, &anchors, "local", c_bit, &AtomicBool::new(false));
+        assert_eq!(files.into_iter().map(|(_, p)| p).collect::<Vec<_>>(), vec![r"D:\work\docs.txt"]);
     }
 
     #[test]

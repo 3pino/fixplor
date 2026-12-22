@@ -59,6 +59,42 @@ jobs:
           printf '[fixplor]\n  path = /srv/fixplor\n  read only = no\n  valid users = fixplor\n[fixplor2]\n  path = /srv/fixplor2\n  read only = no\n  valid users = fixplor\n' | sudo tee -a /etc/samba/smb.conf
           printf 'fixplor-test\nfixplor-test\n' | sudo smbpasswd -a -s fixplor
           sudo systemctl restart smbd
+      - name: Build and test Windows NTFS index service and MSI
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          ./windows/index/build.ps1 -BuildTests
+          ./windows/index/test-ci.ps1
+      - name: Check Windows NSIS hooks syntax
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          choco install nsis -y --no-progress
+          if ($LASTEXITCODE -ne 0) { throw "choco install nsis failed with exit code $LASTEXITCODE" }
+          $makensis = "C:\Program Files (x86)\NSIS\makensis.exe"
+          $hooksPath = (Resolve-Path "src-tauri\windows\hooks.nsh").Path
+          $smoke = Join-Path $env:RUNNER_TEMP "hooks-smoke.nsi"
+          $outExe = Join-Path $env:RUNNER_TEMP "hooks-smoke.exe"
+          $uninst = Join-Path $env:RUNNER_TEMP "hooks-uninst.exe"
+          @"
+          Unicode true
+          Name "FixplorHooksSmoke"
+          OutFile "$outExe"
+          InstallDir "`$LOCALAPPDATA\fixplor"
+          Var UpdateMode
+          !include "$hooksPath"
+          Section "Install"
+            WriteUninstaller "$uninst"
+            StrCpy `$UpdateMode 0
+            !insertmacro NSIS_HOOK_POSTINSTALL
+          SectionEnd
+          Section "Uninstall"
+            StrCpy `$UpdateMode 0
+            !insertmacro NSIS_HOOK_POSTUNINSTALL
+          SectionEnd
+          "@ | Set-Content -Path $smoke -Encoding utf8
+          & $makensis /WX $smoke
+          if ($LASTEXITCODE -ne 0) { throw "NSIS hook syntax check failed with exit code $LASTEXITCODE" }
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy

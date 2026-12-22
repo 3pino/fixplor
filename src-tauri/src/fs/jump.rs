@@ -265,13 +265,46 @@ pub fn search(index: &DirIndex, req: &Request, cancel: &AtomicBool) -> Response 
     let q = Query::new(&req.words);
     let anchors = Anchors::new(&req.anchors, req.items.iter().map(|i| i.place.as_str()).chain(std::iter::once(req.local.as_str())));
     let mut hits = rank_items(&req.items, &q, &anchors);
-    let note = index.note();
+    #[cfg_attr(not(windows), allow(unused_mut))]
+    let mut note = index.note();
     if req.index && !q.words.is_empty() {
         let exclude: HashSet<String> = req.exclude.iter().map(|d| normal(d)).collect();
-        let found = index.search_ranked(&q, req.limit, &anchors, &req.local, &exclude, cancel);
+        #[cfg_attr(not(windows), allow(unused_mut))]
+        let mut covered = 0u32;
+        #[cfg(windows)]
+        {
+            let ignores = index.ignore_patterns();
+            let matcher = index.ignore();
+            if let Some((ready, service_hits)) = super::ntfs_service::search(&q.words, req.dirs_only, &ignores, cancel) {
+                covered = ready;
+                for hit in service_hits {
+                    if req.dirs_only && hit.file {
+                        continue;
+                    }
+                    if !super::ntfs_service::path_drive_bit(&hit.path).is_some_and(|b| ready & b != 0) {
+                        continue;
+                    }
+                    if !hit.file && exclude.contains(&normal(&hit.path)) {
+                        continue;
+                    }
+                    if let Some(root) = hit.path.get(..3) {
+                        if matcher.skips_under(std::path::Path::new(root), std::path::Path::new(&hit.path)) {
+                            continue;
+                        }
+                    }
+                    let score = score_found(&hit.path, &q, &anchors, &req.local);
+                    hits.push(Hit { key: String::new(), path: hit.path, file: hit.file, score });
+                }
+                let roots = super::dirindex::default_roots();
+                if !roots.is_empty() && roots.iter().all(|r| r.to_str().and_then(super::ntfs_service::path_drive_bit).is_some_and(|b| ready & b != 0)) {
+                    note.0 = IndexState::Ready;
+                }
+            }
+        }
+        let found = index.search_ranked_excluding_drives(&q, req.limit, &anchors, &req.local, &exclude, covered, cancel);
         hits.extend(found.into_iter().map(|(score, path)| Hit { key: String::new(), path, file: false, score }));
         if !req.dirs_only {
-            let files = index.search_files(&q, req.limit, &anchors, &req.local, cancel);
+            let files = index.search_files_excluding_drives(&q, req.limit, &anchors, &req.local, covered, cancel);
             hits.extend(files.into_iter().map(|(score, path)| Hit { key: String::new(), path, file: true, score }));
         }
         hits.sort_by(|a, b| order(a.score, b.score));

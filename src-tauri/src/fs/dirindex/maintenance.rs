@@ -145,6 +145,8 @@ pub(super) fn spawn(index: &Arc<DirIndex>, mounts: impl Fn() -> (Vec<PathBuf>, H
         let mut rebuild_at = Instant::now() + MAX_AGE;
         let mut save_at = None;
         let mut first = true;
+        #[cfg(windows)]
+        let mut service_init_since: Option<Instant> = None;
         // 通知漏れのときは、次のバッチから監視先を少しずつ読み直す。
         let mut recover = VecDeque::new();
         while let Some(index) = weak.upgrade() {
@@ -153,7 +155,28 @@ pub(super) fn spawn(index: &Arc<DirIndex>, mounts: impl Fn() -> (Vec<PathBuf>, H
             let check = work.check.swap(false, Ordering::Relaxed);
             let mut rebuild = manual || now >= rebuild_at || ((first || check) && index.stale(MAX_AGE));
             if manual || now >= recheck_at {
-                let (next_roots, next_skip) = mounts();
+                #[cfg(windows)]
+                let (next_roots, next_skip, defer_crawl) = {
+                    let (all_roots, skip) = mounts();
+                    let cov = super::super::ntfs_service::coverage();
+                    let uncovered: Vec<PathBuf> = all_roots
+                        .into_iter()
+                        .filter(|r| !r.to_str().and_then(super::super::ntfs_service::path_drive_bit).is_some_and(|b| cov.ready_mask & b != 0))
+                        .collect();
+                    let defer = if cov.running && cov.ready_mask == 0 && !uncovered.is_empty() && !manual {
+                        let since = *service_init_since.get_or_insert(now);
+                        now.duration_since(since) < Duration::from_secs(15)
+                    } else {
+                        service_init_since = None;
+                        false
+                    };
+                    (uncovered, skip, defer)
+                };
+                #[cfg(not(windows))]
+                let (next_roots, next_skip, defer_crawl) = {
+                    let (r, s) = mounts();
+                    (r, s, false)
+                };
                 rebuild |= roots != next_roots;
                 if skip != next_skip {
                     rebuild_at = rebuild_at.min(now + REBUILD_AFTER_LOSS);
@@ -165,7 +188,10 @@ pub(super) fn spawn(index: &Arc<DirIndex>, mounts: impl Fn() -> (Vec<PathBuf>, H
                 }
                 roots = next_roots;
                 skip = next_skip;
-                recheck_at = now + RECHECK;
+                recheck_at = now + if defer_crawl { Duration::from_secs(2) } else { RECHECK };
+                if defer_crawl {
+                    rebuild = false;
+                }
                 recover = watches.recheck();
                 for root in &roots {
                     work.add(root, true);

@@ -1,0 +1,55 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="Fixplor NTFS Index Service"
+           Manufacturer="3pino"
+           Version="$(var.Version)"
+           UpgradeCode="9CFFC007-2507-4EFC-8B01-D88DC2050FCD"
+           Scope="perMachine"
+           Compressed="true">
+    <MajorUpgrade AllowSameVersionUpgrades="yes"
+                  DowngradeErrorMessage="より新しいバージョンの Fixplor NTFS インデックスサービスが既にインストールされています。" />
+    <MediaTemplate EmbedCab="yes" />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="CompanyFolder" Name="Fixplor">
+        <Directory Id="INSTALLFOLDER" Name="IndexService">
+          <Component Id="ServiceComponent" Guid="3D5635AD-DBA8-48FF-A01C-911F750ACA01" Bitness="always64">
+            <File Id="ServiceExe"
+                  Name="fixplor-index-service.exe"
+                  Source="$(var.ServiceExe)"
+                  KeyPath="yes" />
+
+            <ServiceInstall Id="FixplorNtfsIndexInstall"
+                            Name="FixplorNtfsIndex"
+                            DisplayName="Fixplor NTFS Index Service"
+                            Description="Read-only NTFS MFT and USN journal index service for Fixplor."
+                            Type="ownProcess"
+                            Start="auto"
+                            ErrorControl="normal"
+                            Account="LocalSystem"
+                            Vital="yes" />
+
+            <ServiceControl Id="FixplorNtfsIndexControl"
+                            Name="FixplorNtfsIndex"
+                            Start="install"
+                            Stop="both"
+                            Remove="uninstall"
+                            Wait="yes" />
+
+            <RegistryKey Root="HKLM" Key="SYSTEM\CurrentControlSet\Services\FixplorNtfsIndex">
+              <RegistryValue Name="ServiceSidType" Type="integer" Value="1" />
+              <RegistryValue Name="RequiredPrivileges" Type="multiString">
+                <MultiStringValue>SeChangeNotifyPrivilege</MultiStringValue>
+                <MultiStringValue>SeImpersonatePrivilege</MultiStringValue>
+                <MultiStringValue>SeManageVolumePrivilege</MultiStringValue>
+              </RegistryValue>
+            </RegistryKey>
+          </Component>
+        </Directory>
+      </Directory>
+    </StandardDirectory>
+
+    <Feature Id="MainFeature" Title="Fixplor NTFS Index Service" Level="1">
+      <ComponentRef Id="ServiceComponent" />
+    </Feature>
+  </Package>
+</Wix>

@@ -13,5 +13,15 @@
         "decorations": false
       }
     ]
+  },
+  "bundle": {
+    "resources": {
+      "windows-service/fixplor-ntfs-index.msi": "windows-service/fixplor-ntfs-index.msi"
+    },
+    "windows": {
+      "nsis": {
+        "installerHooks": "windows/hooks.nsh"
+      }
+    }
   }
 }
