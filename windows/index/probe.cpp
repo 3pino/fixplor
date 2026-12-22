@@ -109,18 +109,30 @@ HANDLE connect_pipe(DWORD access) {
 }
 
 int test_pipe_rights() {
-    // Attempt forbidden access rights: FILE_CREATE_PIPE_INSTANCE (0x4) and WRITE_DAC (0x40000).
+    // Attempt forbidden access rights: FILE_CREATE_PIPE_INSTANCE (0x4), WRITE_DAC (0x40000), and CreateNamedPipeW.
     HANDLE h1 = connect_pipe(FILE_CREATE_PIPE_INSTANCE);
+    const DWORD e1 = (h1 == INVALID_HANDLE_VALUE) ? GetLastError() : 0;
     const bool blocked_create = (h1 == INVALID_HANDLE_VALUE);
     if (h1 != INVALID_HANDLE_VALUE) CloseHandle(h1);
 
     HANDLE h2 = connect_pipe(WRITE_DAC);
+    const DWORD e2 = (h2 == INVALID_HANDLE_VALUE) ? GetLastError() : 0;
     const bool blocked_dac = (h2 == INVALID_HANDLE_VALUE);
     if (h2 != INVALID_HANDLE_VALUE) CloseHandle(h2);
 
+    HANDLE h3 = CreateNamedPipeW(fx::pipe_name, PIPE_ACCESS_DUPLEX,
+        PIPE_TYPE_MESSAGE | PIPE_READMODE_MESSAGE | PIPE_NOWAIT, 8, 4096, 4096, 100, nullptr);
+    const DWORD e3 = (h3 == INVALID_HANDLE_VALUE) ? GetLastError() : 0;
+    const bool blocked_server_pipe = (h3 == INVALID_HANDLE_VALUE);
+    if (h3 != INVALID_HANDLE_VALUE) CloseHandle(h3);
+
     std::cout << "{\"blockedCreatePipeInstance\":" << (blocked_create ? "true" : "false")
-              << ",\"blockedWriteDac\":" << (blocked_dac ? "true" : "false") << "}\n";
-    return (blocked_create && blocked_dac) ? 0 : 2;
+              << ",\"e1\":" << e1
+              << ",\"blockedWriteDac\":" << (blocked_dac ? "true" : "false")
+              << ",\"e2\":" << e2
+              << ",\"blockedServerPipe\":" << (blocked_server_pipe ? "true" : "false")
+              << ",\"e3\":" << e3 << "}\n";
+    return (blocked_create && blocked_dac && blocked_server_pipe) ? 0 : 2;
 }
 
 int send_raw_bad(const std::vector<unsigned char>& payload) {

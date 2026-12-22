@@ -159,9 +159,11 @@ try {
     $spRights = Start-Process -FilePath "cmd.exe" `
         -ArgumentList "/c `"`"$UserProbe`" rights > `"$UserRightsOut`"`"" `
         -Credential $Cred -WorkingDirectory $PublicDir -Wait -PassThru -WindowStyle Hidden
-    Assert-True ($spRights.ExitCode -eq 0) "non-admin rights probe exited with $($spRights.ExitCode)"
-    $rights = Get-Content $UserRightsOut -Raw | ConvertFrom-Json
-    Assert-True ($rights.blockedCreatePipeInstance -and $rights.blockedWriteDac) "non-admin forbidden pipe rights denied"
+    $rightsText = if (Test-Path $UserRightsOut) { (Get-Content $UserRightsOut -Raw).Trim() } else { "<missing>" }
+    Write-Host "   non-admin rights probe (exit=$($spRights.ExitCode)): $rightsText"
+    Assert-True ($spRights.ExitCode -eq 0) "non-admin rights probe exited with $($spRights.ExitCode): $rightsText"
+    $rights = $rightsText | ConvertFrom-Json
+    Assert-True ($rights.blockedCreatePipeInstance -and $rights.blockedWriteDac -and $rights.blockedServerPipe) "non-admin forbidden pipe rights denied: $rightsText"
 
     Write-Host "6. Testing MSI upgrade ($BaseVersion -> $UpgradeVersion)..."
     & (Join-Path $ScriptDir "build.ps1") -Version $UpgradeVersion -OutMsi $MsiV2
