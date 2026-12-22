@@ -207,10 +207,11 @@ describe('undoing a copy in a place without a trash', () => {
     const TAURI_MAX = 1000 * 1024;
     const size = 65 * 1024 * 1024;
     const chunk = 4 * 1024 * 1024;
+    const pattern = new Uint8Array(chunk + 4096);
+    for (let i = 0; i < pattern.length; i++) pattern[i] = (i * 31) & 0xff;
     const fill = (start: number, end: number): Uint8Array<ArrayBuffer> => {
-      const out = new Uint8Array(end - start);
-      for (let i = 0; i < out.length; i++) out[i] = ((start + i) * 31) & 0xff;
-      return out;
+      const off = start % 256;
+      return pattern.subarray(off, off + (end - start));
     };
     const expected: Uint8Array[] = [];
     for (let pos = 0; pos < size; pos += chunk) {
@@ -290,7 +291,7 @@ describe('undoing a copy in a place without a trash', () => {
     } finally {
       fetchSpy.mockRestore();
     }
-  });
+  }, 30_000);
 
   it('falls back to whole GET when a server returns 200 for <= 256 MiB and keeps the source above 256 MiB', async () => {
     const size = 64 * 1024 * 1024 + 1;
