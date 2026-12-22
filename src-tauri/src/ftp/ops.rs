@@ -12,7 +12,10 @@ use super::pool::{with, Conn, Lease};
 use crate::fs::{FsError, FsResult, Kind};
 use crate::sftp::ops::{remote, Range};
 use crate::webdav::commands::temp_dest;
+use crate::sftp::ops::staging_name;
+use crate::webdav::commands::{aborted, Stop};
 use crate::webdav::{DavEntry, Progress, SIZE_DIR_LIMIT};
+use futures_util::future::{select, Either};
 use crate::webdav::commands::Conns;
 use bytes::Bytes;
 use futures_util::future::BoxFuture;
@@ -480,33 +483,65 @@ pub async fn mv(c: &Conn, from: &str, to: &str, overwrite: bool) -> FsResult<Dav
         remove_path(c, to.to_string()).await?;
     }
     c.ftp.lock().await.rename(&f, &t).await.map_err(err)?;
-    stat(c, to).await
+    stat_done(c, to).await
 }
 
-/// コピー（ファイルは、このデバイスの一時ファイルを経由する。フォルダは、中身を 1 つずつ。接続は、その都度借りる）
-pub async fn copy(conns: &Conns, place: &str, base: &str, from: &str, to: &str, overwrite: bool) -> FsResult<DavEntry> {
+/// The transfer itself is done, but its result could not be read. `partial` keeps it from being taken for a plain failure (and from being repeated)
+async fn stat_done(c: &Conn, rel: &str) -> FsResult<DavEntry> {
+    stat(c, rel).await.map_err(|e| FsError::new("partial", format!("終わりましたが、結果を確かめられませんでした: {}", e.message)))
+}
+
+/// コピー（ファイルは、このデバイスの一時ファイルを経由する。フォルダは、中身を 1 つずつ。接続は、その都度借りる）。
+/// 隠した別の名前へ写し終えてから、付け替える（失敗・中止では、宛先に何も残さない）
+pub async fn copy(conns: &Conns, place: &str, base: &str, from: &str, to: &str, overwrite: bool, stop: Stop) -> FsResult<DavEntry> {
     if from.is_empty() || to.is_empty() {
         return Err(FsError::new("invalid", "いちばん上はコピーできません"));
     }
     with(conns, place, base, |c| {
         let (from, to) = (from.to_string(), to.to_string());
-        async move {
-            check_transfer(&c, &from, &to, overwrite, false).await?;
-            if let Some(old) = lookup(&c, &to).await? {
-                // ファイルをファイルで上書きするときは、書き終えてから付け替える（途中で失敗しても、前の中身が残る）。それ以外は、先に消す
-                let src = stat(&c, &from).await?;
-                if src.kind == Kind::Dir || old.kind == Kind::Dir {
-                    remove_path(&c, to.clone()).await?;
-                }
-            }
-            Ok::<(), FsError>(())
-        }
+        async move { check_transfer(&c, &from, &to, overwrite, false).await }
     })
     .await?;
-    copy_path(conns, place, base, from.to_string(), to.to_string()).await?;
+    let tmp = staging_name(to);
+    // A stopped copy drops its connections (they are in the middle of a transfer); the clean up below uses another one
+    let copied = match select(stop, copy_path(conns, place, base, from.to_string(), tmp.clone())).await {
+        Either::Left(_) => Err(aborted()),
+        Either::Right((r, _)) => r,
+    };
+    let done = match copied {
+        Err(e) => Err(e),
+        Ok(()) => {
+            with(conns, place, base, |c| {
+                let (tmp, to) = (tmp.clone(), to.to_string());
+                async move {
+                    if let Some(old) = lookup(&c, &to).await? {
+                        if !overwrite {
+                            return Err(FsError::new("exists", "宛先に同じ名前があります"));
+                        }
+                        if old.kind == Kind::Dir {
+                            remove_path(&c, to.clone()).await?;
+                        }
+                    }
+                    finish_rename(&c, &tmp, &to).await
+                }
+            })
+            .await
+        }
+    };
+    if let Err(e) = done {
+        // A single file is written under the part name of the staging name first
+        for left in [part_rel(&tmp), tmp] {
+            let _ = with(conns, place, base, |c| {
+                let left = left.clone();
+                async move { remove_path(&c, left).await }
+            })
+            .await;
+        }
+        return Err(e);
+    }
     with(conns, place, base, |c| {
         let to = to.to_string();
-        async move { stat(&c, &to).await }
+        async move { stat_done(&c, &to).await }
     })
     .await
 }

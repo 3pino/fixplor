@@ -1,6 +1,7 @@
 use super::*;
 use std::fs as stdfs;
 use std::path::Path;
+use std::sync::atomic::AtomicBool;
 use tempfile::tempdir;
 
 fn write(path: &Path, body: &str) {
@@ -579,10 +580,11 @@ fn copy_move_remove_many_run_batch_and_preserve_per_item_errors() {
         (root.join("a.txt"), dst.join("a.txt"), false),
         (root.join("missing.txt"), dst.join("missing.txt"), false),
         (root.join("b.txt"), dst.join("b.txt"), false),
-    ]);
+    ], &AtomicBool::new(false));
     assert_eq!(copied.len(), 3);
     assert!(copied[0].entry.is_some());
     assert!(copied[1].error.is_some());
+    assert_eq!(copied[1].code, Some("not_found"));
     assert!(copied[2].entry.is_some());
     assert_eq!(std::fs::read(dst.join("a.txt")).unwrap(), b"alpha");
     assert_eq!(std::fs::read(dst.join("b.txt")).unwrap(), b"beta");
@@ -592,7 +594,7 @@ fn copy_move_remove_many_run_batch_and_preserve_per_item_errors() {
     let moved = super::ops::move_many(&[
         (dst.join("a.txt"), mv.join("a.txt"), false),
         (dst.join("b.txt"), mv.join("b.txt"), false),
-    ]);
+    ], &AtomicBool::new(false));
     assert!(moved.iter().all(|r| r.entry.is_some()));
     assert!(!dst.join("a.txt").exists());
     assert!(mv.join("a.txt").exists());
@@ -604,6 +606,79 @@ fn copy_move_remove_many_run_batch_and_preserve_per_item_errors() {
     assert!(removed[2].error.is_none());
     assert!(!mv.join("a.txt").exists());
     assert!(!mv.join("b.txt").exists());
+}
+
+#[test]
+fn a_cancelled_batch_touches_nothing_and_reports_aborted() {
+    let d = tempdir().unwrap();
+    let root = d.path();
+    write(&root.join("a.txt"), "a");
+    write(&root.join("b.txt"), "b");
+    let pairs = [(root.join("a.txt"), root.join("a2.txt"), false), (root.join("b.txt"), root.join("b2.txt"), false)];
+    let cancelled = AtomicBool::new(true);
+    for r in super::ops::move_many(&pairs, &cancelled).into_iter().chain(super::ops::copy_many(&pairs, &cancelled)) {
+        assert_eq!(r.code, Some("aborted"));
+    }
+    assert_eq!((read(&root.join("a.txt")), read(&root.join("b.txt"))), ("a".into(), "b".into()));
+    assert!(!root.join("a2.txt").exists() && !root.join("b2.txt").exists());
+    no_leftovers(root);
+}
+
+// The way a move to another device works, tried inside one folder.
+#[test]
+fn move_by_copy_removes_the_source_only_after_a_complete_copy() {
+    let d = tempdir().unwrap();
+    let (from, to) = (d.path().join("from"), d.path().join("to"));
+    stdfs::create_dir_all(from.join("sub/empty")).unwrap();
+    write(&from.join("sub/x.txt"), "x");
+    super::ops::move_by_copy(&from, &to, false, &AtomicBool::new(false)).unwrap();
+    assert!(!from.exists());
+    assert_eq!(read(&to.join("sub/x.txt")), "x");
+    assert!(to.join("sub/empty").is_dir());
+    no_leftovers(d.path());
+}
+
+#[test]
+fn a_cancelled_or_blocked_move_by_copy_keeps_the_source_and_leaves_nothing_new() {
+    let d = tempdir().unwrap();
+    let (from, to) = (d.path().join("from"), d.path().join("to"));
+    stdfs::create_dir(&from).unwrap();
+    write(&from.join("x.txt"), "x");
+    assert_eq!(super::ops::move_by_copy(&from, &to, false, &AtomicBool::new(true)).unwrap_err().code, "aborted");
+    assert!(!to.exists());
+    // The name was taken while copying
+    write(&to, "theirs");
+    assert_eq!(super::ops::move_by_copy(&from, &to, false, &AtomicBool::new(false)).unwrap_err().code, "exists");
+    assert_eq!(read(&to), "theirs");
+    assert_eq!(read(&from.join("x.txt")), "x");
+    no_leftovers(d.path());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_copy_that_fails_halfway_leaves_nothing_at_the_destination() {
+    let d = tempdir().unwrap();
+    let from = d.path().join("from");
+    stdfs::create_dir(&from).unwrap();
+    write(&from.join("a.txt"), "a");
+    // A socket cannot be copied
+    let _socket = std::os::unix::net::UnixListener::bind(from.join("s")).unwrap();
+    assert_eq!(copy(&from, &d.path().join("to"), false).unwrap_err().code, "unsupported");
+    assert!(!d.path().join("to").exists());
+    no_leftovers(d.path());
+}
+
+#[test]
+fn new_files_never_replace_existing_ones() {
+    let d = tempdir().unwrap();
+    let f = d.path().join("a.txt");
+    assert_eq!(write_new_file(&f, b"one").unwrap().size, Some(3));
+    assert_eq!(write_new_file(&f, b"two").unwrap_err().code, "exists");
+    let tmp = write_temp_for(&f).unwrap();
+    write(&tmp, "three");
+    assert_eq!(commit_new(&tmp, &f).unwrap_err().code, "exists");
+    assert_eq!(read(&f), "one");
+    no_leftovers(d.path());
 }
 
 #[test]

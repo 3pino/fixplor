@@ -77,8 +77,9 @@ describe('操作ごとの履歴', () => {
     expect(e.label).toBe('移動: 2 件');
     await expect(e.undo()).rejects.toThrow('同じ名前があります');
     expect(api.log).toEqual(['move b2 -> a2']);
+    // Only what was undone is redone (a1 never left b1).
     await e.redo();
-    expect(api.log.slice(1)).toEqual(['move a1 -> b1', 'move a2 -> b2']);
+    expect(api.log.slice(1)).toEqual(['move a2 -> b2']);
   });
 
   it('コピーは、元に戻すとコピーをゴミ箱へ入れ、やり直しは、入れたコピーを戻す', async () => {

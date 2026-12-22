@@ -4,14 +4,16 @@ use serde::Serialize;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 // 書き込みの決まり（どの操作も同じ）:
 // - 黙って上書きしない。同名があれば `exists`。`overwrite` が真のときだけ、ファイルをファイルで置き換える
 //   （フォルダは置き換えない・混ぜない）。
 // - コピーは、宛先のフォルダの中の一時の名前へ書き終えてから、本当の名前へ付け替える
 //   （途中で失敗しても、宛先に書きかけを残さない・置き換える前のファイルを壊さない）。
-// - 消すのはゴミ箱だけ（`trash`）。ゴミ箱へ入れられないときに、完全に消す方へ切り替えない。
+// - ゴミ箱へ入れられないときに、完全に消す方へ切り替えない（`no_trash` で断る。`recycle.rs`）。
+// - 別のデバイスへの移動は、コピーして、宛先が元と同じだと確かめてから、元を消す。
+// - 中止（`cancel`）は、途中のものを片付けてから `aborted`。元は、そのまま残る。
 
 /// 新しいフォルダを作る。親が無ければ `parent_missing`、同名があれば `exists`
 pub fn mkdir(path: &Path) -> FsResult<Entry> {
@@ -20,27 +22,84 @@ pub fn mkdir(path: &Path) -> FsResult<Entry> {
     entry_of(path)
 }
 
-/// 移動・名前の変更
+#[cfg(test)]
+static NEVER: AtomicBool = AtomicBool::new(false);
+
+fn aborted() -> FsError {
+    FsError::new("aborted", "中止しました")
+}
+
+#[cfg(test)]
 pub fn rename(from: &Path, to: &Path, overwrite: bool) -> FsResult<Entry> {
+    rename_until(from, to, overwrite, &NEVER)
+}
+
+#[cfg(test)]
+pub fn copy(from: &Path, to: &Path, overwrite: bool) -> FsResult<Entry> {
+    copy_until(from, to, overwrite, &NEVER)
+}
+
+/// 移動・名前の変更。元を消せずに両方に残ったときは `partial`
+pub fn rename_until(from: &Path, to: &Path, overwrite: bool, cancel: &AtomicBool) -> FsResult<Entry> {
+    if cancel.load(Ordering::Relaxed) {
+        return Err(aborted());
+    }
     check_target(from, to, overwrite)?;
     match fs::rename(from, to) {
         Ok(()) => {}
         // 別のデバイス（別のドライブ・USB など）へは付け替えられない。コピーしてから元を消す
-        Err(e) if e.kind() == io::ErrorKind::CrossesDevices => {
-            copy_into_place(from, to)?;
-            remove_source(from).map_err(|e| {
-                FsError::new("partial", format!("コピーは終わりましたが、元を消せませんでした: {}", e.message))
-            })?;
-        }
+        Err(e) if e.kind() == io::ErrorKind::CrossesDevices => move_by_copy(from, to, overwrite, cancel)?,
         Err(e) => return Err(FsError::io(&e, from)),
     }
     entry_of(to)
 }
 
+/// Moves to another device: copies, compares, and only then removes the source
+pub(super) fn move_by_copy(from: &Path, to: &Path, overwrite: bool, cancel: &AtomicBool) -> FsResult<()> {
+    copy_into_place(from, to, overwrite, &CopyRun { cancel, moving: true })?;
+    match same_shape(from, to) {
+        Ok(true) => {}
+        Ok(false) => return Err(FsError::new("partial", "コピーは終わりましたが、元と宛先の内容が合わないので、元を残しました")),
+        Err(e) => return Err(FsError::new("partial", format!("コピーは終わりましたが、結果を確かめられないので、元を残しました: {}", e.message))),
+    }
+    remove_source(from).map_err(|e| FsError::new("partial", format!("コピーは終わりましたが、元を消せませんでした: {}", e.message)))
+}
+
+/// True when both hold the same names, kinds and file sizes
+fn same_shape(a: &Path, b: &Path) -> FsResult<bool> {
+    let ma = fs::symlink_metadata(a).map_err(|e| FsError::io(&e, a))?;
+    let mb = fs::symlink_metadata(b).map_err(|e| FsError::io(&e, b))?;
+    if ma.is_dir() != mb.is_dir() || ma.file_type().is_symlink() != mb.file_type().is_symlink() {
+        return Ok(false);
+    }
+    if ma.file_type().is_symlink() {
+        return Ok(true);
+    }
+    if !ma.is_dir() {
+        return Ok(ma.len() == mb.len());
+    }
+    let names = |dir: &Path| -> FsResult<std::collections::BTreeSet<std::ffi::OsString>> {
+        fs::read_dir(dir).map_err(|e| FsError::io(&e, dir))?.map(|i| i.map(|i| i.file_name()).map_err(|e| FsError::io(&e, dir))).collect()
+    };
+    let (na, nb) = (names(a)?, names(b)?);
+    if na != nb {
+        return Ok(false);
+    }
+    for name in na {
+        if !same_shape(&a.join(&name), &b.join(&name))? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
 /// コピー（フォルダは中身ごと。シンボリックリンクは辿らず、リンクのまま写す）
-pub fn copy(from: &Path, to: &Path, overwrite: bool) -> FsResult<Entry> {
+pub fn copy_until(from: &Path, to: &Path, overwrite: bool, cancel: &AtomicBool) -> FsResult<Entry> {
+    if cancel.load(Ordering::Relaxed) {
+        return Err(aborted());
+    }
     check_target(from, to, overwrite)?;
-    copy_into_place(from, to)?;
+    copy_into_place(from, to, overwrite, &CopyRun { cancel, moving: false })?;
     entry_of(to)
 }
 
@@ -59,14 +118,22 @@ pub fn trash_many(paths: &[PathBuf]) -> FsResult<Vec<Option<String>>> {
     }
     for path in paths {
         fs::symlink_metadata(path).map_err(|e| FsError::io(&e, path))?;
+        super::recycle::check(path)?;
     }
-    trash::delete_all(paths).map_err(|e| {
-        FsError::new(
-            "io",
-            format!("ゴミ箱へ入れられませんでした: {}: {e}", paths[0].display()),
-        )
-    })?;
+    trash::delete_all(paths).map_err(|e| trash_failure(paths, &e))?;
     Ok(os_trash_ids(paths))
+}
+
+/// `no_trash` when the place turned out to have no trash and everything is still there. Otherwise `io`
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+fn trash_failure(paths: &[PathBuf], e: &trash::Error) -> FsError {
+    let text = e.to_string();
+    let untouched = paths.iter().all(|p| fs::symlink_metadata(p).is_ok());
+    // Windows: the library names the Recycle Bin when the shell refused to recycle. Linux: it only fails when no trash folder can be used
+    if untouched && (cfg!(target_os = "linux") || (cfg!(windows) && text.contains("Recycle Bin"))) {
+        return super::recycle::no_trash(&paths[0], &text);
+    }
+    FsError::new("io", format!("ゴミ箱へ入れられませんでした: {}: {text}", paths[0].display()))
 }
 
 /// Windows の `\\?\`・`\\?\UNC\` 接頭辞を外し、比較用の文字にそろえる
@@ -141,6 +208,18 @@ pub struct BatchEntryResult {
     pub entry: Option<Entry>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    /// The code of `error` (`FsError.code`)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub code: Option<&'static str>,
+}
+
+impl From<FsResult<Entry>> for BatchEntryResult {
+    fn from(r: FsResult<Entry>) -> Self {
+        match r {
+            Ok(e) => Self { entry: Some(e), error: None, code: None },
+            Err(e) => Self { entry: None, error: Some(e.message), code: Some(e.code) },
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -200,22 +279,13 @@ fn run_batch<T: Sync, R: Send>(items: &[T], parallel: bool, f: impl Fn(&T) -> R 
     slots.into_iter().map(|r| r.expect("all batch slots populated")).collect()
 }
 
-pub fn copy_many(pairs: &[(PathBuf, PathBuf, bool)]) -> Vec<BatchEntryResult> {
-    run_batch(pairs, batch_pairs_disjoint(pairs, false), |(from, to, overwrite)| {
-        match copy(from, to, *overwrite) {
-            Ok(e) => BatchEntryResult { entry: Some(e), error: None },
-            Err(e) => BatchEntryResult { entry: None, error: Some(e.message) },
-        }
-    })
+/// Items that had not finished when `cancel` was set are reported as `aborted`
+pub fn copy_many(pairs: &[(PathBuf, PathBuf, bool)], cancel: &AtomicBool) -> Vec<BatchEntryResult> {
+    run_batch(pairs, batch_pairs_disjoint(pairs, false), |(from, to, overwrite)| copy_until(from, to, *overwrite, cancel).into())
 }
 
-pub fn move_many(pairs: &[(PathBuf, PathBuf, bool)]) -> Vec<BatchEntryResult> {
-    run_batch(pairs, batch_pairs_disjoint(pairs, true), |(from, to, overwrite)| {
-        match rename(from, to, *overwrite) {
-            Ok(e) => BatchEntryResult { entry: Some(e), error: None },
-            Err(e) => BatchEntryResult { entry: None, error: Some(e.message) },
-        }
-    })
+pub fn move_many(pairs: &[(PathBuf, PathBuf, bool)], cancel: &AtomicBool) -> Vec<BatchEntryResult> {
+    run_batch(pairs, batch_pairs_disjoint(pairs, true), |(from, to, overwrite)| rename_until(from, to, *overwrite, cancel).into())
 }
 
 pub fn remove_many(paths: &[PathBuf]) -> Vec<BatchUnitResult> {
@@ -504,9 +574,13 @@ fn temp_sibling(to: &Path) -> FsResult<PathBuf> {
 }
 
 /// 一時の名前へ写し終えてから、宛先の名前へ付け替える。失敗したら一時のものを片付ける
-fn copy_into_place(from: &Path, to: &Path) -> FsResult<()> {
+fn copy_into_place(from: &Path, to: &Path, overwrite: bool, run: &CopyRun) -> FsResult<()> {
     let tmp = temp_sibling(to)?;
-    if let Err(e) = copy_any(from, &tmp) {
+    let ready = copy_any(from, &tmp, run)
+        .and_then(|()| run.check())
+        // The copy may have taken long: look again, so that an item that appeared meanwhile is not replaced
+        .and_then(|()| if overwrite { Ok(()) } else { require_free(to) });
+    if let Err(e) = ready {
         discard_temp(&tmp);
         return Err(e);
     }
@@ -517,6 +591,29 @@ fn copy_into_place(from: &Path, to: &Path) -> FsResult<()> {
     Ok(())
 }
 
+fn require_free(path: &Path) -> FsResult<()> {
+    match fs::symlink_metadata(path) {
+        Ok(_) => Err(FsError::new("exists", format!("同じ名前があります: {}", path.display()))),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(FsError::io(&e, path)),
+    }
+}
+
+struct CopyRun<'a> {
+    cancel: &'a AtomicBool,
+    /// The source will be removed afterwards: make sure that the data is on the device, and that the source stayed the same
+    moving: bool,
+}
+
+impl CopyRun<'_> {
+    fn check(&self) -> FsResult<()> {
+        if self.cancel.load(Ordering::Relaxed) { Err(aborted()) } else { Ok(()) }
+    }
+}
+
+/// How much is copied between two looks at `cancel`
+const COPY_CHUNK: u64 = 16 * 1024 * 1024;
+
 /// 自分で作った一時のものだけを消す（`copy_any` は必ず新しく作るので、前からあったものは消さない）
 fn discard_temp(tmp: &Path) {
     let Ok(meta) = fs::symlink_metadata(tmp) else { return };
@@ -526,7 +623,8 @@ fn discard_temp(tmp: &Path) {
     }
 }
 
-fn copy_any(from: &Path, dst: &Path) -> FsResult<()> {
+fn copy_any(from: &Path, dst: &Path, run: &CopyRun) -> FsResult<()> {
+    run.check()?;
     let meta = fs::symlink_metadata(from).map_err(|e| FsError::io(&e, from))?;
     let ft = meta.file_type();
     if ft.is_symlink() {
@@ -537,7 +635,7 @@ fn copy_any(from: &Path, dst: &Path) -> FsResult<()> {
         let rd = fs::read_dir(from).map_err(|e| FsError::io(&e, from))?;
         for item in rd {
             let item = item.map_err(|e| FsError::io(&e, from))?;
-            copy_any(&item.path(), &dst.join(item.file_name()))?;
+            copy_any(&item.path(), &dst.join(item.file_name()), run)?;
         }
         // 中身を書き終えてから、権限を合わせる（読み取り専用のフォルダでも中身を写せるように）
         fs::set_permissions(dst, meta.permissions()).map_err(|e| FsError::io(&e, dst))?;
@@ -547,7 +645,19 @@ fn copy_any(from: &Path, dst: &Path) -> FsResult<()> {
         // 新しく作る（すでに在れば失敗）。一時の名前が、たまたま在るものと重なっても上書きしない
         let mut src = fs::File::open(from).map_err(|e| FsError::io(&e, from))?;
         let mut out = fs::OpenOptions::new().write(true).create_new(true).open(dst).map_err(|e| FsError::io(&e, dst))?;
-        io::copy(&mut src, &mut out).map_err(|e| FsError::io(&e, dst))?;
+        while io::copy(&mut io::Read::take(&mut src, COPY_CHUNK), &mut out).map_err(|e| FsError::io(&e, dst))? > 0 {
+            run.check()?;
+        }
+        if run.moving {
+            match out.sync_all() {
+                Err(e) if !matches!(e.kind(), io::ErrorKind::Unsupported | io::ErrorKind::InvalidInput) => return Err(FsError::io(&e, dst)),
+                _ => {}
+            }
+            let now = fs::symlink_metadata(from).map_err(|e| FsError::io(&e, from))?;
+            if now.len() != meta.len() || now.modified().ok() != meta.modified().ok() {
+                return Err(FsError::new("io", format!("移動している間に、元が変わりました: {}", from.display())));
+            }
+        }
         // 更新時刻は元と同じにする（出来なければそのまま。コピーは成功）
         if let Ok(t) = meta.modified() {
             let _ = out.set_modified(t);
@@ -612,9 +722,29 @@ pub fn commit_temp(tmp: &Path, path: &Path) -> FsResult<Entry> {
     entry_of(path)
 }
 
+/// Like `commit_temp`, but never replaces: fails with `exists` when the name was taken
+pub fn commit_new(tmp: &Path, path: &Path) -> FsResult<Entry> {
+    if let Err(e) = require_free(path) {
+        discard_temp(tmp);
+        return Err(e);
+    }
+    commit_temp(tmp, path)
+}
+
+/// Writes a new file. Fails with `exists` when the name is taken
+pub fn write_new_file(path: &Path, body: &[u8]) -> FsResult<Entry> {
+    require_parent(path)?;
+    require_free(path)?;
+    write_with(path, body, commit_new)
+}
+
 /// ファイルを書く（作成・上書き）。同名のファイルは置き換える（呼ぶ側が先に確認する）。フォルダは置き換えない。
 /// 一時の名前へ書き終えてから付け替えるので、失敗しても前の中身は残る
 pub fn write_file(path: &Path, body: &[u8]) -> FsResult<Entry> {
+    write_with(path, body, commit_temp)
+}
+
+fn write_with(path: &Path, body: &[u8], commit: fn(&Path, &Path) -> FsResult<Entry>) -> FsResult<Entry> {
     let tmp = write_temp_for(path)?;
     let written = (|| -> io::Result<()> {
         use std::io::Write;
@@ -626,5 +756,5 @@ pub fn write_file(path: &Path, body: &[u8]) -> FsResult<Entry> {
         discard_temp(&tmp);
         return Err(FsError::io(&e, path));
     }
-    commit_temp(&tmp, path)
+    commit(&tmp, path)
 }

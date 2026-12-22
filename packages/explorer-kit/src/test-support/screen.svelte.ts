@@ -37,6 +37,8 @@ export const h = {
   restore: vi.fn(async (_id: string) => ({ name: '', path: '', kind: 'file' as const, size: 1, modified: 0, mime: null }) as Entry),
   purge: vi.fn(async (_id: string) => {}),
   move: vi.fn(async (_from: string, _to: string, _overwrite?: boolean) => ({}) as Entry),
+  /** The signal given to the last move or copy (cancelling from the task list aborts it) */
+  signal: undefined as AbortSignal | undefined,
   /**
    * OS のクリップボード（差し替え）。copyText で書いたものが text に、files.write で書いたものが files に入る。
    * supportsFiles が偽なら、置き場所は files を持たない（Android・WebDAV など。アプリの中のバッファだけ）
@@ -130,9 +132,16 @@ const api: ExplorerApi = {
   remove: (...a) => h.remove(...a),
   size: (...a) => h.size(...a),
   folderSize: (...a) => h.folderSize(...a),
-  move: (...a) => h.move(...a) as Promise<Entry>,
-  copy: (...a) => h.copy(...a) as Promise<Entry>,
-  upload: (...a) => h.upload(...a),
+  // The signal of the running transfer is kept apart, so tests can compare the plain arguments.
+  move: (from, to, overwrite, signal) => {
+    h.signal = signal;
+    return (overwrite === undefined ? h.move(from, to) : h.move(from, to, overwrite)) as Promise<Entry>;
+  },
+  copy: (from, to, overwrite, signal) => {
+    h.signal = signal;
+    return (overwrite === undefined ? h.copy(from, to) : h.copy(from, to, overwrite)) as Promise<Entry>;
+  },
+  upload: (path, file, onProgress) => h.upload(path, file, onProgress),
   linkTarget: (...a) => h.linkTarget(...a),
 };
 

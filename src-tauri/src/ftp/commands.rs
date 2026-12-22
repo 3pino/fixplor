@@ -5,9 +5,8 @@ use super::ops;
 use super::pool::{lease, with};
 use crate::fs::{FsError, FsResult};
 use crate::sftp::commands::SftpSize;
-use crate::webdav::commands::{index_listing, reporter, run_job, temp_dest, Conns, Jobs, Puts};
+use crate::webdav::commands::{index_listing, reporter, run_job, run_stoppable, settle, stop_signal, temp_dest, until_stopped, Conns, Jobs, Puts};
 use crate::webdav::DavEntry;
-use futures_util::future::abortable;
 use std::time::Duration;
 use tauri::State;
 
@@ -65,9 +64,9 @@ pub async fn ftp_put_open(
     let progress = reporter(app, Some(job.clone()));
     let (tx, rx) = tokio::sync::mpsc::channel::<bytes::Bytes>(2);
     let all = conns.inner().clone();
-    let (fut, handle) = abortable(async move { ops::put_stream(held, all, place, base, path, size, if_match, rx, progress).await });
-    jobs.add(&job, handle);
-    let task = tokio::spawn(async move { fut.await.unwrap_or_else(|_| Err(FsError::new("aborted", "中止しました"))) });
+    let stop = stop_signal(&jobs, Some(&job));
+    let rx = until_stopped(stop.clone(), rx);
+    let task = tokio::spawn(settle(stop, async move { ops::put_stream(held, all, place, base, path, size, if_match, rx, progress).await }));
     puts.insert(&job, tx, task);
     Ok(())
 }
@@ -82,8 +81,9 @@ pub async fn ftp_move(conns: State<'_, Conns>, place: String, base: String, from
 }
 
 #[tauri::command]
-pub async fn ftp_copy(conns: State<'_, Conns>, place: String, base: String, from: String, to: String, overwrite: Option<bool>) -> FsResult<DavEntry> {
-    ops::copy(&conns, &place, &base, &from, &to, overwrite.unwrap_or(false)).await
+#[allow(clippy::too_many_arguments)]
+pub async fn ftp_copy(conns: State<'_, Conns>, jobs: State<'_, Jobs>, place: String, base: String, from: String, to: String, overwrite: Option<bool>, job: Option<String>) -> FsResult<DavEntry> {
+    run_stoppable(&jobs, job.as_deref(), |stop| ops::copy(&conns, &place, &base, &from, &to, overwrite.unwrap_or(false), stop)).await
 }
 
 /// 完全に削除する（元に戻せない）

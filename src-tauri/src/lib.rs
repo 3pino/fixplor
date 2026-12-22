@@ -95,7 +95,8 @@ async fn fs_mkdir(index: tauri::State<'_, Index>, path: String) -> FsResult<Entr
 
 type Index = std::sync::Arc<fs::dirindex::DirIndex>;
 
-/// ファイルを書く。中身は生のバイト列で受ける（JSON にしない）。パスはヘッダー `x-path`（URL の形に符号化）
+/// ファイルを書く。中身は生のバイト列で受ける（JSON にしない）。パスはヘッダー `x-path`（URL の形に符号化）。
+/// With the header `x-create`, an existing file is not replaced (`exists`)
 #[tauri::command]
 async fn fs_write(index: tauri::State<'_, Index>, request: tauri::ipc::Request<'_>) -> FsResult<Entry> {
     let tauri::ipc::InvokeBody::Raw(body) = request.body() else {
@@ -110,22 +111,40 @@ async fn fs_write(index: tauri::State<'_, Index>, request: tauri::ipc::Request<'
         .decode_utf8()
         .map_err(|_| FsError::new("invalid", "パスを読めません"))?
         .into_owned();
+    let create = request.headers().contains_key("x-create");
     let body = body.clone();
     let index = index.inner().clone();
     blocking("fs_write", move || {
         let path = fs::abs(&path)?;
-        let entry = fs::write_file(&path, &body)?;
+        let entry = if create { fs::write_new_file(&path, &body)? } else { fs::write_file(&path, &body)? };
         index.changed(&path);
         Ok(entry)
     }).await
 }
 
+/// Runs a move or copy that `fs_search_cancel` can stop when it has a job name
+async fn cancellable<T, F>(jobs: &Searches, name: &'static str, job: Option<String>, f: F) -> FsResult<T>
+where
+    T: Send + 'static,
+    F: FnOnce(&std::sync::atomic::AtomicBool) -> FsResult<T> + Send + 'static,
+{
+    let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    if let Some(job) = &job {
+        jobs.0.lock().unwrap().insert(job.clone(), cancel.clone());
+    }
+    let result = blocking(name, move || f(&cancel)).await;
+    if let Some(job) = &job {
+        jobs.0.lock().unwrap().remove(job);
+    }
+    result
+}
+
 #[tauri::command]
-async fn fs_move(index: tauri::State<'_, Index>, from: String, to: String, overwrite: Option<bool>) -> FsResult<Entry> {
+async fn fs_move(jobs: tauri::State<'_, Searches>, index: tauri::State<'_, Index>, from: String, to: String, overwrite: Option<bool>, job: Option<String>) -> FsResult<Entry> {
     let index = index.inner().clone();
-    blocking("fs_move", move || {
+    cancellable(&jobs, "fs_move", job, move |cancel| {
         let (from, to) = (fs::abs(&from)?, fs::abs(&to)?);
-        let result = fs::rename(&from, &to, overwrite.unwrap_or(false));
+        let result = fs::rename_until(&from, &to, overwrite.unwrap_or(false), cancel);
         index.changed(&from);
         index.changed(&to);
         result
@@ -134,15 +153,21 @@ async fn fs_move(index: tauri::State<'_, Index>, from: String, to: String, overw
 }
 
 #[tauri::command]
-async fn fs_copy(index: tauri::State<'_, Index>, from: String, to: String, overwrite: Option<bool>) -> FsResult<Entry> {
+async fn fs_copy(jobs: tauri::State<'_, Searches>, index: tauri::State<'_, Index>, from: String, to: String, overwrite: Option<bool>, job: Option<String>) -> FsResult<Entry> {
     let index = index.inner().clone();
-    blocking("fs_copy", move || {
+    cancellable(&jobs, "fs_copy", job, move |cancel| {
         let to = fs::abs(&to)?;
-        let result = fs::copy(&fs::abs(&from)?, &to, overwrite.unwrap_or(false));
+        let result = fs::copy_until(&fs::abs(&from)?, &to, overwrite.unwrap_or(false), cancel);
         index.changed(&to);
         result
     })
     .await
+}
+
+/// Windows: drives (`Z:\`) without a Recycle Bin. Deleting there cannot be undone, so the screen asks first
+#[tauri::command]
+async fn fs_drives_without_trash() -> FsResult<Vec<String>> {
+    blocking("fs_drives_without_trash", || Ok(fs::drives_without_trash())).await
 }
 
 #[derive(serde::Deserialize)]
@@ -154,14 +179,14 @@ struct FsBatchPair {
 }
 
 #[tauri::command]
-async fn fs_move_many(index: tauri::State<'_, Index>, pairs: Vec<FsBatchPair>) -> FsResult<Vec<fs::BatchEntryResult>> {
+async fn fs_move_many(jobs: tauri::State<'_, Searches>, index: tauri::State<'_, Index>, pairs: Vec<FsBatchPair>, job: Option<String>) -> FsResult<Vec<fs::BatchEntryResult>> {
     let index = index.inner().clone();
-    blocking("fs_move_many", move || {
+    cancellable(&jobs, "fs_move_many", job, move |cancel| {
         let resolved: Vec<(std::path::PathBuf, std::path::PathBuf, bool)> = pairs
             .into_iter()
             .map(|p| Ok((fs::abs(&p.from)?, fs::abs(&p.to)?, p.overwrite)))
             .collect::<FsResult<_>>()?;
-        let result = fs::move_many(&resolved);
+        let result = fs::move_many(&resolved, cancel);
         for (from, to, _) in resolved {
             index.changed(&from);
             index.changed(&to);
@@ -172,14 +197,14 @@ async fn fs_move_many(index: tauri::State<'_, Index>, pairs: Vec<FsBatchPair>) -
 }
 
 #[tauri::command]
-async fn fs_copy_many(index: tauri::State<'_, Index>, pairs: Vec<FsBatchPair>) -> FsResult<Vec<fs::BatchEntryResult>> {
+async fn fs_copy_many(jobs: tauri::State<'_, Searches>, index: tauri::State<'_, Index>, pairs: Vec<FsBatchPair>, job: Option<String>) -> FsResult<Vec<fs::BatchEntryResult>> {
     let index = index.inner().clone();
-    blocking("fs_copy_many", move || {
+    cancellable(&jobs, "fs_copy_many", job, move |cancel| {
         let resolved: Vec<(std::path::PathBuf, std::path::PathBuf, bool)> = pairs
             .into_iter()
             .map(|p| Ok((fs::abs(&p.from)?, fs::abs(&p.to)?, p.overwrite)))
             .collect::<FsResult<_>>()?;
-        let result = fs::copy_many(&resolved);
+        let result = fs::copy_many(&resolved, cancel);
         for (_, to, _) in resolved {
             index.changed(&to);
         }
@@ -723,6 +748,7 @@ pub fn run() {
             fs_move_many,
             fs_copy,
             fs_copy_many,
+            fs_drives_without_trash,
             fs_trash,
             fs_trash_many,
             fs_exe_icon,

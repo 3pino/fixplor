@@ -17,7 +17,9 @@
 use super::pool::Conn;
 use crate::fs::{FsError, FsResult, Kind};
 use crate::webdav::url::segments;
+use crate::webdav::commands::{aborted, until_stopped, Stop};
 use crate::webdav::{DavEntry, Progress, SIZE_DIR_LIMIT};
+use futures_util::future::{select, Either};
 use bytes::Bytes;
 use futures_util::future::BoxFuture;
 use futures_util::{stream, StreamExt};
@@ -374,11 +376,15 @@ pub async fn remove(conn: &Conn, rel: &str) -> FsResult<()> {
 /// フォルダの大きさ（中のファイルの合計）。読むフォルダが `SIZE_DIR_LIMIT` を超えたら、途中までの値で `partial`。
 /// 戻り値は（合計の大きさ, ファイルの数, フォルダの数, 途中で止めたか）
 pub async fn size(conn: &Conn, rel: &str) -> FsResult<(u64, u64, u64, bool)> {
+    size_within(conn, rel, SIZE_DIR_LIMIT).await
+}
+
+async fn size_within(conn: &Conn, rel: &str, dir_limit: usize) -> FsResult<(u64, u64, u64, bool)> {
     let (mut size, mut files, mut dirs) = (0u64, 0u64, 0u64);
     let mut queue = vec![rel.to_string()];
     let mut visited = 0usize;
     while let Some(dir) = queue.pop() {
-        if visited >= SIZE_DIR_LIMIT {
+        if visited >= dir_limit {
             return Ok((size, files, dirs, true));
         }
         visited += 1;
@@ -541,12 +547,17 @@ pub async fn put_stream(conn: &Conn, rel: &str, size: u64, if_match: Option<Stri
         let _ = delete_one(conn, &tmp, false).await;
         return Err(e);
     }
-    rename_known(conn, &tmp, &dest, true, false).await?;
+    // A new file never replaces one that appeared meanwhile
+    if let Err(e) = rename_known(conn, &tmp, &dest, if_match.is_some(), false).await {
+        let _ = delete_one(conn, &tmp, false).await;
+        return Err(e);
+    }
     stat(conn, rel).await
 }
 
-/// このデバイスのファイルを、SMB の `rel` へ書く（新しく作る。同名があれば `exists`）。中身は画面を通さず、Rust の中で流す
-pub async fn put_local(conn: &Conn, rel: &str, src: &Path, progress: Option<Progress>) -> FsResult<DavEntry> {
+/// このデバイスのファイルを、SMB の `rel` へ書く（新しく作る。同名があれば `exists`）。中身は画面を通さず、Rust の中で流す。
+/// `stop` で止めると、書きかけを消してから失敗にする
+pub async fn put_local(conn: &Conn, rel: &str, src: &Path, stop: Stop, progress: Option<Progress>) -> FsResult<DavEntry> {
     let file = tokio::fs::File::open(src).await.map_err(|e| FsError::io(&e, src))?;
     let meta = file.metadata().await.map_err(|e| FsError::io(&e, src))?;
     if meta.is_dir() {
@@ -554,6 +565,7 @@ pub async fn put_local(conn: &Conn, rel: &str, src: &Path, progress: Option<Prog
     }
     let size = meta.len();
     let (tx, rx) = tokio::sync::mpsc::channel::<Bytes>(2);
+    let rx = until_stopped(stop, rx);
     let (read, put) = futures_util::join!(send_file(file, size, src, tx), put_stream(conn, rel, size, None, rx, progress));
     // 読めなかったときは、書く側の「途中で止まりました」より、読めなかった理由を返す
     read?;
@@ -695,6 +707,80 @@ fn copy_path<'a>(conn: &'a Conn, src: At, dst: At, dir: bool, gate: &'a Semaphor
     })
 }
 
+static STAGING_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// A new hidden name next to `dest`. Items are copied there first, so an unfinished copy never has the real name
+fn staging_at(dest: &At) -> At {
+    let n = STAGING_SEQ.fetch_add(1, Ordering::Relaxed);
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    let name = format!(".fixplor-{nanos:x}-{n}.part");
+    let path = match dest.path.rsplit_once('\\') {
+        Some((dir, _)) => format!("{dir}\\{name}"),
+        None => name,
+    };
+    At { share: dest.share.clone(), path }
+}
+
+/// Removes a staging item. Handles of a cancelled copy are closed in the background, so it may take a few tries
+async fn discard_staging(conn: &Conn, tmp: &At) {
+    // A single file is written under the part name of the staging name first
+    for at in [part_at(tmp), tmp.clone()] {
+        for wait_ms in [0u64, 200, 1000] {
+            tokio::time::sleep(std::time::Duration::from_millis(wait_ms)).await;
+            match remove_path(conn, at.clone()).await {
+                Ok(()) => break,
+                Err(e) if e.code == "not_found" => break,
+                Err(e) => eprintln!("[smb] 書きかけを片付けられませんでした: {}", e.message),
+            }
+        }
+    }
+}
+
+/// Copies to a staging name, then renames. A failed or cancelled copy leaves nothing at the destination.
+/// `overwrite` replaces what is at `to` only after the copy is complete
+async fn copy_into_place(conn: &Conn, from: &At, to: &At, dir: bool, overwrite: bool, stop: Stop) -> FsResult<()> {
+    let tmp = staging_at(to);
+    let gate = Semaphore::new(FILES_AT_ONCE);
+    let copied = match select(stop, copy_path(conn, from.clone(), tmp.clone(), dir, &gate)).await {
+        Either::Left(_) => Err(aborted()),
+        Either::Right((r, _)) => r,
+    };
+    let done: FsResult<()> = match copied {
+        Err(e) => Err(e),
+        Ok(()) => {
+            async {
+                let mut replace = false;
+                if overwrite && exists(conn, to).await? {
+                    replace = !dir && !is_dir(conn, to).await?;
+                    if !replace {
+                        remove_path(conn, to.clone()).await?;
+                    }
+                }
+                rename_known(conn, &tmp, to, replace, dir).await
+            }
+            .await
+        }
+    };
+    if done.is_err() {
+        discard_staging(conn, &tmp).await;
+    }
+    done
+}
+
+/// The transfer itself is done, but its result could not be read. `partial` keeps it from being taken for a plain failure (and from being repeated)
+async fn stat_done(conn: &Conn, rel: &str) -> FsResult<DavEntry> {
+    stat(conn, rel).await.map_err(|e| FsError::new("partial", format!("終わりましたが、結果を確かめられませんでした: {}", e.message)))
+}
+
+/// (bytes, files, folders) of an item
+async fn totals(conn: &Conn, rel: &str, dir: bool) -> FsResult<(u64, u64, u64)> {
+    if !dir {
+        return Ok((stat(conn, rel).await?.size.unwrap_or(0), 1, 0));
+    }
+    let (size, files, dirs, _) = size_within(conn, rel, usize::MAX).await?;
+    Ok((size, files, dirs))
+}
+
 /// 移動・コピーの前の確認。同じもの・自分の中へは断る。宛先に同名があれば、上書きのときだけ続ける
 async fn check_transfer(conn: &Conn, from: &At, to: &At, overwrite: bool, moving: bool) -> FsResult<()> {
     let norm = |a: &At| format!("{}\\{}", a.share.to_lowercase(), a.path.to_lowercase());
@@ -722,43 +808,41 @@ fn need_path(root: &[String], rel: &str) -> FsResult<At> {
     Ok(at)
 }
 
-pub async fn mv(conn: &Conn, from: &str, to: &str, overwrite: bool) -> FsResult<DavEntry> {
+/// 移動。共有をまたぐときは、コピーして、宛先が元と同じ大きさ・数だと確かめてから、元を消す。
+/// 元を残した・消しきれなかったときは `partial`。`stop` で止められるのは、コピーの間のみ
+pub async fn mv(conn: &Conn, from: &str, to: &str, overwrite: bool, stop: Stop) -> FsResult<DavEntry> {
     if from.is_empty() || to.is_empty() {
         return Err(FsError::new("invalid", "いちばん上は動かせません"));
     }
     let (f, t) = (need_path(&conn.root, from)?, need_path(&conn.root, to)?);
     check_transfer(conn, &f, &t, overwrite, true).await?;
-    if exists(conn, &t).await? {
-        remove_path(conn, t.clone()).await?;
-    }
     if f.same_share(&t) {
+        if exists(conn, &t).await? {
+            remove_path(conn, t.clone()).await?;
+        }
         rename(conn, &f, &t, false).await?;
-    } else {
-        let gate = Semaphore::new(FILES_AT_ONCE);
-        let dir = is_dir(conn, &f).await?;
-        copy_path(conn, f.clone(), t, dir, &gate).await?;
-        remove_path(conn, f).await?;
+        return stat_done(conn, to).await;
     }
-    stat(conn, to).await
+    let dir = is_dir(conn, &f).await?;
+    copy_into_place(conn, &f, &t, dir, overwrite, stop).await?;
+    let kept = |why: String| FsError::new("partial", format!("コピーは終わりましたが、元を残しました: {why}"));
+    let (src, dst) = futures_util::join!(totals(conn, from, dir), totals(conn, to, dir));
+    if src.map_err(|e| kept(e.message))? != dst.map_err(|e| kept(e.message))? {
+        return Err(kept("元と宛先の内容が合いません".into()));
+    }
+    remove_path(conn, f).await.map_err(|e| FsError::new("partial", format!("コピーは終わりましたが、元を消せませんでした: {}", e.message)))?;
+    stat_done(conn, to).await
 }
 
-pub async fn copy(conn: &Conn, from: &str, to: &str, overwrite: bool) -> FsResult<DavEntry> {
+pub async fn copy(conn: &Conn, from: &str, to: &str, overwrite: bool, stop: Stop) -> FsResult<DavEntry> {
     if from.is_empty() || to.is_empty() {
         return Err(FsError::new("invalid", "いちばん上はコピーできません"));
     }
     let (f, t) = (need_path(&conn.root, from)?, need_path(&conn.root, to)?);
     check_transfer(conn, &f, &t, overwrite, false).await?;
     let dir = is_dir(conn, &f).await?;
-    if exists(conn, &t).await? {
-        // ファイルをファイルで上書きするときは、書き終えてから付け替える（途中で失敗しても、前の中身が残る）。それ以外は、先に消す
-        let both_files = !dir && !is_dir(conn, &t).await?;
-        if !both_files {
-            remove_path(conn, t.clone()).await?;
-        }
-    }
-    let gate = Semaphore::new(FILES_AT_ONCE);
-    copy_path(conn, f, t, dir, &gate).await?;
-    stat(conn, to).await
+    copy_into_place(conn, &f, &t, dir, overwrite, stop).await?;
+    stat_done(conn, to).await
 }
 
 /// ファイルの大きさ（表示の中継用。フォルダは `not_found`）
@@ -886,12 +970,12 @@ async fn receive(conn: &Conn, rel: &str, path: &Path, fresh: bool, progress: &Op
     res
 }
 
-/// SMB のファイルを、このデバイスの `dest` へ受け取る。ローカルの `write_file` と同じ決まり
-/// （一時の名前へ書いてから付け替える。同名のファイルは置き換える。同名の確認は呼ぶ側が先にする）。中身は画面を通さない
+/// SMB のファイルを、このデバイスの `dest` へ新しく受け取る（同名があれば `exists`）。
+/// 一時の名前へ書いてから付け替える。中身は画面を通さない
 pub async fn get_local(conn: &Conn, rel: &str, dest: &Path, progress: Option<Progress>) -> FsResult<crate::fs::Entry> {
     let tmp = crate::fs::write_temp_for(dest)?;
     receive(conn, rel, &tmp, true, &progress).await?;
-    crate::fs::commit_temp(&tmp, dest)
+    crate::fs::commit_new(&tmp, dest)
 }
 
 /// ファイルを、`dest` へ受け取る（`dest.part` へ書き終えてから付け替える。失敗・中止では `.part` を残さない）

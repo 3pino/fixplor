@@ -8,6 +8,7 @@ import { DOUBLE_CLICK_MS, EXPLORER_DRAG_TYPE } from './ops';
 import { explorerTasks } from './stores/tasks.svelte';
 import { explorerHistory } from './history';
 import type { Entry, ExplorerApi } from './types';
+import { memoryPlace, readMemory, type MemoryPlace } from './test-support/memoryPlace';
 import { SCREEN_RULES, downloadFile, dsk, osDrop, entry, explorer, explorerBuffer, explorerSelection, explorerView, fileExplorer, h, listing, resetUi, dirIndex, switchPlace, place, scopeAs, ui } from './test-support/screen.svelte';
 
 // 画面の流れの試験（書き込み・同名の確認・選択・貼り付け・ゴミ箱・置き場所が変わったとき・戻る・拡大表示など）。
@@ -25,6 +26,8 @@ beforeEach(async () => {
   await new Promise((r) => setTimeout(r, 0));
   explorerSelection.clear();
   resetUi();
+  // Earlier tests leave uploads that never end, and undo waits for running operations.
+  explorerHistory.clear();
   downloadFile.mockClear();
   h.upload.mockReset();
   h.upload.mockImplementation(() => ({ promise: new Promise(() => {}), abort: () => {} }));
@@ -3791,53 +3794,11 @@ describe('cross-place paste undo and redo', () => {
     }
   });
 
-  it('does not push copy undo when destination is non-trashable (share or UNC/GVFS)', async () => {
-    const origForeign = explorer.foreign;
-    const origNativePath = explorer.api.nativePath;
-    const remote = makeRemotePlace({ 'a.txt': 'data' });
-    explorer.api.nativePath = (p: string) => `/local/${p}`;
-    explorer.api.trashable = () => false;
-    h.current = [];
-    explorer.foreign = () => ({
-      op: 'copy',
-      items: [{ path: 'a.txt', kind: 'file' }],
-      at: Date.now() + 1000,
-      label: 'Disnans',
-      source: remote.source,
-      done: vi.fn(),
-    });
-    try {
-      const el = await renderReady();
-      pasteClick(el);
-      await vi.waitFor(() => expect(remote.api.getNative).toHaveBeenCalledOnce());
-      await new Promise((r) => setTimeout(r, 20));
-      expect(explorerHistory.canUndo).toBe(false);
-
-      // Same-place copy onto a non-trashable destination must not push copyEntry either.
-      if (instance) await unmount(instance);
-      target?.remove();
-      instance = undefined;
-      target = undefined;
-      dirIndex.clear();
-      h.copy.mockResolvedValueOnce(entry('copied.txt'));
-      explorer.foreign = () => null;
-      explorerBuffer.set('copy', [{ path: 'src/a.txt', kind: 'file' }]);
-      const el2 = await renderReady();
-      pasteClick(el2);
-      await vi.waitFor(() => expect(h.copy).toHaveBeenCalledWith('src/a.txt', 'a.txt', false));
-      await new Promise((r) => setTimeout(r, 20));
-      expect(explorerHistory.canUndo).toBe(false);
-    } finally {
-      h.current = null;
-      explorer.foreign = origForeign;
-      explorer.api.nativePath = origNativePath;
-    }
-  });
-
   it('undoes share-to-local cut-paste by moving back and stops without deleting on collision', async () => {
     const origForeign = explorer.foreign;
     const origNativePath = explorer.api.nativePath;
     const remote = makeRemotePlace({ 'cut.txt': 'payload' });
+    vi.mocked(remote.api.getNative!).mockImplementation(async () => void (h.current = [entry('cut.txt')]));
     explorer.api.nativePath = (p: string) => `/local/${p}`;
     h.current = [];
     explorer.foreign = () => ({
@@ -3873,6 +3834,228 @@ describe('cross-place paste undo and redo', () => {
       explorer.foreign = origForeign;
       explorer.api.nativePath = origNativePath;
     }
+  });
+});
+
+describe('undo and cancel on the screen, on places that really change', () => {
+  const original = { ...explorer.api };
+  const origForeign = explorer.foreign;
+  let here: MemoryPlace;
+  let older: ReturnType<typeof vi.fn<() => Promise<void>>>;
+
+  beforeEach(() => {
+    dsk.desktop = true;
+    explorerSelection.desktop = true;
+    explorerHistory.clear();
+    explorerTasks.list = [];
+    // An unrelated operation from before. No test may undo it by accident.
+    older = vi.fn(async () => {});
+    explorerHistory.push({ label: 'older', undo: older, redo: async () => {} });
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    for (const k of Object.keys(explorer.api)) if (!(k in original)) delete (explorer.api as unknown as Record<string, unknown>)[k];
+    Object.assign(explorer.api, original);
+    explorer.foreign = origForeign;
+    explorer.caps.trash = true;
+    explorer.caps.restore = true;
+    explorerSelection.desktop = false;
+    explorerHistory.clear();
+  });
+
+  async function open(tree: Record<string, string>, trash: boolean, dir = ''): Promise<HTMLElement> {
+    here = memoryPlace(tree, { trash });
+    Object.assign(explorer.api, here.api);
+    explorer.caps.trash = trash;
+    explorer.caps.restore = trash;
+    dirIndex.clear();
+    fileExplorer.dir = dir;
+    target = document.createElement('div');
+    document.body.appendChild(target);
+    instance = mount(FileExplorer, { target, props: { explorer } });
+    flushSync();
+    await vi.waitFor(() => expect(dirIndex.state(dir)?.kind).toBe('ok'));
+    flushSync();
+    return target;
+  }
+
+  /** Copies or cuts items in another place. Call before `open`: the screen reads it when it starts */
+  function offer(op: 'copy' | 'move', from: MemoryPlace, paths: string[]): void {
+    vi.stubGlobal('fetch', async (url: string) => new Response(await (await readMemory(url)).text()));
+    explorer.foreign = () => ({ op, items: paths.map((path) => ({ path, kind: from.nodes.get(path)!.kind })), at: Date.now() + 1000, label: 'NAS', source: from.source, done: () => {} });
+  }
+
+  const press = (key: string, more: KeyboardEventInit = {}): void => {
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...more }));
+    flushSync();
+  };
+  const undo = (): void => press('z', { ctrlKey: true });
+  const toast = (text: string): Promise<void> => vi.waitFor(() => expect(ui.toasts.map((t) => t.text).join('\n')).toContain(text));
+  const asked = (): Promise<void> => vi.waitFor(() => expect(ui.confirmReq).not.toBeNull());
+
+  it('Ctrl+Z after a copy into a share asks first; declining keeps everything, accepting deletes only the copy', async () => {
+    const pc = memoryPlace({ 'a.txt': 'a' });
+    offer('copy', pc, ['a.txt']);
+    const el = await open({}, false);
+    pasteClick(el);
+    await toast('1 件をコピーしました');
+    undo();
+    await asked();
+    expect(ui.confirmReq).toMatchObject({ title: '「a.txt」を完全に削除しますか', okLabel: '完全に削除', danger: true });
+    expect(ui.confirmReq!.body).toContain('「ルート」から完全に削除します。元に戻せません');
+    ui.confirmReq!.resolve(false);
+    await vi.waitFor(() => expect(explorerHistory.busy).toBe(false));
+    expect(here.dump()).toEqual({ 'a.txt': 'a' });
+    expect(explorerHistory.undoLabel).toBe('ペースト: a.txt');
+    expect(explorerTasks.list.filter((t) => t.label.includes('元に戻す'))).toEqual([]);
+    undo();
+    await asked();
+    ui.confirmReq!.resolve(true);
+    await toast('元に戻しました: ペースト: a.txt');
+    expect(here.dump()).toEqual({});
+    expect(pc.dump()).toEqual({ 'a.txt': 'a' });
+    press('y', { ctrlKey: true });
+    await vi.waitFor(() => expect(here.dump()).toEqual({ 'a.txt': 'a' }));
+    expect(older).not.toHaveBeenCalled();
+  });
+
+  it('a copy inside a place without a trash is undone the same way', async () => {
+    const el = await open({ 'a.txt': 'a', 'to/': '' }, false, 'to');
+    explorerBuffer.set('copy', [{ path: 'a.txt', kind: 'file' }]);
+    flushSync();
+    pasteClick(el);
+    await vi.waitFor(() => expect(explorerHistory.undoLabel).toBe('ペースト: a.txt'));
+    undo();
+    await asked();
+    expect(ui.confirmReq!.body).toContain('「ルート/to」');
+    ui.confirmReq!.resolve(true);
+    await vi.waitFor(() => expect(here.dump()).toEqual({ 'a.txt': 'a', 'to/': '' }));
+    expect(older).not.toHaveBeenCalled();
+  });
+
+  it('after a permanent delete or an overwrite, Ctrl+Z says it cannot be undone instead of undoing something older', async () => {
+    await open({ 'a.txt': 'a' }, false);
+    explorerSelection.replace(['a.txt']);
+    press('Delete');
+    await asked();
+    ui.confirmReq!.resolve(true);
+    await toast('1 件を完全に削除しました');
+    undo();
+    await toast('「完全に削除: a.txt」は元に戻せません');
+    expect(older).not.toHaveBeenCalled();
+    // Holding the key down does not get past the notice.
+    press('z', { ctrlKey: true, repeat: true });
+    await new Promise((r) => setTimeout(r, 10));
+    expect(older).not.toHaveBeenCalled();
+    undo();
+    await vi.waitFor(() => expect(older).toHaveBeenCalledOnce());
+  });
+
+  it('an overwriting copy cannot be undone', async () => {
+    const el = await open({ 'a.txt': 'new', 'to/a.txt': 'old' }, true, 'to');
+    explorer.api.copy = async (from, to) => {
+      here.put(to, 'new');
+      return (await here.api.list('to')).find((e) => e.path === to)!;
+    };
+    explorerBuffer.set('copy', [{ path: 'a.txt', kind: 'file' }]);
+    flushSync();
+    pasteClick(el);
+    await asked();
+    ui.confirmReq!.resolve(true);
+    await vi.waitFor(() => expect(explorerHistory.undoLabel).toBe('ペースト: 1 件'));
+    undo();
+    await toast('上書きしたため、戻せません');
+    expect(older).not.toHaveBeenCalled();
+    expect(here.dump()).toHaveProperty(['to/a.txt'], 'new');
+  });
+
+  it('a cut whose source could not be removed tells so, and Ctrl+Z only takes the copy away', async () => {
+    const nas = memoryPlace({ 'a.txt': 'a' }, { trash: false });
+    nas.before = (op) => {
+      if (op === 'remove') throw new Error('denied');
+    };
+    offer('move', nas, ['a.txt']);
+    const el = await open({}, false);
+    pasteClick(el);
+    await toast('元にも残っています');
+    undo();
+    await asked();
+    ui.confirmReq!.resolve(true);
+    await vi.waitFor(() => expect(here.dump()).toEqual({}));
+    expect(nas.dump()).toEqual({ 'a.txt': 'a' });
+    expect(older).not.toHaveBeenCalled();
+  });
+
+  it('the same inside one place (code partial)', async () => {
+    const el = await open({ 'a.txt': 'a', 'to/': '' }, true, 'to');
+    explorer.api.move = async (from, to) => {
+      await here.api.copy(from, to);
+      throw Object.assign(new Error('元を消せませんでした'), { code: 'partial' });
+    };
+    explorerBuffer.set('move', [{ path: 'a.txt', kind: 'file' }]);
+    flushSync();
+    pasteClick(el);
+    await toast('元にも貼り付け先にも残っています');
+    undo();
+    await vi.waitFor(() => expect(here.dump()).toEqual({ 'a.txt': 'a', 'to/': '' }));
+    expect(older).not.toHaveBeenCalled();
+  });
+
+  it('cancelling a cut inside one place keeps the rest at the source; what was moved can be undone', async () => {
+    const el = await open({ 'a.txt': 'a', 'b.txt': 'b', 'c.txt': 'c', 'to/': '' }, false, 'to');
+    const start = here.dump();
+    here.before = (op, path) => {
+      if (op === 'move' && path === 'b.txt') explorerTasks.dismiss(explorerTasks.list[0].id);
+    };
+    explorerBuffer.set('move', ['a.txt', 'b.txt', 'c.txt'].map((path) => ({ path, kind: 'file' as const })));
+    flushSync();
+    pasteClick(el);
+    await toast('移動を中止しました（終わっていた 2 件は、そのまま残しています）');
+    expect(here.dump()).toEqual({ 'c.txt': 'c', 'to/': '', 'to/a.txt': 'a', 'to/b.txt': 'b' });
+    here.before = () => {};
+    undo();
+    await vi.waitFor(() => expect(here.dump()).toEqual(start));
+    expect(older).not.toHaveBeenCalled();
+  });
+
+  it('cancelling a paste from another place leaves no half-copied folder', async () => {
+    const nas = memoryPlace({ 'd/x.txt': 'x', 'd/y.txt': 'y' }, { trash: false });
+    offer('move', nas, ['d']);
+    const el = await open({}, false);
+    here.before = (op, path) => {
+      if (op === 'upload' && path === 'd/y.txt') explorerTasks.dismiss(explorerTasks.list[0].id);
+    };
+    pasteClick(el);
+    await toast('移動を中止しました');
+    expect(here.dump()).toEqual({});
+    expect(nas.dump()).toEqual({ 'd/': '', 'd/x.txt': 'x', 'd/y.txt': 'y' });
+    undo();
+    await vi.waitFor(() => expect(older).toHaveBeenCalledOnce());
+  });
+
+  it('Ctrl+Z while a paste is running undoes nothing', async () => {
+    const nas = memoryPlace({ 'a.txt': 'a' }, { trash: false });
+    offer('copy', nas, ['a.txt']);
+    const el = await open({}, false);
+    let go!: () => void;
+    here.before = (op) => (op === 'upload' ? new Promise<void>((r) => (go = r)) : undefined);
+    pasteClick(el);
+    await vi.waitFor(() => expect(go).toBeTypeOf('function'));
+    undo();
+    await toast('進行中の操作が終わってから');
+    expect(older).not.toHaveBeenCalled();
+    go();
+    await vi.waitFor(() => expect(explorerHistory.undoLabel).toBe('ペースト: a.txt'));
+  });
+
+  it('an entry that keeps failing can be taken out of the history from the notice', async () => {
+    await open({}, true);
+    explorerHistory.push({ label: 'broken', undo: () => Promise.reject(new Error('gone')), redo: async () => {} });
+    undo();
+    await toast('元に戻せませんでした: gone');
+    expect(explorerHistory.undoLabel).toBe('broken');
+    ui.toasts.at(-1)!.action!.run();
+    expect(explorerHistory.undoLabel).toBe('older');
   });
 });
 

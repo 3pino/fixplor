@@ -27,13 +27,24 @@ function source(tree: Record<string, Entry[]>, opts: { trash?: boolean } = {}): 
 function dest(existing: Entry[] = []): { api: SpyApi; mkdirs: string[]; index: ReturnType<typeof index>; sent: Map<string, string> } {
   const mkdirs: string[] = [];
   const sent = new Map<string, string>();
+  // What was made is listed afterwards: a cut reads it back before it removes the source.
+  const made: Entry[] = [];
+  const under = (d: string) => made.filter((e) => e.path.slice(0, Math.max(0, e.path.lastIndexOf('/'))) === d);
   const api = {
-    list: vi.fn(async () => existing),
+    list: vi.fn(async (d: string) => [...(made.some((e) => e.path === d) ? [] : existing), ...under(d)]),
     mkdir: vi.fn(async (p: string) => {
       mkdirs.push(p);
+      made.push(dir(p));
       return dir(p);
     }),
-    upload: vi.fn((p: string, f: Blob) => ({ promise: f.text().then((t) => sent.set(p, t)), abort: () => {} })),
+    upload: vi.fn((p: string, f: Blob) => ({
+      promise: f.text().then((t) => {
+        sent.set(p, t);
+        made.push(file(p));
+      }),
+      abort: () => {},
+    })),
+    remove: vi.fn(async () => {}),
   } as unknown as SpyApi;
   return { api, mkdirs, index: index(), sent };
 }
@@ -153,6 +164,9 @@ describe('置き場所をまたぐ貼り付け', () => {
     expect([...to.sent.keys()].sort()).toEqual(['up/d/a.txt', 'up/d/b.txt']);
     // 全部運べなかったので、元は消さない
     expect(from.api.trash).not.toHaveBeenCalled();
+    // The half-copied folder is taken back.
+    expect(to.api.remove).toHaveBeenCalledWith('up/d');
+    expect(r.leftovers).toBeUndefined();
   });
 
   it('passes signal to getNative when cancelling and skips deleting source or starting queued items', async () => {
@@ -252,7 +266,7 @@ describe('置き場所をまたぐ貼り付け', () => {
     expect(r.done).toEqual(['a.txt', 'alias-src']);
     expect(r.skipped).toEqual(['skip.txt']);
     expect(r.failed).toEqual([{ path: 'bad.txt', message: 'boom' }]);
-    expect(applied).toEqual([
+    expect(applied).toMatchObject([
       { item: { path: 'a.txt', kind: 'file' }, name: 'a.txt', to: 'dest/a.txt', trashId: 't' },
       { item: { path: 'alias-src', kind: 'file', name: 'renamed.txt' }, name: 'renamed.txt', to: 'dest/renamed.txt', trashId: 't' },
     ]);

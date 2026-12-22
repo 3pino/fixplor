@@ -58,6 +58,7 @@ export type FsErrorCode =
   | 'not_empty'
   | 'unsupported'
   | 'partial'
+  | 'no_trash'
   | 'io'
   | 'offline'
   | 'tls'

@@ -5,7 +5,7 @@ use super::ops::{self, err, part_rel};
 use super::pool::{lease, with};
 use crate::fs::Kind;
 use crate::sftp::ops::Range;
-use crate::webdav::commands::Conns;
+use crate::webdav::commands::{never, Conns};
 use crate::webdav::secret::MemoryStore;
 use bytes::Bytes;
 use std::collections::{BTreeMap, BTreeSet};
@@ -548,16 +548,52 @@ async fn コピー_フォルダは中身ごと_宛先がファイルなら断る
     let fake = start(FULL).await;
     let conns = conns_with(&fake.base(), None);
     let base = fake.base();
-    let copied = ops::copy(&conns, "p", &base, "pub", "pub2", false).await.unwrap();
+    let copied = ops::copy(&conns, "p", &base, "pub", "pub2", false, never()).await.unwrap();
     assert_eq!((copied.name.as_str(), copied.kind), ("pub2", Kind::Dir));
     assert_eq!(fake.file("/pub2/b.txt").unwrap(), b"hello");
     assert_eq!(fake.file("/pub2/digits.bin").unwrap(), b"0123456789");
     assert!(fake.file("/pub/b.txt").is_some(), "元は残る");
-    assert_eq!(ops::copy(&conns, "p", &base, "a.txt", "pub/b.txt", false).await.unwrap_err().code, "exists");
+    assert_eq!(ops::copy(&conns, "p", &base, "a.txt", "pub/b.txt", false, never()).await.unwrap_err().code, "exists");
     // 上書きを明示すれば、ファイルで置き換える
-    ops::copy(&conns, "p", &base, "a.txt", "pub/b.txt", true).await.unwrap();
+    ops::copy(&conns, "p", &base, "a.txt", "pub/b.txt", true, never()).await.unwrap();
     assert_eq!(fake.file("/pub/b.txt").unwrap(), b"abc");
-    assert!(!fake.names().iter().any(|n| n.contains("fixplor-part")));
+    assert!(!fake.names().iter().any(|n| n.contains("fixplor-")));
+}
+
+#[tokio::test]
+async fn a_cancelled_copy_leaves_nothing_at_the_destination() {
+    use crate::webdav::commands::{run_stoppable, Jobs};
+    let fake = start(FULL).await;
+    let conns = conns_with(&fake.base(), None);
+    let base = fake.base();
+    let before = fake.names();
+    let jobs = Jobs::default();
+    let r = run_stoppable(&jobs, Some("j"), |stop| {
+        assert!(jobs.cancel("j"));
+        ops::copy(&conns, "p", &base, "pub", "pub2", false, stop)
+    })
+    .await;
+    assert_eq!(r.unwrap_err().code, "aborted");
+    assert!(jobs.is_empty());
+    assert_eq!(fake.names(), before);
+}
+
+#[tokio::test]
+async fn a_cancelled_put_removes_its_unfinished_file() {
+    use crate::webdav::commands::{settle, stop_signal, until_stopped, Jobs};
+    let fake = start(FULL).await;
+    let conns = conns_with(&fake.base(), None);
+    let base = fake.base();
+    let jobs = Jobs::default();
+    let stop = stop_signal(&jobs, Some("j"));
+    let held = lease(&conns, "p", &base, false).await.unwrap();
+    let (tx, rx) = tokio::sync::mpsc::channel(2);
+    let rx = until_stopped(stop.clone(), rx);
+    let task = tokio::spawn(settle(stop, ops::put_stream(held, conns.clone(), "p".into(), base.clone(), "pub/cut.txt".into(), 100, None, rx, None)));
+    tx.send(Bytes::from_static(b"abc")).await.unwrap();
+    assert!(jobs.cancel("j"));
+    assert_eq!(task.await.unwrap().unwrap_err().code, "aborted");
+    assert!(!fake.names().iter().any(|n| n.contains("cut.txt")), "{:?}", fake.names());
 }
 
 #[tokio::test]

@@ -11,7 +11,9 @@
 
 use crate::fs::{FsError, FsResult, Kind};
 use crate::webdav::url::segments;
+use crate::webdav::commands::{aborted, Stop};
 use crate::webdav::{DavEntry, Progress, SIZE_DIR_LIMIT};
+use futures_util::future::{select, Either};
 use bytes::Bytes;
 use futures_util::future::BoxFuture;
 use russh_sftp::client::error::Error as SftpError;
@@ -263,7 +265,10 @@ pub async fn put_stream(
         let _ = sftp.remove_file(tmp).await;
         return Err(e);
     }
-    finish_rename(sftp, &tmp, &dest).await?;
+    if let Err(e) = finish_rename(sftp, &tmp, &dest).await {
+        let _ = sftp.remove_file(tmp).await;
+        return Err(e);
+    }
     stat(sftp, root, rel).await
 }
 
@@ -334,24 +339,63 @@ pub async fn mv(sftp: &SftpSession, root: &str, from: &str, to: &str, overwrite:
         remove_path(sftp, t.clone()).await?;
     }
     sftp.rename(f, t).await.map_err(err)?;
-    stat(sftp, root, to).await
+    stat_done(sftp, root, to).await
 }
 
-pub async fn copy(sftp: &SftpSession, root: &str, from: &str, to: &str, overwrite: bool) -> FsResult<DavEntry> {
+/// The transfer itself is done, but its result could not be read. `partial` keeps it from being taken for a plain failure (and from being repeated)
+async fn stat_done(sftp: &SftpSession, root: &str, rel: &str) -> FsResult<DavEntry> {
+    stat(sftp, root, rel).await.map_err(|e| FsError::new("partial", format!("終わりましたが、結果を確かめられませんでした: {}", e.message)))
+}
+
+static STAGING_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// A new hidden name in the folder of `dest` (separated by `/`). Items are copied there first, so an unfinished copy never has the real name
+pub(crate) fn staging_name(dest: &str) -> String {
+    let n = STAGING_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    let name = format!(".fixplor-{nanos:x}-{n}.part");
+    match dest.rsplit_once('/') {
+        Some((dir, _)) => format!("{dir}/{name}"),
+        None => name,
+    }
+}
+
+/// コピー。隠した別の名前へ写し終えてから、付け替える（失敗・中止では、宛先に何も残さない）
+pub async fn copy(sftp: &SftpSession, root: &str, from: &str, to: &str, overwrite: bool, stop: Stop) -> FsResult<DavEntry> {
     if from.is_empty() || to.is_empty() {
         return Err(FsError::new("invalid", "いちばん上はコピーできません"));
     }
     let (f, t) = (remote(root, from)?, remote(root, to)?);
     check_transfer(sftp, &f, &t, overwrite, false).await?;
-    if exists(sftp, &t).await? {
-        // ファイルをファイルで上書きするときは、書き終えてから付け替える（途中で失敗しても、前の中身が残る）。それ以外は、先に消す
-        let both_files = !is_dir(&sftp.metadata(f.clone()).await.map_err(err)?) && !is_dir(&sftp.metadata(t.clone()).await.map_err(err)?);
-        if !both_files {
-            remove_path(sftp, t.clone()).await?;
+    let tmp = staging_name(&t);
+    let copied = match select(stop, copy_path(sftp, f.clone(), tmp.clone())).await {
+        Either::Left(_) => Err(aborted()),
+        Either::Right((r, _)) => r,
+    };
+    let done: FsResult<()> = match copied {
+        Err(e) => Err(e),
+        Ok(()) => {
+            async {
+                if overwrite && exists(sftp, &t).await? {
+                    let both_files = !is_dir(&sftp.metadata(tmp.clone()).await.map_err(err)?) && !is_dir(&sftp.metadata(t.clone()).await.map_err(err)?);
+                    if both_files {
+                        return finish_rename(sftp, &tmp, &t).await;
+                    }
+                    remove_path(sftp, t.clone()).await?;
+                }
+                sftp.rename(tmp.clone(), t.clone()).await.map_err(err)
+            }
+            .await
         }
+    };
+    if let Err(e) = done {
+        // A single file is written under the part name of the staging name first
+        for left in [part_name(&tmp), tmp] {
+            let _ = remove_path(sftp, left).await;
+        }
+        return Err(e);
     }
-    copy_path(sftp, f, t).await?;
-    stat(sftp, root, to).await
+    stat_done(sftp, root, to).await
 }
 
 /// ファイルの大きさ（表示の中継用。フォルダは `not_found`）

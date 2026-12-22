@@ -60,6 +60,11 @@ export interface ExplorerApi {
   list(path: string): Promise<Entry[]>;
   /** 隠しファイルも含めた一覧（任意。置き場所をまたぐ貼り付けで、フォルダの中身を全部運ぶため。省くと list） */
   listAll?(path: string): Promise<Entry[]>;
+  /**
+   * Reads one item (optional; without it the parent folder is listed). Rejects with code `not_found` when it does not exist.
+   * `size` and `modified` must agree with what `list` reports: pasting and undo compare them before anything is deleted.
+   */
+  stat?(path: string): Promise<Entry>;
   write(path: string, body: Blob | ArrayBuffer | string): Promise<Entry>;
   mkdir(path: string): Promise<Entry>;
   /** ゴミ箱へ入れる。入った項目を返す（id は restore・purge に渡す） */
@@ -81,7 +86,8 @@ export interface ExplorerApi {
   removeMany?(paths: string[]): Promise<{ error?: string }[]>;
   /**
    * そのパスの項目を、ゴミ箱へ移せるか（任意。省くと移せる）。偽のとき（例: WSL の中は、OS のゴミ箱に入らず消えてしまう）は、
-   * 部品は確認を取って、`remove` で完全に削除する（元に戻せない）
+   * 部品は確認を取って、`remove` で完全に削除する（元に戻せない）。
+   * `trash` may still reject with code `no_trash` (nothing was deleted) when the place only finds out later.
    */
   trashable?(path: string): boolean;
   /** 項目へのショートカットを、同じフォルダに作る（任意。無ければ、右クリックに「ショートカットを作成」を出さない）。作った項目を返す */
@@ -110,23 +116,29 @@ export interface ExplorerApi {
    * 大きなフォルダで長く掛からないよう、数える量に上限を持つこと。上限で止めたら partial を真にする（画面は「以上」と出す）。
    */
   folderSize?(path: string): Promise<{ size: number; partial: boolean }>;
-  move(from: string, to: string, overwrite?: boolean): Promise<Entry>;
-  /** 複数の移動をまとめて行う（任意） */
-  moveMany?(pairs: readonly { from: string; to: string; overwrite?: boolean }[]): Promise<{ entry?: Entry; error?: string }[]>;
-  copy(from: string, to: string, overwrite?: boolean): Promise<Entry>;
+  /**
+   * Moves an item. `signal` is optional support for cancelling: reject with code `aborted`, keep the source whole and leave nothing at `to`.
+   * A place that ignores it finishes the running item. Code `partial` means the copy is complete but the source could not be removed.
+   */
+  move(from: string, to: string, overwrite?: boolean, signal?: AbortSignal): Promise<Entry>;
+  /** 複数の移動をまとめて行う（任意）。`code` is the error code of a failed item (same names as `move`) */
+  moveMany?(pairs: readonly { from: string; to: string; overwrite?: boolean }[], signal?: AbortSignal): Promise<{ entry?: Entry; error?: string; code?: string }[]>;
+  /** Copies an item. `signal` works as in `move` */
+  copy(from: string, to: string, overwrite?: boolean, signal?: AbortSignal): Promise<Entry>;
   /** 複数のコピーをまとめて行う（任意） */
-  copyMany?(pairs: readonly { from: string; to: string; overwrite?: boolean }[]): Promise<{ entry?: Entry; error?: string }[]>;
+  copyMany?(pairs: readonly { from: string; to: string; overwrite?: boolean }[], signal?: AbortSignal): Promise<{ entry?: Entry; error?: string; code?: string }[]>;
   /** この置き場所の中の移動・コピーを、同時にいくつまで送ってよいか（任意。省くと 1。moveMany・copyMany があれば、そちらを使う） */
   transferConcurrency?: number;
-  upload(path: string, file: Blob, onProgress?: (ratio: number) => void): UploadHandle;
+  /** Sends a file. With `createOnly`, a place that can must fail with code `exists` instead of replacing an item that appeared meanwhile */
+  upload(path: string, file: Blob, onProgress?: (ratio: number) => void, options?: { createOnly?: boolean }): UploadHandle;
   /**
    * このデバイスの中の、OS のパス（任意。デバイスの外・解けないときは null）。
    * 置き場所をまたぐ貼り付けで、相手が putNative・getNative を持つとき、中身を画面に通さずに運ぶ
    */
   nativePath?(path: string): string | null;
   /** このデバイスの OS のパス（相手の nativePath の答え）にあるファイルを、path に新しく書く（任意。同名があれば失敗） */
-  putNative?(path: string, native: string): Promise<Entry>;
-  /** path のファイルを、このデバイスの OS のパス（相手の nativePath の答え）へ受け取る（任意。同名のファイルは置き換える。確認は呼ぶ側が先にする） */
+  putNative?(path: string, native: string, signal?: AbortSignal): Promise<Entry>;
+  /** path のファイルを、このデバイスの OS のパス（相手の nativePath の答え）へ新しく受け取る（任意。同名があれば失敗） */
   getNative?(path: string, native: string, signal?: AbortSignal): Promise<void>;
   /**
    * フォルダの中（サブフォルダも）から、名前に文字を含む項目を探す（任意。持たない置き場所は、サブフォルダの検索を出さない）。

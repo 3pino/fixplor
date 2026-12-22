@@ -23,6 +23,7 @@ const ERROR_TEXT: Record<FsErrorCode, string> = {
   not_empty: 'フォルダが空ではありません',
   unsupported: 'この操作はできません',
   partial: '途中までしかできませんでした',
+  no_trash: 'ゴミ箱へ移せない項目のため、削除しませんでした（完全に削除するときは、Shift+Delete）',
   io: '読み書きに失敗しました',
   offline: '接続できません',
   tls: '証明書を確認できません',
