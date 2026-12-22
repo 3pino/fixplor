@@ -719,9 +719,10 @@ pub fn search(_words: &[String], _dirs_only: bool, _ignores: &[String], _cancel:
     None
 }
 
-    pub fn query_status() -> Option<NtfsServiceStatus> {
-        None
-    }
+#[cfg(not(windows))]
+pub fn query_status() -> Option<NtfsServiceStatus> {
+    None
+}
 
 #[cfg(not(windows))]
 pub fn install_or_update() -> Result<ActionOutcome, String> {
