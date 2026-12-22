@@ -180,7 +180,7 @@ describe('探索（フォルダへジャンプ）', () => {
     });
     const dialog = () => document.querySelector('[role="dialog"]')!;
     expect(dialog().getAttribute('aria-label')).toBe('フォルダやファイルにジャンプ');
-    expect(document.body.textContent).toContain('フォルダだけに切り替え');
+    expect(document.body.textContent).toContain('フォルダのみに切り替え');
     expect(document.body.textContent).toContain('Tab');
 
     await type('\\docs');

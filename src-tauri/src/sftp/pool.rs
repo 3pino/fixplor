@@ -183,7 +183,7 @@ where
 pub async fn probe(base: &str) -> FsResult<Probe> {
     let url = parse_any(base)?;
     if url.scheme() != "sftp" {
-        return Err(FsError::new("invalid", "ホスト鍵の確認は sftp:// の接続先だけです"));
+        return Err(FsError::new("invalid", "ホスト鍵を確認できるのは sftp:// の接続先のみです"));
     }
     let host = url.host_str().ok_or_else(|| FsError::new("invalid", "URL にホスト名がありません"))?.trim_start_matches('[').trim_end_matches(']').to_string();
     let seen = Arc::new(Mutex::new(None));

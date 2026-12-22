@@ -70,16 +70,16 @@
         <p class="cert-label">いま示された指紋</p>
       {:else}
         {#if ssh}
-          <p class="cert-note">初めて接続するサーバーです。サーバーの管理者から聞いた、ホスト鍵の指紋（SHA-256。サーバーで <code>ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub</code> などで確認できます）と同じときだけ、信頼してください。</p>
+          <p class="cert-note">初めて接続するサーバーです。サーバーの管理者から聞いた、ホスト鍵の指紋（SHA-256。サーバーで <code>ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub</code> などで確認できます）と一致する場合にのみ、信頼してください。</p>
         {:else}
-          <p class="cert-note">このサーバーの証明書は、公的な認証局では確認できません。サーバーの管理者から聞いた指紋（SHA-256）と同じときだけ、信頼してください。</p>
+          <p class="cert-note">このサーバーの証明書は、公的な認証局では確認できません。サーバーの管理者から聞いた指紋（SHA-256）と一致する場合にのみ、信頼してください。</p>
         {/if}
         <p class="cert-label">指紋（SHA-256）</p>
       {/if}
       <code class="cert-fp">{formatFingerprint(phase.fingerprint)}</code>
       {#if expiryText(phase.notAfter)}<p class="cert-note">有効期限: {expiryText(phase.notAfter)}</p>{/if}
       {#if same}<p class="cert-note">前に信頼した{subject}と同じです。</p>{/if}
-      <p class="cert-note">信頼すると、この場所は、この{subject}だけを受け入れます{ssh ? '' : '（期限や名前は見ません）'}。あとから外せます。</p>
+      <p class="cert-note">信頼すると、この場所への接続では、この{subject}のみを受け入れます{ssh ? '' : '（期限や名前は見ません）'}。あとから外せます。</p>
     {/if}
     {#if error}<p class="cert-error" role="alert">{error}</p>{/if}
     <div class="modal-actions">

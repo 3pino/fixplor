@@ -234,7 +234,7 @@ async fn open(conns: &Conns, place: &str, url: &reqwest::Url) -> FsResult<Conn> 
 pub async fn probe(base: &str) -> FsResult<Probe> {
     let url = parse_any(base)?;
     if url.scheme() != "ftps" {
-        return Err(FsError::new("invalid", "証明書の確認は ftps:// の接続先だけです"));
+        return Err(FsError::new("invalid", "証明書を確認できるのは ftps:// の接続先のみです"));
     }
     let seen: SeenSlot = Arc::default();
     match connect(&url, None, &seen).await {
