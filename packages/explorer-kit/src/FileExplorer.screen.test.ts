@@ -3688,6 +3688,19 @@ describe('cross-place paste undo and redo', () => {
     };
   }
 
+  async function renderReady(): Promise<HTMLElement> {
+    target = document.createElement('div');
+    document.body.appendChild(target);
+    instance = mount(FileExplorer, { target, props: { explorer } });
+    flushSync();
+    await vi.waitFor(() => {
+      const list = target!.querySelector('.file-explorer-list');
+      const empty = target!.querySelector('.file-explorer-status')?.textContent?.includes('まだ何もありません') ?? false;
+      expect(list !== null || empty).toBe(true);
+    });
+    return target;
+  }
+
   it('undoes share-to-local copy paste by trashing the pasted item instead of running a prior local trash undo', async () => {
     const origForeign = explorer.foreign;
     const origNativePath = explorer.api.nativePath;
@@ -3695,7 +3708,7 @@ describe('cross-place paste undo and redo', () => {
     explorer.api.nativePath = (p: string) => `/local/${p}`;
     h.current = [entry('a.txt')];
     try {
-      await render();
+      await renderReady();
       // Step 1: Delete local a.txt so a trashEntry sits on top of explorerHistory.
       explorerSelection.replace(['a.txt']);
       document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true, cancelable: true }));
@@ -3717,7 +3730,7 @@ describe('cross-place paste undo and redo', () => {
         source: remote.source,
         done: vi.fn(),
       });
-      const el2 = await render();
+      const el2 = await renderReady();
       pasteClick(el2);
       await vi.waitFor(() => expect(remote.api.getNative).toHaveBeenCalledWith('a.txt', '/local/a.txt', expect.anything()));
       await vi.waitFor(() => expect(explorerHistory.undoLabel).toBe('ペースト: a.txt'));
@@ -3762,7 +3775,7 @@ describe('cross-place paste undo and redo', () => {
       done: vi.fn(),
     });
     try {
-      const el = await render();
+      const el = await renderReady();
       pasteClick(el);
       await vi.waitFor(() => expect(explorerHistory.undoLabel).toBe('ペースト: new.txt'));
       h.trash.mockClear();
@@ -3792,7 +3805,7 @@ describe('cross-place paste undo and redo', () => {
       done: vi.fn(),
     });
     try {
-      const el = await render();
+      const el = await renderReady();
       pasteClick(el);
       await vi.waitFor(() => expect(remote.api.getNative).toHaveBeenCalledOnce());
       await new Promise((r) => setTimeout(r, 20));
@@ -3807,7 +3820,7 @@ describe('cross-place paste undo and redo', () => {
       h.copy.mockResolvedValueOnce(entry('copied.txt'));
       explorer.foreign = () => null;
       explorerBuffer.set('copy', [{ path: 'src/a.txt', kind: 'file' }]);
-      const el2 = await render();
+      const el2 = await renderReady();
       pasteClick(el2);
       await vi.waitFor(() => expect(h.copy).toHaveBeenCalledWith('src/a.txt', 'a.txt', false));
       await new Promise((r) => setTimeout(r, 20));
@@ -3834,7 +3847,7 @@ describe('cross-place paste undo and redo', () => {
       done: vi.fn(),
     });
     try {
-      const el = await render();
+      const el = await renderReady();
       pasteClick(el);
       await vi.waitFor(() => expect(remote.api.remove).toHaveBeenCalledWith('cut.txt'));
       await vi.waitFor(() => expect(explorerHistory.undoLabel).toBe('移動: cut.txt'));
