@@ -426,6 +426,13 @@ impl DirIndex {
         }
     }
 
+    /// `root` の下を（作っている途中の分も含めて）1 つでも読んだか
+    #[cfg(all(test, windows))]
+    pub fn has_read_under(&self, root: &Path) -> bool {
+        let under = |list: &[String]| list.iter().any(|p| Path::new(p).starts_with(root));
+        under(&self.dirs.read().unwrap()) || self.partial.read().unwrap().iter().any(|c| under(c))
+    }
+
     #[cfg(all(test, windows))]
     pub fn service_shortfall(&self) -> u32 {
         self.work.short.load(Ordering::Relaxed)

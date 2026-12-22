@@ -14,6 +14,7 @@ Fixplor は「このデバイス」を置き場所として渡しています（
 | `src-tauri/src/fs/` | ローカルのファイル操作（一覧・作成・書き込み・移動・コピー・ゴミ箱・大きさ・場所）。Tauri に依らない。決まりは `ops.rs` の先頭 |
 | `src-tauri/src/lib.rs` | 上を呼ぶコマンド（`fs_*`） |
 | `src-tauri/src/sftp/`・`ftp/`・`smbnet/` | SFTP・FTP／FTPS・SMB の操作とコマンド |
+| `windows/index/`・`src-tauri/src/fs/ntfs_service/` | Windows の NTFS インデックスサービス（C++ と MSI。任意）と、そのクライアント・インストール。通信の形は `protocol.hpp` と `ntfs_service.rs` |
 | `src-tauri/src/clipboard/` | OS のクリップボードへのファイルの受け渡し（Windows・Linux） |
 | `src-tauri/plugins/storage/` | Android のファイル操作用の Tauri プラグイン |
 | `src-tauri/vendor/smb/` | 外部から取り込んだ `smb` クレート |

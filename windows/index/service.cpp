@@ -7,10 +7,10 @@ namespace fx {
 namespace {
 
 // Every wait below ends at a deadline or when the service stops, so a client that does not answer holds
-// its pipe for at most about three seconds. Without clients all threads sleep without a timeout.
+// its pipe for a few seconds at most. Without clients all threads sleep without a timeout.
 constexpr DWORD request_ms = 500;
 constexpr DWORD catch_up_ms = 700;
-constexpr DWORD answer_ms = 2000;
+constexpr DWORD answer_ms = 3000;
 constexpr DWORD write_ms = 500;
 constexpr DWORD receipt_ms = 500;
 

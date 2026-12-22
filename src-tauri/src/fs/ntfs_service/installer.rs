@@ -86,7 +86,7 @@ pub fn status() -> Option<NtfsServiceStatus> {
     })
 }
 
-/// 中身を確かめた MSI。持っているあいだ、書き換え・削除・名前の変更・途中のフォルダの差し替えができない
+/// 中身を照合した MSI。持っているあいだ、書き換え・削除・名前の変更・途中のフォルダの差し替えができない
 pub(super) struct VerifiedMsi {
     /// リンクやジャンクションを解いた、実体の場所
     pub(super) path: PathBuf,
@@ -109,7 +109,7 @@ pub(super) fn verify(msi: &Path, sha256: &str) -> Result<VerifiedMsi, String> {
     // SAFETY: file は開いている
     let len = unsafe { GetFinalPathNameByHandleW(HANDLE(file.as_raw_handle()), &mut buf, VOLUME_NAME_DOS) } as usize;
     let real = String::from_utf16(buf.get(..len).unwrap_or_default()).unwrap_or_default();
-    // `\\?\C:\…` のほか（共有フォルダなど）は、途中を固定できない
+    // `\\?\C:\…` 以外（共有フォルダなど）は、途中を固定できない
     let path = PathBuf::from(real.strip_prefix(r"\\?\").filter(|p| super::path_drive_bit(p).is_some() && !p.contains('"')).ok_or("同梱のインストーラーが、このデバイスのドライブにありません")?);
     // 削除を共有しないで開いておくと、フォルダの名前の変更も差し替えもできない
     let folders = path.ancestors().skip(1).map(|dir| OpenOptions::new().access_mode(FILE_LIST_DIRECTORY.0).share_mode(FILE_SHARE_READ.0 | FILE_SHARE_WRITE.0).custom_flags(FILE_FLAG_BACKUP_SEMANTICS.0).open(dir)).collect::<Result<Vec<_>, _>>().map_err(failed)?;
@@ -140,7 +140,7 @@ fn msiexec(arguments: &str) -> Result<ActionOutcome, String> {
         // 3010・1641: 済んだが、Windows の再起動が要る
         Some(0 | 3010 | 1641) => Ok(ActionOutcome::Completed),
         Some(1602 | 1223) => Ok(ActionOutcome::Cancelled),
-        Some(1618) => Err("別のインストールが動いています。終わってから、もう一度試してください".into()),
+        Some(1618) => Err("別のインストールが進行中です。終わってから、もう一度試してください".into()),
         code => Err(format!("Windows インストーラーが失敗しました（{}）", code.unwrap_or(-1))),
     }
 }
@@ -209,7 +209,7 @@ mod tests {
     }
 
     #[test]
-    fn 確かめたあとは_書き換えも差し替えもできない() {
+    fn 照合したあとは_書き換えも差し替えもできない() {
         let t = tempfile::tempdir().unwrap();
         let folder = t.path().join("app").join("windows-service");
         std::fs::create_dir_all(&folder).unwrap();

@@ -13,8 +13,8 @@ use windows::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
 
 pub const SERVICE_NAME: PCWSTR = w!("FixplorNtfsIndex");
 const PIPE_NAME: PCWSTR = w!(r"\\.\pipe\ProtectedPrefix\Administrators\Fixplor.Index.v3");
-/// サービス側の期限（読む 0.5 秒・追いつく 0.7 秒・探す 2 秒）より少し長い
-const TIMEOUT: Duration = Duration::from_secs(4);
+/// サービス側の期限（読む 0.5 秒・追いつく 0.7 秒・探す 3 秒）より少し長い
+const TIMEOUT: Duration = Duration::from_secs(5);
 const POLL_MS: u32 = 10;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -74,9 +74,9 @@ impl<'a> Connection<'a> {
             if cancel.load(Ordering::Relaxed) {
                 return Err(Failure::Cancelled);
             }
-            // SAFETY: 名前は終わりが 0 の定数。サービスには、このユーザーとして見てよいかを確かめさせる（偽装を許す）
+            // SAFETY: 名前は終わりが 0 の定数。サービスには、このユーザーとして見てよいかを調べさせる（偽装を許す）
             match unsafe { CreateFileW(PIPE_NAME, access, FILE_SHARE_MODE(0), None, OPEN_EXISTING, FILE_FLAG_OVERLAPPED | SECURITY_SQOS_PRESENT | SECURITY_IMPERSONATION, None) } {
-                // SAFETY: いま開いたハンドルで、ほかでは閉じない
+                // SAFETY: いま開いたハンドルで、閉じるのはこの Owned のみ
                 Ok(h) => break unsafe { Owned::new(h) },
                 Err(e) if e.code() == ERROR_FILE_NOT_FOUND.to_hresult() => return Err(Failure::NoPipe),
                 Err(e) if e.code() == ERROR_PIPE_BUSY.to_hresult() && Instant::now() < deadline => {
@@ -86,7 +86,7 @@ impl<'a> Connection<'a> {
                 Err(_) => return Err(Failure::Other),
             }
         };
-        // ほかのプログラムが作ったパイプとは話さない
+        // 別のプログラムが作ったパイプとは話さない
         let mut owner = 0;
         // SAFETY: pipe は開いている
         unsafe { GetNamedPipeServerProcessId(*pipe, &mut owner) }.map_err(|_| Failure::Other)?;

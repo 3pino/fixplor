@@ -17,8 +17,14 @@ fn wait(what: &str, seconds: u64, ok: impl Fn() -> bool) {
     }
 }
 
-fn all_drives() -> u32 {
-    crate::fs::dirindex::default_roots().iter().filter_map(|r| path_drive_bit(r.to_str()?)).fold(0, |a, b| a | b)
+/// サービスが受け持つドライブの根と、全部のドライブを受け持っているか。
+/// NTFS でないドライブや、USN ジャーナルの無いドライブは受け持たない（ジャーナルは作らない）
+fn covered_roots() -> (Vec<PathBuf>, bool) {
+    wait("every read to end", 60, || drives().ready & (1 << 2) != 0 && drives().building == 0);
+    let ready = drives().ready;
+    let (covered, rest): (Vec<_>, Vec<_>) = crate::fs::dirindex::default_roots().into_iter().partition(|r| r.to_str().and_then(path_drive_bit).is_some_and(|b| ready & b != 0));
+    println!("covered: {covered:?}, not covered: {rest:?}");
+    (covered, rest.is_empty())
 }
 
 /// ジャンプと同じ道筋で探す
@@ -30,12 +36,12 @@ fn jump_paths(index: &DirIndex, words: &[&str], dirs_only: bool, near: Option<&P
 }
 
 #[test]
-#[ignore = "サービスを入れる"]
+#[ignore = "サービスをインストールする"]
 fn live_1_install() {
     let msi = Path::new(env!("CARGO_MANIFEST_DIR")).join(r"windows-service\fixplor-ntfs-index.msi");
     assert_eq!(status().unwrap().state, ServiceState::NotInstalled);
     let verified = verify(&msi, MSI_SHA256).unwrap();
-    // 確かめた MSI を開いたまま、Windows インストーラーが読めること
+    // 照合した MSI を開いたまま、Windows インストーラーが読めること
     assert_eq!(install_verified(&verified), Ok(ActionOutcome::Completed));
     assert!(installed_revision().unwrap() > 0);
     wait("the first read", 180, || drives().ready & (1 << 2) != 0 && drives().building == 0);
@@ -45,7 +51,7 @@ fn live_1_install() {
 }
 
 #[test]
-#[ignore = "サービスが動いていること"]
+#[ignore = "サービスが必要"]
 fn live_2_jump_uses_the_service() {
     let tmp = tempfile::Builder::new().prefix("fxlive-").tempdir_in(r"C:\").unwrap();
     let token = tmp.path().file_name().unwrap().to_str().unwrap().replace("fxlive-", "fxt").to_lowercase();
@@ -81,26 +87,34 @@ fn live_2_jump_uses_the_service() {
 }
 
 #[test]
-#[ignore = "サービスが全部のドライブを受け持っていること"]
+#[ignore = "サービスが必要"]
 fn live_3_startup_does_not_crawl_covered_drives() {
-    wait("every drive", 120, || drives().ready == all_drives());
+    let (covered, all) = covered_roots();
     let index = Arc::new(DirIndex::load(None));
     spawn_background(&index);
     let until = Instant::now() + Duration::from_secs(5);
     while Instant::now() < until {
-        assert!(!index.status().building && index.status().count == 0, "{:?}", index.status());
+        for root in &covered {
+            assert!(!index.has_read_under(root), "{root:?} was read");
+        }
+        assert!(!all || !index.status().building);
         std::thread::sleep(Duration::from_millis(20));
     }
-    assert_eq!(jump_paths(&index, &["windows"], false, None).1, IndexState::Ready);
+    if all {
+        assert_eq!(jump_paths(&index, &["windows"], false, None).1, IndexState::Ready);
+    }
 }
 
 #[test]
-#[ignore = "サービスが動いていること。途中で止める"]
+#[ignore = "サービスが必要。途中で停止する"]
 fn live_4_falls_back_when_the_service_stops() {
+    let (covered, all) = covered_roots();
     let index = Arc::new(DirIndex::load(None));
     spawn_background(&index);
     std::thread::sleep(Duration::from_secs(2));
-    assert!(!index.status().building);
+    // 受け持たないドライブがあれば、先にその走査を終える。
+    wait("the other drives are read", 300, || !index.status().building && (all || index.status().count > 0));
+    assert!(covered.iter().all(|r| !index.has_read_under(r)));
     let start = Instant::now();
     assert!(std::process::Command::new("sc.exe").args(["stop", "FixplorNtfsIndex"]).status().unwrap().success());
     wait("the service stops", 5, || status().unwrap().state == ServiceState::Stopped);
@@ -109,5 +123,6 @@ fn live_4_falls_back_when_the_service_stops() {
     let (_, state) = jump_paths(&index, &["windows"], false, None);
     assert_ne!(state, IndexState::Ready);
     wait("the app's own crawl starts", 5, || index.status().building);
-    wait("something is found without the service", 60, || !jump_paths(&index, &["users"], true, None).0.is_empty());
+    // 空から作るときは、読めた分から探せる。前の分があるときは、全部を読み終えてから入れ替わる。
+    wait("something is found without the service", if all { 60 } else { 600 }, || !jump_paths(&index, &["users"], true, None).0.is_empty());
 }

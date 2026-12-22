@@ -62,6 +62,30 @@ try {
     $Privileges = (@($Key.RequiredPrivileges | Where-Object { $_ }) | Sort-Object) -join ","
     Assert-True ($Privileges -eq "SeChangeNotifyPrivilege,SeImpersonatePrivilege,SeManageVolumePrivilege") "RequiredPrivileges: $Privileges"
 
+    Write-Host "Drives"
+    # The service never creates a USN journal: an NTFS drive without one is left to the app. Then give every
+    # other NTFS drive a journal, so that the tests below also cover more than one drive.
+    $ready = (Probe status).ready
+    $expected = 0
+    foreach ($v in Get-Volume | Where-Object { $_.DriveLetter -and $_.DriveType -eq 'Fixed' }) {
+        $letter = "$($v.DriveLetter):"
+        $bit = 1 -shl ([int][char]$v.DriveLetter - 65)
+        & fsutil.exe usn queryjournal $letter | Out-Null
+        $journal = $LASTEXITCODE -eq 0
+        $covered = ($ready -band $bit) -ne 0
+        Write-Host "  $letter $($v.FileSystemType), journal: $journal, covered: $covered"
+        Assert-True ($covered -eq ($v.FileSystemType -eq 'NTFS' -and $journal)) "$letter is covered only if it is NTFS with a journal"
+        if ($v.FileSystemType -ne 'NTFS') { continue }
+        $expected = $expected -bor $bit
+        if (-not $journal) {
+            & fsutil.exe usn createjournal m=33554432 a=4194304 $letter
+            Assert-True ($LASTEXITCODE -eq 0) "create a journal on $letter"
+        }
+    }
+    Restart-Service $Service
+    $ready = (Wait-Ready).ready
+    Assert-True ($ready -eq $expected) "every NTFS drive is covered (ready: $ready, expected: $expected)"
+
     Write-Host "Search as administrator"
     New-Item -ItemType Directory -Force "$Root\public", "$Root\secret", "$Root\node_modules", $Sibling | Out-Null
     $A = "$Root\public\$Token a.txt"; $B = "$Root\public\$Token much longer name.txt"; $C = "$Sibling\$Token.txt"
@@ -143,6 +167,7 @@ try {
     $cpu = (Get-Process -Id $process.Id).TotalProcessorTime.TotalMilliseconds - $cpu
     $process = Get-Process -Id $process.Id
     Write-Host "  context switches in 20 s: $woke, CPU: $cpu ms, private memory: $([math]::Round($process.PrivateMemorySize64 / 1MB, 1)) MB"
+    Assert-True ($before -gt 0) "context switches are counted ($before)"
     Assert-True ($woke -lt 20) "idle service woke up $woke times"
 
     Write-Host "Search time on this machine"
