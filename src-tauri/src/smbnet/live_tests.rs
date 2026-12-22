@@ -222,7 +222,8 @@ async fn cancelling_a_folder_copy_preserves_the_source_and_never_publishes_a_par
         }
     }
     assert_eq!(ops::size(&c, &from).await.unwrap(), (48 * MIB as u64, 12, 0, false));
-    ops::remove(&c, &dir).await.unwrap();
+    // Cleanup only: a request sent before the cancel can still land, leaving the folder `not_empty`
+    let _ = ops::remove(&c, &dir).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
