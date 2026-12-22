@@ -316,7 +316,10 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
   };
 
   const api: ExplorerApi = {
-    copyOnly: windows,
+    ...(windows ? {
+      moveStreams: (path: string) => run<number[] | null>('fs_move_streams', { path: os(path) }),
+      putZone: (path: string, data: number[]) => run<void>('fs_put_zone', { path: os(path), data }),
+    } : {}),
     /** サブフォルダも探す（Rust が、浅いほうから。上限で止めたら partial に理由）。Windows のいちばん上は、ドライブを 1 つずつ */
     async grep(query, on) {
       const abs = toOsPath(query.dir);

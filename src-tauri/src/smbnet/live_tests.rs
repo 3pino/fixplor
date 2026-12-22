@@ -226,7 +226,7 @@ async fn cancelling_a_folder_copy_preserves_the_source_and_never_publishes_a_par
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_move_between_shares_cannot_prove_independence_and_keeps_the_source() {
+async fn a_move_between_shares_and_back_verifies_the_tree() {
     let Some(c) = conn() else { return };
     let name = unique("mv");
     let (from, to) = (format!("fixplor/{name}"), format!("fixplor2/{name}"));
@@ -239,9 +239,25 @@ async fn a_move_between_shares_cannot_prove_independence_and_keeps_the_source() 
     assert_eq!(ops::mv(&c, &from, &to, false, never()).await.unwrap_err().code, "exists");
     ops::remove(&c, &to).await.unwrap();
 
-    assert_eq!(ops::mv(&c, &from, &to, false, never()).await.unwrap_err().code, "unsupported");
+    ops::mv(&c, &from, &to, false, never()).await.unwrap();
+    assert_eq!(ops::stat(&c, &from).await.unwrap_err().code, "not_found");
+    assert!(read_all(&c, &format!("{to}/sub/a.bin"), data.len()).await == data);
+    ops::mv(&c, &to, &from, false, never()).await.unwrap();
     assert!(read_all(&c, &format!("{from}/sub/a.bin"), data.len()).await == data);
     assert_eq!(ops::stat(&c, &to).await.unwrap_err().code, "not_found");
+    ops::remove(&c, &from).await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn two_names_for_the_same_share_never_authorize_overwriting_the_source() {
+    let Some(c) = conn() else { return };
+    let name = unique("alias");
+    let from = format!("fixplor/{name}");
+    let alias = format!("fixplor_alias/{name}");
+    put(&c, &from, b"keep").await;
+    assert_eq!(read_all(&c, &alias, 4).await, b"keep");
+    assert_eq!(ops::mv(&c, &from, &alias, true, never()).await.unwrap_err().code, "same_path");
+    assert_eq!(read_all(&c, &from, 4).await, b"keep");
     ops::remove(&c, &from).await.unwrap();
 }
 

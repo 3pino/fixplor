@@ -12,7 +12,9 @@ pub mod jump;
 mod lnk;
 pub mod ntfs_service;
 mod ops;
-pub(crate) use ops::publish;
+#[cfg(windows)]
+mod streams;
+pub(crate) use ops::{move_streams, publish, put_zone};
 pub mod pe_icon;
 mod places;
 mod recycle;

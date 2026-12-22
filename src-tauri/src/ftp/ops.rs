@@ -215,6 +215,15 @@ fn remove_path<'a>(c: &'a Conn, rel: String) -> BoxFuture<'a, FsResult<()>> {
 }
 
 /// 完全に削除する（元に戻せない。確認は画面が先に取る）。フォルダは中身ごと
+pub async fn check_cut(c: &Conn, rel: &str) -> FsResult<()> {
+    let (parent, name) = rel.rsplit_once('/').unwrap_or(("", rel));
+    let e = list_inner(c, parent, false).await?.into_iter().find(|l| l.entry.name == name);
+    if e.is_none_or(|e| e.link) {
+        return Err(FsError::new("unsupported", format!("リンクでないことを確認できません: {rel}")));
+    }
+    Ok(())
+}
+
 pub async fn remove(c: &Conn, rel: &str) -> FsResult<()> {
     if rel.is_empty() {
         return Err(FsError::new("invalid", "いちばん上は消せません"));

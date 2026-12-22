@@ -426,6 +426,28 @@ describe('cancelling and failing halfway', () => {
     expect(to.dump()['in/a']).toBe('theirs');
   });
 
+  it('moves verified items both ways on a drive without a bin and keeps only the unsupported stream item', async () => {
+    const from = memoryPlace({ plain: 'a', zone: 'b', extra: 'c' }, { trash: true });
+    from.api.trashable = () => false;
+    const to = memoryPlace({ 'in/': '' }, { trash: false });
+    from.api.moveStreams = async (path) => {
+      if (path === 'extra') throw new Error('extra stream');
+      return path === 'zone' ? [42] : null;
+    };
+    const zones: string[] = [];
+    to.api.putZone = async (path, data) => { if (data[0] === 42) zones.push(path); };
+    const { applied, result } = await paste('move', from, to, ['plain', 'zone', 'extra']);
+    expect(result.done).toEqual(['plain', 'zone']);
+    expect(result.failed[0].message).toContain('extra stream');
+    expect(zones).toEqual(['in/zone']);
+    expect(from.dump()).toEqual({ extra: 'c' });
+    const entry = entryFor('move', from, to, applied);
+    await entry.undo(undefined, screen().env);
+    expect(from.dump()).toEqual({ plain: 'a', zone: 'b', extra: 'c' });
+    await entry.redo(undefined, screen().env);
+    expect(from.dump()).toEqual({ extra: 'c' });
+  });
+
   it('keeps the source on no_trash during a cut', async () => {
     const from = memoryPlace({ a: 'x' });
     const to = memoryPlace({ 'in/': '' });

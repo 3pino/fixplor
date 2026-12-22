@@ -165,6 +165,16 @@ pub async fn remove(sftp: &SftpSession, root: &str, rel: &str) -> FsResult<()> {
     remove_path(sftp, full).await
 }
 
+pub async fn check_cut(sftp: &SftpSession, root: &str, rel: &str) -> FsResult<()> {
+    let full = remote(root, rel)?;
+    check_parents(sftp, &full).await?;
+    let m = sftp.symlink_metadata(full).await.map_err(err)?;
+    if m.file_type().is_symlink() {
+        return Err(FsError::new("unsupported", format!("リンクを経由する移動はできません: {rel}")));
+    }
+    Ok(())
+}
+
 async fn check_parents(sftp: &SftpSession, full: &str) -> FsResult<()> {
     for (i, _) in full.match_indices('/').filter(|(i, _)| *i > 0) {
         if sftp.symlink_metadata(full[..i].to_owned()).await.map_err(err)?.file_type().is_symlink() {

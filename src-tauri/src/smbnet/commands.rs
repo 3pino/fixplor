@@ -22,6 +22,22 @@ pub async fn smbnet_list(conns: State<'_, Conns>, place: String, base: String, p
 }
 
 #[tauri::command]
+pub async fn smbnet_move_streams(conns: State<'_, Conns>, place: String, base: String, path: String) -> FsResult<Option<Vec<u8>>> {
+    with(&conns, &place, &base, |c| {
+        let path = path.clone();
+        async move { ops::move_streams(&c, &path).await }
+    }).await
+}
+
+#[tauri::command]
+pub async fn smbnet_put_zone(conns: State<'_, Conns>, place: String, base: String, path: String, data: Vec<u8>) -> FsResult<()> {
+    with(&conns, &place, &base, |c| {
+        let (path, data) = (path.clone(), data.clone());
+        async move { ops::put_zone(&c, &path, &data).await }
+    }).await
+}
+
+#[tauri::command]
 pub async fn smbnet_stat(conns: State<'_, Conns>, place: String, base: String, path: String) -> FsResult<DavEntry> {
     with(&conns, &place, &base, |c| {
         let path = path.clone();

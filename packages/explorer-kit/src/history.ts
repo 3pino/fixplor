@@ -535,6 +535,7 @@ export function crossMoveEntry(ctx: CrossHistoryContext, moves: readonly CrossAp
   const removeStale = async (m: (typeof state)[number], env?: HistoryEnv): Promise<void> => {
     const old = m.sides[m.at === 0 ? 1 : 0];
     const text = words[m.at].left(baseName(m.sides[m.at].path));
+    const plannedTrash = canTrash(old.place, old.path);
     try {
       const now = await readTree(old.place.api, old.path, old.snapshot);
       if (now && (!old.snapshot || compareTree(old.snapshot, now) !== 'same')) env?.note(`${text}（移したあとに変わっているため）`);
@@ -547,7 +548,7 @@ export function crossMoveEntry(ctx: CrossHistoryContext, moves: readonly CrossAp
         if (!keep.snapshot || !holdsTree(keep.snapshot, now) || !holdsTree(now, keep.snapshot) || !(await unchanged(keep))) throw new Error('残す側を確認できません');
         await verifyPair(old.place, old.path, keep.place, keep.path, now, ctx.read);
         if (!(await unchanged(old)) || !(await unchanged(keep))) throw new Error('確認中に内容が変わりました');
-        old.trashId = await takeAway(old.place, old.path);
+        old.trashId = await takeAway(old.place, old.path, plannedTrash);
       }
     } catch (e) {
       throw new Error(`${text}: ${ctx.errorText(e)}`);

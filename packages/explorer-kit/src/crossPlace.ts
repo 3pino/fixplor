@@ -1,6 +1,7 @@
 import { baseName, childPath, parentOf } from './path';
 import {
   abortError,
+  canTrash,
   compareTree,
   findEntry,
   holdsTree,
@@ -114,11 +115,30 @@ class SourceKeptError extends Error {
 }
 
 /** What one item read from the source and wrote to the destination. */
-type Trace = { read: Map<string, TreeNode>; attempted: boolean };
+type Trace = { read: Map<string, TreeNode>; original?: TreeSnapshot; attempted: boolean; plannedTrash: boolean; digests: Map<string, Uint8Array[]> };
+
+const CHUNK = 4 * 1024 * 1024;
+async function hashes(blob: Blob): Promise<Uint8Array[]> {
+  const result: Uint8Array[] = [];
+  for (let pos = 0; pos < blob.size; pos += CHUNK) {
+    const bytes = await blob.slice(pos, pos + CHUNK).arrayBuffer();
+    result.push(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)));
+  }
+  return result;
+}
+
+/** Native transfers can exceed the proxy's whole-response limit. Request bounded ranges in that case. */
+async function readPart(url: string, start: number, end: number): Promise<Uint8Array> {
+  const res = await fetch(url, { cache: 'no-store', headers: { Range: `bytes=${start}-${end - 1}` } });
+  if (res.status !== 206 || !res.headers.get('Content-Range')?.startsWith(`bytes ${start}-${end - 1}/`)) throw new Error('範囲を確認できないため元を残しました');
+  const data = new Uint8Array(await res.arrayBuffer());
+  if (data.length !== end - start) throw new Error('内容の長さが合わないため元を残しました');
+  return data;
+}
 
 /** Re-read both versions, including after trash restoration or a failed removal. */
 export async function verifyPair(
-  a: CrossSource, left: string, b: CrossDest, right: string, expected: TreeSnapshot, read = fetchBlob,
+  a: CrossSource, left: string, b: CrossDest, right: string, expected: TreeSnapshot, read = fetchBlob, digests?: Map<string, Uint8Array[]>,
 ): Promise<void> {
   const mismatch = () => new Error('両方の内容が一致することを確認できないため、削除しませんでした');
   if (!b.urls) throw mismatch();
@@ -128,6 +148,22 @@ export async function verifyPair(
     const x = await findEntry(a.api, rel ? childPath(left, rel) : left);
     const y = await findEntry(b.api, rel ? childPath(right, rel) : right);
     if (!x || !y || x.symlink || y.symlink) throw mismatch();
+    const sent = digests?.get(x.path);
+    if (sent) {
+      const received = await read(b.urls.readUrl(y));
+      if (received.size !== n.size) throw mismatch();
+      const actual = await hashes(received);
+      if (actual.length !== sent.length || actual.some((h, i) => h.some((v, j) => v !== sent[i][j]))) throw mismatch();
+      continue;
+    }
+    if (read === fetchBlob && n.size > 64 * 1024 * 1024) {
+      for (let pos = 0; pos < n.size; pos += CHUNK) {
+        const end = Math.min(n.size, pos + CHUNK);
+        const [l, r] = await Promise.all([readPart(a.urls.readUrl(x), pos, end), readPart(b.urls.readUrl(y), pos, end)]);
+        if (l.some((v, i) => v !== r[i])) throw mismatch();
+      }
+      continue;
+    }
     const first = await read(a.urls.readUrl(x));
     const second = await read(b.urls.readUrl(y));
     if (first.size !== second.size || first.size !== n.size) throw mismatch();
@@ -138,6 +174,8 @@ export async function verifyPair(
       if (l.some((v, i) => v !== r[i])) throw mismatch();
     }
   }
+  // Recheck the side being removed, including on retries and after trash restoration.
+  if (a.api.moveStreams) for (const rel of expected.keys()) await a.api.moveStreams(rel ? childPath(left, rel) : left);
 }
 
 /**
@@ -187,6 +225,7 @@ export async function crossTransfer(o: CrossOptions): Promise<CrossResult> {
       return;
     }
     const blob = await read(o.from.urls.readUrl(e), o.signal);
+    if (o.op === 'move' && blob.size === e.size && globalThis.crypto?.subtle) trace.digests.set(e.path, await hashes(blob));
     if (isAborted()) throw abortError();
     trace.attempted = true;
     const handle = o.to.api.upload(target, new File([blob], e.name, { type: e.mime ?? blob.type }), undefined, { createOnly: true });
@@ -203,14 +242,18 @@ export async function crossTransfer(o: CrossOptions): Promise<CrossResult> {
   async function carry(e: Entry, target: string, rel: string, trace: Trace): Promise<void> {
     if (isAborted()) throw abortError();
     if (e.symlink) throw new Error('リンクを含むため、別の置き場所へ運べません');
+    const zone = o.op === 'move' && o.from.api.moveStreams ? await limit(() => o.from.api.moveStreams!(e.path)) : null;
+    if (trace.original && trace.original.get(rel)?.kind !== e.kind) throw new Error('元の中に新しい項目が現れたため、移動をやめました');
     trace.read.set(rel, nodeOf(e));
     if (e.kind === 'dir') {
       const children = await limit(async () => {
         if (isAborted()) throw abortError();
         trace.attempted = true;
+        const list = await listAll(o.from.api, e.path);
         await o.to.api.mkdir(target);
+        if (zone) await o.to.api.putZone?.(target, zone).catch(() => {});
         if (isAborted()) throw abortError();
-        return listAll(o.from.api, e.path);
+        return list;
       });
       const results = await Promise.allSettled(children.map((child) => carry(child, childPath(target, child.name), rel === '' ? child.name : `${rel}/${child.name}`, trace)));
       if (isAborted()) throw abortError();
@@ -221,6 +264,7 @@ export async function crossTransfer(o: CrossOptions): Promise<CrossResult> {
     await limit(async () => {
       if (isAborted()) throw abortError();
       await carryFile(e, target, trace);
+      if (zone) await o.to.api.putZone?.(target, zone).catch(() => {});
     });
     o.onFile?.(e.name);
   }
@@ -231,15 +275,14 @@ export async function crossTransfer(o: CrossOptions): Promise<CrossResult> {
     const made = await readTree(o.to.api, target, trace.read);
     if (!made || made.size !== trace.read.size || !holdsTree(made, trace.read)) throw new Error('貼り付け先の内容が元と合わないので、移動をやめました（元は残っています）');
     const snapshot = pickTree(made, trace.read);
-    if (o.from.api.copyOnly || o.to.api.copyOnly) throw new Error('別の実体へ完全に移せたことを確認できないため、コピーで止めました。元にも残っています');
-    await verifyPair(o.from, item.path, o.to, target, trace.read, read);
+    await verifyPair(o.from, item.path, o.to, target, trace.read, read, trace.digests);
     const final = await readTree(o.to.api, target, snapshot);
     if (!final || compareTree(snapshot, final) !== 'same') throw new Error('貼り付け先を確認できないため、元を残しました');
     const now = await readTree(o.from.api, item.path, trace.read);
     if (!now || compareTree(trace.read, now) !== 'same') throw new Error('貼り付けている間に元が変わったので、移動をやめました（元は残っています）');
     if (isAborted()) throw abortError();
     try {
-      return { trashId: await takeAway(o.from, item.path), snapshot };
+      return { trashId: await takeAway(o.from, item.path, trace.plannedTrash), snapshot };
     } catch (e) {
       const left = await readTree(o.from.api, item.path, trace.read).catch(() => undefined);
       if (left === null) return { trashId: '', snapshot };
@@ -272,9 +315,16 @@ export async function crossTransfer(o: CrossOptions): Promise<CrossResult> {
       // 同じ名前を、他の項目が使わないように押さえる
       existing.add(name);
       const target = childPath(o.destDir, name);
-      const trace: Trace = { read: new Map(), attempted: false };
+      const trace: Trace = { read: new Map(), attempted: false, plannedTrash: canTrash(o.from, item.path), digests: new Map() };
       try {
-        await carry(await entryOf(item.path), target, '', trace);
+        const root = await entryOf(item.path);
+        if (o.op === 'move' && root.kind === 'dir' && !root.symlink && (o.from.api.moveStreams || o.to.api.moveStreams)) {
+          // Bound traversal even if the destination is mounted again below the source.
+          const original = await limit(() => readTree(o.from.api, root.path));
+          if (!original) throw new Error('元を確認できません');
+          trace.original = original;
+        }
+        await carry(root, target, '', trace);
         if (isAborted()) throw abortError();
         const applied: CrossApplied = { item, name, to: target, sourceSnapshot: trace.read };
         if (o.op === 'move') {

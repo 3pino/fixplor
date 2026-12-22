@@ -139,7 +139,16 @@ export function createDavFs(options: DavOptions): DavFs {
   };
 
   const api: ExplorerApi = {
-    copyOnly: proto !== 'dav',
+    ...(proto === 'sftp' || proto === 'ftp' ? {
+      moveStreams: async (path: string) => {
+        await run<void>(`${proto}_check_cut`, { ...at, path });
+        return null;
+      },
+    } : {}),
+    ...(proto === 'smbnet' ? {
+      moveStreams: (path: string) => run<number[] | null>('smbnet_move_streams', { ...at, path }),
+      putZone: (path: string, data: number[]) => run<void>('smbnet_put_zone', { ...at, path, data }),
+    } : {}),
     // サーバー側の検索は一般には無いので、手元で、浅いフォルダから読む（上限つき。search.ts）
     search: (query, on) => boundedSearch((dir) => api.list(dir), query, on),
     async list(path) {

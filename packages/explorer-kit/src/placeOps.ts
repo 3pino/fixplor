@@ -135,8 +135,9 @@ export async function removeForGood(place: PlaceRef, path: string): Promise<void
 }
 
 /** Removes an item whose data is safe elsewhere: to the trash when there is one, otherwise for good. Returns the trash id ('' when it cannot be restored). */
-export async function takeAway(place: PlaceRef, path: string): Promise<string> {
-  if (place.trash) {
+export async function takeAway(place: PlaceRef, path: string, plannedTrash: boolean): Promise<string> {
+  // A verified move on a known binless volume is not a failed trash request.
+  if (plannedTrash || canTrash(place, path)) {
     if (!canTrash(place, path)) throw new Error('ゴミ箱に入れられないため、削除しませんでした');
     return (await place.api.trash(path))?.id ?? '';
   }

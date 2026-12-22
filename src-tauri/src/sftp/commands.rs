@@ -22,6 +22,14 @@ pub async fn sftp_list(conns: State<'_, Conns>, place: String, base: String, pat
 }
 
 #[tauri::command]
+pub async fn sftp_check_cut(conns: State<'_, Conns>, place: String, base: String, path: String) -> FsResult<()> {
+    with(&conns, &place, &base, |c| {
+        let path = path.clone();
+        async move { ops::check_cut(&c.sftp, &c.root, &path).await }
+    }).await
+}
+
+#[tauri::command]
 pub async fn sftp_stat(conns: State<'_, Conns>, place: String, base: String, path: String) -> FsResult<DavEntry> {
     with(&conns, &place, &base, |c| {
         let path = path.clone();

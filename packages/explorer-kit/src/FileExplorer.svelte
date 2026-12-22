@@ -1289,7 +1289,7 @@
       if (f.op === 'move') f.done(r.done);
       recordCross(f, dest, r, applied);
       if (r.failed.length > 0) {
-        const msg = leftoverText(r.failed[0].message, r.leftovers);
+        const msg = leftoverText(r.failed.map(({ path, message }) => `「${baseName(path)}」: ${message}`).join('。'), r.leftovers);
         task.fail(msg);
         host.toast(`${r.aborted ? `${verb}を中止しました。` : ''}${r.failed.length} 件を${verb}できませんでした: ${msg}`, 'error');
       } else if (r.aborted) {

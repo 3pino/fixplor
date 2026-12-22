@@ -652,17 +652,45 @@ fn publication_refuses_a_late_collision_without_a_precheck() {
 
 #[cfg(windows)]
 #[test]
-fn moving_across_drives_keeps_the_source_with_its_streams() {
+fn moving_across_drives_preserves_named_streams() {
     let d = tempdir().unwrap();
     let from = d.path().join("from");
     let ads = d.path().join("from:extra");
     write(&from, "data");
     write(&ads, "extra");
-    assert_eq!(super::ops::move_by_copy(&from, &d.path().join("to"), false, &AtomicBool::new(false)).unwrap_err().code, "partial");
-    assert_eq!(read(&ads), "extra");
+    assert!(super::ops::move_streams(&from).is_err());
+    super::ops::move_by_copy(&from, &d.path().join("to"), false, &AtomicBool::new(false)).unwrap();
+    assert_eq!(read(&d.path().join("to:extra")), "extra");
+    assert_eq!(read(&d.path().join("to")), "data");
+    assert!(!from.exists());
 }
 
-#[cfg(not(windows))]
+#[cfg(windows)]
+#[test]
+fn zone_identifier_does_not_prevent_moving() {
+    let d = tempdir().unwrap();
+    let from = d.path().join("from");
+    write(&from, "data");
+    write(&d.path().join("from:Zone.Identifier"), "zone");
+    assert_eq!(super::ops::move_streams(&from).unwrap().unwrap(), b"zone");
+    super::ops::move_by_copy(&from, &d.path().join("to"), false, &AtomicBool::new(false)).unwrap();
+    assert_eq!(read(&d.path().join("to:Zone.Identifier")), "zone");
+    assert!(!from.exists());
+}
+
+#[test]
+fn cross_device_overwrite_publishes_only_after_verification() {
+    let d = tempdir().unwrap();
+    let (from, to) = (d.path().join("from"), d.path().join("to"));
+    write(&from, "new");
+    write(&to, "old");
+    assert!(super::ops::move_by_copy(&from, &to, true, &AtomicBool::new(true)).is_err());
+    assert_eq!(read(&to), "old");
+    super::ops::move_by_copy(&from, &to, true, &AtomicBool::new(false)).unwrap();
+    assert_eq!(read(&to), "new");
+    assert!(!from.exists());
+}
+
 #[test]
 fn move_by_copy_removes_the_source_only_after_a_complete_copy() {
     let d = tempdir().unwrap();

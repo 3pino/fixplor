@@ -60,6 +60,16 @@ async fn fs_list(index: tauri::State<'_, std::sync::Arc<fs::dirindex::DirIndex>>
 }
 
 #[tauri::command]
+async fn fs_move_streams(path: String) -> FsResult<Option<Vec<u8>>> {
+    blocking("fs_move_streams", move || fs::move_streams(&fs::abs(&path)?)).await
+}
+
+#[tauri::command]
+async fn fs_put_zone(path: String, data: Vec<u8>) -> FsResult<()> {
+    blocking("fs_put_zone", move || fs::put_zone(&fs::abs(&path)?, &data)).await
+}
+
+#[tauri::command]
 async fn fs_stat(path: String) -> FsResult<Entry> {
     blocking("fs_stat", move || fs::entry_of(&fs::abs(&path)?)).await
 }
@@ -763,6 +773,8 @@ pub fn run() {
             diagnostics::diagnostics_export,
             fs_list,
             fs_stat,
+            fs_move_streams,
+            fs_put_zone,
             fs_link_dir,
             fs_create_shortcut,
             fs_mkdir,
@@ -820,6 +832,7 @@ pub fn run() {
             fs_ntfs_service_status,
             fs_ntfs_service_run,
             ftp::commands::ftp_stat,
+            ftp::commands::ftp_check_cut,
             ftp::commands::ftp_mkdir,
             ftp::commands::ftp_put_open,
             ftp::commands::ftp_move,
@@ -829,6 +842,8 @@ pub fn run() {
             ftp::commands::ftp_download,
             smbnet::commands::smbnet_list,
             smbnet::commands::smbnet_stat,
+            smbnet::commands::smbnet_move_streams,
+            smbnet::commands::smbnet_put_zone,
             smbnet::commands::smbnet_mkdir,
             smbnet::commands::smbnet_put_open,
             smbnet::commands::smbnet_move,
@@ -840,6 +855,7 @@ pub fn run() {
             smbnet::commands::smbnet_get_local,
             sftp::commands::sftp_list,
             sftp::commands::sftp_stat,
+            sftp::commands::sftp_check_cut,
             sftp::commands::sftp_mkdir,
             sftp::commands::sftp_put_open,
             sftp::commands::sftp_move,

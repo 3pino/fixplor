@@ -263,7 +263,5 @@ export async function runTransfer(input: TransferInput): Promise<TransferResult>
 /** 結果の一言（トースト用）。失敗がなければ null */
 export function transferFailure(result: TransferResult): string | null {
   if (result.failed.length === 0) return null;
-  const first = result.failed[0];
-  const more = result.failed.length > 1 ? `（他 ${result.failed.length - 1} 件）` : '';
-  return `「${first.item.name ?? baseName(first.item.path)}」: ${first.message}${more}`;
+  return result.failed.map(({ item, message }) => `「${item.name ?? baseName(item.path)}」: ${message}`).join('。');
 }

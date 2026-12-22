@@ -796,19 +796,22 @@ fn need_path(root: &[String], rel: &str) -> FsResult<At> {
     Ok(at)
 }
 
-/// Two shares can expose the same tree. Only a server rename is safe.
-pub async fn mv(conn: &Conn, from: &str, to: &str, overwrite: bool, _stop: Stop) -> FsResult<DavEntry> {
+mod moves;
+pub(crate) use moves::{move_streams, put_zone};
+
+pub async fn mv(conn: &Conn, from: &str, to: &str, overwrite: bool, stop: Stop) -> FsResult<DavEntry> {
     if from.is_empty() || to.is_empty() {
         return Err(FsError::new("invalid", "いちばん上は動かせません"));
     }
     let (f, t) = (need_path(&conn.root, from)?, need_path(&conn.root, to)?);
     check_transfer(conn, &f, &t, overwrite, true).await?;
-    if !f.same_share(&t) {
-        return Err(FsError::new("unsupported", "共有をまたぐ移動はできません。コピーしてください"));
-    }
     check_parents(conn, &f).await?;
     check_parents(conn, &t).await?;
-    rename(conn, &f, &t, overwrite).await?;
+    if f.same_share(&t) {
+        rename(conn, &f, &t, overwrite).await?;
+    } else {
+        moves::across(conn, &f, &t, overwrite, stop).await?;
+    }
     stat_done(conn, to).await
 }
 

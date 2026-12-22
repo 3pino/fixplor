@@ -3895,6 +3895,39 @@ describe('undo and cancel on the screen, on places that really change', () => {
   const toast = (text: string): Promise<void> => vi.waitFor(() => expect(ui.toasts.map((t) => t.text).join('\n')).toContain(text));
   const asked = (): Promise<void> => vi.waitFor(() => expect(ui.confirmReq).not.toBeNull());
 
+  it.each([[true, false], [false, true], [false, false]])('verified cut, undo and redo with Windows streams (source %s, destination %s)', async (src, dst) => {
+    const from = memoryPlace({ 'a.txt': 'a' }, { trash: src });
+    if (src) from.api.moveStreams = async () => null;
+    offer('move', from, ['a.txt']);
+    const el = await open({}, dst);
+    if (dst) explorer.api.moveStreams = async () => null;
+    pasteClick(el);
+    await vi.waitFor(() => expect(explorerHistory.undoLabel).toBe('移動: a.txt'));
+    expect(from.dump()).toEqual({});
+    expect(here.dump()).toEqual({ 'a.txt': 'a' });
+    undo();
+    await vi.waitFor(() => expect(explorerHistory.redoLabel).toBe('移動: a.txt'));
+    expect(here.dump()).toEqual({});
+    expect(from.dump()).toEqual({ 'a.txt': 'a' });
+    press('y', { ctrlKey: true });
+    await vi.waitFor(() => expect(from.dump()).toEqual({}));
+    expect(here.dump()).toEqual({ 'a.txt': 'a' });
+  });
+
+  it('names every retained item and moves the ordinary one', async () => {
+    const from = memoryPlace({ plain: 'a', extra: 'b', link: 'c' });
+    from.api.moveStreams = async (path) => {
+      if (path !== 'plain') throw new Error(path === 'extra' ? 'stream unavailable' : 'junction');
+      return null;
+    };
+    offer('move', from, ['plain', 'extra', 'link']);
+    pasteClick(await open({}, false));
+    await toast('「extra」: stream unavailable');
+    await toast('「link」: junction');
+    expect(here.dump()).toEqual({ plain: 'a' });
+    expect(from.dump()).toEqual({ extra: 'b', link: 'c' });
+  });
+
   it('Ctrl+Z after a copy into a share asks first; declining keeps everything, accepting deletes only the copy', async () => {
     const pc = memoryPlace({ 'a.txt': 'a' });
     offer('copy', pc, ['a.txt']);

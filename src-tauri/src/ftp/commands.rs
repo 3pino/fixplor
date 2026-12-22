@@ -27,6 +27,14 @@ pub async fn ftp_list(conns: State<'_, Conns>, place: String, base: String, path
 }
 
 #[tauri::command]
+pub async fn ftp_check_cut(conns: State<'_, Conns>, place: String, base: String, path: String) -> FsResult<()> {
+    with(&conns, &place, &base, |c| {
+        let path = path.clone();
+        async move { ops::check_cut(&c, &path).await }
+    }).await
+}
+
+#[tauri::command]
 pub async fn ftp_stat(conns: State<'_, Conns>, place: String, base: String, path: String) -> FsResult<DavEntry> {
     with(&conns, &place, &base, |c| {
         let path = path.clone();
