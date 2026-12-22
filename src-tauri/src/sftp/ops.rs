@@ -344,7 +344,7 @@ pub async fn mv(sftp: &SftpSession, root: &str, from: &str, to: &str, overwrite:
 
 /// The transfer itself is done, but its result could not be read. `partial` keeps it from being taken for a plain failure (and from being repeated)
 async fn stat_done(sftp: &SftpSession, root: &str, rel: &str) -> FsResult<DavEntry> {
-    stat(sftp, root, rel).await.map_err(|e| FsError::new("partial", format!("終わりましたが、結果を確かめられませんでした: {}", e.message)))
+    stat(sftp, root, rel).await.map_err(|e| FsError::new("partial", format!("終わりましたが、結果を確認できませんでした: {}", e.message)))
 }
 
 static STAGING_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);

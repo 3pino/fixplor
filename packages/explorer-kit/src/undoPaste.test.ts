@@ -155,7 +155,7 @@ describe('undoing a copy in a place without a trash', () => {
     const { e } = await setup({ 'a.txt': 'a' }, ['a.txt'], { mtime: false });
     const { env, asked } = screen();
     await e.undo(undefined, env);
-    expect(asked[0].body).toContain('変わったかを確かめられません');
+    expect(asked[0].body).toContain('変わったかを確認できません');
   });
 
   it('treats an item that is already gone as undone', async () => {

@@ -769,7 +769,7 @@ async fn copy_into_place(conn: &Conn, from: &At, to: &At, dir: bool, overwrite: 
 
 /// The transfer itself is done, but its result could not be read. `partial` keeps it from being taken for a plain failure (and from being repeated)
 async fn stat_done(conn: &Conn, rel: &str) -> FsResult<DavEntry> {
-    stat(conn, rel).await.map_err(|e| FsError::new("partial", format!("終わりましたが、結果を確かめられませんでした: {}", e.message)))
+    stat(conn, rel).await.map_err(|e| FsError::new("partial", format!("終わりましたが、結果を確認できませんでした: {}", e.message)))
 }
 
 /// (bytes, files, folders) of an item
@@ -808,7 +808,7 @@ fn need_path(root: &[String], rel: &str) -> FsResult<At> {
     Ok(at)
 }
 
-/// 移動。共有をまたぐときは、コピーして、宛先が元と同じ大きさ・数だと確かめてから、元を消す。
+/// 移動。共有をまたぐときは、コピーして、宛先が元と同じ大きさ・数だと確認してから、元を消す。
 /// 元を残した・消しきれなかったときは `partial`。`stop` で止められるのは、コピーの間のみ
 pub async fn mv(conn: &Conn, from: &str, to: &str, overwrite: bool, stop: Stop) -> FsResult<DavEntry> {
     if from.is_empty() || to.is_empty() {

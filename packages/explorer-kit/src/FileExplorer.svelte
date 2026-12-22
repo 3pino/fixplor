@@ -1902,7 +1902,7 @@
       const label = `${permanent ? '完全に削除' : 'ゴミ箱へ移動'}: ${succeeded.length === 1 ? baseName(succeeded[0].path) : `${succeeded.length} 件`}`;
       const entry = explorer.caps.restore && restorable.length > 0 ? trashEntry(api, restorable, (p) => dirIndex.invalidate(p)) : null;
       const lost = succeeded.length - (entry ? restorable.length : 0);
-      const stays = permanent ? '完全に削除したものは戻せません' : `${lost} 件は、ここからは戻せません。ゴミ箱を確かめてください`;
+      const stays = permanent ? '完全に削除したものは戻せません' : `${lost} 件は、ここからは戻せません。ゴミ箱を確認してください`;
       pushParts(label, entry ? [entry] : [], lost > 0 ? [stays] : []);
       const pushed = explorerHistory.peek('undo');
       // 取り消しは、削除した置き場所へだけ送る（restoreBatch が確認する）

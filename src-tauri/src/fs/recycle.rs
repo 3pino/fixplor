@@ -16,7 +16,7 @@ pub fn check(path: &Path) -> FsResult<()> {
     #[cfg(windows)]
     {
         let Some(volume) = win::volume_of(path) else {
-            return Err(no_trash(path, "ドライブの種類を確かめられません"));
+            return Err(no_trash(path, "ドライブの種類を確認できません"));
         };
         if !win::has_bin(&volume) {
             return Err(no_trash(path, "このドライブにはゴミ箱がありません"));

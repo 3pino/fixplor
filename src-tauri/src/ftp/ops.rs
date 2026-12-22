@@ -488,7 +488,7 @@ pub async fn mv(c: &Conn, from: &str, to: &str, overwrite: bool) -> FsResult<Dav
 
 /// The transfer itself is done, but its result could not be read. `partial` keeps it from being taken for a plain failure (and from being repeated)
 async fn stat_done(c: &Conn, rel: &str) -> FsResult<DavEntry> {
-    stat(c, rel).await.map_err(|e| FsError::new("partial", format!("終わりましたが、結果を確かめられませんでした: {}", e.message)))
+    stat(c, rel).await.map_err(|e| FsError::new("partial", format!("終わりましたが、結果を確認できませんでした: {}", e.message)))
 }
 
 /// コピー（ファイルは、このデバイスの一時ファイルを経由する。フォルダは、中身を 1 つずつ。接続は、その都度借りる）。

@@ -3933,6 +3933,37 @@ describe('undo and cancel on the screen, on places that really change', () => {
     expect(older).not.toHaveBeenCalled();
   });
 
+  it('dragging follows the same rules: a dropped copy asks before it is deleted, a dropped move goes back', async () => {
+    const el = await open({ 'a.txt': 'a', 'to/': '' }, false);
+    const drop = async (op: 'copy' | 'move'): Promise<void> => {
+      const row = await vi.waitFor(() => {
+        const found = [...el.querySelectorAll<HTMLElement>('.file-explorer-item')].find((li) => li.textContent?.includes('a.txt'));
+        expect(found).toBeDefined();
+        return found!;
+      });
+      const start = new Event('dragstart', { bubbles: true, cancelable: true });
+      Object.defineProperty(start, 'dataTransfer', { value: { setData: () => {}, effectAllowed: 'none' } });
+      row.dispatchEvent(start);
+      flushSync();
+      await explorer.dropDragged!('to', op);
+    };
+    const start = here.dump();
+    await drop('copy');
+    expect(here.dump()).toHaveProperty(['to/a.txt']);
+    undo();
+    await asked();
+    ui.confirmReq!.resolve(true);
+    await vi.waitFor(() => expect(here.dump()).toEqual(start));
+    await vi.waitFor(() => expect(explorerHistory.busy).toBe(false));
+    ui.confirmReq = null;
+    await drop('move');
+    expect(here.dump()).toEqual({ 'to/': '', 'to/a.txt': 'a' });
+    undo();
+    await vi.waitFor(() => expect(here.dump()).toEqual(start));
+    expect(ui.confirmReq).toBeNull();
+    expect(older).not.toHaveBeenCalled();
+  });
+
   it('after a permanent delete or an overwrite, Ctrl+Z says it cannot be undone instead of undoing something older', async () => {
     await open({ 'a.txt': 'a' }, false);
     explorerSelection.replace(['a.txt']);

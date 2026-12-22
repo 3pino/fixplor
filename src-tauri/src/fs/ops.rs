@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 // - コピーは、宛先のフォルダの中の一時の名前へ書き終えてから、本当の名前へ付け替える
 //   （途中で失敗しても、宛先に書きかけを残さない・置き換える前のファイルを壊さない）。
 // - ゴミ箱へ入れられないときに、完全に消す方へ切り替えない（`no_trash` で断る。`recycle.rs`）。
-// - 別のデバイスへの移動は、コピーして、宛先が元と同じだと確かめてから、元を消す。
+// - 別のデバイスへの移動は、コピーして、宛先が元と同じだと確認してから、元を消す。
 // - 中止（`cancel`）は、途中のものを片付けてから `aborted`。元は、そのまま残る。
 
 /// 新しいフォルダを作る。親が無ければ `parent_missing`、同名があれば `exists`
@@ -60,7 +60,7 @@ pub(super) fn move_by_copy(from: &Path, to: &Path, overwrite: bool, cancel: &Ato
     match same_shape(from, to) {
         Ok(true) => {}
         Ok(false) => return Err(FsError::new("partial", "コピーは終わりましたが、元と宛先の内容が合わないので、元を残しました")),
-        Err(e) => return Err(FsError::new("partial", format!("コピーは終わりましたが、結果を確かめられないので、元を残しました: {}", e.message))),
+        Err(e) => return Err(FsError::new("partial", format!("コピーは終わりましたが、結果を確認できないので、元を残しました: {}", e.message))),
     }
     remove_source(from).map_err(|e| FsError::new("partial", format!("コピーは終わりましたが、元を消せませんでした: {}", e.message)))
 }
