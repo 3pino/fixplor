@@ -651,7 +651,7 @@ fn unsupported_noreplace_falls_back_without_replacing_an_existing_item() {
         assert!(super::ops::rename_fallback(&a, &b, code).is_err());
         assert_eq!(read(&b), "b");
         stdfs::remove_file(&b).unwrap();
-        assert!(super::ops::rename_fallback(&a, &b, Errno::ACCES).is_err());
+        assert!(super::ops::rename_fallback(&a, &b, Errno::ACCESS).is_err());
         super::ops::rename_fallback(&a, &b, code).unwrap();
         assert_eq!(read(&b), "a");
     }
