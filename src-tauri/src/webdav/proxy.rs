@@ -184,7 +184,7 @@ pub async fn serve_limited(conns: &Conns, method: &str, uri_path: &str, range: O
     match method {
         "OPTIONS" => return ProxyResponse { status: 204, headers: cors(vec![]), body: vec![] },
         "GET" | "HEAD" => {}
-        _ => return plain(405, "GET だけ使えます"),
+        _ => return plain(405, "使用できるメソッドは GET のみです"),
     }
     let Some((place, base, rel)) = parse_path(uri_path) else { return plain(400, "URL が正しくありません") };
     if let Some(remote) = Remote::of(&base) {

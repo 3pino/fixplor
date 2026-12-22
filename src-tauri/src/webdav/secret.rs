@@ -89,7 +89,7 @@ pub fn may_send_credentials(url: &Url) -> bool {
     }
 }
 
-const NOT_SECURE: &str = "暗号化されていない http へは、パスワードを送れません。https の URL にしてください（このデバイスの中の http だけは使えます）";
+const NOT_SECURE: &str = "暗号化されていない http へは、パスワードを送れません。https の URL にしてください（このデバイス内の接続先では http も使えます）";
 
 /// 設定の「ネットワークの場所」へ返す、保管している資格情報の全部（パスワード・鍵も。画面が「表示」を切り替えるため）
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -244,7 +244,7 @@ impl Creds {
             Some("") => None,
             Some(k) => {
                 if base_url.scheme() != "sftp" {
-                    return Err(FsError::new("invalid", "秘密鍵は sftp:// の接続先だけで使えます"));
+                    return Err(FsError::new("invalid", "秘密鍵を使えるのは sftp:// の接続先のみです"));
                 }
                 Some(k.to_string())
             }

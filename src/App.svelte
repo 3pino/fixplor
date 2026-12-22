@@ -1104,7 +1104,7 @@
     if (p.id === disnansId) return;
     const ok = await host.confirm({
       title: `「${p.name}」を一覧から外しますか`,
-      body: 'このデバイスに保存した設定（と、保管した認証情報）を消すだけです。サーバーのファイルは消えません',
+      body: '削除するのは、このデバイスに保存した設定と認証情報のみです。サーバーのファイルは消えません',
       okLabel: '外す',
       danger: true,
     });

@@ -217,7 +217,7 @@
   {#if hints.length > 0 || canToggleDirsOnly}
     <p class="muted bookmark-search-hints">
       {#if canToggleDirsOnly}
-        <span class="bookmark-search-hint">{dirsOnly ? 'フォルダやファイルに切り替え' : 'フォルダだけに切り替え'} <kbd class="kbd">Tab</kbd></span>
+        <span class="bookmark-search-hint">{dirsOnly ? 'フォルダやファイルに切り替え' : 'フォルダのみに切り替え'} <kbd class="kbd">Tab</kbd></span>
       {/if}
       {#each hints as h (h.how)}
         <span class="bookmark-search-hint">{h.label} {#each h.keys as k (k)}<kbd class="kbd">{formatHotkey(k)}</kbd>{' '}{/each}</span>
