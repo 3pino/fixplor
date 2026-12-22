@@ -1,51 +1,34 @@
 # 開発
 
-Fixplor の開発・リリースの手順です。利用の説明は [README.md](README.md) にあります。
+最終更新: v0.1.71
 
-画面の本体（一覧・選択・コピー／切り取り／貼り付け・ドラッグでの移動・名前の変更・ゴミ箱・プロパティ）は、
-共有の部品 `@3pino/explorer-kit`（このリポジトリの `packages/explorer-kit`。npm のワークスペース）です。
-Fixplor は「このデバイス」を置き場所として渡します。設計と進め方は [development/design.md](development/design.md)、ファイルの構成は [development/structure.md](development/structure.md)。
+利用方法は [README.md](README.md)。Fixplor は Tauri 2 と Svelte 5 を使います。ファイル一覧や操作の画面は npm ワークスペースの [`@3pino/explorer-kit`](packages/explorer-kit/README.md) にあり、単体アプリと [Disnans 用プラグイン](plugins/fixplor/README.md) が使います。
 
-## 動かす
+## 開発環境
 
-```sh
-npm install            # ワークスペース（packages/explorer-kit）もいっしょに入る
-npm run tauri:dev      # 開発（http://localhost:1420）
-npm run tauri:build    # 配布物
-```
-
-起動して Rust まで届いているかは、`FIXPLOR_TRACE=1` を付けて起動すると、呼ばれたコマンドの名前と結果が標準エラーに出ます（パスや中身は出しません）。
-
-## 確かめる
+Node.js 24、Rust の stable、対象 OS の Tauri 用依存関係を用意します。Android のビルド設定は [CI](.github/workflows/ci.yml) を参照してください。
 
 ```sh
-git config core.hooksPath .githooks                           # 一度だけ。commit の前に check-typos --staged（誤字・画面の言葉）を動かす
-npx --yes -p github:3pino/works#v0.21.0 check-docs            # Markdown のリンク
-npx --yes -p github:3pino/works#v0.21.0 check-typos           # 誤字・文言の決まり
-npm run check                                                 # 型（アプリと部品）
-npm test                                                      # 画面の側の試験（アプリ・部品。Rust は偽物）
-npm run build
-(cd src-tauri && cargo test --locked && cargo clippy --all-targets --locked -- -D warnings)   # Rust の試験
-npm run build:plugin && npm run check:plugin -- --dist        # Disnans のプラグインを作って、本体を import していないか検査
-xvfb-run -a npm run check:host                                # 作ったプラグインを、本物の Disnans の画面（Chromium）で動かす（要 Disnans のリポジトリ。plugins/fixplor/README.md）
+npm install           # ワークスペースも含めて依存を導入
+npm run tauri:dev     # 開発用に起動（http://localhost:1420）
 ```
 
-Android の試験（プラグインの JVM 試験）は、`src-tauri/gen/android` で `./gradlew :tauri-plugin-fixplor-storage:testDebugUnitTest :tauri-plugin-apk-updater:testDebugUnitTest :tauri-plugin-haptics:testDebugUnitTest`。
+`FIXPLOR_TRACE=1` を付けて起動すると、Rust コマンド名と結果を標準エラーに記録します（パスや中身は記録しません）。
 
-## GitHub Actions
+## 確認
 
-- `CI`: 型・試験・ビルド。Rust は Linux と Windows。Android はデバッグ APK のコンパイルと、プラグインの JVM 試験
-- `Release`: `v` で始まるタグを打つと、Linux の deb・AppImage・Windows のインストーラー・Android の APK を署名つきで作り、`latest.json` と共に GitHub のリリースに載せる。手で動かすと、作るだけ
-- `Plugin`: `plugin-fixplor-v` で始まるタグで、Disnans のプラグインを載せる
-- Android のビルド・試験は、Maven が 429（Too Many Requests）で落とすことがあるので、[3pino/works](https://github.com/3pino/works) の `scripts/retry-transient.sh` で包む（429 など一時的な失敗のときだけ、最大 4 回やり直す）
+```sh
+git config core.hooksPath .githooks
+npx --yes -p github:3pino/works#v0.21.0 check-docs
+npx --yes -p github:3pino/works#v0.21.0 check-typos
+```
 
-## リリース
+- [CI](.github/workflows/ci.yml): 文書・用語・版・依存の照合、Web の型・試験・ビルド、プラグインの生成・境界検査。Linux と Windows で Rust の試験と Clippy を実行し、Linux では Samba との結合試験も行います。Android はデバッグ APK のビルドと JVM 試験を行います。
+- [Release](.github/workflows/release.yml): アプリの `vX.Y.Z` タグで、Linux・Windows・Android 用の配布物を作ります。
+- [Plugin](.github/workflows/plugin.yml): `plugin-fixplor-vX.Y.Z` タグで、Disnans 用プラグインを配布します。ホストを使った確認は [プラグインの README](plugins/fixplor/README.md) を参照してください。
 
-版は `package.json`・`src-tauri/tauri.conf.json`・`src-tauri/Cargo.toml` の 3 か所を同じ値にして、同じ版のタグを打ちます（違うと `Release` が止まります）。
-署名（Tauri の更新用）・`latest.json`・確認の仕方・Android の鍵まで含めた手順は [development/release.md](development/release.md)。
-Windows のインストーラー自体はコード署名していません（SmartScreen の警告が出ます）。
+## 詳細
 
-## 文書
-
-- 基本の内容（動かす・確かめる・リリースの要点）は、この `CONTRIBUTING.md`
-- 詳細は `development/` の各 `.md`（[design.md](development/design.md)・[structure.md](development/structure.md)・[release.md](development/release.md)）
+- [設計](development/design.md)
+- [構成](development/structure.md)
+- [アプリのリリース](development/release.md)

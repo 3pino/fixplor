@@ -59,14 +59,14 @@
   import { baseName, parentOf } from './path';
   import { childPath, DOUBLE_CLICK_MS, EXPLORER_DRAG_DIR_TYPE, EXPLORER_DRAG_TYPE, inSpecialDir, setExplorerDragItems, overwriteConfirm, permanentDeleteConfirm, planUpload, renameAllowed, renameTarget, ruleTexts, sameNameEntry } from './ops';
   import { runTransfer, transferFailure, type TransferItem, type TransferOp, type TransferResult } from './transfer';
-  import { crossTransfer, type ForeignPaste } from './crossPlace';
+  import { crossTransfer, type CrossApplied, type CrossSource, type ForeignPaste } from './crossPlace';
   import { displayEntry, entryLabel, trashItemOf, trashPlace, virtualDir, writeBlockReason } from './trashFolder';
   import { allWholeTrash, copyBlockedReason, cutBlockedReason, deleteBlockedReason, transferItemOf } from './selection';
   import { formatSize, formatStamp } from './format';
   import { isAlphaImageName, isArchiveName, isSvgName } from './kinds';
   import type { Explorer } from './explorer';
   import { EXPLORER_HOTKEYS, matchesHotkey, type ExplorerHotkeyId, type Keymap } from './hotkeys';
-  import { copyEntry, createEntry, explorerHistory, moveEntry, trashEntry } from './history';
+  import { copyEntry, createEntry, crossCopyEntry, crossMoveEntry, explorerHistory, moveEntry, trashEntry } from './history';
   import type { ArchiveFormat, ClipboardPeek, ColumnWidths, Entry, EntryStyle, ExplorerApi, OpenApp, OsDropEntry, ViewerItem } from './types';
 
   // エクスプローラーの画面（一覧・アイコン表示・選択・コピー・移動・ゴミ箱・名前の変更・外からの取り込み）。
@@ -1226,18 +1226,31 @@
     const ctl = new AbortController();
     const task = explorerTasks.start(`${f.label} から ${f.items.length}項目を${verb}`, f.items.length, () => ctl.abort());
     host.toast(`${f.label} から ${f.items.length} 件を${verb}しています…`);
+    let applied: CrossApplied[] = [];
+    const dest: CrossSource = { api, urls: explorer.urls, index: dirIndex, trash: explorer.caps.trash };
+    const errorText = (e: unknown): string => host.errorText(e);
     try {
       const r = await crossTransfer({
         op: f.op,
         items: f.items,
         destDir: dir,
         from: f.source,
-        to: { api, index: dirIndex },
-        errorText: (e) => host.errorText(e),
+        to: dest,
+        errorText,
         onItem: (done, total, name) => task.progress(done, total, name),
+        onApplied: (list) => {
+          applied = list;
+        },
         signal: ctl.signal,
       });
       if (f.op === 'move') f.done(r.done);
+      if (applied.length > 0) {
+        if (f.op === 'move') {
+          explorerHistory.push(crossMoveEntry({ from: f.source, to: dest, errorText }, applied));
+        } else if (explorer.caps.trash && explorer.caps.restore && applied.every((a) => api.trashable?.(a.to) ?? true)) {
+          explorerHistory.push(crossCopyEntry({ from: f.source, to: dest, errorText }, applied));
+        }
+      }
       if (r.aborted) {
         host.toast(`${verb}を中止しました`);
       } else if (r.failed.length > 0) {
@@ -2916,7 +2929,9 @@
     const moves = ok.filter((a) => a.op === 'move');
     if (moves.length > 0) explorerHistory.push(moveEntry(api, moves, invalidate));
     const copies = ok.filter((a) => a.op === 'copy');
-    if (copies.length > 0 && explorer.caps.trash && explorer.caps.restore) explorerHistory.push(copyEntry(api, copies, invalidate));
+    if (copies.length > 0 && explorer.caps.trash && explorer.caps.restore && copies.every((c) => api.trashable?.(c.to) ?? true)) {
+      explorerHistory.push(copyEntry(api, copies, invalidate));
+    }
   }
 
   /**

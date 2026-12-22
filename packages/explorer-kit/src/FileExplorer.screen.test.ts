@@ -3632,6 +3632,250 @@ describe('パス欄・同じフォルダへの貼り付け', () => {
   });
 });
 
+describe('cross-place paste undo and redo', () => {
+  beforeEach(() => {
+    dsk.desktop = true;
+    explorerSelection.desktop = true;
+    explorerHistory.clear();
+    explorerTasks.list = [];
+    ui.toasts.length = 0;
+  });
+  afterEach(() => {
+    explorerSelection.desktop = false;
+    dsk.desktop = false;
+    explorerHistory.clear();
+    delete explorer.api.trashable;
+    explorer.caps.trash = true;
+    explorer.caps.restore = true;
+  });
+
+  function makeRemotePlace(initial: Record<string, string>) {
+    const files = new Map(Object.entries(initial));
+    const entryOf = (p: string): Entry => ({ ...entry(p.split('/').pop()!), path: p });
+    const parent = (p: string): string => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '');
+    const api = {
+      list: vi.fn(async (dir: string) => [...files.keys()].filter((p) => parent(p) === dir).map(entryOf)),
+      listAll: vi.fn(async (dir: string) => [...files.keys()].filter((p) => parent(p) === dir).map(entryOf)),
+      getNative: vi.fn(async (_src: string, _dst: string) => {}),
+      putNative: vi.fn(async (dst: string, _src: string) => {
+        files.set(dst, 'uploaded');
+        return entryOf(dst);
+      }),
+      mkdir: vi.fn(async (p: string) => entryOf(p)),
+      upload: vi.fn((p: string, f: Blob) => ({
+        promise: f.text().then((body) => {
+          files.set(p, body);
+          return entryOf(p);
+        }),
+        abort: () => {},
+      })),
+      remove: vi.fn(async (p: string) => {
+        files.delete(p);
+      }),
+      trash: vi.fn(async () => {
+        throw new Error('remote has no trash');
+      }),
+    } as unknown as ExplorerApi;
+    return {
+      files,
+      api,
+      source: {
+        api,
+        urls: { href: (e: Entry) => e.path, readUrl: (e: Entry) => e.path, thumbUrl: () => null, pdfSource: () => null },
+        index: { state: () => undefined, ensure: () => {}, invalidate: () => {} },
+        trash: false,
+      },
+    };
+  }
+
+  async function renderReady(): Promise<HTMLElement> {
+    target = document.createElement('div');
+    document.body.appendChild(target);
+    instance = mount(FileExplorer, { target, props: { explorer } });
+    flushSync();
+    await vi.waitFor(() => {
+      const list = target!.querySelector('.file-explorer-list');
+      const empty = target!.querySelector('.file-explorer-status')?.textContent?.includes('まだ何もありません') ?? false;
+      expect(list !== null || empty).toBe(true);
+    });
+    return target;
+  }
+
+  it('undoes share-to-local copy paste by trashing the pasted item instead of running a prior local trash undo', async () => {
+    const origForeign = explorer.foreign;
+    const origNativePath = explorer.api.nativePath;
+    const remote = makeRemotePlace({ 'a.txt': 'from-share' });
+    explorer.api.nativePath = (p: string) => `/local/${p}`;
+    h.current = [entry('a.txt')];
+    try {
+      await renderReady();
+      // Step 1: Delete local a.txt so a trashEntry sits on top of explorerHistory.
+      explorerSelection.replace(['a.txt']);
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true, cancelable: true }));
+      await vi.waitFor(() => expect(h.trash).toHaveBeenCalledWith('a.txt'));
+      await vi.waitFor(() => expect(explorerHistory.canUndo).toBe(true));
+
+      // Step 2: Re-mount with a pending copy from the share (like switching back from Disnans) and paste into the same local folder.
+      if (instance) await unmount(instance);
+      target?.remove();
+      instance = undefined;
+      target = undefined;
+      dirIndex.clear();
+      h.current = [];
+      explorer.foreign = () => ({
+        op: 'copy',
+        items: [{ path: 'a.txt', kind: 'file' }],
+        at: Date.now() + 1000,
+        label: 'Disnans',
+        source: remote.source,
+        done: vi.fn(),
+      });
+      const el2 = await renderReady();
+      pasteClick(el2);
+      await vi.waitFor(() => expect(remote.api.getNative).toHaveBeenCalledWith('a.txt', '/local/a.txt', expect.anything()));
+      await vi.waitFor(() => expect(explorerHistory.undoLabel).toBe('ペースト: a.txt'));
+
+      // Step 3: Ctrl+Z must trash the newly pasted local copy, not restore the old deleted a.txt.
+      h.trash.mockClear();
+      h.restore.mockClear();
+      h.restore.mockRejectedValueOnce(Object.assign(new Error('「a.txt」は元の場所に同じ名前があるため、戻せません'), { code: 'exists' }));
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true, cancelable: true }));
+      await vi.waitFor(() => expect(h.trash).toHaveBeenCalledWith('a.txt'));
+      await vi.waitFor(() => expect(explorerHistory.canRedo).toBe(true));
+      expect(h.restore).not.toHaveBeenCalled();
+      expect(remote.api.remove).not.toHaveBeenCalled();
+      expect(remote.api.trash).not.toHaveBeenCalled();
+      expect(ui.toasts.some((t) => t.kind === 'error')).toBe(false);
+
+      // Step 4: Ctrl+Y restores the trashed pasted copy.
+      h.restore.mockReset();
+      h.restore.mockResolvedValueOnce(entry('a.txt'));
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'y', ctrlKey: true, bubbles: true, cancelable: true }));
+      await vi.waitFor(() => expect(h.restore).toHaveBeenCalledWith('id-a.txt'));
+    } finally {
+      h.current = null;
+      h.restore.mockReset();
+      h.restore.mockImplementation(async () => ({ name: '', path: '', kind: 'file' as const, size: 1, modified: 0, mime: null }) as Entry);
+      explorer.foreign = origForeign;
+      explorer.api.nativePath = origNativePath;
+    }
+  });
+
+  it('excludes skipped items when undoing a partial share-to-local copy paste', async () => {
+    const origForeign = explorer.foreign;
+    const origNativePath = explorer.api.nativePath;
+    const remote = makeRemotePlace({ 'new.txt': 'new', 'existing.txt': 'share' });
+    explorer.api.nativePath = (p: string) => `/local/${p}`;
+    h.current = [entry('existing.txt')];
+    explorer.foreign = () => ({
+      op: 'copy',
+      items: [{ path: 'new.txt', kind: 'file' }, { path: 'existing.txt', kind: 'file' }],
+      at: Date.now() + 1000,
+      label: 'Disnans',
+      source: remote.source,
+      done: vi.fn(),
+    });
+    try {
+      const el = await renderReady();
+      pasteClick(el);
+      await vi.waitFor(() => expect(explorerHistory.undoLabel).toBe('ペースト: new.txt'));
+      h.trash.mockClear();
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true, cancelable: true }));
+      await vi.waitFor(() => expect(h.trash).toHaveBeenCalledWith('new.txt'));
+      await vi.waitFor(() => expect(explorerHistory.canRedo).toBe(true));
+      expect(h.trash).toHaveBeenCalledTimes(1);
+    } finally {
+      h.current = null;
+      explorer.foreign = origForeign;
+      explorer.api.nativePath = origNativePath;
+    }
+  });
+
+  it('does not push copy undo when destination is non-trashable (share or UNC/GVFS)', async () => {
+    const origForeign = explorer.foreign;
+    const origNativePath = explorer.api.nativePath;
+    const remote = makeRemotePlace({ 'a.txt': 'data' });
+    explorer.api.nativePath = (p: string) => `/local/${p}`;
+    explorer.api.trashable = () => false;
+    h.current = [];
+    explorer.foreign = () => ({
+      op: 'copy',
+      items: [{ path: 'a.txt', kind: 'file' }],
+      at: Date.now() + 1000,
+      label: 'Disnans',
+      source: remote.source,
+      done: vi.fn(),
+    });
+    try {
+      const el = await renderReady();
+      pasteClick(el);
+      await vi.waitFor(() => expect(remote.api.getNative).toHaveBeenCalledOnce());
+      await new Promise((r) => setTimeout(r, 20));
+      expect(explorerHistory.canUndo).toBe(false);
+
+      // Same-place copy onto a non-trashable destination must not push copyEntry either.
+      if (instance) await unmount(instance);
+      target?.remove();
+      instance = undefined;
+      target = undefined;
+      dirIndex.clear();
+      h.copy.mockResolvedValueOnce(entry('copied.txt'));
+      explorer.foreign = () => null;
+      explorerBuffer.set('copy', [{ path: 'src/a.txt', kind: 'file' }]);
+      const el2 = await renderReady();
+      pasteClick(el2);
+      await vi.waitFor(() => expect(h.copy).toHaveBeenCalledWith('src/a.txt', 'a.txt', false));
+      await new Promise((r) => setTimeout(r, 20));
+      expect(explorerHistory.canUndo).toBe(false);
+    } finally {
+      h.current = null;
+      explorer.foreign = origForeign;
+      explorer.api.nativePath = origNativePath;
+    }
+  });
+
+  it('undoes share-to-local cut-paste by moving back and stops without deleting on collision', async () => {
+    const origForeign = explorer.foreign;
+    const origNativePath = explorer.api.nativePath;
+    const remote = makeRemotePlace({ 'cut.txt': 'payload' });
+    explorer.api.nativePath = (p: string) => `/local/${p}`;
+    h.current = [];
+    explorer.foreign = () => ({
+      op: 'move',
+      items: [{ path: 'cut.txt', kind: 'file' }],
+      at: Date.now() + 1000,
+      label: 'Disnans',
+      source: remote.source,
+      done: vi.fn(),
+    });
+    try {
+      const el = await renderReady();
+      pasteClick(el);
+      await vi.waitFor(() => expect(remote.api.remove).toHaveBeenCalledWith('cut.txt'));
+      await vi.waitFor(() => expect(explorerHistory.undoLabel).toBe('移動: cut.txt'));
+
+      // Simulate another file with the same name appearing on the share before Ctrl+Z.
+      remote.files.set('cut.txt', 'someone-else');
+      h.current = [entry('cut.txt')];
+      h.trash.mockClear();
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true, cancelable: true }));
+      await vi.waitFor(() => expect(ui.toasts.some((t) => t.kind === 'error' && t.text.includes('「cut.txt」は元の場所に同じ名前があるため、戻せません'))).toBe(true));
+      expect(h.trash).not.toHaveBeenCalled();
+      expect(remote.api.putNative).not.toHaveBeenCalled();
+
+      // Remove the collision and retry Ctrl+Z: moves back via putNative and trashes the local copy.
+      remote.files.delete('cut.txt');
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true, cancelable: true }));
+      await vi.waitFor(() => expect(remote.api.putNative).toHaveBeenCalledWith('cut.txt', '/local/cut.txt'));
+      await vi.waitFor(() => expect(h.trash).toHaveBeenCalledWith('cut.txt'));
+    } finally {
+      h.current = null;
+      explorer.foreign = origForeign;
+      explorer.api.nativePath = origNativePath;
+    }
+  });
+});
+
 describe('列の幅・待つカーソル・戻ったときのフォーカス・サイズの写し', () => {
   beforeEach(() => {
     dsk.desktop = true;
