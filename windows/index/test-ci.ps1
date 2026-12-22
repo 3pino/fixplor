@@ -163,7 +163,12 @@ try {
     Write-Host "   non-admin rights probe (exit=$($spRights.ExitCode)): $rightsText"
     Assert-True ($spRights.ExitCode -eq 0) "non-admin rights probe exited with $($spRights.ExitCode): $rightsText"
     $rights = $rightsText | ConvertFrom-Json
-    Assert-True ($rights.blockedCreatePipeInstance -and $rights.blockedWriteDac -and $rights.blockedServerPipe) "non-admin forbidden pipe rights denied: $rightsText"
+    Assert-True ($rights.blockedWriteDac -and $rights.blockedWriteOwner -and $rights.blockedGenericAll -and $rights.blockedServerPipe) "non-admin forbidden pipe rights denied: $rightsText"
+
+    $spStop = Start-Process -FilePath "sc.exe" -ArgumentList "stop FixplorNtfsIndex" `
+        -Credential $Cred -WorkingDirectory $PublicDir -Wait -PassThru -WindowStyle Hidden
+    Assert-True ($spStop.ExitCode -ne 0) "non-admin must not be able to stop FixplorNtfsIndex (exit=$($spStop.ExitCode))"
+    Write-Host "   non-admin sc stop denied (exit=$($spStop.ExitCode))"
 
     Write-Host "6. Testing MSI upgrade ($BaseVersion -> $UpgradeVersion)..."
     & (Join-Path $ScriptDir "build.ps1") -Version $UpgradeVersion -OutMsi $MsiV2

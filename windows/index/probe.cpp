@@ -109,30 +109,40 @@ HANDLE connect_pipe(DWORD access) {
 }
 
 int test_pipe_rights() {
-    // Attempt forbidden access rights: FILE_CREATE_PIPE_INSTANCE (0x4), WRITE_DAC (0x40000), and CreateNamedPipeW.
-    HANDLE h1 = connect_pipe(FILE_CREATE_PIPE_INSTANCE);
-    const DWORD e1 = (h1 == INVALID_HANDLE_VALUE) ? GetLastError() : 0;
-    const bool blocked_create = (h1 == INVALID_HANDLE_VALUE);
-    if (h1 != INVALID_HANDLE_VALUE) CloseHandle(h1);
+    // Attempt forbidden operations as a non-admin caller:
+    // WRITE_DAC (0x40000), WRITE_OWNER (0x80000), GENERIC_ALL, and CreateNamedPipeW.
+    // Note: npfs.sys treats FILE_APPEND_DATA (0x4) on client CreateFileW(OPEN_EXISTING) differently
+    // from server CreateNamedPipeW; CreateNamedPipeW is the authoritative check for pipe instance creation.
+    HANDLE h_dac = connect_pipe(WRITE_DAC);
+    const DWORD e_dac = (h_dac == INVALID_HANDLE_VALUE) ? GetLastError() : 0;
+    const bool blocked_dac = (h_dac == INVALID_HANDLE_VALUE);
+    if (h_dac != INVALID_HANDLE_VALUE) CloseHandle(h_dac);
 
-    HANDLE h2 = connect_pipe(WRITE_DAC);
-    const DWORD e2 = (h2 == INVALID_HANDLE_VALUE) ? GetLastError() : 0;
-    const bool blocked_dac = (h2 == INVALID_HANDLE_VALUE);
-    if (h2 != INVALID_HANDLE_VALUE) CloseHandle(h2);
+    HANDLE h_owner = connect_pipe(WRITE_OWNER);
+    const DWORD e_owner = (h_owner == INVALID_HANDLE_VALUE) ? GetLastError() : 0;
+    const bool blocked_owner = (h_owner == INVALID_HANDLE_VALUE);
+    if (h_owner != INVALID_HANDLE_VALUE) CloseHandle(h_owner);
 
-    HANDLE h3 = CreateNamedPipeW(fx::pipe_name, PIPE_ACCESS_DUPLEX,
+    HANDLE h_all = connect_pipe(GENERIC_ALL);
+    const DWORD e_all = (h_all == INVALID_HANDLE_VALUE) ? GetLastError() : 0;
+    const bool blocked_all = (h_all == INVALID_HANDLE_VALUE);
+    if (h_all != INVALID_HANDLE_VALUE) CloseHandle(h_all);
+
+    HANDLE h_srv = CreateNamedPipeW(fx::pipe_name, PIPE_ACCESS_DUPLEX,
         PIPE_TYPE_MESSAGE | PIPE_READMODE_MESSAGE | PIPE_NOWAIT, 8, 4096, 4096, 100, nullptr);
-    const DWORD e3 = (h3 == INVALID_HANDLE_VALUE) ? GetLastError() : 0;
-    const bool blocked_server_pipe = (h3 == INVALID_HANDLE_VALUE);
-    if (h3 != INVALID_HANDLE_VALUE) CloseHandle(h3);
+    const DWORD e_srv = (h_srv == INVALID_HANDLE_VALUE) ? GetLastError() : 0;
+    const bool blocked_server_pipe = (h_srv == INVALID_HANDLE_VALUE);
+    if (h_srv != INVALID_HANDLE_VALUE) CloseHandle(h_srv);
 
-    std::cout << "{\"blockedCreatePipeInstance\":" << (blocked_create ? "true" : "false")
-              << ",\"e1\":" << e1
-              << ",\"blockedWriteDac\":" << (blocked_dac ? "true" : "false")
-              << ",\"e2\":" << e2
+    std::cout << "{\"blockedWriteDac\":" << (blocked_dac ? "true" : "false")
+              << ",\"eDac\":" << e_dac
+              << ",\"blockedWriteOwner\":" << (blocked_owner ? "true" : "false")
+              << ",\"eOwner\":" << e_owner
+              << ",\"blockedGenericAll\":" << (blocked_all ? "true" : "false")
+              << ",\"eAll\":" << e_all
               << ",\"blockedServerPipe\":" << (blocked_server_pipe ? "true" : "false")
-              << ",\"e3\":" << e3 << "}\n";
-    return (blocked_create && blocked_dac && blocked_server_pipe) ? 0 : 2;
+              << ",\"eSrv\":" << e_srv << "}\n";
+    return (blocked_dac && blocked_owner && blocked_all && blocked_server_pipe) ? 0 : 2;
 }
 
 int send_raw_bad(const std::vector<unsigned char>& payload) {
