@@ -1,7 +1,9 @@
 
 # 構成
 
-動かし方・確認の方法・リリースは [CONTRIBUTING.md](../CONTRIBUTING.md)。設計と進め方は [design.md](design.md)。
+最終更新: v0.1.71
+
+動かし方・確認の方法・リリースは [CONTRIBUTING.md](../CONTRIBUTING.md)。設計は [design.md](design.md)。
 
 画面の本体は、共有の部品 `@3pino/explorer-kit`（このリポジトリの `packages/explorer-kit`。npm のワークスペース）です。
 部品を使うアプリは、置き場所（一覧・書き込み・移動・ゴミ箱など）と、本体から借りる機能（通知・確認・クリップボードなど）を渡します。
@@ -11,10 +13,14 @@ Fixplor は「このデバイス」を置き場所として渡しています（
 | --- | --- |
 | `src-tauri/src/fs/` | ローカルのファイル操作（一覧・作成・書き込み・移動・コピー・ゴミ箱・大きさ・場所）。Tauri に依らない。決まりは `ops.rs` の先頭 |
 | `src-tauri/src/lib.rs` | 上を呼ぶコマンド（`fs_*`） |
+| `src-tauri/src/sftp/`・`ftp/`・`smbnet/` | SFTP・FTP／FTPS・SMB の操作とコマンド |
+| `src-tauri/src/clipboard/` | OS のクリップボードへのファイルの受け渡し（Windows・Linux） |
+| `src-tauri/plugins/storage/` | Android のファイル操作用の Tauri プラグイン |
+| `src-tauri/vendor/smb/` | 外部から取り込んだ `smb` クレート |
 | `src-tauri/src/webdav/` | WebDAV の操作（PROPFIND の解析・一覧・作成・上書き・移動・コピー・削除・大きさ・ダウンロード・進み具合と中止）。Tauri に依らない。手順と決まりは `client.rs` の先頭 |
 | `src/lib/fs/webdav.ts` | ネットワークの場所を、共有の部品の置き場所として見せる |
 | `src-tauri/src/webdav/secret.rs`・`filestore.rs`・`proxy.rs` | 資格情報（`dav-creds.json`。偽物に差し替えられる入れ物。以前の OS のキーチェーンからの引っ越しを含む）と、画像・PDF の中継（`fixdav` スキーム） |
-| `src/lib/fs/creds.ts`・`sources.ts` | 資格情報の口（パスワードは Rust へ渡すだけ）・表示の URL から項目のパスをたどる |
+| `src/lib/fs/creds.ts`・`sources.ts` | 資格情報の関数（パスワードは Rust へ渡すのみ）・表示の URL から項目のパスをたどる |
 | `src/components/Lightbox.svelte` | 拡大表示（土台の `@3pino/viewer-kit-web`）への、本体のつなぎ |
 | `src/lib/places.svelte.ts` | 追加したネットワークの場所（名前と URL）の保存 |
 | `src/lib/bookmarks.svelte.ts`・`src/components/PlacesNav.svelte` | ブックマーク（置き場所とフォルダの保存）と、左の欄（ブックマーク・ドライブ。右クリックのメニュー） |
@@ -30,4 +36,4 @@ Fixplor は「このデバイス」を置き場所として渡しています（
 | `src/lib/fs/search.ts`・`src-tauri/src/fs/search.rs` | 検索（ネットワークの場所は手元で上限つき、このデバイスは Rust で流して返す） |
 | `src/lib/updateBackend.ts`・`stores/updater.svelte.ts` | アプリの更新（土台 `@3pino/app-kit-web` の Updater）。Android は tauri-kit の `apk-updater` で APK を取って渡す |
 | `plugins/fixplor/` | Disnans のプラグイン（`plugins/fixplor/README.md`） |
-| `src/App.svelte` | 外枠（タブの欄（タイトルバーを兼ねる）・左の場所の一覧（幅は、つまみで変えられる。Android の狭い画面は引き出し））。戻る・進む・上へ・パスは一覧の上端（header）、再読み込みは F5、隠しファイルは ≡ のメニュー。見た目は仮 |
+| `src/App.svelte` | 外枠（タブの欄（タイトルバーを兼ねる）・左の場所の一覧（幅は、つまみで変えられる。Android の狭い画面は引き出し））。戻る・進む・上へ・パスは一覧の上端（header）、再読み込みは F5、隠しファイルは ≡ のメニュー |
