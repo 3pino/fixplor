@@ -908,6 +908,8 @@ fn remove_empty_dir(path: &Path, meta: &fs::Metadata) -> io::Result<()> {
                     return Err(io::Error::from(io::ErrorKind::DirectoryNotEmpty));
                 }
                 let mut writable = perms.clone();
+                // Windows only: clears FILE_ATTRIBUTE_READONLY on a verified-empty directory.
+                #[allow(clippy::permissions_set_readonly_false)]
                 writable.set_readonly(false);
                 fs::set_permissions(path, writable)?;
                 if let Err(e) = fs::remove_dir(path) {
