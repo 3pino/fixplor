@@ -45,7 +45,7 @@ pub fn rename_until(from: &Path, to: &Path, overwrite: bool, cancel: &AtomicBool
         return Err(aborted());
     }
     check_target(from, to, overwrite)?;
-    match fs::rename(from, to) {
+    match publish(from, to, overwrite) {
         Ok(()) => {}
         // 別のデバイス（別のドライブ・USB など）へは付け替えられない。コピーしてから元を消す
         Err(e) if e.kind() == io::ErrorKind::CrossesDevices => move_by_copy(from, to, overwrite, cancel)?,
@@ -54,29 +54,119 @@ pub fn rename_until(from: &Path, to: &Path, overwrite: bool, cancel: &AtomicBool
     entry_of(to)
 }
 
+/// Enforcement belongs to the rename itself, not the earlier existence check.
+pub(crate) fn publish(from: &Path, to: &Path, overwrite: bool) -> io::Result<()> {
+    if overwrite {
+        return fs::rename(from, to);
+    }
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    {
+        use rustix::fs::{renameat_with, RenameFlags, CWD};
+        renameat_with(CWD, from, CWD, to, RenameFlags::NOREPLACE).map_err(Into::into)
+    }
+    #[cfg(windows)]
+    {
+        use windows::core::HSTRING;
+        use windows::Win32::Storage::FileSystem::{MoveFileExW, MOVE_FILE_FLAGS};
+        // Neither REPLACE_EXISTING nor COPY_ALLOWED.
+        unsafe { MoveFileExW(&HSTRING::from(from.as_os_str()), &HSTRING::from(to.as_os_str()), MOVE_FILE_FLAGS(0)) }
+            .map_err(|e| io::Error::from_raw_os_error(e.code().0 & 0xffff))
+    }
+    #[cfg(not(any(windows, target_os = "linux", target_os = "android")))]
+    {
+        Err(io::ErrorKind::Unsupported.into())
+    }
+}
+
+fn reject_reparse(meta: &fs::Metadata) -> FsResult<()> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        if meta.file_attributes() & 0x400 != 0 {
+            return Err(FsError::new("unsupported", "再解析ポイントはたどれません"));
+        }
+    }
+    let _ = meta;
+    Ok(())
+}
+
+type Manifest = std::collections::BTreeMap<PathBuf, (u64, std::time::SystemTime)>;
+
+fn record(path: &Path, files: &mut Manifest) -> FsResult<()> {
+    let m = fs::symlink_metadata(path).map_err(|e| FsError::io(&e, path))?;
+    reject_reparse(&m)?;
+    if m.is_symlink() {
+        return Err(FsError::new("unsupported", "リンクを含むため元を残しました"));
+    }
+    files.insert(path.to_owned(), (m.len(), m.modified().map_err(|e| FsError::io(&e, path))?));
+    if m.is_dir() {
+        for child in fs::read_dir(path).map_err(|e| FsError::io(&e, path))? {
+            record(&child.map_err(|e| FsError::io(&e, path))?.path(), files)?;
+        }
+    }
+    Ok(())
+}
+
 /// Moves to another device: copies, compares, and only then removes the source
 pub(super) fn move_by_copy(from: &Path, to: &Path, overwrite: bool, cancel: &AtomicBool) -> FsResult<()> {
-    copy_into_place(from, to, overwrite, &CopyRun { cancel, moving: true })?;
+    check_target(from, to, overwrite)?;
+    // A second mount of the same share can give EXDEV even for the very same file.
+    require_free(to)?;
+    check_parents(from)?;
+    check_parents(to)?;
+    let mut before = Manifest::new();
+    record(from, &mut before)?;
+    copy_into_place(from, to, false, &CopyRun { cancel, moving: true })?;
+    // The byte stream copier cannot attest to ADS preservation, including directory streams.
+    if cfg!(windows) {
+        return Err(FsError::new("partial", "追加のデータストリームを確認できないため、元を残しました"));
+    }
     match same_shape(from, to) {
         Ok(true) => {}
         Ok(false) => return Err(FsError::new("partial", "コピーは終わりましたが、元と宛先の内容が合わないので、元を残しました")),
         Err(e) => return Err(FsError::new("partial", format!("コピーは終わりましたが、結果を確認できないので、元を残しました: {}", e.message))),
     }
-    remove_source(from).map_err(|e| FsError::new("partial", format!("コピーは終わりましたが、元を消せませんでした: {}", e.message)))
+    let mut after = Manifest::new();
+    if record(from, &mut after).is_err() || before != after || cancel.load(Ordering::Relaxed) {
+        return Err(FsError::new("partial", "移動中に変更または中止があったため、元を残しました"));
+    }
+    // Never recursively remove new children that arrived after the last scan.
+    for path in before.keys().rev() {
+        let meta = fs::symlink_metadata(path).map_err(|e| FsError::io(&e, path))?;
+        reject_reparse(&meta)?;
+        let result = if meta.is_dir() { fs::remove_dir(path) } else { fs::remove_file(path) };
+        result.map_err(|e| FsError::new("partial", format!("コピーは終わりましたが、元を消せませんでした: {e}")))?;
+    }
+    Ok(())
 }
 
-/// True when both hold the same names, kinds and file sizes
+/// Compare every file as well as names and kinds.
 fn same_shape(a: &Path, b: &Path) -> FsResult<bool> {
     let ma = fs::symlink_metadata(a).map_err(|e| FsError::io(&e, a))?;
     let mb = fs::symlink_metadata(b).map_err(|e| FsError::io(&e, b))?;
-    if ma.is_dir() != mb.is_dir() || ma.file_type().is_symlink() != mb.file_type().is_symlink() {
+    reject_reparse(&ma)?;
+    reject_reparse(&mb)?;
+    if ma.is_dir() != mb.is_dir() || ma.is_symlink() || mb.is_symlink() {
         return Ok(false);
     }
-    if ma.file_type().is_symlink() {
-        return Ok(true);
-    }
     if !ma.is_dir() {
-        return Ok(ma.len() == mb.len());
+        use io::Read;
+        if ma.len() != mb.len() || !ma.is_file() || !mb.is_file() {
+            return Ok(false);
+        }
+        let mut x = fs::File::open(a).map_err(|e| FsError::io(&e, a))?;
+        let mut y = fs::File::open(b).map_err(|e| FsError::io(&e, b))?;
+        let (mut l, mut r) = (vec![0; 65536], vec![0; 65536]);
+        loop {
+            let n = x.read(&mut l).map_err(|e| FsError::io(&e, a))?;
+            if n == 0 {
+                return Ok(y.read(&mut r).map_err(|e| FsError::io(&e, b))? == 0);
+            }
+            y.read_exact(&mut r[..n]).map_err(|e| FsError::io(&e, b))?;
+            if l[..n] != r[..n] {
+                return Ok(false);
+            }
+        }
     }
     let names = |dir: &Path| -> FsResult<std::collections::BTreeSet<std::ffi::OsString>> {
         fs::read_dir(dir).map_err(|e| FsError::io(&e, dir))?.map(|i| i.map(|i| i.file_name()).map_err(|e| FsError::io(&e, dir))).collect()
@@ -118,10 +208,17 @@ pub fn trash_many(paths: &[PathBuf]) -> FsResult<Vec<Option<String>>> {
     }
     for path in paths {
         fs::symlink_metadata(path).map_err(|e| FsError::io(&e, path))?;
+        check_parents(path)?;
         super::recycle::check(path)?;
     }
+    #[cfg(any(windows, target_os = "linux"))]
+    let before = trash::os_limited::list().ok().map(|items| items.into_iter().map(|i| i.id).collect());
     trash::delete_all(paths).map_err(|e| trash_failure(paths, &e))?;
-    Ok(os_trash_ids(paths))
+    #[cfg(any(windows, target_os = "linux"))]
+    if let Some(ids) = before {
+        return Ok(os_trash_ids(paths, &ids));
+    }
+    Ok(vec![None; paths.len()])
 }
 
 /// `no_trash` when the place turned out to have no trash and everything is still there. Otherwise `io`
@@ -159,14 +256,13 @@ pub(crate) fn normalize_trash_key(path: &Path, case_insensitive: bool) -> String
     }
 }
 
-/// 入れたばかりの項目たちの id（元のパスが同じで、いちばん新しいもの）。一覧を 1 回だけ読んで照合する
+/// Only an unambiguous new id can identify the just-trashed item.
 #[cfg(any(target_os = "windows", target_os = "linux"))]
-fn os_trash_ids(paths: &[PathBuf]) -> Vec<Option<String>> {
-    let Ok(mut items) = trash::os_limited::list() else {
+fn os_trash_ids(paths: &[PathBuf], before: &std::collections::HashSet<std::ffi::OsString>) -> Vec<Option<String>> {
+    let Ok(items) = trash::os_limited::list() else {
         return vec![None; paths.len()];
     };
-    // 新しい順に並べておき、最初に一致した 1 件を使う（同じ名前を別回に消したものより直近を優先）
-    items.sort_by_key(|b| std::cmp::Reverse(b.time_deleted));
+    let items = items.into_iter().filter(|i| !before.contains(&i.id));
     let ci = cfg!(windows);
     let mut by_key: std::collections::HashMap<String, std::collections::VecDeque<String>> =
         std::collections::HashMap::new();
@@ -192,14 +288,11 @@ fn os_trash_ids(paths: &[PathBuf]) -> Vec<Option<String>> {
                 }
             }
             candidates.push(normalize_trash_key(path, ci));
-            candidates.into_iter().find_map(|k| by_key.get_mut(&k)?.pop_front())
+            let mut ids = candidates.into_iter().filter_map(|k| by_key.remove(&k)).flatten();
+            let first = ids.next()?;
+            ids.next().is_none().then_some(first)
         })
         .collect()
-}
-
-#[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "android", target_os = "ios")))]
-fn os_trash_ids(paths: &[PathBuf]) -> Vec<Option<String>> {
-    vec![None; paths.len()]
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -576,17 +669,16 @@ fn temp_sibling(to: &Path) -> FsResult<PathBuf> {
 /// 一時の名前へ写し終えてから、宛先の名前へ付け替える。失敗したら一時のものを片付ける
 fn copy_into_place(from: &Path, to: &Path, overwrite: bool, run: &CopyRun) -> FsResult<()> {
     let tmp = temp_sibling(to)?;
-    let ready = copy_any(from, &tmp, run)
+    let mut created = Vec::new();
+    let ready = copy_any(from, &tmp, run, &mut created)
         .and_then(|()| run.check())
         // The copy may have taken long: look again, so that an item that appeared meanwhile is not replaced
         .and_then(|()| if overwrite { Ok(()) } else { require_free(to) });
-    if let Err(e) = ready {
-        discard_temp(&tmp);
+    if let Err(e) = ready.and_then(|()| publish(&tmp, to, overwrite).map_err(|e| FsError::io(&e, to))) {
+        for path in created.iter().rev() {
+            discard_temp(path);
+        }
         return Err(e);
-    }
-    if let Err(e) = fs::rename(&tmp, to) {
-        discard_temp(&tmp);
-        return Err(FsError::io(&e, to));
     }
     Ok(())
 }
@@ -617,25 +709,29 @@ const COPY_CHUNK: u64 = 16 * 1024 * 1024;
 /// 自分で作った一時のものだけを消す（`copy_any` は必ず新しく作るので、前からあったものは消さない）
 fn discard_temp(tmp: &Path) {
     let Ok(meta) = fs::symlink_metadata(tmp) else { return };
-    let r = if meta.is_dir() { fs::remove_dir_all(tmp) } else { fs::remove_file(tmp) };
+    let r = if meta.is_dir() { fs::remove_dir(tmp) } else { fs::remove_file(tmp) };
     if let Err(e) = r {
         eprintln!("[fs] 一時のファイルを片付けられませんでした: {}: {e}", tmp.display());
     }
 }
 
-fn copy_any(from: &Path, dst: &Path, run: &CopyRun) -> FsResult<()> {
+fn copy_any(from: &Path, dst: &Path, run: &CopyRun, created: &mut Vec<PathBuf>) -> FsResult<()> {
     run.check()?;
     let meta = fs::symlink_metadata(from).map_err(|e| FsError::io(&e, from))?;
     let ft = meta.file_type();
     if ft.is_symlink() {
-        return copy_symlink(from, dst);
+        copy_symlink(from, dst)?;
+        created.push(dst.to_owned());
+        return Ok(());
     }
+    reject_reparse(&meta)?;
     if ft.is_dir() {
         fs::create_dir(dst).map_err(|e| FsError::io(&e, dst))?;
+        created.push(dst.to_owned());
         let rd = fs::read_dir(from).map_err(|e| FsError::io(&e, from))?;
         for item in rd {
             let item = item.map_err(|e| FsError::io(&e, from))?;
-            copy_any(&item.path(), &dst.join(item.file_name()), run)?;
+            copy_any(&item.path(), &dst.join(item.file_name()), run, created)?;
         }
         // 中身を書き終えてから、権限を合わせる（読み取り専用のフォルダでも中身を写せるように）
         fs::set_permissions(dst, meta.permissions()).map_err(|e| FsError::io(&e, dst))?;
@@ -645,6 +741,7 @@ fn copy_any(from: &Path, dst: &Path, run: &CopyRun) -> FsResult<()> {
         // 新しく作る（すでに在れば失敗）。一時の名前が、たまたま在るものと重なっても上書きしない
         let mut src = fs::File::open(from).map_err(|e| FsError::io(&e, from))?;
         let mut out = fs::OpenOptions::new().write(true).create_new(true).open(dst).map_err(|e| FsError::io(&e, dst))?;
+        created.push(dst.to_owned());
         while io::copy(&mut io::Read::take(&mut src, COPY_CHUNK), &mut out).map_err(|e| FsError::io(&e, dst))? > 0 {
             run.check()?;
         }
@@ -693,9 +790,26 @@ fn copy_symlink(from: &Path, _dst: &Path) -> FsResult<()> {
     Err(FsError::new("unsupported", format!("リンクはコピーできません: {}", from.display())))
 }
 
-/// 別のデバイスへの移動で、コピーが終わったあとに元を消す
+fn check_parents(path: &Path) -> FsResult<()> {
+    for parent in path.ancestors().skip(1).filter(|p| !p.as_os_str().is_empty()) {
+        let m = fs::symlink_metadata(parent).map_err(|e| FsError::io(&e, parent))?;
+        reject_reparse(&m)?;
+        if m.is_symlink() {
+            return Err(FsError::new("unsupported", "リンクを経由する削除はできません"));
+        }
+    }
+    Ok(())
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn remove_source(from: &Path) -> FsResult<()> {
+    check_parents(from)?;
     let meta = fs::symlink_metadata(from).map_err(|e| FsError::io(&e, from))?;
+    reject_reparse(&meta)?;
+    #[cfg(windows)]
+    if meta.is_dir() {
+        record(from, &mut Manifest::new())?;
+    }
     let r = if meta.is_dir() { fs::remove_dir_all(from) } else { fs::remove_file(from) };
     r.map_err(|e| FsError::io(&e, from))
 }
@@ -728,7 +842,11 @@ pub fn commit_new(tmp: &Path, path: &Path) -> FsResult<Entry> {
         discard_temp(tmp);
         return Err(e);
     }
-    commit_temp(tmp, path)
+    if let Err(e) = publish(tmp, path, false) {
+        discard_temp(tmp);
+        return Err(FsError::io(&e, path));
+    }
+    entry_of(path)
 }
 
 /// Writes a new file. Fails with `exists` when the name is taken
@@ -746,12 +864,10 @@ pub fn write_file(path: &Path, body: &[u8]) -> FsResult<Entry> {
 
 fn write_with(path: &Path, body: &[u8], commit: fn(&Path, &Path) -> FsResult<Entry>) -> FsResult<Entry> {
     let tmp = write_temp_for(path)?;
-    let written = (|| -> io::Result<()> {
-        use std::io::Write;
-        let mut out = fs::OpenOptions::new().write(true).create_new(true).open(&tmp)?;
-        out.write_all(body)?;
-        out.sync_all()
-    })();
+    use std::io::Write;
+    let mut out = fs::File::create_new(&tmp).map_err(|e| FsError::io(&e, &tmp))?;
+    let written = out.write_all(body).and_then(|()| out.sync_all());
+    drop(out);
     if let Err(e) = written {
         discard_temp(&tmp);
         return Err(FsError::io(&e, path));

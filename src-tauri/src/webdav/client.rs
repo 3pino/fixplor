@@ -410,10 +410,11 @@ impl Dav {
         let rb = self.req(Method::GET, join(&self.base, rel, false)?);
         let mut res = self.send(rb, Ctx::Read).await?;
         let total = res.content_length().unwrap_or(0);
-        let part = PathBuf::from(format!("{}.part", dest.display()));
-        let mut guard = PartGuard(Some(part.clone()));
+        let part = crate::fs::write_temp_for(dest)?;
+        let mut guard = PartGuard(None);
         let io = |e: std::io::Error| FsError::io(&e, &part);
-        let mut file = tokio::fs::File::create(&part).await.map_err(io)?;
+        let mut file = tokio::fs::OpenOptions::new().write(true).create_new(true).open(&part).await.map_err(io)?;
+        guard.0 = Some(part.clone());
         let mut done = 0u64;
         while let Some(chunk) = res.chunk().await.map_err(|e| net_error(&e))? {
             file.write_all(&chunk).await.map_err(io)?;
@@ -424,7 +425,7 @@ impl Dav {
         }
         file.flush().await.map_err(io)?;
         drop(file);
-        tokio::fs::rename(&part, dest).await.map_err(|e| FsError::io(&e, dest))?;
+        crate::fs::publish(&part, dest, false).map_err(|e| FsError::io(&e, dest))?;
         guard.0 = None;
         Ok(())
     }

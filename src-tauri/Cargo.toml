@@ -65,6 +65,9 @@ tauri-plugin-process = "2"
 # 資格情報（WebDAV のユーザー名・パスワード）は OS のキーチェーンへ（Linux: Secret Service・Windows: 資格情報マネージャー）。openssl は使わない
 keyring = "4"
 
+[target.'cfg(any(target_os = "linux", target_os = "android"))'.dependencies]
+rustix = { version = "1", features = ["fs"] }
+
 [target.'cfg(any(windows, target_os = "linux"))'.dependencies]
 # トレイに残り、ログイン時にウィンドウを出さずに起動する
 tauri = { version = "2", features = ["tray-icon"] }

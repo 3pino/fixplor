@@ -387,7 +387,8 @@ pub fn temp_dest(name: &str) -> FsResult<PathBuf> {
     use std::time::{SystemTime, UNIX_EPOCH};
     let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
     let dir = temp_root().join(format!("{nanos:x}-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).map_err(|e| FsError::io(&e, &dir))?;
+    std::fs::create_dir_all(temp_root()).map_err(|e| FsError::io(&e, &dir))?;
+    std::fs::create_dir(&dir).map_err(|e| FsError::io(&e, &dir))?;
     Ok(dir.join(download_file_name(name, cfg!(windows))))
 }
 

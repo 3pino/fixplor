@@ -57,6 +57,8 @@ export type UploadHandle = { promise: Promise<unknown>; abort: () => void };
  * 同名の決まり: write は黙って上書きする（呼ぶ側が先に確認する）。move・copy は overwrite が真のときだけ、ファイルを置き換える。
  */
 export interface ExplorerApi {
+  /** Cross-place cuts cannot prove independence or preserve all streams. Keep the source. */
+  copyOnly?: boolean;
   list(path: string): Promise<Entry[]>;
   /** 隠しファイルも含めた一覧（任意。置き場所をまたぐ貼り付けで、フォルダの中身を全部運ぶため。省くと list） */
   listAll?(path: string): Promise<Entry[]>;

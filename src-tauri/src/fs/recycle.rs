@@ -25,12 +25,14 @@ pub fn check(path: &Path) -> FsResult<()> {
         if settings.off {
             return Err(no_trash(path, "このドライブは、ゴミ箱を使わない設定です"));
         }
-        if let Some(max) = settings.max_bytes {
+        if let Some(max) = settings.max_bytes.filter(|&n| n > 0) {
             let size = super::ops::size(path)?;
             // An unreadable folder cannot be measured, so do not risk it
             if size.partial || size.size > max {
                 return Err(no_trash(path, "ゴミ箱の大きさを超えています"));
             }
+        } else {
+            return Err(no_trash(path, "ゴミ箱の容量を確認できません"));
         }
     }
     #[cfg(not(windows))]
@@ -51,7 +53,8 @@ pub fn drives_without_trash() -> Vec<String> {
             .map(|c| format!("{c}:\\"))
             .filter(|root| {
                 let volume = win::wide(std::ffi::OsStr::new(root));
-                win::exists(&volume) && (!win::has_bin(&volume) || win::settings_of(&volume).off)
+                let settings = win::settings_of(&volume);
+                win::exists(&volume) && (!win::has_bin(&volume) || settings.off || settings.max_bytes.unwrap_or(0) == 0)
             })
             .collect()
     }
@@ -106,7 +109,7 @@ mod win {
         pub max_bytes: Option<u64>,
     }
 
-    /// The bin settings of a volume (the properties dialog of the Recycle Bin). Missing values mean the defaults
+    /// The bin settings of a volume (the properties dialog of the Recycle Bin). Missing settings are not a guarantee
     pub fn settings_of(volume: &[u16]) -> Settings {
         let mut name = [0u16; 64];
         // SAFETY: the buffer is zeroed and longer than any `\\?\Volume{GUID}\`
@@ -118,7 +121,7 @@ mod win {
         let Some(guid) = guid else { return Settings { off: false, max_bytes: None } };
         let key = wide(OsStr::new(&format!("Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\BitBucket\\Volume\\{guid}")));
         Settings {
-            off: read_dword(&key, w!("NukeOnDelete")) == Some(1),
+            off: read_dword(&key, w!("NukeOnDelete")) != Some(0),
             max_bytes: read_dword(&key, w!("MaxCapacity")).map(|mb| u64::from(mb) * 1024 * 1024),
         }
     }

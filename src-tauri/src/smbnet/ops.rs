@@ -6,7 +6,7 @@
 //!  - 上書きは、一覧で読んだ「版」（更新時刻と大きさ。`DavEntry.etag`）が同じときだけ。変わっていれば `precondition`
 //!  - 移動・コピーは、上書きを明示したときだけ上書きする
 //!
-//! 書き込みは、同じフォルダの一時の名前（`.名前.fixplor-part`）へ書いてから付け替える。
+//! 書き込みは、同じフォルダの一時の名前（固有名を排他的に作成）へ書いてから付け替える。
 //! 移動は、同じ共有の中だけ。共有をまたぐ移動は、コピーして消す。
 //!
 //! 速さのために:
@@ -193,7 +193,7 @@ fn read_data() -> FileCreateArgs {
 
 fn delete_access(dir: bool) -> FileCreateArgs {
     let mut a = FileCreateArgs::make_open_existing(FileAccessMask::new().with_delete(true).with_file_read_attributes(true).with_synchronize(true));
-    a.options = if dir { CreateOptions::new().with_directory_file(true) } else { CreateOptions::new().with_non_directory_file(true) };
+    a.options = CreateOptions::new().with_open_reparse_point(true).with_directory_file(dir).with_non_directory_file(!dir);
     a
 }
 
@@ -343,8 +343,24 @@ async fn delete_one(conn: &Conn, at: &At, dir: bool) -> FsResult<()> {
     res
 }
 
+async fn reject_link(conn: &Conn, at: &At) -> FsResult<()> {
+    let mut args = read_attrs();
+    args.options = CreateOptions::new().with_open_reparse_point(true);
+    let r = open(conn, at, &args).await?;
+    let attrs = match handle(&r) {
+        Some(h) => h.query_info::<smbrs::FileBasicInformation>().await.map_err(err),
+        None => Err(FsError::new("invalid", "属性を確認できません")),
+    };
+    close(&r).await;
+    if attrs?.file_attributes.reparse_point() {
+        return Err(FsError::new("unsupported", "再解析ポイントはたどれません"));
+    }
+    Ok(())
+}
+
 fn remove_path<'a>(conn: &'a Conn, at: At) -> BoxFuture<'a, FsResult<()>> {
     Box::pin(async move {
+        reject_link(conn, &at).await?;
         if is_dir(conn, &at).await? {
             for (name, dir, ..) in read_dir(conn, &at, false).await? {
                 let child = at.child(&name);
@@ -370,7 +386,15 @@ pub async fn remove(conn: &Conn, rel: &str) -> FsResult<()> {
     if at.path.is_empty() {
         return Err(FsError::new("invalid", "共有は消せません"));
     }
+    check_parents(conn, &at).await?;
     remove_path(conn, at).await
+}
+
+async fn check_parents(conn: &Conn, at: &At) -> FsResult<()> {
+    for (i, _) in at.path.match_indices('\\') {
+        reject_link(conn, &At { share: at.share.clone(), path: at.path[..i].to_owned() }).await?;
+    }
+    Ok(())
 }
 
 /// フォルダの大きさ（中のファイルの合計）。読むフォルダが `SIZE_DIR_LIMIT` を超えたら、途中までの値で `partial`。
@@ -406,9 +430,7 @@ async fn size_within(conn: &Conn, rel: &str, dir_limit: usize) -> FsResult<(u64,
 
 /// 書きかけのファイルの名前（同じフォルダの、隠しファイル）
 fn part_at(dest: &At) -> At {
-    let (dir, name) = dest.path.rsplit_once('\\').unwrap_or(("", &dest.path));
-    let tmp = format!(".{name}.fixplor-part");
-    At { share: dest.share.clone(), path: if dir.is_empty() { tmp } else { format!("{dir}\\{tmp}") } }
+    staging_at(dest)
 }
 
 /// 名前を付け替える（同じ共有の中。`replace` なら、同名を置き換える）
@@ -448,7 +470,7 @@ async fn check_precondition(conn: &Conn, at: &At, rel: &str, if_match: Option<&s
 }
 
 fn new_file_args() -> FileCreateArgs {
-    let mut a = FileCreateArgs::make_overwrite(FileAttributes::new(), CreateOptions::new().with_non_directory_file(true));
+    let mut a = FileCreateArgs::make_create_new(FileAttributes::new(), CreateOptions::new().with_non_directory_file(true));
     a.desired_access = FileAccessMask::new().with_file_write_data(true).with_file_read_attributes(true).with_file_write_attributes(true).with_delete(true).with_synchronize(true);
     a
 }
@@ -548,10 +570,10 @@ pub async fn put_stream(conn: &Conn, rel: &str, size: u64, if_match: Option<Stri
         return Err(e);
     }
     // A new file never replaces one that appeared meanwhile
-    if let Err(e) = rename_known(conn, &tmp, &dest, if_match.is_some(), false).await {
-        let _ = delete_one(conn, &tmp, false).await;
-        return Err(e);
-    }
+    rename_known(conn, &tmp, &dest, if_match.is_some(), false).await.map_err(|mut e| {
+        e.message.push_str(&format!("（一時項目が残っている場合があります: {}）", tmp.path));
+        e
+    })?;
     stat(conn, rel).await
 }
 
@@ -686,7 +708,7 @@ async fn copy_file(conn: &Conn, src: &At, dst: &At) -> FsResult<()> {
         let _ = delete_one(conn, &tmp, false).await;
         return Err(e);
     }
-    rename_known(conn, &tmp, dst, true, false).await
+    rename_known(conn, &tmp, dst, false, false).await
 }
 
 /// コピーする（フォルダは中身ごと）。ファイルは、`gate` の数まで同時に運ぶ。
@@ -694,6 +716,7 @@ async fn copy_file(conn: &Conn, src: &At, dst: &At) -> FsResult<()> {
 fn copy_path<'a>(conn: &'a Conn, src: At, dst: At, dir: bool, gate: &'a Semaphore) -> BoxFuture<'a, FsResult<()>> {
     Box::pin(async move {
         let permit = gate.acquire().await.map_err(|_| FsError::new("aborted", "中止しました"))?;
+        reject_link(conn, &src).await?;
         if !dir {
             let r = copy_file(conn, &src, &dst).await;
             drop(permit);
@@ -721,21 +744,6 @@ fn staging_at(dest: &At) -> At {
     At { share: dest.share.clone(), path }
 }
 
-/// Removes a staging item. Handles of a cancelled copy are closed in the background, so it may take a few tries
-async fn discard_staging(conn: &Conn, tmp: &At) {
-    // A single file is written under the part name of the staging name first
-    for at in [part_at(tmp), tmp.clone()] {
-        for wait_ms in [0u64, 200, 1000] {
-            tokio::time::sleep(std::time::Duration::from_millis(wait_ms)).await;
-            match remove_path(conn, at.clone()).await {
-                Ok(()) => break,
-                Err(e) if e.code == "not_found" => break,
-                Err(e) => eprintln!("[smb] 書きかけを片付けられませんでした: {}", e.message),
-            }
-        }
-    }
-}
-
 /// Copies to a staging name, then renames. A failed or cancelled copy leaves nothing at the destination.
 /// `overwrite` replaces what is at `to` only after the copy is complete
 async fn copy_into_place(conn: &Conn, from: &At, to: &At, dir: bool, overwrite: bool, stop: Stop) -> FsResult<()> {
@@ -745,40 +753,20 @@ async fn copy_into_place(conn: &Conn, from: &At, to: &At, dir: bool, overwrite: 
         Either::Left(_) => Err(aborted()),
         Either::Right((r, _)) => r,
     };
-    let done: FsResult<()> = match copied {
-        Err(e) => Err(e),
-        Ok(()) => {
-            async {
-                let mut replace = false;
-                if overwrite && exists(conn, to).await? {
-                    replace = !dir && !is_dir(conn, to).await?;
-                    if !replace {
-                        remove_path(conn, to.clone()).await?;
-                    }
-                }
-                rename_known(conn, &tmp, to, replace, dir).await
-            }
-            .await
-        }
-    };
-    if done.is_err() {
-        discard_staging(conn, &tmp).await;
-    }
-    done
+    // A lost reply or cancelled CREATE is not proof of ownership. Never recursively clean a path.
+    copied.map_err(|mut e| {
+        e.message.push_str(&format!("（一時項目が残っている場合があります: {}）", tmp.path));
+        e
+    })?;
+    rename_known(conn, &tmp, to, overwrite && !dir, dir).await.map_err(|mut e| {
+        e.message.push_str(&format!("（一時項目が残っている場合があります: {}）", tmp.path));
+        e
+    })
 }
 
 /// The transfer itself is done, but its result could not be read. `partial` keeps it from being taken for a plain failure (and from being repeated)
 async fn stat_done(conn: &Conn, rel: &str) -> FsResult<DavEntry> {
     stat(conn, rel).await.map_err(|e| FsError::new("partial", format!("終わりましたが、結果を確認できませんでした: {}", e.message)))
-}
-
-/// (bytes, files, folders) of an item
-async fn totals(conn: &Conn, rel: &str, dir: bool) -> FsResult<(u64, u64, u64)> {
-    if !dir {
-        return Ok((stat(conn, rel).await?.size.unwrap_or(0), 1, 0));
-    }
-    let (size, files, dirs, _) = size_within(conn, rel, usize::MAX).await?;
-    Ok((size, files, dirs))
 }
 
 /// 移動・コピーの前の確認。同じもの・自分の中へは断る。宛先に同名があれば、上書きのときだけ続ける
@@ -808,29 +796,19 @@ fn need_path(root: &[String], rel: &str) -> FsResult<At> {
     Ok(at)
 }
 
-/// 移動。共有をまたぐときは、コピーして、宛先が元と同じ大きさ・数だと確認してから、元を消す。
-/// 元を残した・消しきれなかったときは `partial`。`stop` で止められるのは、コピーの間のみ
-pub async fn mv(conn: &Conn, from: &str, to: &str, overwrite: bool, stop: Stop) -> FsResult<DavEntry> {
+/// Two shares can expose the same tree. Only a server rename is safe.
+pub async fn mv(conn: &Conn, from: &str, to: &str, overwrite: bool, _stop: Stop) -> FsResult<DavEntry> {
     if from.is_empty() || to.is_empty() {
         return Err(FsError::new("invalid", "いちばん上は動かせません"));
     }
     let (f, t) = (need_path(&conn.root, from)?, need_path(&conn.root, to)?);
     check_transfer(conn, &f, &t, overwrite, true).await?;
-    if f.same_share(&t) {
-        if exists(conn, &t).await? {
-            remove_path(conn, t.clone()).await?;
-        }
-        rename(conn, &f, &t, false).await?;
-        return stat_done(conn, to).await;
+    if !f.same_share(&t) {
+        return Err(FsError::new("unsupported", "共有をまたぐ移動はできません。コピーしてください"));
     }
-    let dir = is_dir(conn, &f).await?;
-    copy_into_place(conn, &f, &t, dir, overwrite, stop).await?;
-    let kept = |why: String| FsError::new("partial", format!("コピーは終わりましたが、元を残しました: {why}"));
-    let (src, dst) = futures_util::join!(totals(conn, from, dir), totals(conn, to, dir));
-    if src.map_err(|e| kept(e.message))? != dst.map_err(|e| kept(e.message))? {
-        return Err(kept("元と宛先の内容が合いません".into()));
-    }
-    remove_path(conn, f).await.map_err(|e| FsError::new("partial", format!("コピーは終わりましたが、元を消せませんでした: {}", e.message)))?;
+    check_parents(conn, &f).await?;
+    check_parents(conn, &t).await?;
+    rename(conn, &f, &t, overwrite).await?;
     stat_done(conn, to).await
 }
 
@@ -980,11 +958,11 @@ pub async fn get_local(conn: &Conn, rel: &str, dest: &Path, progress: Option<Pro
 
 /// ファイルを、`dest` へ受け取る（`dest.part` へ書き終えてから付け替える。失敗・中止では `.part` を残さない）
 pub async fn download(conn: &Conn, rel: &str, dest: &Path, progress: Option<Progress>) -> FsResult<()> {
-    let part = std::path::PathBuf::from(format!("{}.part", dest.display()));
+    let part = crate::fs::write_temp_for(dest)?;
     let mut guard = RemoveOnDrop(None);
-    receive(conn, rel, &part, false, &progress).await?;
+    receive(conn, rel, &part, true, &progress).await?;
     guard.0 = Some(part.clone());
-    let res = tokio::fs::rename(&part, dest).await.map_err(|e| FsError::io(&e, dest));
+    let res = crate::fs::publish(&part, dest, false).map_err(|e| FsError::io(&e, dest));
     if res.is_ok() {
         guard.0 = None;
     }

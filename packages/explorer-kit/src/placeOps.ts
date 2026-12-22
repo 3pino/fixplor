@@ -78,7 +78,7 @@ export async function readTree(api: ExplorerApi, path: string, like?: TreeSnapsh
   const limit = limiter(TREE_CONCURRENCY);
   const add = async (e: Entry, rel: string): Promise<void> => {
     const known = like?.get(rel);
-    const link = e.symlink === true && (like === undefined || known?.link === true);
+    const link = e.symlink === true;
     out.set(rel, { ...nodeOf(e), ...(link ? { link: true as const } : {}) });
     if (e.kind !== 'dir' || link || (like !== undefined && known?.kind !== 'dir')) return;
     const children = await limit(() => listAll(api, e.path));
@@ -94,18 +94,20 @@ export function pickTree(now: TreeSnapshot, known: TreeSnapshot): TreeSnapshot {
 }
 
 /**
- * same: nothing was changed or added (items may be missing).
+ * same: nothing was changed, removed or added.
  * changed: something was changed or added.
  * unknown: sizes agree, but the place does not tell a modification time.
  */
 export type TreeState = 'same' | 'changed' | 'unknown';
 
 export function compareTree(known: TreeSnapshot, now: TreeSnapshot): TreeState {
+  if (known.size !== now.size) return 'changed';
   let unknown = false;
   for (const [rel, n] of now) {
     const k = known.get(rel);
     if (!k || k.kind !== n.kind || (k.link === true) !== (n.link === true)) return 'changed';
-    if (n.kind === 'dir' || n.link) continue;
+    if (n.link) return 'changed';
+    if (n.kind === 'dir') continue;
     if (k.size !== n.size) return 'changed';
     if (k.modified === 0 || n.modified === 0) unknown = true;
     else if (k.modified !== n.modified) return 'changed';
@@ -134,63 +136,18 @@ export async function removeForGood(place: PlaceRef, path: string): Promise<void
 
 /** Removes an item whose data is safe elsewhere: to the trash when there is one, otherwise for good. Returns the trash id ('' when it cannot be restored). */
 export async function takeAway(place: PlaceRef, path: string): Promise<string> {
-  if (canTrash(place, path)) {
-    try {
-      return (await place.api.trash(path))?.id ?? '';
-    } catch (e) {
-      if (errorCodeOf(e) !== 'no_trash') throw e;
-    }
+  if (place.trash) {
+    if (!canTrash(place, path)) throw new Error('ゴミ箱に入れられないため、削除しませんでした');
+    return (await place.api.trash(path))?.id ?? '';
   }
   if (!place.api.remove) throw new Error('元を消せませんでした（コピーは済んでいます）');
   await place.api.remove(path);
   return '';
 }
 
-/**
- * Removes what an unfinished paste left at `root`. `created` holds the paths this paste wrote.
- * Items that somebody else put into the folder meanwhile stay (then the folder stays too, and false is returned).
- */
-export async function discardCreated(place: PlaceRef, root: string, created: ReadonlySet<string>): Promise<boolean> {
-  const top = await findEntry(place.api, root);
-  if (!top) return true;
-  if (!created.has(root)) return false;
-  const own: string[] = [];
-  let foreign = false;
-  const walk = async (e: Entry): Promise<void> => {
-    if (!created.has(e.path)) {
-      foreign = true;
-      return;
-    }
-    if (e.kind === 'file' || e.symlink) {
-      own.push(e.path);
-      return;
-    }
-    for (const child of await listAll(place.api, e.path)) await walk(child);
-  };
-  await walk(top);
-  if (!foreign) {
-    await removeForGood(place, root);
-    return true;
-  }
-  for (const path of own) await removeForGood(place, path);
-  return false;
-}
-
-/**
- * What a failed move or copy inside one place left behind.
- * none: the destination has nothing / copied: a full copy exists and the source is intact /
- * moved: only the destination exists / mixed: anything else (never delete either side)
- */
-export async function inspectFailed(api: ExplorerApi, op: 'move' | 'copy', from: string, to: string, code?: string): Promise<'none' | 'copied' | 'moved' | 'mixed'> {
-  // The name was taken by somebody else before anything was written.
-  if (code === 'exists') return 'none';
-  if (!(await findEntry(api, to))) return 'none';
-  // An unidentified failure: the item may belong to somebody else.
-  if (code === undefined) return 'mixed';
-  const source = await readTree(api, from);
-  if (!source) return op === 'move' ? 'moved' : 'mixed';
-  const made = await readTree(api, to);
-  return made && holdsTree(made, source) && holdsTree(source, made) ? 'copied' : 'mixed';
+/** A matching name, size or tree after an error does not establish ownership. */
+export async function inspectFailed(api: ExplorerApi, to: string, code?: string): Promise<'none' | 'mixed'> {
+  return code === 'exists' || !(await findEntry(api, to)) ? 'none' : 'mixed';
 }
 
 /** Names for a message: 「a.txt」, or 「a.txt」など 3 件. */

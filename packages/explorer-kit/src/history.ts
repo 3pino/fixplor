@@ -1,4 +1,4 @@
-import { crossTransfer, type CrossApplied, type CrossSource } from './crossPlace';
+import { crossTransfer, verifyPair, type CrossApplied, type CrossSource } from './crossPlace';
 import { undoPasteConfirm } from './ops';
 import { baseName, parentOf } from './path';
 import { canTrash, compareTree, errorCodeOf, findEntry, holdsTree, namesText, readTree, removeForGood, takeAway, type PlaceRef, type TreeSnapshot, type TreeState } from './placeOps';
@@ -271,8 +271,8 @@ type MadeItem = {
  */
 function madeEntry(o: { label: string; place: PlaceRef; where: (dir: string) => string; items: readonly MadeItem[]; onChange: (path: string) => void }): HistoryEntry {
   // there: at the destination / away: removed by undo / kept: changed after the paste, no longer ours to delete
-  type State = MadeItem & { at: 'there' | 'away' | 'kept'; trashId: string; noTrash: boolean };
-  const state: State[] = o.items.map((i) => ({ ...i, at: 'there', trashId: '', noTrash: false }));
+  type State = MadeItem & { at: 'there' | 'away' | 'kept'; trashId: string };
+  const state: State[] = o.items.map((i) => ({ ...i, at: 'there', trashId: '' }));
   const { api } = o.place;
 
   const gone = (i: State, trashId = ''): void => {
@@ -281,7 +281,7 @@ function madeEntry(o: { label: string; place: PlaceRef; where: (dir: string) => 
     o.onChange(i.path);
   };
 
-  /** Moves items to the trash. A place that turns out to have none marks them for a permanent delete instead. */
+  /** Moves items to the trash. Refusal is never permission to permanently delete. */
   async function trashAll(items: readonly State[], failed: string[], step: (n: number) => void, env?: HistoryEnv): Promise<void> {
     const list = [...items].reverse();
     if (list.length > 1 && api.trashMany) {
@@ -298,7 +298,7 @@ function madeEntry(o: { label: string; place: PlaceRef; where: (dir: string) => 
           else gone(i);
         }
         step(list.length - rest.length);
-        if (rest.length === list.length && errorCodeOf(e) !== 'no_trash') {
+        if (rest.length === list.length || errorCodeOf(e) === 'no_trash') {
           failed.push(messageOf(e, env));
           return;
         }
@@ -311,13 +311,12 @@ function madeEntry(o: { label: string; place: PlaceRef; where: (dir: string) => 
 
   async function trashOne(i: State, failed: string[], step: (n: number) => void, env?: HistoryEnv): Promise<void> {
     try {
-      gone(i, (await api.trash(i.path)).id);
+      const status = await check(i);
+      if (status === 'changed') throw new Error('変更されたため削除しませんでした');
+      if (status === 'gone') gone(i);
+      else gone(i, (await api.trash(i.path)).id);
     } catch (e) {
       const code = errorCodeOf(e);
-      if (code === 'no_trash') {
-        i.noTrash = true;
-        return;
-      }
       if (code === 'not_found') gone(i);
       else failed.push(messageOf(e, env));
     }
@@ -325,7 +324,7 @@ function madeEntry(o: { label: string; place: PlaceRef; where: (dir: string) => 
   }
 
   const check = async (i: State): Promise<TreeState | 'gone'> => {
-    if (!i.snapshot) return (await findEntry(api, i.path)) ? 'unknown' : 'gone';
+    if (!i.snapshot) return 'changed';
     const now = await readTree(api, i.path, i.snapshot);
     return now ? compareTree(i.snapshot, now) : 'gone';
   };
@@ -374,14 +373,20 @@ function madeEntry(o: { label: string; place: PlaceRef; where: (dir: string) => 
         if (n > 0) onProgress?.((done += n), items.length);
       };
       const progressed = (): boolean => items.some((i) => i.at !== 'there');
-      const forGood = (i: State): boolean => i.noTrash || !canTrash(o.place, i.path);
+      const forGood = (i: State): boolean => !canTrash(o.place, i.path);
       // Ask first: when the user declines, nothing has been touched yet.
       const permanent = items.filter(forGood);
       const kept = permanent.length > 0 ? await deleteAll(permanent, failed, step, env, progressed) : [];
-      const toTrash = items.filter((i) => i.at === 'there' && !forGood(i));
+      const toTrash: State[] = [];
+      for (const i of items.filter((i) => i.at === 'there' && !forGood(i))) {
+        const status = await check(i);
+        if (status === 'gone') gone(i);
+        else if (status === 'changed') {
+          kept.push(i);
+          i.at = 'kept';
+        } else toTrash.push(i);
+      }
       if (toTrash.length > 0) await trashAll(toTrash, failed, step, env);
-      const refused = toTrash.filter((i) => i.at === 'there' && i.noTrash);
-      if (refused.length > 0) kept.push(...(await deleteAll(refused, failed, step, env, progressed)));
       const text = kept.length > 0 ? `${namesText(kept.map((i) => i.path))}は、貼り付けたあとに変わっているため、削除しませんでした` : '';
       if (failed.length === 0 && kept.length > 0 && !state.some((i) => i.at === 'away')) throw new HistoryBlockedError(text);
       if (text) env?.note(text);
@@ -448,7 +453,7 @@ export function copyEntry(
           if (errorCodeOf(e) !== 'exists') throw e;
           throw new Error(named(c.to, 'redo', { code: 'exists', message: '' }));
         }
-        return canTrash(place, c.to) ? undefined : ((await readTree(place.api, c.to).catch(() => null)) ?? undefined);
+        return (await readTree(place.api, c.to).catch(() => null)) ?? undefined;
       },
     })),
   });
@@ -533,7 +538,17 @@ export function crossMoveEntry(ctx: CrossHistoryContext, moves: readonly CrossAp
     try {
       const now = await readTree(old.place.api, old.path, old.snapshot);
       if (now && (!old.snapshot || compareTree(old.snapshot, now) !== 'same')) env?.note(`${text}（移したあとに変わっているため）`);
-      else if (now) old.trashId = await takeAway(old.place, old.path);
+      else if (now) {
+        const keep = m.sides[m.at];
+        const unchanged = async (side: Side): Promise<boolean> => {
+          const tree = await readTree(side.place.api, side.path, side.snapshot);
+          return !!tree && !!side.snapshot && compareTree(side.snapshot, tree) === 'same';
+        };
+        if (!keep.snapshot || !holdsTree(keep.snapshot, now) || !holdsTree(now, keep.snapshot) || !(await unchanged(keep))) throw new Error('残す側を確認できません');
+        await verifyPair(old.place, old.path, keep.place, keep.path, now, ctx.read);
+        if (!(await unchanged(old)) || !(await unchanged(keep))) throw new Error('確認中に内容が変わりました');
+        old.trashId = await takeAway(old.place, old.path);
+      }
     } catch (e) {
       throw new Error(`${text}: ${ctx.errorText(e)}`);
     }
@@ -559,7 +574,8 @@ export function crossMoveEntry(ctx: CrossHistoryContext, moves: readonly CrossAp
     if (dst.trashId !== '' && src.snapshot && compareTree(src.snapshot, now) === 'same') {
       let restored = false;
       try {
-        await dst.place.api.restore(dst.trashId);
+        const entry = await dst.place.api.restore(dst.trashId);
+        if (entry.path !== dst.path) throw new Error(`「${dstName}」の復元先が違うため、両方を残しました`);
         restored = true;
       } catch (e) {
         if (errorCodeOf(e) === 'exists') throw new Error(words[to].taken(dstName));

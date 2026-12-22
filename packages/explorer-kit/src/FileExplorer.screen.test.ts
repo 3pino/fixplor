@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { flushSync, mount, unmount } from 'svelte';
+import { flushSync, mount, tick, unmount } from 'svelte';
 import { LONG_PRESS_MS } from '@3pino/ui-kit-web/sortable';
 import { defineBuiltinIcon } from '@3pino/ui-kit-web/icons';
 import FileExplorer from './FileExplorer.svelte';
@@ -3654,12 +3654,12 @@ describe('cross-place paste undo and redo', () => {
 
   function makeRemotePlace(initial: Record<string, string>) {
     const files = new Map(Object.entries(initial));
-    const entryOf = (p: string): Entry => ({ ...entry(p.split('/').pop()!), path: p });
+    const entryOf = (p: string): Entry => ({ ...entry(p.split('/').pop()!), path: p, modified: 1 });
     const parent = (p: string): string => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '');
     const api = {
       list: vi.fn(async (dir: string) => [...files.keys()].filter((p) => parent(p) === dir).map(entryOf)),
       listAll: vi.fn(async (dir: string) => [...files.keys()].filter((p) => parent(p) === dir).map(entryOf)),
-      getNative: vi.fn(async (_src: string, _dst: string) => {}),
+      getNative: vi.fn(async (src: string, _dst: string) => { h.current = [...(h.current ?? []), entry(src)]; }),
       putNative: vi.fn(async (dst: string, _src: string) => {
         files.set(dst, 'uploaded');
         return entryOf(dst);
@@ -3797,8 +3797,9 @@ describe('cross-place paste undo and redo', () => {
   it('undoes share-to-local cut-paste by moving back and stops without deleting on collision', async () => {
     const origForeign = explorer.foreign;
     const origNativePath = explorer.api.nativePath;
-    const remote = makeRemotePlace({ 'cut.txt': 'payload' });
-    vi.mocked(remote.api.getNative!).mockImplementation(async () => void (h.current = [entry('cut.txt')]));
+    vi.stubGlobal('fetch', async () => new Response('x'));
+    const remote = makeRemotePlace({ 'cut.txt': 'x' });
+    vi.mocked(remote.api.getNative!).mockImplementation(async () => void (h.current = [{ ...entry('cut.txt'), modified: 1 }]));
     explorer.api.nativePath = (p: string) => `/local/${p}`;
     h.current = [];
     explorer.foreign = () => ({
@@ -3817,7 +3818,7 @@ describe('cross-place paste undo and redo', () => {
 
       // Simulate another file with the same name appearing on the share before Ctrl+Z.
       remote.files.set('cut.txt', 'someone-else');
-      h.current = [entry('cut.txt')];
+      h.current = [{ ...entry('cut.txt'), modified: 1 }];
       h.trash.mockClear();
       document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true, cancelable: true }));
       await vi.waitFor(() => expect(ui.toasts.some((t) => t.kind === 'error' && t.text.includes('「cut.txt」は元の場所に同じ名前があるため、戻せません'))).toBe(true));
@@ -3830,6 +3831,7 @@ describe('cross-place paste undo and redo', () => {
       await vi.waitFor(() => expect(remote.api.putNative).toHaveBeenCalledWith('cut.txt', '/local/cut.txt'));
       await vi.waitFor(() => expect(h.trash).toHaveBeenCalledWith('cut.txt'));
     } finally {
+      vi.unstubAllGlobals();
       h.current = null;
       explorer.foreign = origForeign;
       explorer.api.nativePath = origNativePath;
@@ -3881,7 +3883,7 @@ describe('undo and cancel on the screen, on places that really change', () => {
 
   /** Copies or cuts items in another place. Call before `open`: the screen reads it when it starts */
   function offer(op: 'copy' | 'move', from: MemoryPlace, paths: string[]): void {
-    vi.stubGlobal('fetch', async (url: string) => new Response(await (await readMemory(url)).text()));
+    vi.stubGlobal('fetch', async (url: string) => new Response(await (await (url.startsWith('fake://place/') ? here.read(url.slice(13)) : readMemory(url))).text()));
     explorer.foreign = () => ({ op, items: paths.map((path) => ({ path, kind: from.nodes.get(path)!.kind })), at: Date.now() + 1000, label: 'NAS', source: from.source, done: () => {} });
   }
 
@@ -4017,7 +4019,7 @@ describe('undo and cancel on the screen, on places that really change', () => {
     expect(older).not.toHaveBeenCalled();
   });
 
-  it('the same inside one place (code partial)', async () => {
+  it('never infers ownership from a similar-looking partial result', async () => {
     const el = await open({ 'a.txt': 'a', 'to/': '' }, true, 'to');
     explorer.api.move = async (from, to) => {
       await here.api.copy(from, to);
@@ -4026,9 +4028,10 @@ describe('undo and cancel on the screen, on places that really change', () => {
     explorerBuffer.set('move', [{ path: 'a.txt', kind: 'file' }]);
     flushSync();
     pasteClick(el);
-    await toast('元にも貼り付け先にも残っています');
+    await toast('貼り付け先に途中');
     undo();
-    await vi.waitFor(() => expect(here.dump()).toEqual({ 'a.txt': 'a', 'to/': '' }));
+    await tick();
+    expect(here.dump()).toEqual({ 'a.txt': 'a', 'to/': '', 'to/a.txt': 'a' });
     expect(older).not.toHaveBeenCalled();
   });
 
@@ -4049,7 +4052,7 @@ describe('undo and cancel on the screen, on places that really change', () => {
     expect(older).not.toHaveBeenCalled();
   });
 
-  it('cancelling a paste from another place leaves no half-copied folder', async () => {
+  it('cancelling a paste from another place reports the incomplete folder', async () => {
     const nas = memoryPlace({ 'd/x.txt': 'x', 'd/y.txt': 'y' }, { trash: false });
     offer('move', nas, ['d']);
     const el = await open({}, false);
@@ -4058,10 +4061,12 @@ describe('undo and cancel on the screen, on places that really change', () => {
     };
     pasteClick(el);
     await toast('移動を中止しました');
-    expect(here.dump()).toEqual({});
+    await toast('途中までのコピー');
+    expect(here.dump()['d/']).toBe('');
     expect(nas.dump()).toEqual({ 'd/': '', 'd/x.txt': 'x', 'd/y.txt': 'y' });
     undo();
-    await vi.waitFor(() => expect(older).toHaveBeenCalledOnce());
+    await tick();
+    expect(older).not.toHaveBeenCalled();
   });
 
   it('Ctrl+Z while a paste is running undoes nothing', async () => {

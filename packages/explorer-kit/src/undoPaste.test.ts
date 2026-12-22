@@ -184,21 +184,18 @@ describe('undoing a copy in a place without a trash', () => {
     expect(from.dump()).toEqual({ 'a.txt': 'a', 'b.txt': 'b' });
   });
 
-  it('asks when a place that should have a trash refuses it', async () => {
+  it('never switches from a refused trash request to permanent deletion', async () => {
     const from = memoryPlace({ 'a.txt': 'a' });
     const to = memoryPlace({ 'in/': '' });
     const { applied } = await paste('copy', from, to, ['a.txt']);
     to.before = (op) => {
       if (op === 'trash') throw Object.assign(new Error('no trash'), { code: 'no_trash' });
     };
-    const declined = screen(false);
     const e = entryFor('copy', from, to, applied);
-    await expect(e.undo(undefined, declined.env)).rejects.toBeInstanceOf(HistoryDeclinedError);
-    expect(to.dump()).toHaveProperty(['in/a.txt']);
     const { env, asked } = screen();
-    await e.undo(undefined, env);
-    expect(asked).toHaveLength(1);
-    expect(to.dump()).toEqual({ 'in/': '' });
+    await expect(e.undo(undefined, env)).rejects.toThrow('no trash');
+    expect(asked).toHaveLength(0);
+    expect(to.dump()).toHaveProperty(['in/a.txt']);
   });
 
   it('redo stops with the name when the source is gone or the name is taken', async () => {
@@ -267,8 +264,9 @@ describe('undoing a cut', () => {
     };
     await expect(e.undo(undefined, screen().env)).rejects.toThrow('合わない');
     expect(to.dump()).toEqual({ 'in/': '', 'in/d/': '', 'in/d/x.txt': 'x', 'in/d/y.txt': 'y' });
-    expect(from.dump()).toEqual({});
+    expect(from.dump()).toEqual({ 'd/': '', 'd/x.txt': 'x' });
     from.before = () => {};
+    await from.api.remove!('d'); // user checks and clears the incomplete folder first
     await e.undo(undefined, screen().env);
     expect(from.dump()).toEqual({ 'd/': '', 'd/x.txt': 'x', 'd/y.txt': 'y' });
     expect(to.dump()).toEqual({ 'in/': '' });
@@ -312,6 +310,28 @@ describe('undoing a cut', () => {
     });
   }
 
+  for (const damage of ['missing', 'same-size', 'wrong-trash']) {
+    it(`retains the pasted copy when the surviving side is ${damage}`, async () => {
+      const from = memoryPlace({ 'a': 'x' }, { trash: damage === 'wrong-trash' });
+      const to = memoryPlace({ 'in/': '' }, { trash: false });
+      const { applied } = await paste('move', from, to, ['a']);
+      const e = entryFor('move', from, to, applied);
+      if (damage === 'wrong-trash') {
+        const node = from.bin.get(applied[0].trashId!)![0][1];
+        if (node.kind === 'file') node.body = 'z';
+      } else {
+        to.before = (op) => { if (op === 'remove') throw new Error('busy'); };
+        await expect(e.undo(undefined, screen().env)).rejects.toThrow('busy');
+        to.before = () => {};
+        const node = from.nodes.get('a')!;
+        if (damage === 'missing') from.nodes.delete('a');
+        else if (node.kind === 'file') node.body = 'z';
+      }
+      await expect(e.undo(undefined, screen().env)).rejects.toThrow();
+      expect(to.dump()['in/a']).toBe('x');
+    });
+  }
+
   it('a retry does not remove the pasted side when it was edited in between', async () => {
     const from = memoryPlace({ 'a.txt': 'a' }, { trash: true });
     const to = memoryPlace({ 'in/': '' }, { trash: false });
@@ -347,7 +367,7 @@ describe('undoing a cut', () => {
 describe('cancelling and failing halfway', () => {
   for (const op of ['copy', 'move'] as const) {
     for (const remove of [true, false]) {
-      it(`${op}: finished items stay and can be undone, the unfinished folder leaves nothing${remove ? '' : ' (a place that only deletes through its trash)'}`, async () => {
+      it(`${op}: finished items stay and can be undone, the unfinished folder is reported${remove ? '' : ' (a place that only deletes through its trash)'}`, async () => {
         const from = memoryPlace({ 'a.txt': 'a', 'd/x.txt': 'x', 'd/y.txt': 'y', 'd/sub/z.txt': 'z' }, { trash: false });
         const to = memoryPlace({ 'in/': '' }, { trash: !remove, remove });
         const from0 = from.dump();
@@ -362,17 +382,18 @@ describe('cancelling and failing halfway', () => {
         };
         const { result, applied } = await paste(op, from, to, ['a.txt', 'd'], ctl.signal);
         expect(result).toMatchObject({ done: ['a.txt'], failed: [], aborted: true });
-        expect(result.leftovers).toBeUndefined();
-        expect(to.dump()).toEqual({ 'in/': '', 'in/a.txt': 'a' });
+        expect(result.leftovers).toEqual(['in/d']);
+        expect(to.dump()).toMatchObject({ 'in/d/x.txt': 'x', 'in/a.txt': 'a' });
         expect(from.dump()).toEqual(op === 'copy' ? from0 : Object.fromEntries(Object.entries(from0).filter(([p]) => p !== 'a.txt')));
         await entryFor(op, from, to, applied).undo(undefined, screen().env);
         expect(from.dump()).toEqual(from0);
-        expect(to.dump()).toEqual({ 'in/': '' });
+        expect(to.dump()['in/a.txt']).toBeUndefined();
+        expect(to.dump()['in/d/x.txt']).toBe('x');
       });
     }
   }
 
-  it('takes back a file that finished although it was cancelled', async () => {
+  it('reports a file that finished although it was cancelled', async () => {
     const from = memoryPlace({ 'a.txt': 'a' }, { trash: false });
     const to = memoryPlace({ 'in/': '' }, { trash: false });
     const ctl = new AbortController();
@@ -387,10 +408,46 @@ describe('cancelling and failing halfway', () => {
     const { result } = await paste('move', from, to, ['a.txt'], ctl.signal);
     expect(result.aborted).toBe(true);
     expect(from.dump()).toEqual({ 'a.txt': 'a' });
-    expect(to.dump()).toEqual({ 'in/': '' });
+    expect(to.dump()['in/a.txt']).toBe('a');
+    expect(result.leftovers).toEqual(['in/a.txt']);
   });
 
-  it('only removes what this paste created: a file somebody else put into the folder stays', async () => {
+  it('never cleans a name on a read failure before upload', async () => {
+    const from = memoryPlace({ a: 'x' });
+    const to = memoryPlace({ 'in/': '' });
+    from.before = (op) => {
+      if (op === 'read') {
+        to.put('in/a', 'theirs');
+        throw new Error('offline');
+      }
+    };
+    await paste('copy', from, to, ['a']);
+    expect(to.log).toEqual([]);
+    expect(to.dump()['in/a']).toBe('theirs');
+  });
+
+  it('keeps the source on no_trash during a cut', async () => {
+    const from = memoryPlace({ a: 'x' });
+    const to = memoryPlace({ 'in/': '' });
+    from.before = (op) => { if (op === 'trash') throw Object.assign(new Error('no bin'), { code: 'no_trash' }); };
+    await paste('move', from, to, ['a']);
+    expect(from.dump().a).toBe('x');
+    expect(to.dump()['in/a']).toBe('x');
+  });
+
+  it('checks snapshots even if trash availability changes', async () => {
+    const from = memoryPlace({ 'd/a': 'x' });
+    const to = memoryPlace({ 'in/': '' });
+    const { applied } = await paste('copy', from, to, ['d']);
+    expect(applied[0].snapshot).toBeDefined();
+    to.api.trashable = () => false;
+    to.put('in/d/new', 'keep');
+    await expect(entryFor('copy', from, to, applied).undo(undefined, screen().env)).rejects.toThrow();
+    await expect(copyEntry(to.api, [{ from: 'd', to: 'in/d' }]).undo(undefined, screen().env)).rejects.toThrow();
+    expect(to.dump()['in/d/new']).toBe('keep');
+  });
+
+  it('a file somebody else put into the folder stays', async () => {
     const from = memoryPlace({ 'd/x.txt': 'x', 'd/bad.txt': 'b' });
     const to = memoryPlace({ 'in/': '' }, { trash: false });
     from.before = (op, path) => {
@@ -402,7 +459,7 @@ describe('cancelling and failing halfway', () => {
     const { result } = await paste('copy', from, to, ['d']);
     expect(result.failed).toEqual([{ path: 'd', message: 'unreadable' }]);
     expect(result.leftovers).toEqual(['in/d']);
-    expect(to.dump()).toEqual({ 'in/': '', 'in/d/': '', 'in/d/theirs.txt': 'keep' });
+    expect(to.dump()).toEqual({ 'in/': '', 'in/d/': '', 'in/d/theirs.txt': 'keep', 'in/d/x.txt': 'x' });
   });
 
   it('never touches an item that took the name meanwhile', async () => {
@@ -438,7 +495,7 @@ describe('cancelling and failing halfway', () => {
     const { result } = await paste('move', from, to, ['d']);
     expect(result.failed[0].message).toContain('元が変わった');
     expect(from.dump()).toEqual({ 'd/': '', 'd/late.txt': 'late', 'd/x.txt': 'x' });
-    expect(to.dump()).toEqual({ 'in/': '' });
+    expect(to.dump()['in/d/x.txt']).toBe('x');
   });
 
   it('a cut whose source cannot be removed is reported as copied, and undo takes only the copy away', async () => {

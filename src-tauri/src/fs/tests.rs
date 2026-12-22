@@ -625,6 +625,44 @@ fn a_cancelled_batch_touches_nothing_and_reports_aborted() {
 }
 
 // The way a move to another device works, tried inside one folder.
+#[cfg(unix)]
+#[test]
+fn a_link_parent_never_authorizes_recursive_removal_or_a_copy_move() {
+    let d = tempdir().unwrap();
+    let real = d.path().join("real");
+    let alias = d.path().join("alias");
+    stdfs::create_dir_all(real.join("dir")).unwrap();
+    write(&real.join("dir/data"), "keep");
+    std::os::unix::fs::symlink(&real, &alias).unwrap();
+    assert!(remove(&alias.join("dir")).is_err());
+    assert!(super::ops::move_by_copy(&real.join("dir/data"), &alias.join("dir/data"), true, &AtomicBool::new(false)).is_err());
+    assert_eq!(read(&real.join("dir/data")), "keep");
+}
+
+#[test]
+fn publication_refuses_a_late_collision_without_a_precheck() {
+    let d = tempdir().unwrap();
+    let (a, b) = (d.path().join("a"), d.path().join("b"));
+    write(&a, "mine");
+    write(&b, "late");
+    assert!(super::ops::publish(&a, &b, false).is_err());
+    assert_eq!(read(&a), "mine");
+    assert_eq!(read(&b), "late");
+}
+
+#[cfg(windows)]
+#[test]
+fn moving_across_drives_keeps_the_source_with_its_streams() {
+    let d = tempdir().unwrap();
+    let from = d.path().join("from");
+    let ads = d.path().join("from:extra");
+    write(&from, "data");
+    write(&ads, "extra");
+    assert_eq!(super::ops::move_by_copy(&from, &d.path().join("to"), false, &AtomicBool::new(false)).unwrap_err().code, "partial");
+    assert_eq!(read(&ads), "extra");
+}
+
+#[cfg(not(windows))]
 #[test]
 fn move_by_copy_removes_the_source_only_after_a_complete_copy() {
     let d = tempdir().unwrap();

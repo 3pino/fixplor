@@ -60,7 +60,7 @@
   import { childPath, DOUBLE_CLICK_MS, EXPLORER_DRAG_DIR_TYPE, EXPLORER_DRAG_TYPE, inSpecialDir, setExplorerDragItems, overwriteConfirm, permanentDeleteConfirm, planUpload, renameAllowed, renameTarget, ruleTexts, sameNameEntry } from './ops';
   import { runTransfer, transferFailure, type TransferItem, type TransferOp, type TransferResult } from './transfer';
   import { crossTransfer, type CrossApplied, type CrossResult, type CrossSource, type ForeignPaste } from './crossPlace';
-  import { canTrash, findEntry, inspectFailed, namesText, readTree, type PlaceRef, type TreeSnapshot } from './placeOps';
+  import { findEntry, inspectFailed, namesText, readTree, type PlaceRef, type TreeSnapshot } from './placeOps';
   import { displayEntry, entryLabel, trashItemOf, trashPlace, virtualDir, writeBlockReason } from './trashFolder';
   import { allWholeTrash, copyBlockedReason, cutBlockedReason, deleteBlockedReason, transferItemOf } from './selection';
   import { formatSize, formatStamp } from './format';
@@ -872,7 +872,7 @@
     const place = thisPlace();
     const release = explorerHistory.hold();
     try {
-      const snapshot = canTrash(place, path) ? undefined : ((await readTree(api, path).catch(() => null)) ?? undefined);
+      const snapshot = (await readTree(api, path).catch(() => null)) ?? undefined;
       explorerHistory.push(createEntry(api, path, kind, (p) => dirIndex.invalidate(p), { trash: place.trash, where: whereText, snapshot, again }));
     } finally {
       release();
@@ -3037,12 +3037,8 @@
         stays.push(`${name}は、上書きの途中で失敗したため、戻せません`);
         continue;
       }
-      const left = await inspectFailed(api, op, x.item.path, x.to, x.code).catch(() => 'mixed' as const);
-      if (left === 'moved') moves.push({ from: x.item.path, to: x.to });
-      else if (left === 'copied') {
-        made.push({ from: x.item.path, to: x.to });
-        told.push(`${name}は、元にも貼り付け先にも残っています`);
-      } else if (left === 'mixed') {
+      const left = await inspectFailed(api, x.to, x.code).catch(() => 'mixed' as const);
+      if (left === 'mixed') {
         const text = `${name}が、貼り付け先に途中まで残っている場合があります。元と見比べてください`;
         told.push(text);
         stays.push(text);
@@ -3053,7 +3049,7 @@
     if (made.length > 0) {
       // Undoing these deletes for good where there is no trash, so remember what they look like now.
       const copies: { from: string; to: string; snapshot?: TreeSnapshot }[] = [];
-      for (const c of made) copies.push(canTrash(place, c.to) ? c : { ...c, snapshot: (await readTree(api, c.to).catch(() => null)) ?? undefined });
+      for (const c of made) copies.push({ ...c, snapshot: (await readTree(api, c.to).catch(() => null)) ?? undefined });
       parts.push(copyEntry(api, copies, invalidate, { trash: place.trash, where: whereText }));
     }
     pushParts(`${op === 'move' ? '移動' : 'ペースト'}: ${count} 件`, parts, stays);

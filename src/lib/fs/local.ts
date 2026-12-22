@@ -285,11 +285,11 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
   };
 
   /** Windows: drives without a Recycle Bin (`Z:\`; network drives, USB sticks). Items there would be deleted for good */
-  let noTrashDrives: string[] = [];
+  let noTrashDrives: string[] | null = null;
   const refreshDrives = async (): Promise<void> => {
     if (!windows) return;
     const drives = await run<string[] | null>('fs_drives_without_trash').catch(() => null);
-    if (Array.isArray(drives)) noTrashDrives = drives.map((d) => d.toLowerCase());
+    noTrashDrives = Array.isArray(drives) ? drives.map((d) => d.toLowerCase()) : null;
   };
   await refreshDrives();
 
@@ -316,6 +316,7 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
   };
 
   const api: ExplorerApi = {
+    copyOnly: windows,
     /** サブフォルダも探す（Rust が、浅いほうから。上限で止めたら partial に理由）。Windows のいちばん上は、ドライブを 1 つずつ */
     async grep(query, on) {
       const abs = toOsPath(query.dir);
@@ -420,7 +421,7 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
     // Windows のネットワーク共有（\\ホスト\共有。SMB・WSL を含む）・ゴミ箱の無いドライブ（ネットワークドライブ・USB メモリ）と、Linux の GVFS（gio mount した共有）は OS のゴミ箱に入らず、そのまま消える
     trashable: (path) => {
       const abs = toOsPath(path) ?? '';
-      return !((windows && (abs.startsWith('\\\\') || noTrashDrives.includes(abs.slice(0, 3).toLowerCase()))) || (!windows && !android && /^\/run\/user\/\d+\/gvfs\//.test(abs)));
+      return !((windows && (abs.startsWith('\\\\') || !noTrashDrives || noTrashDrives.includes(abs.slice(0, 3).toLowerCase()))) || (!windows && !android && /^\/run\/user\/\d+\/gvfs\//.test(abs)));
     },
     // 元の場所へ戻す（同名・親の無さは Rust が断る）。Android のアプリの中のゴミ箱と、デスクトップの OS のゴミ箱（Windows・Linux）で戻せる
     restore: async (id) => {

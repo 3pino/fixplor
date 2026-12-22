@@ -251,7 +251,8 @@ describe('WSL の中は、ゴミ箱へ移せない（確認のうえ完全に削
     expect(win.osPath(wsl)).toBe('\\\\wsl$\\Ubuntu\\home\\me\\a.txt');
     expect(win.api.trashable?.(wsl)).toBe(false);
     expect(win.api.trashable?.(win.fromOsPath('\\\\wsl.localhost\\Ubuntu\\x'))).toBe(false);
-    expect(win.api.trashable?.('C:/Users/me/a.txt')).toBe(true);
+    // No answer to the drive probe: do not assume a recycle bin.
+    expect(win.api.trashable?.('C:/Users/me/a.txt')).toBe(false);
     // SMB の共有（\\ホスト\共有）も、ゴミ箱に入らない
     expect(win.api.trashable?.(win.fromOsPath('\\\\100.1.2.3\\share\\a.txt'))).toBe(false);
     const lin = await createLocalFs({ call: fake({}).call });

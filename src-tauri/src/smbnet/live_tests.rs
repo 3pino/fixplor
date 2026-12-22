@@ -194,7 +194,7 @@ async fn cancelling_put_local_leaves_nothing_on_the_server() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn cancelling_a_folder_copy_leaves_only_the_source() {
+async fn cancelling_a_folder_copy_preserves_the_source_and_never_publishes_a_partial_copy() {
     use crate::webdav::commands::{run_stoppable, Jobs};
 
     let Some(c) = conn() else { return };
@@ -218,7 +218,7 @@ async fn cancelling_a_folder_copy_leaves_only_the_source() {
         Ok(_) => assert_eq!(ops::size(&c, &to).await.unwrap(), ops::size(&c, &from).await.unwrap()),
         Err(e) => {
             assert_eq!(e.code, "aborted");
-            assert_eq!(names, vec!["src".to_string()]);
+            assert!(names.iter().all(|n| n == "src" || n.starts_with(".fixplor-")));
         }
     }
     assert_eq!(ops::size(&c, &from).await.unwrap(), (48 * MIB as u64, 12, 0, false));
@@ -226,7 +226,7 @@ async fn cancelling_a_folder_copy_leaves_only_the_source() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_move_between_shares_removes_the_source_after_a_complete_copy() {
+async fn a_move_between_shares_cannot_prove_independence_and_keeps_the_source() {
     let Some(c) = conn() else { return };
     let name = unique("mv");
     let (from, to) = (format!("fixplor/{name}"), format!("fixplor2/{name}"));
@@ -239,10 +239,10 @@ async fn a_move_between_shares_removes_the_source_after_a_complete_copy() {
     assert_eq!(ops::mv(&c, &from, &to, false, never()).await.unwrap_err().code, "exists");
     ops::remove(&c, &to).await.unwrap();
 
-    ops::mv(&c, &from, &to, false, never()).await.unwrap();
-    assert!(read_all(&c, &format!("{to}/sub/a.bin"), data.len()).await == data);
-    assert_eq!(ops::stat(&c, &from).await.unwrap_err().code, "not_found");
-    ops::remove(&c, &to).await.unwrap();
+    assert_eq!(ops::mv(&c, &from, &to, false, never()).await.unwrap_err().code, "unsupported");
+    assert!(read_all(&c, &format!("{from}/sub/a.bin"), data.len()).await == data);
+    assert_eq!(ops::stat(&c, &to).await.unwrap_err().code, "not_found");
+    ops::remove(&c, &from).await.unwrap();
 }
 
 #[tokio::test(flavor = "multi_thread")]

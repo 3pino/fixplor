@@ -12,6 +12,7 @@ pub mod jump;
 mod lnk;
 pub mod ntfs_service;
 mod ops;
+pub(crate) use ops::publish;
 pub mod pe_icon;
 mod places;
 mod recycle;

@@ -139,6 +139,7 @@ export function createDavFs(options: DavOptions): DavFs {
   };
 
   const api: ExplorerApi = {
+    copyOnly: proto !== 'dav',
     // サーバー側の検索は一般には無いので、手元で、浅いフォルダから読む（上限つき。search.ts）
     search: (query, on) => boundedSearch((dir) => api.list(dir), query, on),
     async list(path) {
