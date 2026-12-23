@@ -15,7 +15,7 @@ let app: ReturnType<typeof mount> | undefined;
 let target: HTMLElement;
 const DEFAULTS = ['.*', 'node_modules', '/proc'];
 
-function fakeFs(status = { building: false, count: 42, updated: 1_700_000_000_000, tookMs: 12_345 }) {
+function fakeFs(status = { building: false, count: 42 }) {
   return {
     dirIndexStatus: vi.fn(async () => status),
     dirIndexDefaults: vi.fn(async () => DEFAULTS),
@@ -50,8 +50,6 @@ describe('設定: フォルダのインデックス', () => {
     await settle();
     expect(area().value).toBe(DEFAULTS.join('\n'));
     expect(target.querySelector('.index-status')!.textContent).toContain('42 件');
-    // 作成にかかった時間
-    expect(target.querySelector('.index-status')!.textContent).toContain('作成に 12.3 秒');
     expect(btn('index-apply').disabled).toBe(true);
     expect(btn('index-reset').disabled).toBe(true);
     expect(btn('index-rebuild').disabled).toBe(false);
@@ -97,7 +95,7 @@ describe('設定: フォルダのインデックス', () => {
     await settle();
     expect(fs.dirIndexConfigure).toHaveBeenCalledWith(DEFAULTS, true);
     unmount(app);
-    app = mount(IndexSettings, { target, props: { fs: fakeFs({ building: true, count: 5, updated: 0, tookMs: 0 }) } });
+    app = mount(IndexSettings, { target, props: { fs: fakeFs({ building: true, count: 5 }) } });
     await settle();
     expect(target.querySelector('.index-status')!.textContent).toContain('作成中');
     expect(btn('index-rebuild').disabled).toBe(true);

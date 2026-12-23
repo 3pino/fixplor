@@ -1,6 +1,6 @@
 # 開発
 
-最終更新: v0.1.71
+最終更新: v0.1.73-beta.2
 
 利用方法は [README.md](README.md)。Fixplor は Tauri 2 と Svelte 5 を使います。ファイル一覧や操作の画面は npm ワークスペースの [`@3pino/explorer-kit`](packages/explorer-kit/README.md) にあり、単体アプリと [Disnans 用プラグイン](plugins/fixplor/README.md) が使います。
 
@@ -13,7 +13,7 @@ npm install           # ワークスペースも含めて依存を導入
 npm run tauri:dev     # 開発用に起動（http://localhost:1420）
 ```
 
-Windows の開発用ビルドは、NTFS インデックスサービス（`windows/index/`）の MSI が無くても動作します（空のファイルを置き、設定に「サービスをインストール」を出しません）。配布用のビルドでは、先に `./windows/index/build.ps1`（Visual Studio の C++ と .NET SDK が必要）を実行します。サービスの中身を変えたら `node scripts/ntfs-service-revision.mjs bump` で版を上げます。
+Windows の開発用ビルドは、NTFS インデックスサービス（`windows/index/`）の MSI が無くても動作します（空のファイルを置き、設定に「インストール」のボタンを出しません）。配布用のビルドでは、先に `./windows/index/build.ps1`（Visual Studio の C++ と .NET SDK が必要）を実行します。サービスの中身を変えたら `node scripts/ntfs-service-revision.mjs bump` で版を上げます。
 
 `FIXPLOR_TRACE=1` を付けて起動すると、Rust コマンド名と結果を標準エラーに記録します（パスや中身は記録しません）。
 

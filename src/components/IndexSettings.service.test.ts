@@ -14,14 +14,14 @@ const settle = async (): Promise<void> => {
 let app: ReturnType<typeof mount> | undefined;
 let target: HTMLElement;
 
-const NONE: NtfsServiceStatus = { state: 'notInstalled', drives: [], building: [], tooLarge: [], revision: 0, updateAvailable: false, installerAvailable: true };
+const NONE: NtfsServiceStatus = { state: 'notInstalled', drives: [], building: [], revision: 0, updateAvailable: false, installerAvailable: true };
 
 async function show(service: Partial<NtfsServiceStatus>, options: { count?: number; run?: () => Promise<'completed' | 'cancelled'> } = {}) {
   if (app) unmount(app);
   const status = vi.fn(async (): Promise<NtfsServiceStatus | null> => ({ ...NONE, ...service }));
   const run = vi.fn(options.run ?? (async () => 'completed' as const));
   const fs = {
-    dirIndexStatus: async () => ({ building: false, count: options.count ?? 0, updated: 0, tookMs: 0 }),
+    dirIndexStatus: async () => ({ building: false, count: options.count ?? 0 }),
     dirIndexDefaults: async () => ['.*'],
     dirIndexConfigure: async () => {},
     ntfsService: { status, run },
@@ -48,14 +48,21 @@ const text = (cls: string): string => target.querySelector(`.${cls}`)?.textConte
 const buttons = (): string[] => ['install', 'update', 'start', 'retry', 'uninstall'].filter((b) => target.querySelector(`.ntfs-${b}`));
 
 describe('設定: NTFS 索引サービス', () => {
-  it('入っていなければ、インストールを出す。キャンセルしたら、そう伝える', async () => {
+  it('入っていなければ、インストールを出す。キャンセルしたら、何も出さない', async () => {
     const { run } = await show({}, { run: async () => 'cancelled' });
-    expect(text('ntfs-status')).toContain('未インストールです');
+    expect(text('ntfs-status')).toContain('未インストール');
     expect(buttons()).toEqual(['install']);
     target.querySelector<HTMLButtonElement>('.ntfs-install')!.click();
     await settle();
     expect(run).toHaveBeenCalledWith('install');
-    expect(target.textContent).toContain('キャンセルされました');
+    expect(target.querySelector('.ntfs-message')).toBeNull();
+  });
+
+  it('失敗したら、返ってきた 1 文を出す', async () => {
+    await show({}, { run: async () => Promise.reject(new Error('インストールできません')) });
+    target.querySelector<HTMLButtonElement>('.ntfs-install')!.click();
+    await settle();
+    expect(text('ntfs-message')).toBe('インストールできません');
   });
 
   it('同梱のインストーラーが無いビルドでは、インストールも更新も出さない', async () => {
@@ -69,10 +76,10 @@ describe('設定: NTFS 索引サービス', () => {
     await show({ state: 'stopped', revision: 1, updateAvailable: true });
     expect(buttons()).toEqual(['update', 'start', 'uninstall']);
     await show({ state: 'incompatible', revision: 1, updateAvailable: true });
-    expect(text('ntfs-status')).toContain('古い版');
+    expect(text('ntfs-status')).toContain('更新が必要');
     expect(buttons()).toEqual(['update', 'uninstall']);
     await show({ state: 'incompatible', revision: 9 });
-    expect(text('ntfs-status')).toContain('Fixplor を更新してください');
+    expect(text('ntfs-status')).toContain('Fixplor の更新が必要');
     expect(buttons()).toEqual(['uninstall']);
   });
 
@@ -86,22 +93,24 @@ describe('設定: NTFS 索引サービス', () => {
 
   it('読み込み中は、終わるまで様子を見に来る', async () => {
     const { status } = await show({ state: 'active', building: ['C:'], revision: 1 });
-    expect(text('ntfs-status')).toContain('読み込み中です（C:）');
-    status.mockResolvedValue({ ...NONE, state: 'active', drives: ['C:'], tooLarge: ['D:'], revision: 1 });
+    expect(text('ntfs-status')).toContain('作成中');
+    status.mockResolvedValue({ ...NONE, state: 'active', drives: ['C:'], revision: 1 });
     await vi.advanceTimersByTimeAsync(2000);
     await settle();
-    expect(text('ntfs-status')).toContain('使用中です（C:）');
-    expect(text('ntfs-status')).toContain('対象外です（D:）');
+    expect(text('ntfs-status')).toContain('使用中');
     await vi.advanceTimersByTimeAsync(10_000);
     expect(status).toHaveBeenCalledTimes(2);
   });
 
-  it('サービスが全部を受け持つときは、空のインデックスの件数を出さない。前の分があれば、何のためのものかを添える', async () => {
+  it('動いていて、受け持つドライブが無ければ、状態を出さない', async () => {
+    await show({ state: 'active', revision: 1 });
+    expect(target.querySelector('.ntfs-status')).toBeNull();
+  });
+
+  it('サービスが全部を受け持つときは、空のインデックスの件数を出さない', async () => {
     await show({ state: 'active', drives: ['C:'], revision: 1 });
     expect(target.querySelector('.index-status')).toBeNull();
     await show({ state: 'active', drives: ['C:'], revision: 1 }, { count: 42 });
-    expect(text('index-status')).toContain('サービスが使えないドライブ用: 42 件');
-    await show({}, { count: 42 });
-    expect(text('index-status')).not.toContain('サービス');
+    expect(text('index-status').trim()).toBe('42 件');
   });
 });
