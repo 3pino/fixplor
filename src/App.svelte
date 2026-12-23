@@ -52,7 +52,7 @@
   import DropHint from '@3pino/explorer-kit/DropHint.svelte';
   import { allFilesGranted, fixAllFiles } from './lib/allFiles';
   import { places as saved, type DavPlace } from './lib/places.svelte';
-  import { DISNANS_HUE, readDisnansId, syncDisnansPlace, syncFileServerPlace } from './lib/disnans';
+  import { SHARE_HUE, keepShareCred, readDisnansId, syncDisnansPlace, syncFileServerPlace } from './lib/disnans';
   import { hueColor } from './lib/rules';
   import { defineBrandIcons } from '@3pino/ui-kit-web/brandIcons';
   import { read, settings, write } from './lib/settings.svelte';
@@ -140,7 +140,7 @@
   let dialog = $state.raw<{ place?: DavPlace; cred?: CredSecret | null; credError?: string; focusPassword?: boolean; pin?: string | null } | null>(null);
   /** 証明書を確認できない・変わった置き場所。利用者に確認してもらうまで、案内を出す */
   let certIssue = $state.raw<Record<string, 'tls' | 'cert_changed'>>({});
-  /** アプリ側で固定する Disnans の共有フォルダの id */
+  /** アプリ側で固定する Pinohub Share の id */
   let disnansId = $state<string | null>(readDisnansId({ read }));
   defineBrandIcons();
   /** 狭い画面（Android）の、左から出す場所の欄。開いているあいだは、「戻る」でも閉じる（ダイアログも同じく host.addBack で層を登録する） */
@@ -463,7 +463,7 @@
 
   function folderEntryLook(placeId: string, dir: string): EntryStyle | null {
     if (dir === '') {
-      if (placeId === disnansId) return { icon: { iconName: 'disnans-logo' }, color: hueColor(DISNANS_HUE) };
+      if (placeId === disnansId) return { icon: { iconName: 'pinohub-logo' }, color: hueColor(SHARE_HUE) };
       if (placeId !== LOCAL && !placeId.startsWith(SD)) return { icon: { iconName: 'folder-sync' } };
       return { icon: { iconName: 'hard-drive' } };
     }
@@ -575,9 +575,12 @@
         }
         places = await localFs.places();
         seedBookmarks();
-        // disnans の共有フォルダを、ネットワークの場所に揃える（このデバイスの disnans のアプリの接続先から）
+        // Pinohub Share を、ネットワークの場所に揃える（このデバイスの Pinohub などの接続先から）
         const server = await localFs.disnansServer();
+        const urlBefore = disnansId ? saved.get(disnansId)?.url : undefined;
         disnansId = syncDisnansPlace(server, saved, { read, write });
+        const share = disnansId ? saved.get(disnansId) : undefined;
+        if (share && urlBefore) await keepShareCred(creds, share, urlBefore);
         // 同じサーバー機の SMB（巨大・大量のファイル用）も、初めてだけ足す
         syncFileServerPlace(server, saved, { read, write });
         const vols = await localFs.volumes();
@@ -618,7 +621,7 @@
         tabs = made;
         activate(made[Math.min(first.active, made.length - 1)].id);
         if (!own) tabsReady = true;
-        // disnans の共有フォルダは、起動したときにつないでおく（いちばん上の一覧を読む。つながらなければ、ブックマークビューに印が出る）
+        // Pinohub Share は、起動したときにつないでおく（いちばん上の一覧を読む。つながらなければ、ブックマークビューに印が出る）
         if (disnansId) bundleIn(activeTab(), disnansId)?.explorer.index.ensure('');
         // 初回起動でも、すでに動いているときでも、指定されたフォルダはメインのタブで開く。
         if (!detached && !isAndroid()) {
@@ -952,7 +955,7 @@
       openTab: () => openAt(p.id, '', 'tab'),
       openWindow: () => openAt(p.id, '', 'window'),
       edit: p.id === disnansId ? undefined : () => void openDialog(p),
-      look: p.id === disnansId ? { icon: { iconName: 'disnans-logo' }, color: hueColor(DISNANS_HUE) } : { icon: { iconName: 'folder-sync' } },
+      look: p.id === disnansId ? { icon: { iconName: 'pinohub-logo' }, color: hueColor(SHARE_HUE) } : { icon: { iconName: 'folder-sync' } },
     })),
   ]);
 
@@ -1099,7 +1102,7 @@
     if (p) await removePlace(p);
   }
 
-  /** 置き場所を一覧から外す（確認する。保管した認証情報・証明書の固定も消す）。Disnans の共有フォルダは固定のため外せない */
+  /** 置き場所を一覧から外す（確認する。保管した認証情報・証明書の固定も消す）。Pinohub Share は固定のため外せない */
   async function removePlace(p: DavPlace): Promise<void> {
     if (p.id === disnansId) return;
     const ok = await host.confirm({
