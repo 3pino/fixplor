@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DISNANS_KEY, davUrlOf, disnansUrlOf, readFileServerId, smbUrlOf, syncDisnansPlace, syncFileServerPlace, type PlaceList } from './disnans';
+import { DISNANS_KEY, disnansUrlOf, readFileServerId, shareUrlOf, smbUrlOf, syncDisnansPlace, syncFileServerPlace, type PlaceList } from './disnans';
 import type { DavPlace } from './places.svelte';
 
 function fakePlaces(initial: DavPlace[] = []): PlaceList & { list: DavPlace[] } {
@@ -40,18 +40,27 @@ describe('Pinohub のサーバー', () => {
 });
 
 describe('Disnans の共有フォルダ', () => {
-  it('共有フォルダの URL は、サーバーの URL の /dav/', () => {
-    expect(davUrlOf('http://100.1.2.3:8080')).toBe('http://100.1.2.3:8080/dav/');
-    expect(davUrlOf('http://100.1.2.3:8100/disnans/')).toBe('http://100.1.2.3:8100/disnans/dav/');
+  it('共有フォルダの URL は、サーバーと同じホストの disnans 共有', () => {
+    expect(shareUrlOf('http://100.1.2.3:8080')).toBe('smb://100.1.2.3/disnans/');
+    expect(shareUrlOf('http://100.1.2.3:8100/disnans/')).toBe('smb://100.1.2.3/disnans/');
+    expect(shareUrlOf('not a url')).toBeNull();
   });
 
   it('接続先があれば、ネットワークの場所に足す。2 回目は足さない', () => {
     const places = fakePlaces();
     const store = fakeStore();
     const id = syncDisnansPlace('http://h:8080', places, store);
-    expect(places.list).toEqual([{ id, name: 'Disnans', url: 'http://h:8080/dav/' }]);
+    expect(places.list).toEqual([{ id, name: 'Disnans', url: 'smb://h/disnans/' }]);
     expect(syncDisnansPlace('http://h:8080', places, store)).toBe(id);
     expect(places.list).toHaveLength(1);
+  });
+
+  it('WebDAV で保存した場所は、id と名前を保って SMB に書き換える', () => {
+    const places = fakePlaces([{ id: 'old', name: '家の共有', url: 'http://h:8100/disnans/dav/', jumpIndex: false }]);
+    const store = fakeStore();
+    store.write(DISNANS_KEY, JSON.stringify({ id: 'old', server: 'http://h:8100/disnans' }));
+    expect(syncDisnansPlace('http://h:8100/disnans', places, store)).toBe('old');
+    expect(places.list).toEqual([{ id: 'old', name: '家の共有', url: 'smb://h/disnans/', jumpIndex: false }]);
   });
 
   it('接続先が無ければ、何もしない', () => {
@@ -63,7 +72,7 @@ describe('Disnans の共有フォルダ', () => {
   });
 
   it('同じ URL の場所が先にあれば、それを使う', () => {
-    const places = fakePlaces([{ id: 'mine', name: '共有', url: 'http://h:8080/dav/' }]);
+    const places = fakePlaces([{ id: 'mine', name: '共有', url: 'smb://h/disnans/' }]);
     expect(syncDisnansPlace('http://h:8080', places, fakeStore())).toBe('mine');
     expect(places.list).toHaveLength(1);
   });
@@ -73,9 +82,9 @@ describe('Disnans の共有フォルダ', () => {
     const store = fakeStore();
     const id = syncDisnansPlace('http://h:8080', places, store)!;
     places.update(id, '家の共有', places.get(id)!.url, false);
-    expect(syncDisnansPlace('http://h:8100/disnans', places, store)).toBe(id);
-    expect(places.get(id)).toEqual({ id, name: '家の共有', url: 'http://h:8100/disnans/dav/', jumpIndex: false });
-    expect(JSON.parse(store.map.get(DISNANS_KEY)!)).toEqual({ id, server: 'http://h:8100/disnans' });
+    expect(syncDisnansPlace('http://other:8100/disnans', places, store)).toBe(id);
+    expect(places.get(id)).toEqual({ id, name: '家の共有', url: 'smb://other/disnans/', jumpIndex: false });
+    expect(JSON.parse(store.map.get(DISNANS_KEY)!)).toEqual({ id, server: 'http://other:8100/disnans' });
   });
 
   it('前に自動で付けた名前（disnans）のままなら、正式名称（Disnans）に付け直す', () => {
@@ -92,9 +101,9 @@ describe('Disnans の共有フォルダ', () => {
     const store = fakeStore();
     const id = syncDisnansPlace('http://h:8080', places, store)!;
     places.list = places.list.filter((p) => p.id !== id);
-    const nextId = syncDisnansPlace('http://h:8100/disnans', places, store);
+    const nextId = syncDisnansPlace('http://other:8100/disnans', places, store);
     expect(nextId).not.toBeNull();
-    expect(places.list).toEqual([{ id: nextId, name: 'Disnans', url: 'http://h:8100/disnans/dav/' }]);
+    expect(places.list).toEqual([{ id: nextId, name: 'Disnans', url: 'smb://other/disnans/' }]);
   });
 });
 
