@@ -6,7 +6,7 @@
 //! アプリ本体が書き換えられる危険は残る（development/design.md の「NTFS インデックスサービス」）。
 
 use super::client::{exchange, process, Failure, Process, SERVICE_NAME};
-use super::{protocol, ActionOutcome, Drives, NtfsServiceStatus, ServiceState};
+use super::{protocol, ActionError, ActionOutcome, Drives, NtfsServiceStatus, ServiceState};
 use sha2::{Digest, Sha256};
 use std::fs::{File, OpenOptions};
 use std::os::windows::fs::OpenOptionsExt;
@@ -29,6 +29,8 @@ const UPGRADE_CODE: PCWSTR = w!("{9CFFC007-2507-4EFC-8B01-D88DC2050FCD}");
 pub(super) const MSI_SHA256: &str = env!("FIXPLOR_NTFS_MSI_SHA256");
 /// 同梱のサービスの版（`windows/index/revisions.txt`）
 const REVISION: &str = env!("FIXPLOR_NTFS_SERVICE_REVISION");
+/// 同梱の MSI が無い・中身が違うときに、利用者がすること
+const REINSTALL: &str = "Fixplor を入れ直してください";
 
 fn bundled_msi() -> Option<PathBuf> {
     let path = std::env::current_exe().ok()?.parent()?.join(r"windows-service\fixplor-ntfs-index.msi");
@@ -41,6 +43,10 @@ fn product_code() -> Option<HSTRING> {
     // SAFETY: 製品コードは終わりの 0 を含めて 39 文字
     let error = unsafe { MsiEnumRelatedProductsW(UPGRADE_CODE, None, 0, PWSTR(buf.as_mut_ptr())) };
     (error == 0).then(|| HSTRING::from_wide(&buf[..38]))
+}
+
+pub fn installed() -> bool {
+    product_code().is_some()
 }
 
 /// 入っているサービスの版（MSI の版 `1.0.番号` の番号）
@@ -79,7 +85,6 @@ pub fn status() -> Option<NtfsServiceStatus> {
         state,
         drives: names(drives.ready),
         building: names(drives.building),
-        too_large: names(drives.too_large),
         revision: installed.unwrap_or(0),
         update_available: installed.is_some_and(|r| r < bundled),
         installer_available: bundled_msi().is_some(),
@@ -94,15 +99,15 @@ pub(super) struct VerifiedMsi {
     _folders: Vec<File>,
 }
 
-fn identity(file: &File) -> Result<(u32, u32, u32), String> {
+fn identity(file: &File) -> Result<(u32, u32, u32), ActionError> {
     let mut info = BY_HANDLE_FILE_INFORMATION::default();
     // SAFETY: file は開いている
-    unsafe { GetFileInformationByHandle(HANDLE(file.as_raw_handle()), &mut info) }.map_err(|e| e.message())?;
+    unsafe { GetFileInformationByHandle(HANDLE(file.as_raw_handle()), &mut info) }.map_err(|e| ActionError::new("ntfs-msi-identity", e.code().0 as u32))?;
     Ok((info.dwVolumeSerialNumber, info.nFileIndexHigh, info.nFileIndexLow))
 }
 
-pub(super) fn verify(msi: &Path, sha256: &str) -> Result<VerifiedMsi, String> {
-    let failed = |e: std::io::Error| format!("同梱のインストーラーを開けません: {e}");
+pub(super) fn verify(msi: &Path, sha256: &str) -> Result<VerifiedMsi, ActionError> {
+    let failed = |e: std::io::Error| ActionError::new("ntfs-msi-open", e.raw_os_error().unwrap_or(0) as u32);
     let open = |path: &Path| OpenOptions::new().read(true).share_mode(FILE_SHARE_READ.0).open(path).map_err(failed);
     let mut file = open(msi)?;
     let mut buf = vec![0u16; 32 * 1024];
@@ -110,51 +115,51 @@ pub(super) fn verify(msi: &Path, sha256: &str) -> Result<VerifiedMsi, String> {
     let len = unsafe { GetFinalPathNameByHandleW(HANDLE(file.as_raw_handle()), &mut buf, VOLUME_NAME_DOS) } as usize;
     let real = String::from_utf16(buf.get(..len).unwrap_or_default()).unwrap_or_default();
     // `\\?\C:\…` 以外（共有フォルダなど）は、途中を固定できない
-    let path = PathBuf::from(real.strip_prefix(r"\\?\").filter(|p| super::path_drive_bit(p).is_some() && !p.contains('"')).ok_or("同梱のインストーラーが、このデバイスのドライブにありません")?);
+    let path = PathBuf::from(real.strip_prefix(r"\\?\").filter(|p| super::path_drive_bit(p).is_some() && !p.contains('"')).ok_or(ActionError::new("ntfs-msi-location", 0))?);
     // 削除を共有しないで開いておくと、フォルダの名前の変更も差し替えもできない
     let folders = path.ancestors().skip(1).map(|dir| OpenOptions::new().access_mode(FILE_LIST_DIRECTORY.0).share_mode(FILE_SHARE_READ.0 | FILE_SHARE_WRITE.0).custom_flags(FILE_FLAG_BACKUP_SEMANTICS.0).open(dir)).collect::<Result<Vec<_>, _>>().map_err(failed)?;
     // 固定し終えた場所が、いま照合する実体を指していること
     if identity(&open(&path)?)? != identity(&file)? {
-        return Err("同梱のインストーラーの場所が変わりました".into());
+        return Err(ActionError::new("ntfs-msi-moved", 0));
     }
     let mut hash = Sha256::new();
     std::io::copy(&mut file, &mut hash).map_err(failed)?;
     let actual: String = hash.finalize().iter().map(|b| format!("{b:02x}")).collect();
     if actual != sha256 {
-        return Err("同梱のインストーラーが、この Fixplor のものと一致しません。Fixplor を入れ直してください".into());
+        return Err(ActionError { hint: Some(REINSTALL), ..ActionError::new("ntfs-msi-mismatch", 0) });
     }
     Ok(VerifiedMsi { path, _file: file, _folders: folders })
 }
 
-fn system_program(name: &str) -> Result<PathBuf, String> {
+fn system_program(name: &str) -> Result<PathBuf, ActionError> {
     let mut buf = [0u16; 260];
     // SAFETY: buf の長さはスライスが持つ
     let len = unsafe { GetSystemDirectoryW(Some(&mut buf)) } as usize;
-    let dir = buf.get(..len).filter(|d| !d.is_empty()).ok_or("Windows のフォルダが分かりません")?;
+    let dir = buf.get(..len).filter(|d| !d.is_empty()).ok_or(ActionError::new("ntfs-system-dir", 0))?;
     Ok(PathBuf::from(String::from_utf16_lossy(dir)).join(name))
 }
 
-fn msiexec(arguments: &str) -> Result<ActionOutcome, String> {
-    let status = std::process::Command::new(system_program("msiexec.exe")?).raw_arg(arguments).status().map_err(|e| e.to_string())?;
+fn msiexec(arguments: &str) -> Result<ActionOutcome, ActionError> {
+    let status = std::process::Command::new(system_program("msiexec.exe")?).raw_arg(arguments).status().map_err(|e| ActionError::new("ntfs-msiexec-launch", e.raw_os_error().unwrap_or(0) as u32))?;
     match status.code() {
         // 3010・1641: 済んだが、Windows の再起動が要る
         Some(0 | 3010 | 1641) => Ok(ActionOutcome::Completed),
         Some(1602 | 1223) => Ok(ActionOutcome::Cancelled),
-        Some(1618) => Err("別のインストールが進行中です。終わってから、もう一度試してください".into()),
-        code => Err(format!("Windows インストーラーが失敗しました（{}）", code.unwrap_or(-1))),
+        Some(1618) => Err(ActionError { hint: Some("別のインストールの終了後にお試しください"), ..ActionError::new("ntfs-msiexec", 1618) }),
+        code => Err(ActionError::new("ntfs-msiexec", code.unwrap_or(-1) as u32)),
     }
 }
 
-pub(super) fn install_verified(msi: &VerifiedMsi) -> Result<ActionOutcome, String> {
+pub(super) fn install_verified(msi: &VerifiedMsi) -> Result<ActionOutcome, ActionError> {
     msiexec(&format!("/i \"{}\" /passive /norestart", msi.path.display()))
 }
 
-pub fn install() -> Result<ActionOutcome, String> {
-    let msi = bundled_msi().ok_or("同梱のインストーラーがありません")?;
+pub fn install() -> Result<ActionOutcome, ActionError> {
+    let msi = bundled_msi().ok_or(ActionError { hint: Some(REINSTALL), ..ActionError::new("ntfs-msi-missing", 0) })?;
     install_verified(&verify(&msi, MSI_SHA256)?)
 }
 
-pub fn uninstall() -> Result<ActionOutcome, String> {
+pub fn uninstall() -> Result<ActionOutcome, ActionError> {
     match product_code() {
         Some(code) => msiexec(&format!("/x {code} /passive /norestart")),
         None => Ok(ActionOutcome::Completed),
@@ -162,7 +167,7 @@ pub fn uninstall() -> Result<ActionOutcome, String> {
 }
 
 /// 止まっているサービスを始める。昇格するのは Windows の `sc.exe` のみで、動くのは Program Files に入っているサービス
-pub fn start() -> Result<ActionOutcome, String> {
+pub fn start() -> Result<ActionOutcome, ActionError> {
     let sc = HSTRING::from(system_program("sc.exe")?.as_path());
     // SAFETY: SERVICE_NAME は終わりが 0 の定数
     let arguments = HSTRING::from(format!("start {}", unsafe { SERVICE_NAME.to_string() }.unwrap_or_default()));
@@ -178,14 +183,14 @@ pub fn start() -> Result<ActionOutcome, String> {
     // SAFETY: 文字列は、呼び出しのあいだ生きている。返ったプロセスのハンドルは Owned が閉じる
     unsafe {
         if let Err(e) = ShellExecuteExW(&mut info) {
-            return if e.code() == ERROR_CANCELLED.to_hresult() { Ok(ActionOutcome::Cancelled) } else { Err(e.message()) };
+            return if e.code() == ERROR_CANCELLED.to_hresult() { Ok(ActionOutcome::Cancelled) } else { Err(ActionError::new("ntfs-sc-launch", e.code().0 as u32)) };
         }
         let sc = Owned::new(info.hProcess);
         WaitForSingleObject(*sc, INFINITE);
         let mut code = 0;
-        GetExitCodeProcess(*sc, &mut code).map_err(|e| e.message())?;
+        GetExitCodeProcess(*sc, &mut code).map_err(|e| ActionError::new("ntfs-sc-wait", e.code().0 as u32))?;
         // 1056: もう動いている
-        if code == 0 || code == 1056 { Ok(ActionOutcome::Completed) } else { Err(format!("サービスを開始できません（{code}）")) }
+        if code == 0 || code == 1056 { Ok(ActionOutcome::Completed) } else { Err(ActionError::new("ntfs-sc", code)) }
     }
 }
 

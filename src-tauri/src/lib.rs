@@ -562,17 +562,23 @@ async fn fs_ntfs_service_status() -> FsResult<Option<fs::ntfs_service::NtfsServi
 
 /// NTFS 索引サービスの操作（管理者の確認が出る）。`action`: `install`（更新も）・`start`・`uninstall`
 #[tauri::command]
-async fn fs_ntfs_service_run(index: tauri::State<'_, std::sync::Arc<fs::dirindex::DirIndex>>, action: String) -> FsResult<fs::ntfs_service::ActionOutcome> {
+async fn fs_ntfs_service_run(app: tauri::AppHandle, index: tauri::State<'_, std::sync::Arc<fs::dirindex::DirIndex>>, action: String) -> FsResult<fs::ntfs_service::ActionOutcome> {
     let index = index.inner().clone();
     blocking("fs_ntfs_service_run", move || {
-        let done = match action.as_str() {
-            "install" => fs::ntfs_service::install(),
-            "start" => fs::ntfs_service::start(),
-            "uninstall" => fs::ntfs_service::uninstall(),
-            _ => Err("知らない操作です".into()),
+        use fs::ntfs_service as service;
+        let (run, failed): (fn() -> Result<service::ActionOutcome, service::ActionError>, &str) = match action.as_str() {
+            "install" if service::installed() => (service::install, "更新できません"),
+            "install" => (service::install, "インストールできません"),
+            "start" => (service::start, "開始できません"),
+            "uninstall" => (service::uninstall, "削除できません"),
+            _ => return Err(FsError::new("io", "知らない操作です")),
         };
+        let done = run();
         index.recheck_service();
-        done.map_err(|e| FsError::new("io", e))
+        done.map_err(|e| {
+            diagnostics::failure(&app, e.event, e.code);
+            FsError::new("io", e.hint.unwrap_or(failed))
+        })
     })
     .await
 }

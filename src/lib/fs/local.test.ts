@@ -55,7 +55,7 @@ describe('このデバイスの置き場所（POSIX）', () => {
   });
 
   it('フォルダのインデックスの様子は、そのまま', async () => {
-    const status = { building: true, count: 12, updated: 0, tookMs: 0 };
+    const status = { building: true, count: 12 };
     const { call, calls } = fake({ fs_dir_index_status: status });
     const fs = await createLocalFs({ call });
     expect(await fs.dirIndexStatus()).toEqual(status);

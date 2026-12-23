@@ -20,6 +20,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
+// 子の `maintenance` も使う
 #[cfg(any(test, windows, target_os = "linux"))]
 use std::time::Instant;
 
@@ -39,10 +40,6 @@ const FILE_SECTION: &str = "#files";
 pub struct Status {
     pub building: bool,
     pub count: usize,
-    /// 最後に作った時刻（UNIX 時間のミリ秒。まだ無ければ 0）
-    pub updated: u64,
-    /// 最後に作ったときにかかった時間（ミリ秒。わからなければ 0）
-    pub took_ms: u64,
 }
 
 /// 探すときのインデックスの様子
@@ -92,7 +89,6 @@ pub struct DirIndex {
     files: RwLock<Arc<Files>>,
     files_ready: AtomicBool,
     updated: AtomicU64,
-    took_ms: AtomicU64,
     building: AtomicBool,
     /// 入れないもの（利用者の編集か、既定）
     ignore: RwLock<Vec<String>>,
@@ -261,7 +257,7 @@ impl DirIndex {
 
     /// `file` から読む。無ければ `other`（キャッシュのフォルダに置いていたころの保存）から読む。保存は、いつも `file` へ
     pub fn load_from(file: Option<PathBuf>, other: Option<PathBuf>) -> Self {
-        let (dirs, files, updated, sig, took) = file.as_deref().and_then(read_saved).or_else(|| other.as_deref().and_then(read_saved)).unwrap_or_default();
+        let (dirs, files, updated, sig) = file.as_deref().and_then(read_saved).or_else(|| other.as_deref().and_then(read_saved)).unwrap_or_default();
         Self {
             #[cfg(any(test, windows, target_os = "linux"))]
             file,
@@ -269,7 +265,6 @@ impl DirIndex {
             files_ready: AtomicBool::new(files.is_some()),
             files: RwLock::new(Arc::new(files.unwrap_or_default())),
             updated: AtomicU64::new(updated),
-            took_ms: AtomicU64::new(took),
             building: AtomicBool::new(false),
             ignore: RwLock::new(default_ignore()),
             built_sig: AtomicU64::new(sig),
@@ -479,7 +474,7 @@ impl DirIndex {
         let building = self.building.load(Ordering::Relaxed);
         #[cfg(any(windows, target_os = "linux"))]
         let building = building || self.work.rebuild.load(Ordering::Relaxed);
-        Status { building, count: self.dirs.read().unwrap().len() + self.files.read().unwrap().len(), updated: self.updated.load(Ordering::Relaxed), took_ms: self.took_ms.load(Ordering::Relaxed) }
+        Status { building, count: self.dirs.read().unwrap().len() + self.files.read().unwrap().len() }
     }
 
     /// 作り直すべきか（まだ作っていない・保存が古い）
@@ -527,7 +522,6 @@ impl DirIndex {
         loop {
             let list = self.ignore.read().unwrap().clone();
             let sig = signature(&list);
-            let started = Instant::now();
             let ignore = Ignore::new(&list);
             let old = self.dirs.read().unwrap().clone();
             // 初めて作るときは、読めた分から探せるようにする（先にホームなどを読む）
@@ -561,7 +555,6 @@ impl DirIndex {
             self.files_ready.store(true, Ordering::Relaxed);
             updated = true;
             self.partial.write().unwrap().clear();
-            self.took_ms.store(started.elapsed().as_millis() as u64, Ordering::Relaxed);
             self.updated.store(now_ms(), Ordering::Relaxed);
             self.built_sig.store(sig, Ordering::Relaxed);
             self.save();
@@ -586,7 +579,7 @@ impl DirIndex {
             }
             let tmp = path.with_extension("txt.tmp");
             let mut w = std::io::BufWriter::new(std::fs::File::create(&tmp)?);
-            writeln!(w, "{HEADER} {at} {} {}", self.built_sig.load(Ordering::Relaxed), self.took_ms.load(Ordering::Relaxed))?;
+            writeln!(w, "{HEADER} {at} {}", self.built_sig.load(Ordering::Relaxed))?;
             for d in dirs.iter() {
                 writeln!(w, "{d}")?;
             }
@@ -688,7 +681,7 @@ fn retain_unread(old: &[String], mut new: Vec<String>, failed: &HashSet<PathBuf>
     new
 }
 
-type Saved = (Vec<String>, Option<Files>, u64, u64, u64);
+type Saved = (Vec<String>, Option<Files>, u64, u64);
 
 fn read_saved(path: &Path) -> Option<Saved> {
     let text = std::fs::read_to_string(path).ok()?;
@@ -697,8 +690,6 @@ fn read_saved(path: &Path) -> Option<Saved> {
     let mut f = head.split_whitespace();
     let at = f.next()?.parse::<u64>().ok()?;
     let sig = f.next()?.parse::<u64>().ok()?;
-    // かかった時間は、無い保存も読める
-    let took = f.next().and_then(|t| t.parse::<u64>().ok()).unwrap_or(0);
     let mut dirs = Vec::new();
     let mut marker = false;
     for path in lines.by_ref() {
@@ -718,7 +709,7 @@ fn read_saved(path: &Path) -> Option<Saved> {
         }
         files
     });
-    Some((dirs, files, at, sig, took))
+    Some((dirs, files, at, sig))
 }
 
 /// `hay` が `needle`（小文字にそろえた語）を、大文字小文字を区別せずに含むか。ASCII だけなら、確保なしで比べる
@@ -1070,14 +1061,15 @@ mod tests {
         let file = t.path().join("cache").join("dir-index.txt");
         let idx = DirIndex::load(Some(file.clone()));
         assert!(idx.stale(MAX_AGE));
-        assert_eq!(idx.status(), Status { building: false, count: 0, updated: 0, took_ms: 0 });
+        assert_eq!(idx.status(), Status { building: false, count: 0 });
         idx.rebuild(&[t.path().join("one"), t.path().join("three")], &HashSet::new(), Throttle::NONE);
         let st = idx.status();
         assert_eq!(st.count, 3);
-        assert!(st.updated > 0 && !st.building);
+        assert!(!st.building);
         assert!(!idx.stale(MAX_AGE));
         let again = DirIndex::load(Some(file.clone()));
         assert_eq!(again.status(), st);
+        assert!(!again.stale(MAX_AGE), "作った時刻が残っている");
         assert_eq!(again.search(&q(&["two"]), 5).len(), 1);
         // ヘッダーかパスが壊れていたら、空から。
         std::fs::write(&file, "not an index\nx").unwrap();

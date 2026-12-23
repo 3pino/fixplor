@@ -63,7 +63,6 @@ pub struct NtfsServiceStatus {
     pub state: ServiceState,
     pub drives: Vec<String>,
     pub building: Vec<String>,
-    pub too_large: Vec<String>,
     /// 入っているサービスの版（無ければ 0）。アプリの版とは別
     pub revision: u32,
     pub update_available: bool,
@@ -89,6 +88,22 @@ pub enum ActionOutcome {
     Cancelled,
 }
 
+/// 操作の失敗
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ActionError {
+    /// 利用者がすることがある場合のみ、画面に出す文
+    pub hint: Option<&'static str>,
+    /// 原因。診断ログに残す（決めた名前と番号のみ。パスは書かない）
+    pub event: &'static str,
+    pub code: u32,
+}
+
+impl ActionError {
+    fn new(event: &'static str, code: u32) -> Self {
+        Self { hint: None, event, code }
+    }
+}
+
 /// パスのドライブのビット。ドライブの文字で始まらなければ無し
 pub fn path_drive_bit(path: &str) -> Option<u32> {
     match path.as_bytes() {
@@ -100,7 +115,7 @@ pub fn path_drive_bit(path: &str) -> Option<u32> {
 #[cfg(windows)]
 pub use client::{drives, search};
 #[cfg(windows)]
-pub use installer::{install, start, status, uninstall};
+pub use installer::{install, installed, start, status, uninstall};
 
 #[cfg(not(windows))]
 pub fn drives() -> Drives {
@@ -114,18 +129,21 @@ pub fn search(_query: &Query<'_>, _cancel: &std::sync::atomic::AtomicBool) -> Re
 
 #[cfg(not(windows))]
 mod unsupported {
-    use super::{ActionOutcome, NtfsServiceStatus};
+    use super::{ActionError, ActionOutcome, NtfsServiceStatus};
     pub fn status() -> Option<NtfsServiceStatus> {
         None
     }
-    pub fn install() -> Result<ActionOutcome, String> {
-        Err("Windows のみの機能です".into())
+    pub fn installed() -> bool {
+        false
+    }
+    pub fn install() -> Result<ActionOutcome, ActionError> {
+        Err(ActionError::new("ntfs-unsupported", 0))
     }
     pub use install as start;
     pub use install as uninstall;
 }
 #[cfg(not(windows))]
-pub use unsupported::{install, start, status, uninstall};
+pub use unsupported::{install, installed, start, status, uninstall};
 
 #[cfg(any(windows, test))]
 mod protocol {

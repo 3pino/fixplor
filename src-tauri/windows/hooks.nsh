@@ -24,7 +24,7 @@
   ${AndIfNot} ${Silent}
     !insertmacro FIXPLOR_FIND_INDEX_SERVICE $R9
     ${If} $R9 != ""
-      MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 "この PC には「Fixplor NTFS インデックスサービス」もインストールされています。一緒に削除しますか？$\r$\n$\r$\nこのサービスは、この PC の他の利用者の Fixplor も使っていることがあります。他に Fixplor を使う人がいるときは「いいえ」を選んでください。$\r$\n$\r$\n「はい」を選ぶと、管理者の確認が出ます。" /SD IDNO IDNO +2
+      MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 "NTFS インデックスサービスも削除しますか？ このデバイスの他の利用者も使えなくなります。" /SD IDNO IDNO +2
       ExecWait '"$SYSDIR\msiexec.exe" /x $R9 /passive /norestart'
     ${EndIf}
   ${EndIf}

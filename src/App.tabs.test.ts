@@ -58,7 +58,7 @@ const fake = vi.hoisted(() => {
       }
       case 'fs_dir_index_defaults': return ['.*', 'node_modules'];
       case 'fs_dir_index_configure': return undefined;
-      case 'fs_dir_index_status': return { building: index.building, count: index.dirs.length, updated: 0, tookMs: 0 };
+      case 'fs_dir_index_status': return { building: index.building, count: index.dirs.length };
       case 'dav_cred_info': return null;
       case 'dav_pin_info': return null;
       case 'dav_list': return [...dav.keys()].filter((p) => parent(p) === args!.path && p !== '').map(davRaw);

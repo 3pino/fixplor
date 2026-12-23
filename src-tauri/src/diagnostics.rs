@@ -56,6 +56,13 @@ pub fn startup(app: &AppHandle) {
     }
 }
 
+/// 操作の失敗の原因。名前はコードで決めたもののみで、パスやエラーの本文は受け取らない
+pub fn failure(app: &AppHandle, event: &'static str, code: u32) {
+    if let Ok(dir) = log_dir(app) {
+        let _ = record(&dir, event, code);
+    }
+}
+
 fn ui_event(event: &str) -> Option<&'static str> {
     Some(match event {
         "startup" => "startup",

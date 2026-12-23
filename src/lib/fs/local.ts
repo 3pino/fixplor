@@ -43,7 +43,6 @@ export type NtfsServiceStatus = {
   state: 'notInstalled' | 'stopped' | 'starting' | 'active' | 'incompatible' | 'unavailable';
   drives: string[];
   building: string[];
-  tooLarge: string[];
   /** 入っているサービスの版（アプリの版とは別。無ければ 0） */
   revision: number;
   updateAvailable: boolean;
@@ -90,7 +89,7 @@ export type LocalFs = {
   /** インデックスに入れないものを決める。rebuild が真なら、すぐ裏で作り直す（Android は何もしない） */
   dirIndexConfigure(ignore: string[], rebuild: boolean): Promise<void>;
   /** インデックスの状態（Android は null） */
-  dirIndexStatus(): Promise<{ building: boolean; count: number; updated: number; tookMs: number } | null>;
+  dirIndexStatus(): Promise<{ building: boolean; count: number } | null>;
   /** Windows の NTFS 索引サービス（Windows 以外は null） */
   ntfsService: NtfsService | null;
   /** 画面のパス → OS の絶対パス（場所の欄に出す）。Windows のいちばん上は空文字 */
@@ -590,7 +589,7 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
     dirIndexConfigure: async (ignore, rebuild) => {
       if (!android) await run<void>('fs_dir_index_configure', { ignore, rebuild });
     },
-    dirIndexStatus: async () => (android ? null : run<{ building: boolean; count: number; updated: number; tookMs: number }>('fs_dir_index_status')),
+    dirIndexStatus: async () => (android ? null : run<{ building: boolean; count: number }>('fs_dir_index_status')),
     ntfsService: windows ? { status: () => run('fs_ntfs_service_status'), run: (action) => run('fs_ntfs_service_run', { action }) } : null,
     osPath: (path) => toOsPath(path) ?? '',
     fromOsPath: (abs) => relOf(abs) ?? abs,
