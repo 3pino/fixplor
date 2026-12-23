@@ -1,7 +1,8 @@
 import type { DavPlace } from './places.svelte';
 
-// disnans の共有フォルダ（WebDAV）を、ネットワークの場所として自動で足す。
-// 接続先は、pinohub が持つサーバーの `/disnans`（Android も PC も、`plugin:pinohub|server`）。PC で pinohub に無ければ、前の disnans のアプリが保存したサーバーの URL（Rust の disnans_server）。共有フォルダは、その URL の `/dav/`。
+// disnans の共有フォルダ（SMB）を、ネットワークの場所として自動で足す。
+// 接続先は、pinohub が持つサーバーの `/disnans`（Android も PC も、`plugin:pinohub|server`）。PC で pinohub に無ければ、前の disnans のアプリが保存したサーバーの URL（Rust の disnans_server）。共有フォルダは、その URL と同じホストの `smb://<ホスト>/disnans/`。資格情報は共有のアカウントで、初めて開くときに利用者が入れる。
+// 前の WebDAV の URL で保存した場所は、id を変えずにこの URL に書き換える。
 // 足した場所の id と、そのときのサーバーの URL を保存しておく。
 // - disnans の接続先が変わったら（サーバーの移行など）、足した場所の URL も変える
 // - 利用者が足した場所を外したら、もう足さない
@@ -28,9 +29,10 @@ export function disnansUrlOf(server: PinohubServer | null | undefined): string |
   return url ? `${url}/disnans` : null;
 }
 
-/** サーバーの URL から、共有フォルダの URL を作る */
-export function davUrlOf(server: string): string {
-  return `${server.trim().replace(/\/+$/, '')}/dav/`;
+/** サーバーの URL から、共有フォルダの URL（`smb://<ホスト>/disnans/`）を作る。ホストが読めなければ null */
+export function shareUrlOf(server: string | null | undefined): string | null {
+  const root = smbUrlOf(server);
+  return root ? `${root}disnans/` : null;
 }
 
 function parse(raw: string | null): Record | null {
@@ -55,8 +57,8 @@ export type PlaceList = {
  * アプリ側で固定して管理するため、消えていても接続先があれば付け直す。接続先が無いときは null
  */
 export function syncDisnansPlace(server: string | null, places: PlaceList, store: { read(key: string): string | null; write(key: string, value: string): void }): string | null {
-  if (!server) return null;
-  const url = davUrlOf(server);
+  const url = shareUrlOf(server);
+  if (!url || !server) return null;
   const rec = parse(store.read(DISNANS_KEY));
   if (rec) {
     const p = places.get(rec.id);
@@ -80,7 +82,7 @@ export function syncDisnansPlace(server: string | null, places: PlaceList, store
 }
 
 // 3pino Works のサーバー機の SMB（ファイルサーバー）を、ネットワークの場所として足す。
-// 巨大なファイルや大量のファイルは、WebDAV（Disnans の共有フォルダ）ではなく、同じ機械の SMB に置く。
+// 巨大なファイルや大量のファイルは、Disnans の共有フォルダではなく、同じ機械の他の共有に置く。
 // 接続先は、サーバーの URL と同じホストの `smb://<ホスト>/`（共有の一覧が開く）。資格情報は共有のアカウント 1 組で、初めて開くときに利用者が入れる。
 // 足した場所の id と、そのときのサーバーを保存しておく。
 // - サーバーのホストが変わったら（サーバーの移行など）、足した場所の URL も変える

@@ -61,6 +61,8 @@ const fake = vi.hoisted(() => {
       }
       case 'smbnet_list': {
         if (state.smbFail) throw { code: 'auth', message: '共有にログインできませんでした' };
+        // Disnans の共有は、WebDAV の偽物と同じ木を見せる
+        if (String(args!.base).endsWith('/disnans/')) return [...dav.keys()].filter((p) => parent(p) === args!.path && p !== '').map(rawOf);
         const share = (name: string) => ({ name, path: name, kind: 'dir', size: null, modified: 0, hidden: false, mime: null, etag: null });
         if (args!.path === '') return args!.indexOnly ? [share('private'), share('public')] : [share('public')];
         if (args!.path === 'private') throw { code: 'denied', message: '共有を読めません' };
@@ -386,27 +388,29 @@ describe('Disnans の共有フォルダ', () => {
     await settle();
     // 同じサーバー機の SMB（ファイルサーバー）も、初めてだけ足す
     expect(sideNames()).toEqual(['me', 'Disnans', 'ファイルサーバー']);
-    expect(places.list.map((p) => p.url)).toEqual(['http://100.1.2.3:8100/disnans/dav/', 'smb://100.1.2.3/']);
+    expect(places.list.map((p) => p.url)).toEqual(['smb://100.1.2.3/disnans/', 'smb://100.1.2.3/']);
     // Disnans のドライブ行には編集ボタンを出さない
     const disnansRow = [...target.querySelectorAll('.place-row')].find((r) => r.textContent?.includes('Disnans'))!;
     expect(disnansRow.querySelector('button[title="編集"]')).toBeNull();
     // 開かなくても、いちばん上を読んでおく
-    expect(called('dav_list')).toEqual([{ place: places.list[0].id, base: 'http://100.1.2.3:8100/disnans/dav/', path: '' }]);
+    expect(called('smbnet_list')).toEqual([{ place: places.list[0].id, base: 'smb://100.1.2.3/disnans/', path: '' }]);
     expect(names()).toEqual(['local.txt']);
     openJump();
     await settle();
     query('in.txt');
     await vi.waitFor(() => expect(document.querySelector('.bookmark-search-list')?.textContent).toContain('Disnans: docs/in.txt'));
-    expect(called('dav_list')).toContainEqual({ place: places.list[0].id, base: places.list[0].url, path: 'docs', indexOnly: true });
-    expect(called('smbnet_list')).toEqual([]);
+    expect(called('smbnet_list')).toContainEqual({ place: places.list[0].id, base: places.list[0].url, path: 'docs', indexOnly: true });
+    expect(called('dav_list')).toEqual([]);
   });
 
   it('以前に保存した Disnans も既定で検索対象にし、オフにした設定は保存する', async () => {
     fake.state.disnans = 'http://100.1.2.3:8100/disnans';
     places.add('Disnans', `${fake.state.disnans}/dav/`);
+    localStorage.setItem('fixplor.disnans', JSON.stringify({ id: places.list[0].id, server: fake.state.disnans }));
     app = mount(App, { target });
     await settle();
     const [place] = places.list;
+    expect(place.url).toBe('smb://100.1.2.3/disnans/');
     key(',', true);
     await settle();
     target.querySelector<HTMLButtonElement>('.settings-link-network')!.click();
@@ -426,9 +430,9 @@ describe('Disnans の共有フォルダ', () => {
     await settle();
     query('in.txt');
     await settle();
-    expect(called('dav_list')).toEqual([{ place: place.id, base: place.url, path: '' }]);
+    expect(called('smbnet_list')).toEqual([{ place: place.id, base: place.url, path: '' }]);
     expect(document.querySelector('.bookmark-search-list')?.textContent ?? '').not.toContain('Disnans: docs/in.txt');
-    expect(called('smbnet_list')).toEqual([]);
+    expect(called('dav_list')).toEqual([]);
   });
 
   it('Disnans のアプリが無ければ、何も足さない', async () => {
