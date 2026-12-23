@@ -20,6 +20,9 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
+// 子の `maintenance` も使う
+#[cfg(any(test, windows, target_os = "linux"))]
+use std::time::Instant;
 
 mod files;
 use files::Files;
