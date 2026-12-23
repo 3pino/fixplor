@@ -61,8 +61,8 @@ const fake = vi.hoisted(() => {
       }
       case 'smbnet_list': {
         if (state.smbFail) throw { code: 'auth', message: '共有にログインできませんでした' };
-        // Disnans の共有は、WebDAV の偽物と同じ木を見せる
-        if (String(args!.base).endsWith('/disnans/')) return [...dav.keys()].filter((p) => parent(p) === args!.path && p !== '').map(rawOf);
+        // Pinohub Share は、WebDAV の偽物と同じ木を見せる
+        if (String(args!.base).endsWith('/pinohub-share/')) return [...dav.keys()].filter((p) => parent(p) === args!.path && p !== '').map(rawOf);
         const share = (name: string) => ({ name, path: name, kind: 'dir', size: null, modified: 0, hidden: false, mime: null, etag: null });
         if (args!.path === '') return args!.indexOnly ? [share('private'), share('public')] : [share('public')];
         if (args!.path === 'private') throw { code: 'denied', message: '共有を読めません' };
@@ -381,24 +381,24 @@ describe('ネットワークの場所（WebDAV）', () => {
   });
 });
 
-describe('Disnans の共有フォルダ', () => {
+describe('Pinohub Share の場所', () => {
   it('Disnans のアプリの接続先があれば、起動でネットワークの場所に足して固定し、つないでおく（編集ボタンは出さない）', async () => {
     fake.state.disnans = 'http://100.1.2.3:8100/disnans';
     app = mount(App, { target });
     await settle();
     // 同じサーバー機の SMB（ファイルサーバー）も、初めてだけ足す
-    expect(sideNames()).toEqual(['me', 'Disnans', 'ファイルサーバー']);
-    expect(places.list.map((p) => p.url)).toEqual(['smb://100.1.2.3/disnans/', 'smb://100.1.2.3/']);
-    // Disnans のドライブ行には編集ボタンを出さない
-    const disnansRow = [...target.querySelectorAll('.place-row')].find((r) => r.textContent?.includes('Disnans'))!;
+    expect(sideNames()).toEqual(['me', 'Pinohub Share', 'ファイルサーバー']);
+    expect(places.list.map((p) => p.url)).toEqual(['smb://100.1.2.3/pinohub-share/', 'smb://100.1.2.3/']);
+    // Pinohub Share のドライブ行には編集ボタンを出さない
+    const disnansRow = [...target.querySelectorAll('.place-row')].find((r) => r.textContent?.includes('Pinohub Share'))!;
     expect(disnansRow.querySelector('button[title="編集"]')).toBeNull();
     // 開かなくても、いちばん上を読んでおく
-    expect(called('smbnet_list')).toEqual([{ place: places.list[0].id, base: 'smb://100.1.2.3/disnans/', path: '' }]);
+    expect(called('smbnet_list')).toEqual([{ place: places.list[0].id, base: 'smb://100.1.2.3/pinohub-share/', path: '' }]);
     expect(names()).toEqual(['local.txt']);
     openJump();
     await settle();
     query('in.txt');
-    await vi.waitFor(() => expect(document.querySelector('.bookmark-search-list')?.textContent).toContain('Disnans: docs/in.txt'));
+    await vi.waitFor(() => expect(document.querySelector('.bookmark-search-list')?.textContent).toContain('Pinohub Share: docs/in.txt'));
     expect(called('smbnet_list')).toContainEqual({ place: places.list[0].id, base: places.list[0].url, path: 'docs', indexOnly: true });
     expect(called('dav_list')).toEqual([]);
   });
@@ -410,7 +410,7 @@ describe('Disnans の共有フォルダ', () => {
     app = mount(App, { target });
     await settle();
     const [place] = places.list;
-    expect(place.url).toBe('smb://100.1.2.3/disnans/');
+    expect(place.url).toBe('smb://100.1.2.3/pinohub-share/');
     key(',', true);
     await settle();
     target.querySelector<HTMLButtonElement>('.settings-link-network')!.click();
@@ -431,7 +431,7 @@ describe('Disnans の共有フォルダ', () => {
     query('in.txt');
     await settle();
     expect(called('smbnet_list')).toEqual([{ place: place.id, base: place.url, path: '' }]);
-    expect(document.querySelector('.bookmark-search-list')?.textContent ?? '').not.toContain('Disnans: docs/in.txt');
+    expect(document.querySelector('.bookmark-search-list')?.textContent ?? '').not.toContain('Pinohub Share: docs/in.txt');
     expect(called('dav_list')).toEqual([]);
   });
 
