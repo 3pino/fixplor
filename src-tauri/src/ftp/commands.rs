@@ -121,6 +121,7 @@ pub async fn ftp_size(conns: State<'_, Conns>, jobs: State<'_, Jobs>, place: Str
 
 /// ファイルを、このデバイスの一時のフォルダへ受け取って、その絶対パスを返す（開くため）
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn ftp_download(app: tauri::AppHandle, conns: State<'_, Conns>, jobs: State<'_, Jobs>, place: String, base: String, path: String, job: Option<String>, dnd_cache: Option<bool>) -> FsResult<String> {
     let name = path.rsplit('/').next().filter(|n| !n.is_empty()).ok_or_else(|| FsError::new("invalid", "ファイルを指していません"))?.to_string();
     let dest = download_dest(&app, &name, dnd_cache.unwrap_or(false))?;
