@@ -8,8 +8,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.FileNotFoundException
 import java.nio.file.Files
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.Executors
+import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -38,7 +37,7 @@ class DndDeferredRegistryTest {
   @Test
   fun downloadsOnlyOnOpenFileAndSupportsConcurrentWaiters() {
     val root = Files.createTempDirectory("fixplor-deferred-test").toFile()
-    val pool = Executors.newCachedThreadPool()
+    val threads = ArrayList<Thread>()
     try {
       val fileA = root.resolve("a.bin").apply { writeText("hello-a") }
       val fileB = root.resolve("b.bin").apply { writeText("hello-b") }
@@ -48,29 +47,29 @@ class DndDeferredRegistryTest {
 
       val reqCountA = AtomicInteger(0)
       val reqCountB = AtomicInteger(0)
-      val startedBoth = CountDownLatch(2)
 
-      val fA1 = pool.submit<String> {
-        reg.openOrAwait(tokA, "r", root.canonicalPath, nowMs = 10L) { _, k ->
-          assertEquals("ka", k)
-          reqCountA.incrementAndGet()
-          startedBoth.countDown()
-        }.readText()
-      }
-      val fA2 = pool.submit<String> {
-        reg.openOrAwait(tokA, "r", root.canonicalPath, nowMs = 10L) { _, _ ->
-          reqCountA.incrementAndGet()
-        }.readText()
-      }
-      val fB = pool.submit<String> {
-        reg.openOrAwait(tokB, "r", root.canonicalPath, nowMs = 10L) { _, k ->
-          assertEquals("kb", k)
-          reqCountB.incrementAndGet()
-          startedBoth.countDown()
-        }.readText()
+      // Either waiter of a token may be the one that sends the request, so all of them count it.
+      fun open(token: String, key: String, requests: AtomicInteger): FutureTask<String> {
+        val task = FutureTask {
+          reg.openOrAwait(token, "r", root.canonicalPath, nowMs = 10L) { _, k ->
+            assertEquals(key, k)
+            requests.incrementAndGet()
+          }.readText()
+        }
+        threads.add(Thread(task).apply { isDaemon = true; start() })
+        return task
       }
 
-      assertTrue(startedBoth.await(5, TimeUnit.SECONDS))
+      val fA1 = open(tokA, "ka", reqCountA)
+      val fA2 = open(tokA, "ka", reqCountA)
+      val fB = open(tokB, "kb", reqCountB)
+
+      // Provide nothing until all three are blocked waiting; their timed latch wait is the only timed wait.
+      val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+      while (threads.any { it.state != Thread.State.TIMED_WAITING }) {
+        assertTrue("all openers must block", threads.all { it.isAlive } && System.nanoTime() < deadline)
+        Thread.sleep(1)
+      }
       // Provide B before A to verify independent concurrent waiters never block each other.
       assertTrue(reg.provide(tokB, fileB, root.canonicalPath, null))
       assertEquals("hello-b", fB.get(5, TimeUnit.SECONDS))
@@ -80,7 +79,7 @@ class DndDeferredRegistryTest {
       assertEquals(1, reqCountA.get())
       assertEquals(1, reqCountB.get())
     } finally {
-      pool.shutdownNow()
+      threads.forEach { it.interrupt() }
       root.deleteRecursively()
     }
   }
