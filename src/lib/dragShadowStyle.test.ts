@@ -72,5 +72,13 @@ describe('dragShadowStyle', () => {
       animStartStop: 0.45,
       animPopStop: 0.8,
     });
+
+    // Live measured row metrics expand card dimensions without shrinking text/icon.
+    const scaled = readDragShadowStyle({ textSize: 21, iconSize: 24 });
+    expect(scaled?.textSizeDp).toBe(21);
+    expect(scaled?.iconSizeDp).toBe(24);
+    expect(scaled?.iconTileSizeDp).toBeGreaterThanOrEqual(36);
+    expect(scaled?.heightDp).toBeGreaterThanOrEqual(52);
+    expect(scaled?.widthDp).toBeGreaterThan(240);
   });
 });

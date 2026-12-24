@@ -3,7 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   DragAnimator,
   MAX_DRAG_FLYERS,
+  computeCardLayout,
   computeCardOffset,
+  measureElementDragMetrics,
   readDragDesignTokens,
   selectVisibleFlyerSources,
 } from './dragAnim';
@@ -367,5 +369,46 @@ describe('DragAnimator', () => {
       expect(g.width).toBeLessThanOrEqual(1024);
       expect(g.height).toBeLessThanOrEqual(512);
     }
+  });
+
+  it('matches card text/icon sizes to live row metrics without shrinking during grab', () => {
+    const tokens = readDragDesignTokens();
+    expect(tokens.scaleStart).toBeGreaterThanOrEqual(1);
+    const layout = computeCardLayout(tokens, { textSize: 22, iconSize: 26, fontFamily: 'sans-serif', fontWeight: '500' });
+    expect(layout.textSize).toBe(22);
+    expect(layout.iconSize).toBe(26);
+    expect(layout.iconBox).toBeGreaterThanOrEqual(38);
+    expect(layout.height).toBeGreaterThanOrEqual(54);
+    expect(layout.width).toBeGreaterThan(tokens.ghostW);
+
+    const row = document.createElement('div');
+    row.style.fontSize = '19px';
+    row.style.fontWeight = '600';
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('width', '22');
+    svg.setAttribute('height', '22');
+    row.append(svg);
+    document.body.append(row);
+    const measured = measureElementDragMetrics(row, svg)!;
+    expect(measured.textSize).toBe(19);
+    expect(measured.iconSize).toBe(22);
+    expect(measured.fontWeight).toBe('600');
+
+    animator.grab({
+      x: 100,
+      y: 100,
+      mode: 'touch',
+      sources: [row],
+      iconHtml: '<svg width="18" height="18"></svg>',
+      labelHtml: 'big.txt',
+      many: false,
+      metrics: measured,
+    });
+    const card = document.querySelector<HTMLElement>('body > div.ghost > .ghost-card')!;
+    const icon = card.querySelector<HTMLElement>('.ghost-icon')!;
+    expect(card.style.fontSize).toBe('19px');
+    expect(card.style.fontWeight).toBe('600');
+    expect(icon.style.getPropertyValue('--ghost-icon-size')).toBe('22px');
+    expect(parseFloat(card.style.height)).toBeGreaterThanOrEqual(50);
   });
 });

@@ -316,6 +316,7 @@ export interface ExplorerHost {
     own?: {
       dragId: string;
       dragImage?: { width: number; height: number; hotX: number; hotY: number; scale: number; rgbaBase64: string };
+      cardMetrics?: { textSize: number; iconSize: number; fontFamily?: string; fontWeight?: string };
     },
   ) => void | boolean | Promise<boolean>;
   dragOutFilesOnly?: boolean;

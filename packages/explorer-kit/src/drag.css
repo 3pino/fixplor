@@ -29,7 +29,7 @@
   --into-ms: 260ms;            /* フォルダに離す: カードがフォルダに吸い込まれる */
   --back-ms: 300ms;            /* 余白に離す: カードがほどけて、元の行に戻る */
   --stagger-ms: 25ms;          /* 複数のとき、1 件ごとにずらす時間 */
-  --ghost-scale-start: 0.92;   /* つかむ始めのカードの拡大率 */
+  --ghost-scale-start: 1;      /* つかむ始めのカードの拡大率（縮小しない） */
   --ghost-scale-pop: 1.05;     /* つかむ途中のカードの最大拡大率 */
   --ghost-grab-ratio: 1.25;    /* カードの出現時間（--grab-ms の倍率） */
   --ghost-grab-start-stop: 0.45; /* カードが現れ始める位置（0〜1） */
@@ -96,7 +96,7 @@ body > div.ghost-image-wrap > .ghost-card {
   background: var(--surface);
   box-shadow: var(--shadow);
   color: var(--text);
-  font-size: var(--fs-base);
+  font-size: var(--ghost-font-size, var(--fs-base));
   box-sizing: border-box;
 }
 

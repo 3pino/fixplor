@@ -4,7 +4,12 @@
  * Passed to desktop native drag APIs (Windows IDragSourceHelper / GTK drag_set_icon_surface)
  * so OS drags display the exact same crisp card at 100%, 125%, 150%, 200% scaling.
  */
-import { readDragDesignTokens, type DragDesignTokens } from './dragAnim';
+import {
+  computeCardLayout,
+  readDragDesignTokens,
+  type DragCardMetrics,
+  type DragDesignTokens,
+} from './dragAnim';
 
 export type DragCardImagePayload = {
   width: number;
@@ -22,6 +27,8 @@ export type RenderDragCardOptions = {
   label: string;
   /** True when dragging multiple items (draws stacked back card). */
   many: boolean;
+  /** Measured list-row text/icon dimensions so the OS bitmap matches the row verbatim. */
+  metrics?: DragCardMetrics;
   /** Optional override for devicePixelRatio (defaults to window.devicePixelRatio). */
   scale?: number;
 };
@@ -212,7 +219,11 @@ function encodeBase64(bytes: Uint8ClampedArray): string {
  * Pure geometry helper (exported for unit tests): guarantees a non-negative cursor
  * hotspot strictly inside the padded bitmap so Windows SHDRAGIMAGE never clamps it.
  */
-export function computeDragCardBitmapGeometry(tokens: DragDesignTokens, scale: number): {
+export function computeDragCardBitmapGeometry(
+  tokens: DragDesignTokens,
+  scale: number,
+  cardSize?: { width: number; height: number },
+): {
   cssWidth: number;
   cssHeight: number;
   cardX: number;
@@ -226,14 +237,16 @@ export function computeDragCardBitmapGeometry(tokens: DragDesignTokens, scale: n
   scale: number;
 } {
   const safeScale = Math.min(3, Math.max(1, Number.isFinite(scale) && scale > 0 ? scale : 1));
+  const cardW = cardSize?.width ?? tokens.ghostW;
+  const cardH = cardSize?.height ?? tokens.ghostH;
   const pad = Math.max(0, tokens.shadowPad);
   const stack = Math.max(0, tokens.stackOffset);
   const originX = Math.min(0, tokens.ghostXMouse - pad);
   const originY = Math.min(0, tokens.ghostYMouse - pad);
   const cardX = tokens.ghostXMouse - originX;
   const cardY = tokens.ghostYMouse - originY;
-  const cssWidth = cardX + tokens.ghostW + stack + pad;
-  const cssHeight = cardY + tokens.ghostH + stack + pad;
+  const cssWidth = cardX + cardW + stack + pad;
+  const cssHeight = cardY + cardH + stack + pad;
   const hotXCss = -originX;
   const hotYCss = -originY;
   return {
@@ -274,10 +287,16 @@ export function renderDragCardImage(opts: RenderDragCardOptions): DragCardImageP
   if (typeof document === 'undefined' || typeof btoa !== 'function') return undefined;
   try {
     const tokens = readDragDesignTokens();
+    const layout = computeCardLayout(tokens, opts.metrics);
     const root = document.documentElement;
     const css = getComputedStyle(root);
     const scale = opts.scale ?? (typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1);
-    const g = computeDragCardBitmapGeometry(tokens, scale);
+    const safeScale = Math.min(3, Math.max(1, Number.isFinite(scale) && scale > 0 ? scale : 1));
+    // Cap only card width (never text/icon size) if a huge scale would exceed backend 1024x512 limit.
+    const maxCardW = Math.max(120, Math.floor(1024 / safeScale) - Math.max(tokens.ghostXMouse, tokens.shadowPad) - tokens.stackOffset - tokens.shadowPad);
+    const effectiveW = Math.min(layout.width, maxCardW);
+    const effectiveH = layout.height;
+    const g = computeDragCardBitmapGeometry(tokens, safeScale, { width: effectiveW, height: effectiveH });
     // Keep bitmap safely inside backend validation bounds (1024x512).
     if (g.width > 1024 || g.height > 512) return undefined;
 
@@ -296,14 +315,18 @@ export function renderDragCardImage(opts: RenderDragCardOptions): DragCardImageP
     const accentSoft = cssColor(css, root, '--accent-soft', 'rgba(185,174,64,0.14)');
     const shadowColor = cssColor(css, root, '--ghost-shadow-color', 'rgba(0,0,0,0.28)');
     const radius = parsePx(css.getPropertyValue('--radius-lg'), 14);
-    const padX = parsePx(css.getPropertyValue('--space-6'), 12);
-    const gap = parsePx(css.getPropertyValue('--space-5'), 10);
-    const fontSize = parsePx(css.getPropertyValue('--fs-base'), 14);
+    const padX = layout.padX;
+    const gap = layout.gap;
+    const fontSize = layout.textSize;
     const bodyFont = document.body ? getComputedStyle(document.body).fontFamily : '';
-    const fontFamily = bodyFont || css.fontFamily || 'system-ui, sans-serif';
+    const fontFamily = layout.fontFamily || bodyFont || css.fontFamily || 'system-ui, sans-serif';
+    const fontWeight = layout.fontWeight ? `${layout.fontWeight} ` : '';
 
     const { cardX, cardY } = g;
-    const { ghostW: w, ghostH: h, borderW, stackOffset, iconBox, iconRadius, iconSize, shadowSpread, shadowY } = tokens;
+    const w = effectiveW;
+    const h = effectiveH;
+    const { borderW, stackOffset, shadowSpread, shadowY } = tokens;
+    const { iconBox, iconRadius, iconSize } = layout;
 
     // Soft drop shadow matching drag.css
     ctx.save();
@@ -372,7 +395,7 @@ export function renderDragCardImage(opts: RenderDragCardOptions): DragCardImageP
 
     // Label
     ctx.fillStyle = text;
-    ctx.font = `${fontSize}px ${fontFamily}`;
+    ctx.font = `${fontWeight}${fontSize}px ${fontFamily}`;
     ctx.textBaseline = 'middle';
     const textX = tileX + iconBox + gap;
     const maxTextW = Math.max(16, cardX + w - padX - textX);

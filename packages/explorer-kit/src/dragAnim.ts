@@ -23,6 +23,8 @@ export type DragDesignTokens = {
   hintGapMouse: number;
   borderW: number;
   stackOffset: number;
+  padX: number;
+  gap: number;
   iconBox: number;
   iconRadius: number;
   iconSize: number;
@@ -43,6 +45,30 @@ export type DragDesignTokens = {
   easeBack: string;
 };
 
+export type DragCardMetrics = {
+  /** Actual rendered font size of the list row label in CSS px. */
+  textSize: number;
+  /** Actual rendered icon size of the list row icon in CSS px. */
+  iconSize: number;
+  /** Optional computed font family from the list row. */
+  fontFamily?: string;
+  /** Optional computed font weight from the list row. */
+  fontWeight?: string;
+};
+
+export type DragCardLayout = {
+  width: number;
+  height: number;
+  textSize: number;
+  iconSize: number;
+  iconBox: number;
+  iconRadius: number;
+  padX: number;
+  gap: number;
+  fontFamily?: string;
+  fontWeight?: string;
+};
+
 export type DragGrabOptions = {
   x: number;
   y: number;
@@ -57,6 +83,8 @@ export type DragGrabOptions = {
   labelHtml: string;
   /** True when dragging multiple items (renders stacked back card). */
   many: boolean;
+  /** Measured list-row text/icon sizes so the card matches the row without shrinking. */
+  metrics?: DragCardMetrics;
   /**
    * When true (Android native DragShadowBuilder or PC setDragImage/OS drag handles the visible card),
    * WebView hides .ghost-card during grab/drag and only animates the .flyer clones
@@ -83,13 +111,15 @@ const DEFAULT_TOKENS: DragDesignTokens = {
   hintGapMouse: 14,
   borderW: 1,
   stackOffset: 4,
+  padX: 12,
+  gap: 10,
   iconBox: 30,
   iconRadius: 8,
   iconSize: 18,
   shadowPad: 16,
   shadowSpread: 5,
   shadowY: 4,
-  scaleStart: 0.92,
+  scaleStart: 1,
   scalePop: 1.05,
   grabRatio: 1.25,
   grabStartStop: 0.45,
@@ -131,6 +161,8 @@ export function readDragDesignTokens(): DragDesignTokens {
     hintGapMouse: parseNum(v('--hint-gap-mouse'), DEFAULT_TOKENS.hintGapMouse),
     borderW: parseNum(v('--ghost-border-w'), DEFAULT_TOKENS.borderW),
     stackOffset: parseNum(v('--ghost-stack-offset'), DEFAULT_TOKENS.stackOffset),
+    padX: parseNum(v('--space-6'), DEFAULT_TOKENS.padX),
+    gap: parseNum(v('--space-5'), DEFAULT_TOKENS.gap),
     iconBox: parseNum(v('--ghost-icon-box'), DEFAULT_TOKENS.iconBox),
     iconRadius: parseNum(v('--ghost-icon-radius'), DEFAULT_TOKENS.iconRadius),
     iconSize: parseNum(v('--ghost-icon-size'), DEFAULT_TOKENS.iconSize),
@@ -150,6 +182,96 @@ export function readDragDesignTokens(): DragDesignTokens {
     easeInto: v('--ease-into') || DEFAULT_TOKENS.easeInto,
     easeBack: v('--ease-back') || DEFAULT_TOKENS.easeBack,
   };
+}
+
+/**
+ * Measure actual rendered text and icon dimensions from a list row element.
+ * Adapts to font size settings, CSS overrides, display density, and zoom without hardcoded values.
+ */
+export function measureElementDragMetrics(
+  textEl: Element | null | undefined,
+  iconEl: Element | null | undefined,
+): DragCardMetrics | undefined {
+  if (typeof document === 'undefined' || typeof getComputedStyle !== 'function') return undefined;
+  const rootCss = getComputedStyle(document.documentElement);
+  const fallbackText = parseNum(rootCss.getPropertyValue('--fs-base'), 14);
+  const fallbackIcon = parseNum(rootCss.getPropertyValue('--ghost-icon-size'), DEFAULT_TOKENS.iconSize);
+
+  let textSize = fallbackText;
+  let fontFamily: string | undefined;
+  let fontWeight: string | undefined;
+  if (textEl) {
+    const cs = getComputedStyle(textEl);
+    const parsed = parseNum(cs.fontSize, NaN);
+    if (Number.isFinite(parsed) && parsed > 0) textSize = parsed;
+    if (cs.fontFamily) fontFamily = cs.fontFamily;
+    if (cs.fontWeight) fontWeight = cs.fontWeight;
+  } else if (document.body) {
+    const cs = getComputedStyle(document.body);
+    if (cs.fontFamily) fontFamily = cs.fontFamily;
+  }
+
+  let iconSize = fallbackIcon;
+  if (iconEl) {
+    const r = iconEl.getBoundingClientRect();
+    const measured = Math.max(r.width, r.height);
+    if (Number.isFinite(measured) && measured > 0) {
+      iconSize = measured;
+    } else {
+      const attr = parseNum(iconEl.getAttribute('width') ?? '', NaN);
+      const cssW = parseNum(getComputedStyle(iconEl).width, NaN);
+      if (Number.isFinite(attr) && attr > 0) iconSize = attr;
+      else if (Number.isFinite(cssW) && cssW > 0) iconSize = cssW;
+    }
+  }
+
+  const out: DragCardMetrics = { textSize, iconSize };
+  if (fontFamily) out.fontFamily = fontFamily;
+  if (fontWeight) out.fontWeight = fontWeight;
+  return out;
+}
+
+/**
+ * Compute card width, height, icon tile, and typography from live CSS tokens and measured row metrics.
+ * Text and icon sizes match the row verbatim (never shrunk); card height and width grow to fit.
+ */
+export function computeCardLayout(
+  tokens: DragDesignTokens,
+  metrics?: DragCardMetrics,
+): DragCardLayout {
+  const baseTextSize =
+    typeof document !== 'undefined' && typeof getComputedStyle === 'function'
+      ? parseNum(getComputedStyle(document.documentElement).getPropertyValue('--fs-base'), 14)
+      : 14;
+  const textSize =
+    metrics && Number.isFinite(metrics.textSize) && metrics.textSize > 0
+      ? metrics.textSize
+      : baseTextSize;
+  const iconSize =
+    metrics && Number.isFinite(metrics.iconSize) && metrics.iconSize > 0
+      ? metrics.iconSize
+      : tokens.iconSize;
+  const iconBox = Math.max(tokens.iconBox, Math.round(iconSize + 12));
+  const height = Math.max(tokens.ghostH, Math.ceil(Math.max(iconBox, textSize * 1.4) + 16));
+  const scaleRatio = Math.max(
+    1,
+    textSize / Math.max(1, baseTextSize),
+    iconSize / Math.max(1, tokens.iconSize),
+  );
+  const width = Math.round(tokens.ghostW * scaleRatio);
+  const layout: DragCardLayout = {
+    width,
+    height,
+    textSize,
+    iconSize,
+    iconBox,
+    iconRadius: tokens.iconRadius,
+    padX: tokens.padX,
+    gap: tokens.gap,
+  };
+  if (metrics?.fontFamily) layout.fontFamily = metrics.fontFamily;
+  if (metrics?.fontWeight) layout.fontWeight = metrics.fontWeight;
+  return layout;
 }
 
 export function prefersReducedMotion(): boolean {
@@ -223,14 +345,17 @@ export function computeCardOffset(
   tokens: DragDesignTokens,
   vw = typeof window !== 'undefined' ? window.innerWidth : 1024,
   vh = typeof window !== 'undefined' ? window.innerHeight : 768,
+  cardSize?: { width: number; height: number },
 ): { left: number; top: number } {
+  const w = cardSize?.width ?? tokens.ghostW;
+  const h = cardSize?.height ?? tokens.ghostH;
   if (mode === 'touch') {
-    return { left: -tokens.ghostW / 2, top: tokens.ghostY - tokens.ghostH / 2 };
+    return { left: -w / 2, top: tokens.ghostY - h / 2 };
   }
   let left = tokens.ghostXMouse;
   let top = tokens.ghostYMouse;
-  if (x + left + tokens.ghostW > vw - 8) left = -(tokens.ghostXMouse + tokens.ghostW);
-  if (y + top + tokens.ghostH > vh - 8) top = -(tokens.ghostYMouse + tokens.ghostH);
+  if (x + left + w > vw - 8) left = -(tokens.ghostXMouse + w);
+  if (y + top + h > vh - 8) top = -(tokens.ghostYMouse + h);
   return { left, top };
 }
 
@@ -255,7 +380,20 @@ export class DragAnimator {
   private mode: DragAnimMode = 'touch';
   private nativeCard = false;
   private active = false;
+  private cardLayout: DragCardLayout | null = null;
   private seq = 0;
+
+  private applyCardLayout(cardEl: HTMLElement, iconEl: HTMLElement, layout: DragCardLayout): void {
+    cardEl.style.width = `${layout.width}px`;
+    cardEl.style.height = `${layout.height}px`;
+    cardEl.style.fontSize = `${layout.textSize}px`;
+    cardEl.style.setProperty('--ghost-font-size', `${layout.textSize}px`);
+    cardEl.style.fontFamily = layout.fontFamily ?? '';
+    cardEl.style.fontWeight = layout.fontWeight ?? '';
+    iconEl.style.width = `${layout.iconBox}px`;
+    iconEl.style.height = `${layout.iconBox}px`;
+    iconEl.style.setProperty('--ghost-icon-size', `${layout.iconSize}px`);
+  }
 
   private ensureDom(): void {
     if (this.ghost?.isConnected || typeof document === 'undefined') return;
@@ -377,7 +515,7 @@ export class DragAnimator {
     this.ghost.style.left = `${x}px`;
     this.ghost.style.top = `${y}px`;
     if (this.mode === 'mouse') {
-      const off = computeCardOffset(x, y, 'mouse', tokens);
+      const off = computeCardOffset(x, y, 'mouse', tokens, undefined, undefined, this.cardLayout ?? undefined);
       this.card.style.left = `${off.left}px`;
       this.card.style.top = `${off.top}px`;
       this.card.style.translate = '0 0';
@@ -394,12 +532,13 @@ export class DragAnimator {
   ): { el: HTMLElement; row: Keyframe; card: Keyframe }[] {
     this.clearFlyers();
     if (!this.ghost || !this.card) return [];
-    const off = computeCardOffset(this.at.x, this.at.y, this.mode, tokens);
+    const layout = this.cardLayout ?? computeCardLayout(tokens);
+    const off = computeCardOffset(this.at.x, this.at.y, this.mode, tokens, undefined, undefined, layout);
     const cardBox: Keyframe = {
       left: `${off.left}px`,
       top: `${off.top}px`,
-      width: `${tokens.ghostW}px`,
-      height: `${tokens.ghostH}px`,
+      width: `${layout.width}px`,
+      height: `${layout.height}px`,
     };
     return sources.map(({ el, rect }) => {
       const clone = el.cloneNode(true) as HTMLElement;
@@ -450,11 +589,14 @@ export class DragAnimator {
     many: boolean;
     x?: number;
     y?: number;
+    metrics?: DragCardMetrics;
   }): DragImageHandle | null {
     if (typeof document === 'undefined') return null;
     this.ensureImageDom();
     if (!this.imageWrap || !this.imageCard || !this.imageIconEl || !this.imageLabelEl) return null;
     const tokens = readDragDesignTokens();
+    const layout = computeCardLayout(tokens, opts.metrics);
+    this.applyCardLayout(this.imageCard, this.imageIconEl, layout);
     this.imageCard.classList.toggle('ghost-many', opts.many);
     this.imageIconEl.innerHTML = opts.iconHtml;
     this.imageLabelEl.innerHTML = opts.labelHtml;
@@ -484,12 +626,15 @@ export class DragAnimator {
     const mySeq = ++this.seq;
     const myToken = ++this.dragTokenSeq;
     const tokens = readDragDesignTokens();
+    const layout = computeCardLayout(tokens, opts.metrics);
+    this.cardLayout = layout;
     this.mode = opts.mode;
     this.nativeCard = !!opts.nativeCard;
     this.draggingClass = opts.draggingClass ?? 'is-dragging';
     this.activeToken = myToken;
     this.active = true;
 
+    this.applyCardLayout(this.card, this.iconEl, layout);
     this.card.classList.toggle('ghost-many', opts.many);
     this.ghost.classList.toggle('ghost-pointer', opts.mode === 'mouse');
     this.iconEl.innerHTML = opts.iconHtml;
@@ -529,8 +674,8 @@ export class DragAnimator {
     }
 
     if (!this.nativeCard) {
-      const startScale = tokens.scaleStart;
-      const popScale = tokens.scalePop;
+      const startScale = Math.max(1, tokens.scaleStart);
+      const popScale = Math.max(startScale, tokens.scalePop);
       const startStop = Math.max(0.05, Math.min(0.9, tokens.grabStartStop));
       const popStop = Math.max(startStop + 0.05, Math.min(0.98, tokens.grabPopStop));
       const cardAnim = runAnim(
@@ -604,9 +749,10 @@ export class DragAnimator {
     this.ghost.hidden = false;
     this.card.hidden = false;
 
-    const off = computeCardOffset(dropPos.x, dropPos.y, this.mode, tokens);
-    const cardCenterX = dropPos.x + off.left + tokens.ghostW / 2;
-    const cardCenterY = dropPos.y + off.top + tokens.ghostH / 2;
+    const layout = this.cardLayout ?? computeCardLayout(tokens);
+    const off = computeCardOffset(dropPos.x, dropPos.y, this.mode, tokens, undefined, undefined, layout);
+    const cardCenterX = dropPos.x + off.left + layout.width / 2;
+    const cardCenterY = dropPos.y + off.top + layout.height / 2;
     const iconEl = targetEl?.querySelector<HTMLElement>('.file-explorer-icon, .file-explorer-thumb, svg') ?? targetEl;
     const targetRect = iconEl?.getBoundingClientRect();
     const dx = targetRect ? targetRect.left + targetRect.width / 2 - cardCenterX : 0;

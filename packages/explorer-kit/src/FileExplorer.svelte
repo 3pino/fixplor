@@ -52,7 +52,7 @@
   import { needsLoad } from './types';
   import { dropHint, dropName } from './stores/dropHint.svelte';
   import { claimOwnDrag, getOwnDrag, registerOwnDrag } from './ownDrag';
-  import { DragAnimator } from './dragAnim';
+  import { DragAnimator, measureElementDragMetrics, type DragCardMetrics } from './dragAnim';
   import { renderDragCardImage } from './dragCardImage';
   import './drag.css';
   import Menu from '@3pino/ui-kit-web/Menu.svelte';
@@ -3072,6 +3072,53 @@
   // ---- 内部 DnD（項目をフォルダ・パンくず・空きスペースへドラッグ＆ドロップ） ----
   // Shared DragAnimator renders the card + grab/into/back animations on both Android and PC.
   const dragAnim = new DragAnimator();
+  let lastListRowMetrics: DragCardMetrics | null = null;
+
+  /**
+   * Measure the actual rendered list-row text and icon dimensions (never hardcoded).
+   * In grid view, probes a list-view copy preserving Svelte scope classes so card text
+   * and icon stay the same size as the list row rather than the smaller grid caption.
+   */
+  function measureExplorerCardMetrics(sourceEl?: HTMLElement): DragCardMetrics | undefined {
+    if (typeof document === 'undefined') return undefined;
+    if (dirView.view !== 'grid') {
+      const row =
+        sourceEl?.querySelector('.file-explorer-row') ??
+        bodyEl?.querySelector('.file-explorer-view-details .file-explorer-row') ??
+        null;
+      const textEl = row?.querySelector('.file-explorer-name') ?? row;
+      const iconEl = row?.querySelector('.file-explorer-icon svg') ?? row?.querySelector('.file-explorer-icon') ?? null;
+      const m = measureElementDragMetrics(textEl, iconEl);
+      if (m) lastListRowMetrics = m;
+      return m;
+    }
+    const listEl = bodyEl?.querySelector<HTMLElement>('.file-explorer-list');
+    const sampleRow = sourceEl?.querySelector<HTMLElement>('.file-explorer-row') ?? bodyEl?.querySelector<HTMLElement>('.file-explorer-row');
+    if (listEl && sampleRow) {
+      const probeList = document.createElement('ul');
+      probeList.className = listEl.className.replace(/\bfile-explorer-view-grid\b/g, 'file-explorer-view-details');
+      probeList.setAttribute('aria-hidden', 'true');
+      probeList.style.cssText = 'position:fixed;left:-9999px;top:-9999px;visibility:hidden;pointer-events:none;';
+      const probeItem = document.createElement('li');
+      probeItem.className = sampleRow.parentElement?.className ?? 'file-explorer-item';
+      const probeRow = sampleRow.cloneNode(true) as HTMLElement;
+      probeList.append(probeItem);
+      probeItem.append(probeRow);
+      bodyEl?.append(probeList);
+      try {
+        const textEl = probeRow.querySelector('.file-explorer-name') ?? probeRow;
+        const m = measureElementDragMetrics(textEl, null);
+        if (m) {
+          return lastListRowMetrics
+            ? { ...m, iconSize: lastListRowMetrics.iconSize }
+            : m;
+        }
+      } finally {
+        probeList.remove();
+      }
+    }
+    return lastListRowMetrics ?? measureElementDragMetrics(null, null);
+  }
   let lastAndroidDragPos: { x: number; y: number } = { x: 0, y: 0 };
   let ownDropTakenDragId: string | null = null;
   let pcDragPos: { x: number; y: number } = { x: 0, y: 0 };
@@ -3282,6 +3329,7 @@
       androidDragOsStarted = false;
       ownDropTakenDragId = null;
       const sourceEls = rowElsForPaths(allowed.map((x) => x.path));
+      const cardMetrics = measureExplorerCardMetrics(sourceEls[0]);
       const dragToken = dragAnim.grab({
         x: pos.x,
         y: pos.y,
@@ -3291,6 +3339,7 @@
         iconHtml: cardIconHtml(sourceEls[0]),
         labelHtml: cardLabelHtml(allowed),
         many: allowed.length > 1,
+        metrics: cardMetrics,
         nativeCard: true,
       });
       const dragId = registerOwnDrag({
@@ -3310,7 +3359,7 @@
         else dragAnim.restoreRows(dragToken);
       };
       try {
-        const res = host.dragOut?.(allowed, begin, { dragId });
+        const res = host.dragOut?.(allowed, begin, { dragId, ...(cardMetrics ? { cardMetrics } : {}) });
         if (res === false) resetOnFail();
         else if (res && typeof (res as Promise<boolean>).then === 'function') {
           void (res as Promise<boolean>).then((ok) => {
@@ -3325,12 +3374,14 @@
     const desktopOs = host.platform.osName() === 'windows' || host.platform.osName() === 'linux';
     if (desktopOs && allowed.length > 0) {
       const sourceEls = rowElsForPaths(allowed.map((x) => x.path));
+      const cardMetrics = measureExplorerCardMetrics(sourceEls[0]);
       const pos = startPos ?? pcDragPos;
       const dragId = `pc-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
       const dragImage = renderDragCardImage({
         sourceEl: sourceEls[0],
         label: cardLabelText(allowed),
         many: allowed.length > 1,
+        metrics: cardMetrics,
       });
       let dragToken: number | null = null;
       let started = false;
@@ -3349,6 +3400,7 @@
           iconHtml: cardIconHtml(sourceEls[0]),
           labelHtml: cardLabelHtml(allowed),
           many: allowed.length > 1,
+          metrics: cardMetrics,
           // N2: Only hide WebView's card if an OS drag bitmap was actually built.
           nativeCard: !!dragImage,
         });
@@ -3360,7 +3412,7 @@
         if (dragToken !== null) dragAnim.restoreRows(dragToken);
       };
       try {
-        const res = host.dragOut?.(allowed, startVisual, { dragId, dragImage });
+        const res = host.dragOut?.(allowed, startVisual, { dragId, dragImage, ...(cardMetrics ? { cardMetrics } : {}) });
         if (res === false) resetDesktop();
         else if (res && typeof (res as Promise<boolean>).then === 'function') {
           void (res as Promise<boolean>).then((ok) => {
@@ -3408,6 +3460,7 @@
     // フォルダが含まれるときだけ印を付ける（ドロップ先が、落とす前にフォルダかを見分けられる）
     if (items.some((i) => i.kind === 'dir')) ev.dataTransfer!.setData(EXPLORER_DRAG_DIR_TYPE, '1');
     const sourceEls = rowElsForPaths(items.map((i) => i.path));
+    const cardMetrics = measureExplorerCardMetrics(sourceEls[0]);
     const iconHtml = cardIconHtml(sourceEls[0]);
     const labelHtml = cardLabelHtml(items.map((i) => ({ name: baseName(i.path), kind: i.kind })));
     // M1: Pass an attached offscreen DOM card to setDragImage so both Chromium and WebKitGTK
@@ -3420,6 +3473,7 @@
         many: items.length > 1,
         x: ev.clientX,
         y: ev.clientY,
+        metrics: cardMetrics,
       });
       if (handle) {
         ev.dataTransfer.setDragImage(handle.element, handle.offsetX, handle.offsetY);
@@ -3435,6 +3489,7 @@
       iconHtml,
       labelHtml,
       many: items.length > 1,
+      metrics: cardMetrics,
       nativeCard: useNativeCard,
     });
   }

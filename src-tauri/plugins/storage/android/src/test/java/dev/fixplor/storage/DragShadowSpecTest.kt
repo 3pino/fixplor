@@ -102,11 +102,28 @@ class DragShadowSpecTest {
     val peak = DragShadowSpec.animFrame(0.8f, style)
     val end = DragShadowSpec.animFrame(1f, style)
     assertEquals(0f, start.alpha, 0.001f)
-    assertEquals(0.92f, start.scale, 0.001f)
+    assertEquals(1f, start.scale, 0.001f)
     assertEquals(0f, hold.alpha, 0.001f)
     assertEquals(1f, peak.alpha, 0.001f)
     assertEquals(1.05f, peak.scale, 0.001f)
     assertEquals(1f, end.alpha, 0.001f)
     assertEquals(1f, end.scale, 0.001f)
+
+    // Large accessibility font/icon metrics must not be clamped back to defaults.
+    val large = DragShadowSpec.resolveStyle(
+      dark = true,
+      widthDp = 500f,
+      heightDp = 72f,
+      textSizeDp = 28f,
+      iconTileSizeDp = 40f,
+      iconSizeDp = 28f,
+      animStartScale = 0.92f,
+    )
+    assertEquals(500f, large.widthDp, 0.01f)
+    assertEquals(72f, large.heightDp, 0.01f)
+    assertEquals(28f, large.textSizeDp, 0.01f)
+    assertEquals(40f, large.iconTileSizeDp, 0.01f)
+    assertEquals(28f, large.iconSizeDp, 0.01f)
+    assertEquals(1f, large.animStartScale, 0.001f)
   }
 }

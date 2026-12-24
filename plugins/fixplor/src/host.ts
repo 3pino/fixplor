@@ -30,7 +30,7 @@ export function createHost(disnans: Pick<HostGlobal, 'ui'>, opts: { platform: Ho
           dragOut: (entries, begin, own) => {
             const items = entries.filter((e) => e.kind === 'file').map((e) => e as SharedEntry);
             if (items.length === 0) return false;
-            return dragOutFn.call(opts.files, items, { ...(own ? { dragId: own.dragId } : {}), ...(begin ? { begin } : {}) }).then(
+            return dragOutFn.call(opts.files, items, { ...(own ? { dragId: own.dragId } : {}), ...(begin ? { begin } : {}), ...(own?.cardMetrics ? { cardMetrics: own.cardMetrics } : {}) }).then(
               () => true,
               (e) => {
                 ui.toast(`ファイルを渡せませんでした: ${errorText(e)}`, 'error');
