@@ -130,7 +130,7 @@ const api: ExplorerApi = {
   restore: (...a) => h.restore(...a),
   purge: (...a) => h.purge(...a),
   remove: (...a) => h.remove(...a),
-  size: (...a) => h.size(...a),
+  size: (path) => h.size(path),
   folderSize: (...a) => h.folderSize(...a),
   // The signal of the running transfer is kept apart, so tests can compare the plain arguments.
   move: (from, to, overwrite, signal) => {

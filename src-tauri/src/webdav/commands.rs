@@ -369,8 +369,9 @@ pub struct DavSize {
 }
 
 #[tauri::command]
-pub async fn dav_size(conns: State<'_, Conns>, place: String, base: String, path: String) -> FsResult<DavSize> {
-    let (size, files, dirs, partial) = conns.dav(&place, &base).await?.size(&path).await?;
+pub async fn dav_size(conns: State<'_, Conns>, jobs: State<'_, Jobs>, place: String, base: String, path: String, job: Option<String>) -> FsResult<DavSize> {
+    let dav = conns.dav(&place, &base).await?;
+    let (size, files, dirs, partial) = run_job(&jobs, job.as_deref(), async move { dav.size(&path).await }).await?;
     Ok(DavSize { size, files, dirs, partial })
 }
 

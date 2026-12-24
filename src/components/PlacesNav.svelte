@@ -10,6 +10,8 @@
     openTab: () => void;
     openTabStay?: () => void;
     openWindow?: () => void;
+    /** プロパティ（ドライブだけ） */
+    properties?: () => void;
     /** ジャンプで見つけたファイル。開く操作では、親で選ぶ。 */
     file?: true;
     /** ブックマークから外す（ブックマークだけ） */
@@ -23,6 +25,7 @@
 <script lang="ts">
   import Plus from '@lucide/svelte/icons/plus';
   import ArrowUpDown from '@lucide/svelte/icons/arrow-up-down';
+  import Info from '@lucide/svelte/icons/info';
   import Pencil from '@lucide/svelte/icons/pencil';
   import ExternalLink from '@lucide/svelte/icons/external-link';
   import Trash from '@lucide/svelte/icons/trash-2';
@@ -413,6 +416,9 @@
   <div class="places-menu-anchor" style:left="{menu.x}px" style:top="{menu.y}px">
     <Menu class="places-menu" label="場所の操作" onclose={() => (menu = null)}>
       <MenuItem icon={Plus} onclick={() => pick(entry.openTab)}>新しいタブで開く</MenuItem>
+      {#if entry.properties}
+        <MenuItem icon={Info} onclick={() => pick(entry.properties!)}>プロパティ</MenuItem>
+      {/if}
       {#if canWindow && entry.openWindow}
         <MenuItem icon={ExternalLink} onclick={() => pick(entry.openWindow!)}>新しいウィンドウで開く</MenuItem>
       {/if}

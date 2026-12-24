@@ -49,6 +49,27 @@ export type OpenApp = { id: string; name: string; /** アイコンの URL（無�
 
 export type Size = { size: number; files: number; dirs: number };
 
+/** プロパティに出す、置き場所が持つ情報。取れないものは省く（画面は、項目ごと出さない） */
+export type EntryProps = {
+  /** OS の絶対パス */
+  path?: string;
+  /** ネットワーク上など。真なら、中身を勝手に読まない */
+  remote: boolean;
+  accessed?: number;
+  sizeOnDisk?: number;
+  readonly?: boolean;
+  hidden?: boolean;
+  system?: boolean;
+  linkTarget?: string;
+  owner?: string;
+  group?: string;
+  mode?: string;
+  /** 開くアプリの名前 */
+  openWith?: string;
+  /** ドライブ（マウント先）の根のときのみ */
+  volume?: { total: number; free: number; fsType?: string };
+};
+
 /** 送信（アップロード）の 1 件。abort で止められる */
 export type UploadHandle = { promise: Promise<unknown>; abort: () => void };
 
@@ -119,7 +140,17 @@ export interface ExplorerApi {
   home?(): string;
   /** 置き場所固有の記法があるときだけ、入力欄の文字を画面のパスに直す */
   resolveInputPath?(text: string, cwd: string): string;
-  size(path: string): Promise<Size>;
+  /** A place that supports `signal` stops counting and rejects. Others ignore it */
+  size(path: string, signal?: AbortSignal): Promise<Size>;
+  /**
+   * 複数の項目の大きさを足して数える（任意。プロパティ）。途中の値を progress で渡し、signal で止まる。
+   * 選んだファイルは files に入り、選んだフォルダ自身は dirs に数えない。省くと、size を 1 件ずつ呼ぶ
+   */
+  sizeLive?(paths: string[], on: { progress(s: Size): void; signal: AbortSignal }): Promise<Size>;
+  /** プロパティに出す情報（任意）。中身は読まず、すぐ返す。持たない置き場所では、詳細はボタンを押したときのみ読む */
+  properties?(path: string): Promise<EntryProps>;
+  /** ファイルの SHA-256（任意）。読んだバイト数を progress で渡し、signal で止まる */
+  hash?(path: string, on: { progress(bytes: number): void; signal: AbortSignal }): Promise<string>;
   /**
    * 一覧の「サイズ」の列に出す、フォルダの大きさ（任意。持たない置き場所は、フォルダの欄を空にする）。
    * 大きなフォルダで長く掛からないよう、数える量に上限を持つこと。上限で止めたら partial を真にする（画面は「以上」と出す）。
@@ -317,6 +348,8 @@ export interface ExplorerHost {
     rootsOf(dt: DataTransfer | null | undefined): FileSystemEntry[];
     entriesFromRoots(roots: FileSystemEntry[]): Promise<OsDropEntry[]>;
   };
+  /** PDF のページ数と題名（任意。プロパティ）。要る分のみ読み、signal で止まる */
+  pdfInfo?(url: string, signal: AbortSignal): Promise<{ pages: number; title?: string }>;
   /** PDF のサムネイルを描く部品（無ければ、アイコンを出す） */
   PdfThumb?: Component<{ url: string; key: string }>;
   /** ファイルのプロパティに出す、本体の操作（例: アプリの別の機能の呼び出し）。無ければ出さない */

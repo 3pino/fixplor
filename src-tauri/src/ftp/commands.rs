@@ -110,12 +110,12 @@ pub async fn ftp_remove(conns: State<'_, Conns>, place: String, base: String, pa
 }
 
 #[tauri::command]
-pub async fn ftp_size(conns: State<'_, Conns>, place: String, base: String, path: String) -> FsResult<SftpSize> {
-    let (size, files, dirs, partial) = with(&conns, &place, &base, |c| {
+pub async fn ftp_size(conns: State<'_, Conns>, jobs: State<'_, Jobs>, place: String, base: String, path: String, job: Option<String>) -> FsResult<SftpSize> {
+    let work = with(&conns, &place, &base, |c| {
         let path = path.clone();
         async move { ops::size(&c, &path).await }
-    })
-    .await?;
+    });
+    let (size, files, dirs, partial) = run_job(&jobs, job.as_deref(), work).await?;
     Ok(SftpSize { size, files, dirs, partial })
 }
 

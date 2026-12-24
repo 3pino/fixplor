@@ -598,12 +598,43 @@ pub fn size(path: &Path) -> FsResult<Size> {
 /// 大きさを数える。調べた項目が `limit` を超えたら、そこで止めて `partial`（数え切れていない）を真にする
 /// （一覧の「サイズ」の列で、大きなフォルダに長く掛からないようにするため）
 pub fn size_within(path: &Path, limit: u64) -> FsResult<Size> {
-    let meta = fs::symlink_metadata(path).map_err(|e| FsError::io(&e, path))?;
     let mut total = Size { size: 0, files: 0, dirs: 0, partial: false };
+    add_size(path, limit, &mut total, &mut |_| true)?;
+    Ok(total)
+}
+
+/// 複数の項目の大きさを足して数える（プロパティ）。途中の値を時々 `progress` へ渡し、`cancel` で止める（`aborted`）
+pub fn size_live(paths: &[PathBuf], cancel: &std::sync::atomic::AtomicBool, mut progress: impl FnMut(&Size)) -> FsResult<Size> {
+    use std::sync::atomic::Ordering;
+    use std::time::{Duration, Instant};
+    let aborted = || FsError::new("aborted", "中止しました");
+    let mut total = Size { size: 0, files: 0, dirs: 0, partial: false };
+    let mut told = Instant::now();
+    for path in paths {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(aborted());
+        }
+        add_size(path, u64::MAX, &mut total, &mut |now| {
+            if told.elapsed() >= Duration::from_millis(200) {
+                told = Instant::now();
+                progress(now);
+            }
+            !cancel.load(Ordering::Relaxed)
+        })?;
+    }
+    if cancel.load(Ordering::Relaxed) {
+        return Err(aborted());
+    }
+    Ok(total)
+}
+
+/// `total` に足していく。項目ごとに `go` を呼び、偽なら途中で止める
+fn add_size(path: &Path, limit: u64, total: &mut Size, go: &mut dyn FnMut(&Size) -> bool) -> FsResult<()> {
+    let meta = fs::symlink_metadata(path).map_err(|e| FsError::io(&e, path))?;
     if !meta.is_dir() {
-        total.size = meta.len();
-        total.files = 1;
-        return Ok(total);
+        total.size += meta.len();
+        total.files += 1;
+        return Ok(());
     }
     let mut stack = vec![path.to_path_buf()];
     let mut seen: u64 = 0;
@@ -616,7 +647,10 @@ pub fn size_within(path: &Path, limit: u64) -> FsResult<Size> {
             seen += 1;
             if seen > limit {
                 total.partial = true;
-                return Ok(total);
+                return Ok(());
+            }
+            if !go(total) {
+                return Ok(());
             }
             let Ok(item) = item else {
                 total.partial = true;
@@ -636,7 +670,7 @@ pub fn size_within(path: &Path, limit: u64) -> FsResult<Size> {
             }
         }
     }
-    Ok(total)
+    Ok(())
 }
 
 fn require_parent(path: &Path) -> FsResult<PathBuf> {
