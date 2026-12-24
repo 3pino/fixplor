@@ -208,7 +208,7 @@ struct ProgressEvent<'a> {
 
 pub fn reporter(app: tauri::AppHandle, job: Option<String>) -> Option<Progress> {
     let job = job?;
-    // 1% 進むごと（と、最後）に知らせる
+    // 1% 進むごと（と、最後）に通知する
     let last = Arc::new(Mutex::new(u64::MAX));
     Some(Arc::new(move |done, total| {
         let step = (done * 100).checked_div(total).unwrap_or(0);
@@ -318,7 +318,7 @@ pub fn start_put(
 #[tauri::command]
 pub async fn dav_put_chunk(puts: State<'_, Puts>, request: tauri::ipc::Request<'_>) -> FsResult<()> {
     let tauri::ipc::InvokeBody::Raw(body) = request.body() else {
-        return Err(FsError::new("invalid", "中身がバイト列ではありません"));
+        return Err(FsError::new("invalid", "データがバイト列ではありません"));
     };
     let job = header(&request, "x-job").ok_or_else(|| FsError::new("invalid", "job がありません"))?;
     let tx = puts.0.lock().unwrap().get(&job).map(|p| p.tx.clone()).ok_or_else(|| FsError::new("invalid", "この書き込みは、始まっていないか、終わっています"))?;

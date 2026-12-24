@@ -110,7 +110,7 @@ describe('undoing a copy in a place without a trash', () => {
 
   it('refuses to delete without a way to ask', async () => {
     const { to, e } = await setup({ 'a.txt': 'a' }, ['a.txt']);
-    await expect(e.undo()).rejects.toThrow('確認を出せない');
+    await expect(e.undo()).rejects.toThrow('確認を表示できない');
     expect(to.dump()).toHaveProperty(['in/a.txt']);
   });
 

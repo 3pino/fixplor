@@ -38,7 +38,7 @@ export function createExplorerView({ plugin, disnans, shelf = createShelf() }: P
       const files = plugin.files;
       const caps = files.caps();
       const listeners = new Set<() => void>();
-      // 接続先が変わったら、旧サーバーの場所を開いたままにしない（key を変えて、部品へ知らせる）
+      // 接続先が変わったら、旧サーバーの場所を開いたままにしない（key を変えて、部品へ通知する）
       const offServer = disnans.session?.onServerChange(() => {
         generation++;
         for (const cb of [...listeners]) cb();

@@ -226,7 +226,7 @@ pub async fn check_cut(c: &Conn, rel: &str) -> FsResult<()> {
 
 pub async fn remove(c: &Conn, rel: &str) -> FsResult<()> {
     if rel.is_empty() {
-        return Err(FsError::new("invalid", "いちばん上は消せません"));
+        return Err(FsError::new("invalid", "いちばん上は削除できません"));
     }
     for (i, _) in rel.match_indices('/') {
         if stat_inner(c, &rel[..i], false).await?.kind != Kind::Dir {
@@ -239,7 +239,7 @@ pub async fn remove(c: &Conn, rel: &str) -> FsResult<()> {
 /// Removes a single file (never a directory) or an empty directory (never recursively).
 pub async fn remove_empty(c: &Conn, rel: &str, expect_dir: bool) -> FsResult<()> {
     if rel.is_empty() {
-        return Err(FsError::new("invalid", "いちばん上は消せません"));
+        return Err(FsError::new("invalid", "いちばん上は削除できません"));
     }
     for (i, _) in rel.match_indices('/') {
         if stat_inner(c, &rel[..i], false).await?.kind != Kind::Dir {
@@ -253,7 +253,7 @@ pub async fn remove_empty(c: &Conn, rel: &str, expect_dir: bool) -> FsResult<()>
         .find(|l| l.entry.name == name)
         .ok_or_else(|| FsError::new("not_found", format!("見つかりません: {rel}")))?;
     if found.link {
-        return Err(FsError::new("unsupported", format!("リンクは消せません: {rel}")));
+        return Err(FsError::new("unsupported", format!("リンクは削除できません: {rel}")));
     }
     let full = remote(&c.root, rel)?;
     if expect_dir {
@@ -270,7 +270,7 @@ pub async fn remove_empty(c: &Conn, rel: &str, expect_dir: bool) -> FsResult<()>
         Ok(())
     } else {
         if found.entry.kind == Kind::Dir {
-            return Err(FsError::new("is_dir", format!("フォルダは消せません: {rel}")));
+            return Err(FsError::new("is_dir", format!("フォルダは削除できません: {rel}")));
         }
         c.ftp.lock().await.rm(&full).await.map_err(err)
     }

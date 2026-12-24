@@ -158,7 +158,7 @@ fn remove_path(sftp: &SftpSession, full: String) -> BoxFuture<'_, FsResult<()>> 
 /// 完全に削除する（元に戻せない。確認は画面が先に取る）。フォルダは中身ごと
 pub async fn remove(sftp: &SftpSession, root: &str, rel: &str) -> FsResult<()> {
     if rel.is_empty() {
-        return Err(FsError::new("invalid", "いちばん上は消せません"));
+        return Err(FsError::new("invalid", "いちばん上は削除できません"));
     }
     let full = remote(root, rel)?;
     check_parents(sftp, &full).await?;
@@ -168,13 +168,13 @@ pub async fn remove(sftp: &SftpSession, root: &str, rel: &str) -> FsResult<()> {
 /// Removes a single file (never a directory) or an empty directory (never recursively).
 pub async fn remove_empty(sftp: &SftpSession, root: &str, rel: &str, expect_dir: bool) -> FsResult<()> {
     if rel.is_empty() {
-        return Err(FsError::new("invalid", "いちばん上は消せません"));
+        return Err(FsError::new("invalid", "いちばん上は削除できません"));
     }
     let full = remote(root, rel)?;
     check_parents(sftp, &full).await?;
     let m = sftp.symlink_metadata(full.clone()).await.map_err(err)?;
     if m.file_type().is_symlink() {
-        return Err(FsError::new("unsupported", format!("リンクは消せません: {rel}")));
+        return Err(FsError::new("unsupported", format!("リンクは削除できません: {rel}")));
     }
     if expect_dir {
         if !is_dir(&m) {
@@ -190,7 +190,7 @@ pub async fn remove_empty(sftp: &SftpSession, root: &str, rel: &str, expect_dir:
         Ok(())
     } else {
         if is_dir(&m) {
-            return Err(FsError::new("is_dir", format!("フォルダは消せません: {rel}")));
+            return Err(FsError::new("is_dir", format!("フォルダは削除できません: {rel}")));
         }
         sftp.remove_file(full).await.map_err(err)
     }

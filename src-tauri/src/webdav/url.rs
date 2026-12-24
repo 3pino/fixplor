@@ -9,12 +9,12 @@ const SEGMENT: &AsciiSet = &NON_ALPHANUMERIC.remove(b'-').remove(b'.').remove(b'
 
 /// 接続先の URL（`https://host/dav/`）。パスの終わりは必ず `/`。WebDAV の接続先（http・https）
 pub fn parse_base(raw: &str) -> FsResult<Url> {
-    parse_with(raw, &["http", "https"], "URL は http:// か https:// で始めてください")
+    parse_with(raw, &["http", "https"], "URL の先頭は http:// か https:// にしてください")
 }
 
 /// 接続先の URL（WebDAV の http・https に加えて、SFTP の `sftp://host:22/home/me/`、FTP の `ftp://`・`ftps://`、SMB の `smb://host/share/`）。資格情報・証明書の固定で使う
 pub fn parse_any(raw: &str) -> FsResult<Url> {
-    parse_with(raw, &["http", "https", "sftp", "ftp", "ftps", "smb"], "URL は http://・https://・sftp://・ftp://・ftps://・smb:// で始めてください")
+    parse_with(raw, &["http", "https", "sftp", "ftp", "ftps", "smb"], "URL の先頭は http://・https://・sftp://・ftp://・ftps://・smb:// のいずれかにしてください")
 }
 
 fn parse_with(raw: &str, schemes: &[&str], bad_scheme: &str) -> FsResult<Url> {

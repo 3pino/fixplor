@@ -1,5 +1,5 @@
 // プラグインが本体（グローバルの `disnans`）から使う API の型。使う分だけを、ここに写してある。
-// 本体の正は packages/plugin-sdk/index.d.ts（Disnans のリポジトリ。API 19 の形に合わせてある）。食い違いが分かったら、本体側へ知らせる。
+// 本体の正は packages/plugin-sdk/index.d.ts（Disnans のリポジトリ。API 19 の形に合わせてある）。食い違いが分かったら、本体側へ伝える。
 // この型は import しても実行時には何も残らない（型だけ）。
 
 export type EntryKind = 'file' | 'dir';

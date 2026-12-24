@@ -152,7 +152,7 @@
 
 {#if confirmReset}
   <Modal title="デフォルトに戻す" width={420} onclose={() => (confirmReset = false)}>
-    <p class="rules-confirm">見た目のルールを、初めのルールに戻します。自分で足したルールや、直した内容は消えます。</p>
+    <p class="rules-confirm">見た目のルールを、初めのルールに戻します。自分で足したルールや、変更した内容は消えます。</p>
     <div class="modal-actions">
       <Button class="rule-reset-no" onclick={() => (confirmReset = false)}>キャンセル</Button>
       <Button class="rule-reset-yes" variant="danger" onclick={resetRules}>戻す</Button>
@@ -187,7 +187,7 @@
             <TextInput class="rule-value" value={c.value} aria-label="値" placeholder={c.field === 'ext' ? '例: md（ドットなし）' : c.op === 'regex' ? '例: ^IMG_\\d+' : ''} spellcheck={false} oninput={(ev) => setCondition(i, { value: ev.currentTarget.value })} />
           {/if}
           <label class="rule-not"><input type="checkbox" checked={!!c.not} onchange={(ev) => setCondition(i, { not: ev.currentTarget.checked })} /> でない</label>
-          <IconButton class="rule-cond-remove" label="この条件を消す" title="消す" onclick={() => removeCondition(i)}><X size={14} /></IconButton>
+          <IconButton class="rule-cond-remove" label="この条件を削除" title="削除" onclick={() => removeCondition(i)}><X size={14} /></IconButton>
         </div>
       {/each}
       <div class="rules-actions">
@@ -222,7 +222,7 @@
       </div>
 
       <div class="rules-actions rule-editor-actions">
-        {#if !isNew}<Button class="rule-remove" variant="danger" icon={Trash} onclick={removeDraft}>このルールを消す</Button>{/if}
+        {#if !isNew}<Button class="rule-remove" variant="danger" icon={Trash} onclick={removeDraft}>このルールを削除</Button>{/if}
         <span class="rule-editor-spacer"></span>
         <Button class="rule-cancel" onclick={() => (draft = null)}>キャンセル</Button>
         <Button class="rule-save" variant="primary" onclick={saveDraft}>保存</Button>

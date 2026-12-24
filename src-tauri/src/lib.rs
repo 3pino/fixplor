@@ -111,7 +111,7 @@ type Index = std::sync::Arc<fs::dirindex::DirIndex>;
 #[tauri::command]
 async fn fs_write(index: tauri::State<'_, Index>, request: tauri::ipc::Request<'_>) -> FsResult<Entry> {
     let tauri::ipc::InvokeBody::Raw(body) = request.body() else {
-        return Err(FsError::new("invalid", "中身がバイト列ではありません"));
+        return Err(FsError::new("invalid", "データがバイト列ではありません"));
     };
     let raw = request
         .headers()

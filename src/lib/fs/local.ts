@@ -448,7 +448,7 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
         }
       : {}),
     purge: async (id) => {
-      if (!internal) throw new FsError('unsupported', 'OS のゴミ箱から消してください');
+      if (!internal) throw new FsError('unsupported', 'OS のゴミ箱から削除してください');
       await run<void>('fs_trash_purge', { volume: base, id });
     },
     async size(path) {

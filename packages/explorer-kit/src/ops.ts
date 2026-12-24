@@ -131,7 +131,7 @@ export function planUpload(rules: Rules, dir: string, name: string, state: { kin
   const path = childPath(dir, name);
   const bad = rules.nameError(dir, name);
   if (bad) return { kind: 'blocked', message: bad };
-  if (state.kind !== 'ok' || !state.entries) return { kind: 'blocked', message: 'フォルダの中身を読み終えてから、もう一度送ってください' };
+  if (state.kind !== 'ok' || !state.entries) return { kind: 'blocked', message: 'フォルダの読み込み後に、もう一度送ってください' };
   const same = sameNameEntry(rules, state.entries, dir, name);
   if (!same) return { kind: 'create', path };
   if (same.kind === 'dir') return { kind: 'blocked', message: '同じ名前のフォルダがあります' };

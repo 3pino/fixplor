@@ -1550,7 +1550,7 @@ describe('PC の選択（0 件でも続く。ダブルクリック・Enter で�
     clickRow(el, 'a.txt');
     expect(count(el)).toBe('3 件');
     expect(el.querySelector('.file-explorer-check')).toBeNull();
-    expect(el.querySelector('button[aria-label="すべて選ぶ"]')).toBeNull();
+    expect(el.querySelector('button[aria-label="すべて選択"]')).toBeNull();
     // 0 件でも行は押せる（選ぶ操作が続いている）
     expect(rowOf(el, 'a.txt').querySelector('.file-explorer-row')!.getAttribute('aria-pressed')).toBe('false');
     clickRow(el, 'a.txt');

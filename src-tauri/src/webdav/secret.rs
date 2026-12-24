@@ -277,7 +277,7 @@ impl Creds {
     pub fn for_base(&self, place: &str, base: &Url) -> FsResult<Option<(String, String)>> {
         let Some(s) = self.load(place)? else { return Ok(None) };
         if s.base != base.as_str() {
-            return Err(FsError::new("auth", "保管している資格情報は、この接続先のものではありません。置き場所を直して、入れ直してください"));
+            return Err(FsError::new("auth", "保管している資格情報は、この接続先のものではありません。置き場所の設定を修正して、再入力してください"));
         }
         if !may_send_credentials(base) {
             return Err(FsError::new("auth", NOT_SECURE));
@@ -289,7 +289,7 @@ impl Creds {
     pub fn for_ssh(&self, place: &str, base: &Url) -> FsResult<Option<SshAuth>> {
         let Some(s) = self.load(place)? else { return Ok(None) };
         if s.base != base.as_str() {
-            return Err(FsError::new("auth", "保管している資格情報は、この接続先のものではありません。置き場所を直して、入れ直してください"));
+            return Err(FsError::new("auth", "保管している資格情報は、この接続先のものではありません。置き場所の設定を修正して、再入力してください"));
         }
         Ok(Some(SshAuth { user: s.user, password: Some(s.password).filter(|p| !p.is_empty()), key: s.key }))
     }

@@ -184,9 +184,9 @@ pub(super) fn move_by_copy(from: &Path, to: &Path, overwrite: bool, cancel: &Ato
             FsError::new(
                 "partial",
                 if overwrite {
-                    format!("宛先の置き換えは済みましたが、元が残っています（消せませんでした）: {e}")
+                    format!("宛先の置き換えは済みましたが、元が残っています（削除できませんでした）: {e}")
                 } else {
-                    format!("コピーは終わりましたが、元を消せませんでした: {e}")
+                    format!("コピーは終わりましたが、元を削除できませんでした: {e}")
                 },
             )
         })?;
@@ -560,7 +560,7 @@ pub fn trash_many(paths: &[PathBuf]) -> FsResult<Vec<Option<String>>> {
 pub fn remove(path: &Path) -> FsResult<()> {
     let root = super::trash::volume_root(path).ok_or_else(|| FsError::new("unsupported", "この場所は、完全に削除できません"))?;
     if root.as_path() == path {
-        return Err(FsError::new("invalid", "保存領域のいちばん上は消せません"));
+        return Err(FsError::new("invalid", "保存領域のいちばん上は削除できません"));
     }
     let meta = fs::symlink_metadata(path).map_err(|e| FsError::io(&e, path))?;
     if meta.is_dir() {
@@ -574,7 +574,7 @@ pub fn remove(path: &Path) -> FsResult<()> {
 pub fn remove(path: &Path) -> FsResult<()> {
     // ドライブのいちばん上（親が無いパス）は消さない。フォルダは中身ごと、シンボリックリンクはリンクそのものを消す（辿らない）
     if path.parent().is_none() {
-        return Err(FsError::new("invalid", "ドライブのいちばん上は消せません"));
+        return Err(FsError::new("invalid", "ドライブのいちばん上は削除できません"));
     }
     remove_source(path)
 }
@@ -972,7 +972,7 @@ pub fn remove_empty(path: &Path, expect_dir: bool) -> FsResult<()> {
         remove_empty_dir(path, &meta).map_err(|e| FsError::io(&e, path))
     } else {
         if meta.is_dir() {
-            return Err(FsError::new("is_dir", format!("フォルダは消せません: {}", path.display())));
+            return Err(FsError::new("is_dir", format!("フォルダは削除できません: {}", path.display())));
         }
         fs::remove_file(path).map_err(|e| FsError::io(&e, path))
     }

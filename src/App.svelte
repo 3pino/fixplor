@@ -106,7 +106,7 @@
   let networkSaving = $state<string | null>(null);
   /** 切り取り・コピーのバッファは、同じ置き場所のタブで共有する（別の置き場所とは共有しない。パスが別のものになる） */
   const bufferOf = new Map<string, ExplorerBuffer>();
-  /** bufferOf に加えた回数（bufferOf は反応しない入れ物なので、加えたことを知らせる） */
+  /** bufferOf に加えた回数（bufferOf は反応しない入れ物なので、加えたことを通知する） */
   let buffersAdded = $state(0);
 
   /**
@@ -342,7 +342,7 @@
   function setCurrent(b: Bundle): void {
     const t = activeTab();
     t.currentId = b.id;
-    // タブの名前・保存は、タブの並びの変化で更新する（タブの中身は反応しない入れ物なので、並びを作り直して知らせる）
+    // タブの名前・保存は、タブの並びの変化で更新する（タブの中身は反応しない入れ物なので、並びを作り直して反映する）
     tabs = [...tabs];
     current = b;
   }
@@ -1479,7 +1479,7 @@
               {#if needAllFiles}
                 <div class="file-explorer-status file-explorer-error auth-banner" role="alert">
                   <p class="auth-banner-text">このデバイスのファイルを見るには、「すべてのファイルへのアクセス」の許可が必要です。</p>
-                  <div class="banner-actions"><Button variant="primary" disabled={fixingAllFiles} onclick={() => void fixAllFilesNow()}>{fixingAllFiles ? '直しています…' : '直す'}</Button></div>
+                  <div class="banner-actions"><Button variant="primary" disabled={fixingAllFiles} onclick={() => void fixAllFilesNow()}>{fixingAllFiles ? '設定中…' : '許可'}</Button></div>
                 </div>
               {/if}
               {#if current && certIssue[current.id] && saved.get(current.id)}

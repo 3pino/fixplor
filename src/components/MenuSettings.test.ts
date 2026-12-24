@@ -11,7 +11,7 @@ const settle = async (): Promise<void> => {
     flushSync();
   }
 };
-const toggle = (which: string, name: string): HTMLElement => document.querySelector<HTMLElement>(`.menu-settings-${which} [role="switch"][aria-label="${name}を出す"]`)!;
+const toggle = (which: string, name: string): HTMLElement => document.querySelector<HTMLElement>(`.menu-settings-${which} [role="switch"][aria-label="${name}を表示"]`)!;
 
 beforeEach(async () => {
   document.body.innerHTML = '';
@@ -38,8 +38,8 @@ describe('設定の「右クリックのメニュー」', () => {
   });
 
   it('上端の行: 非表示・通常時表示・選択時表示・表示から選ぶ。初めは、隠しファイル・新しいファイル・新しいフォルダ以外を表示。選んだとおり保存する', async () => {
-    const mode = (name: string): string | null => document.querySelector(`.menu-settings-header [role="radiogroup"][aria-label="${name}を出すとき"] [aria-checked="true"]`)?.textContent?.trim() ?? null;
-    const pick = (name: string, label: string): void => [...document.querySelectorAll<HTMLElement>(`.menu-settings-header [role="radiogroup"][aria-label="${name}を出すとき"] [role="radio"]`)].find((b) => b.textContent?.trim() === label)!.click();
+    const mode = (name: string): string | null => document.querySelector(`.menu-settings-header [role="radiogroup"][aria-label="${name}を表示するとき"] [aria-checked="true"]`)?.textContent?.trim() ?? null;
+    const pick = (name: string, label: string): void => [...document.querySelectorAll<HTMLElement>(`.menu-settings-header [role="radiogroup"][aria-label="${name}を表示するとき"] [role="radio"]`)].find((b) => b.textContent?.trim() === label)!.click();
     expect(mode('コピー')).toBe('表示');
     expect(mode('再読み込み')).toBe('表示');
     expect(mode('新しいフォルダ')).toBe('非表示');

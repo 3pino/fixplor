@@ -68,7 +68,7 @@
   {:else if listed?.kind === 'loading'}
     <p class="parent-note muted">読み込み中…</p>
   {/if}
-  <MiniList {explorer} entries={rows} current={dir} dropAll={atTop ? null : parent} listKey={parent} label="親フォルダの中身" {entryStyle} onpress={press} />
+  <MiniList {explorer} entries={rows} current={dir} dropAll={atTop ? null : parent} listKey={parent} label="親フォルダ内の項目" {entryStyle} onpress={press} />
 </nav>
 
 <style>
