@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DISNANS_KEY, disnansUrlOf, keepShareCred, readFileServerId, shareUrlOf, smbUrlOf, syncDisnansPlace, syncFileServerPlace, type PlaceList } from './disnans';
+import { DISNANS_KEY, disnansUrlOf, ensureShareCred, readFileServerId, shareUrlOf, smbUrlOf, syncDisnansPlace, syncFileServerPlace, type PlaceList } from './disnans';
 import type { DavPlace } from './places.svelte';
 
 function fakePlaces(initial: DavPlace[] = []): PlaceList & { list: DavPlace[] } {
@@ -46,18 +46,30 @@ describe('Pinohub Share の場所', () => {
     expect(shareUrlOf('not a url')).toBeNull();
   });
 
-  it('同じホストの共有の名前が変わったら、資格情報を移す', async () => {
-    const calls: unknown[] = [];
+  it('共有のアカウントを入れる。前のものは一度だけ置き換え、入れ直したものは変えない', async () => {
+    const saved = new Map<string, { user: string; base: string }>([['p', { user: 'old', base: 'smb://h/pinohub-share/' }]]);
+    const sets: unknown[][] = [];
     const creds = {
-      all: async () => [{ place: 'p', base: 'smb://h/disnans/', user: 'u', password: 'pw', key: null }],
-      set: async (...args: unknown[]) => void calls.push(args),
+      info: async (place: string) => saved.get(place) ?? null,
+      set: async (place: string, base: string, user: string, password: string | null) => {
+        sets.push([place, base, user, password]);
+        saved.set(place, { user, base });
+      },
     };
-    await keepShareCred(creds, { id: 'p', url: 'smb://h/pinohub-share/' }, 'smb://h/disnans/');
-    expect(calls).toEqual([['p', 'smb://h/pinohub-share/', 'u', 'pw', null]]);
-    // 別のホスト・WebDAV からは移さない
-    await keepShareCred(creds, { id: 'p', url: 'smb://other/pinohub-share/' }, 'smb://h/disnans/');
-    await keepShareCred(creds, { id: 'p', url: 'smb://h/pinohub-share/' }, 'http://h:8100/disnans/dav/');
-    expect(calls).toHaveLength(1);
+    const store = fakeStore();
+    const place = { id: 'p', url: 'smb://h/pinohub-share/' };
+    await ensureShareCred(creds, place, store);
+    expect(sets).toEqual([['p', 'smb://h/pinohub-share/', 'pinohub', 'pinohub']]);
+
+    saved.set('p', { user: 'mine', base: place.url });
+    await ensureShareCred(creds, place, store);
+    expect(sets).toHaveLength(1);
+
+    // 消したときと、サーバーが変わったときは入れ直す
+    saved.delete('p');
+    await ensureShareCred(creds, place, store);
+    await ensureShareCred(creds, { id: 'p', url: 'smb://other/pinohub-share/' }, store);
+    expect(sets.map((s) => s[1])).toEqual([place.url, place.url, 'smb://other/pinohub-share/']);
   });
 
   it('接続先があれば、ネットワークの場所に足す。2 回目は足さない', () => {
