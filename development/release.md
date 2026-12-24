@@ -12,7 +12,7 @@
 
 ## ワークフロー
 
-タグの版を照合して下書きを作り、Linux（`.deb`・`.AppImage`）と Windows（`-setup.exe`）の配布物と更新署名（`.sig`）、Android arm64 の署名付き APK を載せます。全ビルドが成功すると `latest.json` を添付して公開します。正式版を GitHub Releases の「最新」にし、ベータ版はプレリリースとして公開します。手動実行は配布用のリリースを作らず、成果物をアーティファクトに残します。
+タグの版を照合して下書きを作り、Linux（`.deb`）と Windows（`-setup.exe`）の配布物と更新署名（`.sig`）、Android arm64 の署名付き APK を載せます。全ビルドが成功すると `latest.json` を添付して公開します。正式版を GitHub Releases の「最新」にし、ベータ版はプレリリースとして公開します。手動実行は配布用のリリースを作らず、成果物をアーティファクトに残します。
 
 - デスクトップの更新署名: `src-tauri/tauri.conf.json` の `plugins.updater.pubkey` と、Secrets `TAURI_SIGNING_PRIVATE_KEY`・`TAURI_SIGNING_PRIVATE_KEY_PASSWORD`。Windows のインストーラーはコード署名していません（SmartScreen の警告が出ます）。
 - Android の署名: Secrets `ANDROID_KEYSTORE_BASE64`・`ANDROID_KEYSTORE_PASSWORD`・`ANDROID_KEY_ALIAS`。別名を省く場合は `fixplor`。既存のインストールを更新するには同じ鍵が必要です。
@@ -20,7 +20,7 @@
 
 ## 公開後の確認
 
-- 該当タグのリリースに、デスクトップの 3 形式と各 `.sig`、Android の APK、`latest.json` がそろっていることを確認します。
-- 正式版は `curl -fsSL https://github.com/3pino/fixplor/releases/latest/download/latest.json | jq '.version, (.platforms | keys)'` で版と 5 つの platform を確認します。ベータ版は正式版の「最新」を置き換えません。
+- 該当タグのリリースに、デスクトップの 2 形式と各 `.sig`、Android の APK、`latest.json` がそろっていることを確認します。
+- 正式版は `curl -fsSL https://github.com/3pino/fixplor/releases/latest/download/latest.json | jq '.version, (.platforms | keys)'` で版と 3 つの platform を確認します。ベータ版は正式版の「最新」を置き換えません。
 - 前の版の「設定」→「バージョン」→「アップデートを確認」から更新し、入れ替わった版を確認します。Android は `latest.json` ではなく最新の正式リリースの APK を取得し、Android のインストーラーで署名を確認します。
 - 公開前に止まった場合は、失敗したジョブと下書きの添付を確認します。署名の失敗は `bundle` または `android` のログを確認します。

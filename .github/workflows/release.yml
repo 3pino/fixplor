@@ -1,6 +1,6 @@
 name: Release
 
-# v で始まるタグを打つと、Linux（deb・AppImage）と Windows（インストーラー）を作って、署名して、GitHub のリリースに載せる。
+# v で始まるタグを打つと、Linux（deb）と Windows（インストーラー）を作って、署名して、GitHub のリリースに載せる。
 # 流れ（3 アプリ共通。3pino/works の docs/release.md）: 版の照合 → 下書きのリリースを作る → OS ごとにビルド（Tauri の署名つき）→ latest.json を作って添付 → 下書きを外して「最新」にする。
 #   公開は最後の 1 回だけ。latest.json の無いリリースを、利用者が見ることはない。
 #   版を持つファイルは scripts/version-files.txt（版の照合と、版の上げ方が同じ一覧を使う）。
@@ -33,7 +33,7 @@ jobs:
           body: |-
             配布物:
             - Windows: `fixplor_*_x64-setup.exe`（署名していないので、SmartScreen の警告が出ます）
-            - Linux: `.deb`（Debian・Ubuntu）、`.AppImage`
+            - Linux: `.deb`（Debian・Ubuntu）
             - Android: `fixplor_*_android-arm64.apk`
 
             インストール済みのアプリは、手で更新を確認して入れ替えます（左下の「fixplor v…」→ 設定タブの「バージョン」→「アップデートを確認」）。
@@ -92,3 +92,4 @@ jobs:
         with:
           app: fixplor
           version: ${{ needs.create-release.outputs.version }}
+          bundles: deb nsis
