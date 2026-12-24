@@ -448,8 +448,8 @@ export class DragAnimator {
     iconHtml: string;
     labelHtml: string;
     many: boolean;
-    x: number;
-    y: number;
+    x?: number;
+    y?: number;
   }): DragImageHandle | null {
     if (typeof document === 'undefined') return null;
     this.ensureImageDom();
@@ -458,12 +458,12 @@ export class DragAnimator {
     this.imageCard.classList.toggle('ghost-many', opts.many);
     this.imageIconEl.innerHTML = opts.iconHtml;
     this.imageLabelEl.innerHTML = opts.labelHtml;
-    const off = computeCardOffset(opts.x, opts.y, 'mouse', tokens);
-    // Offset relative to the padded wrapper so shadow and stack back card are never clipped.
+    // L3: Never flip the OS drag image above the cursor based on initial grab y,
+    // because the OS drag bitmap stays fixed for the whole drag and renders above .drop-hint.
     return {
       element: this.imageWrap,
-      offsetX: tokens.shadowPad - off.left,
-      offsetY: tokens.shadowPad - off.top,
+      offsetX: tokens.shadowPad - tokens.ghostXMouse,
+      offsetY: tokens.shadowPad - tokens.ghostYMouse,
     };
   }
 

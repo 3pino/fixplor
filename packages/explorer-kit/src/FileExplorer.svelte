@@ -1491,7 +1491,7 @@
         if (!ev.accepted && cur.inWindow) {
           void dragAnim.dropBack(cur.lastPos);
         } else {
-          dragAnim.reset();
+          dragAnim.restoreRows(cur.token);
         }
       }).then((u) => {
         if (destroyed) u();
@@ -3288,24 +3288,35 @@
         label: cardLabelText(allowed),
         many: allowed.length > 1,
       });
-      const dragToken = dragAnim.grab({
-        x: pos.x,
-        y: pos.y,
-        mode: 'mouse',
-        sources: sourceEls,
-        draggingClass: 'is-dragging',
-        iconHtml: cardIconHtml(sourceEls[0]),
-        labelHtml: cardLabelHtml(allowed),
-        many: allowed.length > 1,
-        nativeCard: true,
-      });
-      pcOsDrag = { dragId, lastPos: { ...pos }, inWindow: true, dropHandled: false, token: dragToken };
+      let dragToken: number | null = null;
+      let started = false;
+      // N1: Delay visual grab & pcOsDrag until host.dragOut actually starts the OS drag
+      // (after any network download completes and begin() confirms the button is still held).
+      const startVisual = (): boolean => {
+        if (begin && !begin()) return false;
+        if (started) return true;
+        started = true;
+        dragToken = dragAnim.grab({
+          x: pos.x,
+          y: pos.y,
+          mode: 'mouse',
+          sources: sourceEls,
+          draggingClass: 'is-dragging',
+          iconHtml: cardIconHtml(sourceEls[0]),
+          labelHtml: cardLabelHtml(allowed),
+          many: allowed.length > 1,
+          // N2: Only hide WebView's card if an OS drag bitmap was actually built.
+          nativeCard: !!dragImage,
+        });
+        pcOsDrag = { dragId, lastPos: { ...pos }, inWindow: true, dropHandled: false, token: dragToken };
+        return true;
+      };
       const resetDesktop = () => {
         if (pcOsDrag?.dragId === dragId) pcOsDrag = null;
-        dragAnim.restoreRows(dragToken);
+        if (dragToken !== null) dragAnim.restoreRows(dragToken);
       };
       try {
-        const res = host.dragOut?.(allowed, begin, { dragId, dragImage });
+        const res = host.dragOut?.(allowed, startVisual, { dragId, dragImage });
         if (res === false) resetDesktop();
         else if (res && typeof (res as Promise<boolean>).then === 'function') {
           void (res as Promise<boolean>).then((ok) => {
@@ -3594,7 +3605,7 @@
           timer: setTimeout(() => {
             entry.animDone = true;
             flushPendingCollapses(true);
-          }, 5000),
+          }, 60_000),
         };
         pendingCollapses.push(entry);
         void dragAnim.collapseRows(rowElsForPaths(movedPaths), dragToken).finally(() => {

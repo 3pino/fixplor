@@ -39,6 +39,15 @@
   --ease-back: cubic-bezier(.2, .8, .2, 1);
 }
 
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --ghost-shadow-color: rgb(0 0 0 / .55);
+  }
+}
+:root[data-theme='dark'] {
+  --ghost-shadow-color: rgb(0 0 0 / .55);
+}
+
 /* 指・カーソルに付いて動く箱。left / top が指・カーソルの位置。
    design-system の .btn.ghost に当たらないよう、body 直下の div に絞る */
 body > div.ghost {

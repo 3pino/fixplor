@@ -2758,7 +2758,7 @@ describe('ドラッグの印（EXPLORER_DRAG_TYPE）', () => {
     expect(native.ev.defaultPrevented).toBe(true);
     expect(dragOut).toHaveBeenCalledWith(
       [expect.objectContaining({ path: 'a.txt' })],
-      undefined,
+      expect.any(Function),
       expect.objectContaining({ dragId: expect.any(String) }),
     );
     expect(native.data[EXPLORER_DRAG_TYPE]).toBeUndefined();

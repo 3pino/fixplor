@@ -251,6 +251,21 @@ export function computeDragCardBitmapGeometry(tokens: DragDesignTokens, scale: n
   };
 }
 
+function isImageReadable(img: HTMLImageElement): boolean {
+  try {
+    const probe = document.createElement('canvas');
+    probe.width = 1;
+    probe.height = 1;
+    const pctx = probe.getContext('2d');
+    if (!pctx) return false;
+    pctx.drawImage(img, 0, 0, 1, 1);
+    pctx.getImageData(0, 0, 1, 1);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Render the drag card synchronously into a base64 RGBA bitmap for native desktop drags.
  * Returns undefined when canvas/DOM is unavailable or rendering fails (caller proceeds with OS drag).
@@ -284,7 +299,8 @@ export function renderDragCardImage(opts: RenderDragCardOptions): DragCardImageP
     const padX = parsePx(css.getPropertyValue('--space-6'), 12);
     const gap = parsePx(css.getPropertyValue('--space-5'), 10);
     const fontSize = parsePx(css.getPropertyValue('--fs-base'), 14);
-    const fontFamily = css.fontFamily || 'system-ui, sans-serif';
+    const bodyFont = document.body ? getComputedStyle(document.body).fontFamily : '';
+    const fontFamily = bodyFont || css.fontFamily || 'system-ui, sans-serif';
 
     const { cardX, cardY } = g;
     const { ghostW: w, ghostH: h, borderW, stackOffset, iconBox, iconRadius, iconSize, shadowSpread, shadowY } = tokens;
@@ -330,7 +346,7 @@ export function renderDragCardImage(opts: RenderDragCardOptions): DragCardImageP
     let iconDrawn = false;
     const iconRoot = opts.sourceEl?.querySelector('.file-explorer-icon, .file-explorer-thumb');
     const img = iconRoot?.querySelector('img');
-    if (img && img.complete && img.naturalWidth > 0 && img.naturalHeight > 0) {
+    if (img && img.complete && img.naturalWidth > 0 && img.naturalHeight > 0 && isImageReadable(img)) {
       try {
         ctx.save();
         roundRectPath(ctx, tileX, tileY, iconBox, iconBox, iconRadius);
@@ -340,11 +356,9 @@ export function renderDragCardImage(opts: RenderDragCardOptions): DragCardImageP
         const dh = img.naturalHeight * cover;
         ctx.drawImage(img, cx - dw / 2, cy - dh / 2, dw, dh);
         ctx.restore();
-        // Verify canvas was not tainted by cross-origin image.
-        ctx.getImageData(0, 0, 1, 1);
         iconDrawn = true;
       } catch {
-        // Fallback below if image taints the canvas.
+        // Fallback below if drawing unexpectedly fails.
         iconDrawn = false;
       }
     }

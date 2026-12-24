@@ -187,7 +187,7 @@ function ensureDeferredListener(state: HostState): Promise<void> {
 function fileDrag(state: HostState, fs: OpenSource, os: string): ExplorerHost['dragOut'] {
   const { osPath, downloadFile } = fs;
   if (!osPath && !downloadFile) return undefined;
-  let pending: Promise<void> | null = null;
+  let pending: Promise<boolean> | null = null;
   // Keep only the last prepared selection. The backend already cleans old temporary downloads.
   let ready: { key: string; paths: string[]; expires: number } | null = null;
   const failure = (e: unknown) => {
@@ -195,8 +195,8 @@ function fileDrag(state: HostState, fs: OpenSource, os: string): ExplorerHost['d
     if (fe.code === 'aborted') return;
     state.toast(`ファイルを渡せませんでした: ${failureText(fe)}`, 'error');
   };
-  const start = (paths: string[], begin?: () => boolean, own?: { dragId: string; dragImage?: unknown }): Promise<void> => {
-    if (!paths.length || paths.some((p) => !p) || (begin && !begin())) return Promise.resolve();
+  const start = (paths: string[], begin?: () => boolean, own?: { dragId: string; dragImage?: unknown }): Promise<boolean> => {
+    if (!paths.length || paths.some((p) => !p) || (begin && !begin())) return Promise.resolve(false);
     const shadowStyle = os === 'android' ? readDragShadowStyle() : undefined;
     const args: Record<string, unknown> = {
       paths,
@@ -204,23 +204,20 @@ function fileDrag(state: HostState, fs: OpenSource, os: string): ExplorerHost['d
       ...(own?.dragImage ? { dragImage: own.dragImage } : {}),
       ...(shadowStyle ? { shadowStyle } : {}),
     };
-    return tauriCall<void>('fs_drag_out', args);
+    return tauriCall<void>('fs_drag_out', args).then(() => true);
   };
   return (entries, begin, own) => {
     if (osPath) {
-      return start(entries.map((entry) => osPath(entry.path)), begin, own).then(
-        () => true,
-        (e) => {
-          failure(e);
-          return false;
-        },
-      );
+      return start(entries.map((entry) => osPath(entry.path)), begin, own).catch((e) => {
+        failure(e);
+        return false;
+      });
     }
     if (!downloadFile || !entries.length || entries.some((entry) => entry.kind !== 'file')) return false;
     if (os === 'android') {
       // Android network places start immediately with opaque DndContentProvider URIs;
       // actual downloads only run if another app calls openFile() on a binder thread.
-      if (begin && !begin()) return true;
+      if (begin && !begin()) return false;
       pruneDeferredEntries();
       const now = Date.now();
       const keys: string[] = [];
@@ -248,13 +245,13 @@ function fileDrag(state: HostState, fs: OpenSource, os: string): ExplorerHost['d
     }
     const key = JSON.stringify(entries.map(({ path, size, modified }) => [path, size, modified]));
     if (ready?.key === key && ready.expires > Date.now()) {
-      void start(ready.paths, begin, own).catch((e) => {
+      return start(ready.paths, begin, own).catch((e) => {
         ready = null;
         failure(e);
+        return false;
       });
-      return;
     }
-    if (pending) return;
+    if (pending) return false;
     ready = null;
     const ctl = new AbortController();
     const totalBytes = entries.reduce((sum, e) => sum + (e.size || 0), 0);
@@ -280,9 +277,9 @@ function fileDrag(state: HostState, fs: OpenSource, os: string): ExplorerHost['d
       ready = { key, paths, expires: Date.now() + 60_000 };
       if (begin && !begin()) {
         state.toast('準備完了。ドラッグして渡せます');
-        return;
+        return false;
       }
-      await start(paths, undefined, own);
+      return await start(paths, undefined, own);
     })().catch((e) => {
       const fe = toFsError(e);
       if (fe.code === 'aborted') {
@@ -291,9 +288,11 @@ function fileDrag(state: HostState, fs: OpenSource, os: string): ExplorerHost['d
         task.fail(failureText(fe));
       }
       failure(e);
+      return false;
     }).finally(() => {
       pending = null;
     });
+    return pending;
   };
 }
 

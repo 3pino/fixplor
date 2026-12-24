@@ -270,6 +270,16 @@ describe('DragAnimator', () => {
     expect(handle!.element.querySelector('.ghost-card')?.classList.contains('ghost-many')).toBe(true);
     expect(handle!.offsetX).toBeLessThan(0);
     expect(handle!.offsetY).toBeLessThan(0);
+    // L3: Near the bottom of the viewport, prepareDragImage must NOT flip above the cursor.
+    const bottomHandle = animator.prepareDragImage({
+      iconHtml: '<svg></svg>',
+      labelHtml: 'bottom.txt',
+      many: false,
+      x: 100,
+      y: 760,
+    });
+    expect(bottomHandle!.offsetX).toBe(handle!.offsetX);
+    expect(bottomHandle!.offsetY).toBe(handle!.offsetY);
     animator.destroy();
     expect(handle!.element.isConnected).toBe(false);
   });

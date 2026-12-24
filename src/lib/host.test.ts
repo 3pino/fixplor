@@ -100,16 +100,22 @@ describe('Windows file drag', () => {
       const host = createHost(state, { open: vi.fn(), sources: createSources(), downloadFile });
       const begin = vi.fn(() => false);
       expect(host.dragOutFilesOnly).toBe(true);
-      host.dragOut?.([entry], begin);
+      const res = host.dragOut?.([entry], begin);
       expect(downloadFile).toHaveBeenCalledWith('docs/paper.pdf', expect.objectContaining({ forDrag: false }));
       expect(begin).not.toHaveBeenCalled();
       expect(call).not.toHaveBeenCalled();
+      // N1: A second drag while preparing must return false immediately.
+      expect(host.dragOut?.([entry], vi.fn(() => true))).toBe(false);
       finish('C:\\Temp\\paper.pdf');
-      await vi.waitFor(() => expect(begin).toHaveBeenCalledTimes(1));
+      expect(await res).toBe(false);
+      expect(begin).toHaveBeenCalledTimes(1);
       expect(call).not.toHaveBeenCalled();
-      host.dragOut?.([entry], () => true);
+      expect(await host.dragOut?.([entry], () => true)).toBe(true);
       expect(call).toHaveBeenCalledWith('fs_drag_out', { paths: ['C:\\Temp\\paper.pdf'] }, undefined);
       expect(downloadFile).toHaveBeenCalledTimes(1);
+      // N1: If fs_drag_out fails on a prepared file, dragOut returns false so rows restore.
+      call.mockRejectedValueOnce(new Error('drag failed'));
+      expect(await host.dragOut?.([entry], () => true)).toBe(false);
     } finally {
       os.mockRestore();
       call.mockReset();
