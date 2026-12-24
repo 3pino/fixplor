@@ -18,12 +18,12 @@ Windows・Linux・Android 向けのファイルエクスプローラーです。
 | デバイス | ファイル | インストール方法 |
 |---|---|---|
 | Windows x64 | `fixplor_*_x64-setup.exe` | インストーラーを実行。「Windows によって PC が保護されました」と出たら「詳細情報」→「実行」 |
-| Linux x86_64（Ubuntu 26.04 以降など） | `fixplor_*_amd64.deb` または `fixplor_*_amd64.AppImage` | `.deb` は `sudo apt install ./fixplor_*_amd64.deb`。AppImage は `chmod +x` で実行権限を付けて起動 |
+| Linux x86_64（Ubuntu 26.04 以降など） | `fixplor_*_amd64.deb` | `sudo apt install ./fixplor_*_amd64.deb` |
 | Android arm64 | `fixplor_*_android-arm64.apk` | APK をインストール（必要に応じて「不明なアプリのインストール」を許可）。初回は、一覧上部の「直す」で [Shizuku](https://shizuku.rikka.app/) を使い、ファイルへのアクセスを許可 |
 
 NTFS インデックスサービスは署名が無いため、インストール時の発行元は「不明」と表示されます。他の人のアカウントで管理者のパスワードを入力するのは、その人を信頼できる場合のみにしてください。
 
-アンインストールは、Windows では OS の「設定」→「アプリ」、`.deb` では `sudo apt remove fixplor`。AppImage はファイルを削除します。
+アンインストールは、Windows では OS の「設定」→「アプリ」、`.deb` では `sudo apt remove fixplor`。
 
 ## 更新
 
