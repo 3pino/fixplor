@@ -7,14 +7,14 @@ import { findRegisteredKey, type LocalKeyEntry } from '@3pino/app-kit-web/core/l
 export type LocalKey = LocalKeyEntry<'state' | 'cache'>;
 
 export const LOCAL_KEYS: readonly LocalKey[] = [
-  { key: 'fixplor.showHidden', owner: 'lib/settings.svelte.ts', purpose: '隠しファイルを出すか', kind: 'state' },
+  { key: 'fixplor.showHidden', owner: 'lib/settings.svelte.ts', purpose: '隠しファイルを表示するか', kind: 'state' },
   { key: 'fixplor.dirs', owner: 'lib/settings.svelte.ts', purpose: 'フォルダごとの表示方法と並び順', kind: 'state' },
   { key: 'fixplor.foldersFirst', owner: 'lib/settings.svelte.ts', purpose: '並び順ごとのフォルダ優先設定（指定した項目のみ保存。未設定の場合は名前順でフォルダを優先）', kind: 'state' },
   { key: 'fixplor.columns', owner: 'lib/settings.svelte.ts', purpose: '詳細の列の幅（見出しの境目をつまんで変えた分）', kind: 'state' },
-  { key: 'fixplor.menus', owner: 'lib/settings.svelte.ts', purpose: '上端の行の部品・右クリックのメニューの並びと、出さない項目（上端の行・項目の右クリック・空きの右クリック）', kind: 'state' },
+  { key: 'fixplor.menus', owner: 'lib/settings.svelte.ts', purpose: '上端の行の部品・右クリックのメニューの並びと、非表示の項目（上端の行・項目の右クリック・空きの右クリック）', kind: 'state' },
   { key: 'fixplor.rules', owner: 'lib/settings.svelte.ts', purpose: '見た目のルール（条件に合うファイル・フォルダのアイコン・色）', kind: 'state' },
-  { key: 'fixplor.views', owner: 'lib/settings.svelte.ts', purpose: 'ビュー（ブックマークビューなど）の出す・出さない（デスクトップ）と、右スワイプで引き出す画面（Android）', kind: 'state' },
-  { key: 'fixplor.haptics', owner: 'lib/settings.svelte.ts', purpose: '長押しでメニューを出すときの振動（Android。無ければする）', kind: 'state' },
+  { key: 'fixplor.views', owner: 'lib/settings.svelte.ts', purpose: 'ビュー（ブックマークビューなど）の表示・非表示（デスクトップ）と、右スワイプで引き出す画面（Android）', kind: 'state' },
+  { key: 'fixplor.haptics', owner: 'lib/settings.svelte.ts', purpose: '長押しメニューの表示時の振動（Android。無ければする）', kind: 'state' },
   { key: 'fixplor.hotkeys', owner: 'lib/hotkeys.svelte.ts', purpose: '既定値から変更したホットキー', kind: 'state' },
   { key: 'fixplor.tabs', owner: 'App.svelte', purpose: '開いているタブ（置き場所と開いているフォルダ）と、見ているタブ。起動で戻す', kind: 'state' },
   { key: 'fixplor.window', owner: 'lib/windowState.ts', purpose: 'ウィンドウの位置と大きさ、最大化（デスクトップの最初のウィンドウ。起動で戻す）', kind: 'state' },

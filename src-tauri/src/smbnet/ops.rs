@@ -129,7 +129,7 @@ pub fn locate(root: &[String], rel: &str) -> FsResult<Option<At>> {
 }
 
 fn need(root: &[String], rel: &str) -> FsResult<At> {
-    locate(root, rel)?.ok_or_else(|| FsError::new("invalid", "共有の一覧には、書いたり消したりできません"))
+    locate(root, rel)?.ok_or_else(|| FsError::new("invalid", "共有の一覧では、書き込みや削除はできません"))
 }
 
 fn ms(t: FileTime) -> i64 {
@@ -380,11 +380,11 @@ fn remove_path<'a>(conn: &'a Conn, at: At) -> BoxFuture<'a, FsResult<()>> {
 /// 完全に削除する（元に戻せない。確認は画面が先に取る）。フォルダは中身ごと
 pub async fn remove(conn: &Conn, rel: &str) -> FsResult<()> {
     if rel.is_empty() {
-        return Err(FsError::new("invalid", "いちばん上は消せません"));
+        return Err(FsError::new("invalid", "いちばん上は削除できません"));
     }
     let at = need(&conn.root, rel)?;
     if at.path.is_empty() {
-        return Err(FsError::new("invalid", "共有は消せません"));
+        return Err(FsError::new("invalid", "共有は削除できません"));
     }
     check_parents(conn, &at).await?;
     remove_path(conn, at).await
@@ -393,11 +393,11 @@ pub async fn remove(conn: &Conn, rel: &str) -> FsResult<()> {
 /// Removes a single file (never a directory) or an empty directory (never recursively).
 pub async fn remove_empty(conn: &Conn, rel: &str, expect_dir: bool) -> FsResult<()> {
     if rel.is_empty() {
-        return Err(FsError::new("invalid", "いちばん上は消せません"));
+        return Err(FsError::new("invalid", "いちばん上は削除できません"));
     }
     let at = need(&conn.root, rel)?;
     if at.path.is_empty() {
-        return Err(FsError::new("invalid", "共有は消せません"));
+        return Err(FsError::new("invalid", "共有は削除できません"));
     }
     check_parents(conn, &at).await?;
     reject_link(conn, &at).await?;
@@ -406,7 +406,7 @@ pub async fn remove_empty(conn: &Conn, rel: &str, expect_dir: bool) -> FsResult<
         return Err(FsError::new("not_dir", format!("フォルダではありません: {rel}")));
     }
     if !expect_dir && dir {
-        return Err(FsError::new("is_dir", format!("フォルダは消せません: {rel}")));
+        return Err(FsError::new("is_dir", format!("フォルダは削除できません: {rel}")));
     }
     delete_one(conn, &at, expect_dir).await
 }

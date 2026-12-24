@@ -221,9 +221,9 @@
         {/if}
       </dd>
       {#if count.kind === 'ok'}
-        {@render row('中身', counts(count.result))}
+        {@render row('中の項目', counts(count.result))}
       {:else if count.kind === 'loading' && count.now}
-        {@render row('中身', `${counts(count.now)}…`)}
+        {@render row('中の項目', `${counts(count.now)}…`)}
       {/if}
     {/if}
 

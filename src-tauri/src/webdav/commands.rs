@@ -318,7 +318,7 @@ pub fn start_put(
 #[tauri::command]
 pub async fn dav_put_chunk(puts: State<'_, Puts>, request: tauri::ipc::Request<'_>) -> FsResult<()> {
     let tauri::ipc::InvokeBody::Raw(body) = request.body() else {
-        return Err(FsError::new("invalid", "中身がバイト列ではありません"));
+        return Err(FsError::new("invalid", "データがバイト列ではありません"));
     };
     let job = header(&request, "x-job").ok_or_else(|| FsError::new("invalid", "job がありません"))?;
     let tx = puts.0.lock().unwrap().get(&job).map(|p| p.tx.clone()).ok_or_else(|| FsError::new("invalid", "この書き込みは、始まっていないか、終わっています"))?;

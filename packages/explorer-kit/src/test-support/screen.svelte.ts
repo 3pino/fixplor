@@ -118,7 +118,7 @@ export const SCREEN_RULES: Rules = {
     noSubfolder: '特別なフォルダ内にフォルダは作れません',
     cutSkipped: '特別・ゴミ箱のフォルダは動かせないので除きました',
     trashNote: '特別なフォルダのものは、リンクが切れます',
-    overwriteBody: '同じ特別なフォルダの中身が入れ替わります。元に戻せません',
+    overwriteBody: '同じ特別なフォルダの内容が入れ替わります。元に戻せません',
   },
 };
 

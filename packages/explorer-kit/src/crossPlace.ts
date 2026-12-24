@@ -370,8 +370,8 @@ export async function crossTransfer(o: CrossOptions): Promise<CrossResult> {
       const intact = left !== undefined && compareTree(trace.read, left) === 'same';
       throw new SourceKeptError(
         intact
-          ? `コピーは済みましたが、元を消せなかったので、元にも残っています: ${o.errorText(e)}`
-          : `コピーは済みましたが、元を消している途中で失敗しました。元の一部が残っている場合があります: ${o.errorText(e)}`,
+          ? `コピーは済みましたが、元を削除できなかったので、元にも残っています: ${o.errorText(e)}`
+          : `コピーは済みましたが、元の削除中に失敗しました。元の一部が残っている場合があります: ${o.errorText(e)}`,
         intact,
         snapshot,
       );

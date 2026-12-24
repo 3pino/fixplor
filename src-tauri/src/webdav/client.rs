@@ -353,13 +353,13 @@ impl Dav {
     /// 完全に削除する（元に戻せない。確認は画面が先に取る）
     pub async fn remove(&self, rel: &str) -> FsResult<()> {
         if rel.is_empty() {
-            return Err(FsError::new("invalid", "いちばん上は消せません"));
+            return Err(FsError::new("invalid", "いちばん上は削除できません"));
         }
         let rb = self.req(Method::DELETE, join(&self.base, rel, false)?).timeout(REQUEST_TIMEOUT);
         let res = self.send(rb, Ctx::Delete).await?;
         // 207: 一部だけ消せた
         if res.status() == StatusCode::MULTI_STATUS {
-            return Err(FsError::new("partial", "一部を消せませんでした"));
+            return Err(FsError::new("partial", "一部を削除できませんでした"));
         }
         Ok(())
     }
@@ -367,7 +367,7 @@ impl Dav {
     /// Removes a single file (never a directory) or an empty directory (checks it is empty before sending DELETE).
     pub async fn remove_empty(&self, rel: &str, expect_dir: bool) -> FsResult<()> {
         if rel.is_empty() {
-            return Err(FsError::new("invalid", "いちばん上は消せません"));
+            return Err(FsError::new("invalid", "いちばん上は削除できません"));
         }
         let entry = self.stat(rel).await?;
         if expect_dir {
@@ -378,7 +378,7 @@ impl Dav {
                 return Err(FsError::new("not_empty", format!("フォルダが空ではありません: {rel}")));
             }
         } else if entry.kind == Kind::Dir {
-            return Err(FsError::new("is_dir", format!("フォルダは消せません: {rel}")));
+            return Err(FsError::new("is_dir", format!("フォルダは削除できません: {rel}")));
         }
         self.remove(rel).await
     }

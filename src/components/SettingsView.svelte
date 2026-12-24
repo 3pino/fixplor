@@ -139,7 +139,7 @@
           <Section title="振動" class="settings-haptics">
             <SettingRow name="長押しで振動" class="settings-haptics-row">
               {#snippet control()}
-                <Toggle checked={settings.haptics} label="長押しでメニューを出すときに振動する" onchange={(on) => (settings.haptics = on)} />
+                <Toggle checked={settings.haptics} label="長押しメニューの表示時に振動する" onchange={(on) => (settings.haptics = on)} />
               {/snippet}
             </SettingRow>
           </Section>
@@ -147,9 +147,9 @@
 
         <Section title="ビュー" class="settings-views">
           {#if android}
-            <SettingRow name="右スワイプで出す画面" class="settings-swipe-view">
+            <SettingRow name="右スワイプで表示する画面" class="settings-swipe-view">
               {#snippet control()}
-                <select class="select" aria-label="右スワイプで出す画面" value={settings.views.swipe} onchange={(ev) => (settings.views = { ...settings.views, swipe: ev.currentTarget.value })}>
+                <select class="select" aria-label="右スワイプで表示する画面" value={settings.views.swipe} onchange={(ev) => (settings.views = { ...settings.views, swipe: ev.currentTarget.value })}>
                   {#each VIEWS.filter((x) => x.drawer) as v (v.id)}<option value={v.id}>{v.label}</option>{/each}
                 </select>
               {/snippet}
@@ -158,7 +158,7 @@
             {#each VIEWS as v (v.id)}
               <SettingRow name={v.label} class="settings-view-row">
                 {#snippet control()}
-                  <Toggle checked={viewShown(settings.views, v.id)} label={`${v.label}を出す`} onchange={(on) => setViewShown(v.id, on)} />
+                  <Toggle checked={viewShown(settings.views, v.id)} label={`${v.label}を表示`} onchange={(on) => setViewShown(v.id, on)} />
                 {/snippet}
               </SettingRow>
             {/each}

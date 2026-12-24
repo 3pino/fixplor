@@ -21,5 +21,5 @@ export async function allFilesGranted(): Promise<boolean> {
 export async function fixAllFiles(): Promise<string | null> {
   const r = await shizuku.fix(['all_files']);
   const item = r.items.find((i) => i.id === 'all_files');
-  return item?.ok ? null : (fixErrorText(item?.error ?? null) ?? '直せませんでした');
+  return item?.ok ? null : (fixErrorText(item?.error ?? null) ?? '許可を設定できませんでした');
 }

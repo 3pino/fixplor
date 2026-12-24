@@ -35,7 +35,7 @@ export function checkTransfer(rules: Rules, op: TransferOp, item: TransferItem, 
   if (rules.specialDir !== null && item.path === rules.specialDir) return fail(texts.reserved);
   const trash = item.trash;
   if (trash?.where === 'root') return fail('ゴミ箱のフォルダは動かせません');
-  if (trash?.where === 'inside' && op === 'move') return fail('ゴミ箱の中身は動かせません（コピーしてください）');
+  if (trash?.where === 'inside' && op === 'move') return fail('ゴミ箱内の項目は動かせません（コピーしてください）');
   if (trash?.where === 'item' && op === 'move') {
     // 移動は、元の場所へ戻すことだけ（元のパスぴったり）。他の先へは移せない
     const back = parentOf(trash.restoreTo);
@@ -93,14 +93,14 @@ export function planTransfer(
     if (to === item.path) {
       if (op !== 'copy') return { item, name, to, kind: 'skip', message: '同じ場所です' };
       // 同じフォルダへのコピーは、名前の末尾に ` copy` を付けた別の項目にする（あれば ` copy 2`…）
-      if (!destEntries) return blocked('フォルダの中身を読み終えてから、もう一度試してください');
+      if (!destEntries) return blocked('フォルダの読み込み後に、もう一度試してください');
       const entries = destEntries;
       name = copyName(name, item.kind, (n) => sameNameEntry(rules, entries, destDir, n) !== undefined);
       to = childPath(destDir, name);
     }
     const bad = rules.nameError(destDir, name);
     if (bad) return blocked(bad);
-    if (!destEntries) return blocked('フォルダの中身を読み終えてから、もう一度試してください');
+    if (!destEntries) return blocked('フォルダの読み込み後に、もう一度試してください');
     const same = sameNameEntry(rules, destEntries, destDir, name);
     if (!same) return { item, name, to, kind: 'create' };
     // ゴミ箱から元へ戻すときは、上書きしない（同じ名前があれば戻せない。置き場所の決まり）

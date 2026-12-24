@@ -17,7 +17,7 @@
   type Which = 'header' | 'entry' | 'space' | 'popup';
   const MENUS: { which: Which; title: string; hint: string; items: readonly MenuItemDef[] }[] = [
     { which: 'header', title: '上端の行', hint: 'パス欄の左右に並べる部品', items: HEADER_ITEMS },
-    { which: 'entry', title: 'ファイルとフォルダを右クリック', hint: '選んだ項目のメニュー', items: ENTRY_MENU_ITEMS },
+    { which: 'entry', title: 'ファイルとフォルダを右クリック', hint: '選択した項目のメニュー', items: ENTRY_MENU_ITEMS },
     { which: 'space', title: '空きを右クリック', hint: 'フォルダの何もないところのメニュー', items: SPACE_MENU_ITEMS },
     { which: 'popup', title: '≡ メニュー', hint: '右端の ≡ を押したときのメニュー', items: POPUP_MENU_ITEMS },
   ];
@@ -60,16 +60,16 @@
         <SettingRow name={r.label}>
           {#snippet control()}
             {#if m.which === 'header'}
-              <SegmentedButton class="menu-settings-mode" options={MODES} value={showModeOf(layoutOf('header'), r.id)} label={`${r.label}を出すとき`} onchange={(v) => setMode(r.id, v)} />
+              <SegmentedButton class="menu-settings-mode" options={MODES} value={showModeOf(layoutOf('header'), r.id)} label={`${r.label}を表示するとき`} onchange={(v) => setMode(r.id, v)} />
             {:else}
-              <Toggle checked={r.shown} label={`${r.label}を出す`} onchange={(on) => show(m.which, r.id, on)} />
+              <Toggle checked={r.shown} label={`${r.label}を表示`} onchange={(on) => show(m.which, r.id, on)} />
             {/if}
           {/snippet}
         </SettingRow>
       {/snippet}
     </SortableList>
     {#if m.which !== 'header' && m.which !== 'popup' && allHidden(m.which, m.items)}
-      <StatusLine kind="warn">全部を出さないので、右クリックしてもメニューは出ません。</StatusLine>
+      <StatusLine kind="warn">すべて非表示のため、右クリックしてもメニューは出ません。</StatusLine>
     {/if}
     <div class="menu-settings-actions">
       <Button class="menu-settings-reset" icon={RotateCcw} onclick={() => reset(m.which)}>項目を既定に戻す</Button>

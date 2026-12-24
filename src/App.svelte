@@ -1469,7 +1469,7 @@
               {#if needAllFiles}
                 <div class="file-explorer-status file-explorer-error auth-banner" role="alert">
                   <p class="auth-banner-text">このデバイスのファイルを見るには、「すべてのファイルへのアクセス」の許可が必要です。</p>
-                  <div class="banner-actions"><Button variant="primary" disabled={fixingAllFiles} onclick={() => void fixAllFilesNow()}>{fixingAllFiles ? '直しています…' : '直す'}</Button></div>
+                  <div class="banner-actions"><Button variant="primary" disabled={fixingAllFiles} onclick={() => void fixAllFilesNow()}>{fixingAllFiles ? '設定中…' : '許可'}</Button></div>
                 </div>
               {/if}
               {#if current && certIssue[current.id] && saved.get(current.id)}
