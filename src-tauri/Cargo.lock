@@ -85,6 +85,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "330a5ed07fa54e4702c9d6c4174f74427fc0ef6e214bbd677ae50a5099946470"
 
 [[package]]
+name = "app-paths"
+version = "0.1.0"
+source = "git+https://github.com/3pino/tauri-kit?tag=v0.11.0#1729e364b53fc427facabc3d164fad76e9e9a2d5"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "apple-native-keyring-store"
 version = "1.0.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6241,8 +6251,10 @@ dependencies = [
 [[package]]
 name = "tauri-kit"
 version = "0.1.0"
-source = "git+https://github.com/3pino/tauri-kit?tag=v0.10.1#2a5e570dbf781ff31eeebe3b4d75538a38f6292a"
+source = "git+https://github.com/3pino/tauri-kit?tag=v0.11.0#1729e364b53fc427facabc3d164fad76e9e9a2d5"
 dependencies = [
+ "app-paths",
+ "notify",
  "serde",
  "serde_json",
  "tauri",
@@ -6285,7 +6297,7 @@ dependencies = [
 [[package]]
 name = "tauri-plugin-apk-updater"
 version = "0.1.0"
-source = "git+https://github.com/3pino/tauri-kit?tag=v0.10.1#2a5e570dbf781ff31eeebe3b4d75538a38f6292a"
+source = "git+https://github.com/3pino/tauri-kit?tag=v0.11.0#1729e364b53fc427facabc3d164fad76e9e9a2d5"
 dependencies = [
  "serde",
  "tauri",
@@ -6318,7 +6330,7 @@ dependencies = [
 [[package]]
 name = "tauri-plugin-haptics"
 version = "0.1.0"
-source = "git+https://github.com/3pino/tauri-kit?tag=v0.10.1#2a5e570dbf781ff31eeebe3b4d75538a38f6292a"
+source = "git+https://github.com/3pino/tauri-kit?tag=v0.11.0#1729e364b53fc427facabc3d164fad76e9e9a2d5"
 dependencies = [
  "tauri",
  "tauri-plugin",
@@ -6349,8 +6361,9 @@ dependencies = [
 [[package]]
 name = "tauri-plugin-pinohub"
 version = "0.1.0"
-source = "git+https://github.com/3pino/tauri-kit?tag=v0.10.1#2a5e570dbf781ff31eeebe3b4d75538a38f6292a"
+source = "git+https://github.com/3pino/tauri-kit?tag=v0.11.0#1729e364b53fc427facabc3d164fad76e9e9a2d5"
 dependencies = [
+ "app-paths",
  "dirs 6.0.0",
  "serde",
  "serde_json",
@@ -6373,7 +6386,7 @@ dependencies = [
 [[package]]
 name = "tauri-plugin-shizuku"
 version = "0.1.0"
-source = "git+https://github.com/3pino/tauri-kit?tag=v0.10.1#2a5e570dbf781ff31eeebe3b4d75538a38f6292a"
+source = "git+https://github.com/3pino/tauri-kit?tag=v0.11.0#1729e364b53fc427facabc3d164fad76e9e9a2d5"
 dependencies = [
  "tauri",
  "tauri-plugin",
