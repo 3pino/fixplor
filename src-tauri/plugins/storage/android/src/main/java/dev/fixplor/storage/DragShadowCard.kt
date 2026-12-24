@@ -16,10 +16,11 @@ import android.view.animation.LinearInterpolator
 import kotlin.math.roundToInt
 
 /**
- * Custom Android DragShadowBuilder rendering a themed file card directly under the finger.
- * Visual tokens come from JS computed CSS custom properties (with app-hue defaults matching
- * @3pino/design-system tokens.css). Plays a brief snap-in animation via updateDragShadow
- * unless OS animator duration scale is disabled.
+ * Custom Android DragShadowBuilder rendering a themed file card centered at the finger
+ * (--ghost-w: 240dp, --ghost-h: 46dp, --ghost-y: 0dp by default from drag.css).
+ * Visual values are passed from JS (dragShadowStyle.ts) so drag.css stays the single source of truth.
+ * Delays fade-in while WebView row flyers converge, then pops in via updateDragShadow unless
+ * OS animator duration scale is disabled.
  */
 internal class FileCardDragShadowBuilder(
   host: View,
@@ -34,16 +35,14 @@ internal class FileCardDragShadowBuilder(
   private val textPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
     color = cardStyle.text
     textSize = cardStyle.textSizeDp * density
-    isFakeBoldText = count > 1
   }
   private val cardPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
     color = cardStyle.bg
     style = Paint.Style.FILL
   }
   private val stackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-    color = cardStyle.bg
+    color = cardStyle.surface2
     style = Paint.Style.FILL
-    alpha = 215
   }
   private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
     color = cardStyle.border
@@ -65,12 +64,10 @@ internal class FileCardDragShadowBuilder(
   }
   private val iconPath = Path()
 
-  private val rawTextWidthDp = textPaint.measureText(rawLabel) / density
   private val chromeWidthDp = cardStyle.padXDp * 2f + cardStyle.iconTileSizeDp + cardStyle.gapDp
   private val metrics = DragShadowSpec.computeMetrics(
     screenWidthDp = screenWidthDp,
     style = cardStyle,
-    desiredCardWidthDp = rawTextWidthDp + chromeWidthDp,
   )
   private val shadowWidthPx = (metrics.shadowWidthDp * density).roundToInt().coerceAtLeast(1)
   private val shadowHeightPx = (metrics.shadowHeightDp * density).roundToInt().coerceAtLeast(1)
@@ -83,7 +80,7 @@ internal class FileCardDragShadowBuilder(
   }
 
   @Volatile
-  private var progress: Float = if (animationsEnabled) 0f else 1f
+  private var progress: Float = if (animationsEnabled && cardStyle.animTotalDurationMs > 0L) 0f else 1f
 
   override fun onProvideShadowMetrics(outShadowSize: Point, outShadowTouchPoint: Point) {
     outShadowSize.set(shadowWidthPx, shadowHeightPx)
@@ -92,16 +89,18 @@ internal class FileCardDragShadowBuilder(
 
   override fun onDrawShadow(canvas: Canvas) {
     val frame = DragShadowSpec.animFrame(progress, cardStyle)
+    if (frame.alpha <= 0.001f) return
+
     val left = metrics.cardLeftDp * density
     val top = metrics.cardTopDp * density
     val right = left + metrics.cardWidthDp * density
     val bottom = top + metrics.cardHeightDp * density
     val radius = cardStyle.radiusDp * density
     val centerX = (left + right) / 2f
+    val centerY = (top + bottom) / 2f
 
     val cardSave = canvas.save()
-    canvas.translate(0f, frame.offsetYDp * density)
-    canvas.scale(frame.scale, frame.scale, centerX, top)
+    canvas.scale(frame.scale, frame.scale, centerX, centerY)
     val layerSave = if (frame.alpha < 0.999f) {
       val a = (frame.alpha * 255f).roundToInt().coerceIn(0, 255)
       canvas.saveLayerAlpha(0f, 0f, shadowWidthPx.toFloat(), shadowHeightPx.toFloat(), a)
@@ -112,7 +111,7 @@ internal class FileCardDragShadowBuilder(
     drawSoftShadow(canvas, left, top, right, bottom, radius)
 
     if (count > 1) {
-      val off = 3f * density
+      val off = cardStyle.stackOffsetDp * density
       val stackRect = RectF(left + off, top + off, right + off, bottom + off)
       canvas.drawRoundRect(stackRect, radius, radius, stackPaint)
       canvas.drawRoundRect(stackRect, radius, radius, borderPaint)
@@ -245,17 +244,18 @@ internal class FileCardDragShadowBuilder(
   }
 
   /**
-   * Play the brief snap-in animation by calling View.updateDragShadow on each frame.
-   * Returns a cancel callback to call when the drag ends or the view tears down.
+   * Play the delayed pop-in animation matching sample-fixplor-drag.html by calling
+   * View.updateDragShadow on each frame. Returns a cancel callback for drag end / teardown.
    */
   fun startEntranceAnimation(view: View): () -> Unit {
-    if (!animationsEnabled) {
+    val totalMs = cardStyle.animTotalDurationMs
+    if (!animationsEnabled || totalMs <= 0L) {
       progress = 1f
       return {}
     }
     var cancelled = false
     val animator = ValueAnimator.ofFloat(0f, 1f).apply {
-      duration = cardStyle.animDurationMs
+      duration = totalMs
       interpolator = LinearInterpolator()
       addUpdateListener { va ->
         if (cancelled) return@addUpdateListener

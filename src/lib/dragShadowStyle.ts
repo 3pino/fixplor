@@ -1,22 +1,25 @@
 /**
- * Reads live @3pino/design-system CSS custom properties and converts them into
- * Android-friendly hex colors and dp metrics for FileCardDragShadowBuilder.
+ * Reads live @3pino/design-system and drag.css custom properties and converts them into
+ * Android-friendly hex colors and dp/ms metrics for FileCardDragShadowBuilder.
  * Keeps visual styling derived from the single CSS token source of truth.
  */
 export type DragShadowStylePayload = {
   bg?: string;
+  surface2?: string;
   border?: string;
   text?: string;
   textMuted?: string;
   accent?: string;
   accentSoft?: string;
   shadow?: string;
+  widthDp?: number;
+  heightDp?: number;
+  offsetYDp?: number;
   radiusDp?: number;
   padXDp?: number;
-  padYDp?: number;
   gapDp?: number;
   textSizeDp?: number;
-  animDurationMs?: number;
+  grabMs?: number;
 };
 
 function byteHex(n: number): string {
@@ -52,7 +55,7 @@ function cssColorToHex(value: string, root: HTMLElement): string | null {
   const direct = rgbStringToHex(trimmed);
   if (direct) return direct;
 
-  // Rasterize oklch() / color-mix() through a 1x1 canvas when available in WebView.
+  // Rasterize oklch() / color-mix() through computed style or a 1x1 canvas in WebView.
   if (typeof document === 'undefined') return null;
   const probe = document.createElement('span');
   probe.style.color = trimmed;
@@ -84,7 +87,7 @@ function cssColorToHex(value: string, root: HTMLElement): string | null {
 }
 
 function parsePx(raw: string): number | undefined {
-  const m = raw.trim().match(/^([\d.]+)px$/i);
+  const m = raw.trim().match(/^(-?[\d.]+)px$/i);
   if (!m) return undefined;
   const n = Number(m[1]);
   return Number.isFinite(n) ? n : undefined;
@@ -96,11 +99,12 @@ function parseDurationMs(raw: string): number | undefined {
   const n = Number(m[1]);
   if (!Number.isFinite(n)) return undefined;
   const ms = m[2].toLowerCase() === 's' ? n * 1000 : n;
-  return Math.round(Math.max(150, Math.min(200, ms)));
+  return Math.round(Math.max(0, Math.min(1000, ms)));
 }
 
 /**
- * Snapshot computed CSS tokens for Android's custom drag shadow card.
+ * Snapshot computed CSS tokens (including drag.css drag-design variables)
+ * for Android's custom drag shadow card.
  * Returns undefined outside a DOM environment so Kotlin falls back to matching defaults.
  */
 export function readDragShadowStyle(): DragShadowStylePayload | undefined {
@@ -115,24 +119,29 @@ export function readDragShadowStyle(): DragShadowStylePayload | undefined {
     if (hex) (out as Record<string, string | number>)[key] = hex;
   };
   assignColor('bg', '--surface');
+  assignColor('surface2', '--surface-2');
   assignColor('border', '--border');
   assignColor('text', '--text');
   assignColor('textMuted', '--text-muted');
   assignColor('accent', '--accent');
   assignColor('accentSoft', '--accent-soft');
 
+  const widthDp = parsePx(css.getPropertyValue('--ghost-w'));
+  if (widthDp !== undefined) out.widthDp = widthDp;
+  const heightDp = parsePx(css.getPropertyValue('--ghost-h'));
+  if (heightDp !== undefined) out.heightDp = heightDp;
+  const offsetYDp = parsePx(css.getPropertyValue('--ghost-y'));
+  if (offsetYDp !== undefined) out.offsetYDp = offsetYDp;
   const radius = parsePx(css.getPropertyValue('--radius-lg'));
   if (radius !== undefined) out.radiusDp = radius;
   const padX = parsePx(css.getPropertyValue('--space-6'));
   if (padX !== undefined) out.padXDp = padX;
-  const padY = parsePx(css.getPropertyValue('--space-4'));
-  if (padY !== undefined) out.padYDp = padY;
   const gap = parsePx(css.getPropertyValue('--space-5'));
   if (gap !== undefined) out.gapDp = gap;
   const textSize = parsePx(css.getPropertyValue('--fs-base'));
   if (textSize !== undefined) out.textSizeDp = textSize;
-  const dur = parseDurationMs(css.getPropertyValue('--dur'));
-  if (dur !== undefined) out.animDurationMs = dur;
+  const grabMs = parseDurationMs(css.getPropertyValue('--grab-ms'));
+  if (grabMs !== undefined) out.grabMs = grabMs;
 
   return Object.keys(out).length > 0 ? out : undefined;
 }

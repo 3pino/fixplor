@@ -52,18 +52,21 @@ class SecretArgs {
 @InvokeArg
 class DragShadowStyleArg {
   var bg: String? = null
+  var surface2: String? = null
   var border: String? = null
   var text: String? = null
   var textMuted: String? = null
   var accent: String? = null
   var accentSoft: String? = null
   var shadow: String? = null
+  var widthDp: Float? = null
+  var heightDp: Float? = null
+  var offsetYDp: Float? = null
   var radiusDp: Float? = null
   var padXDp: Float? = null
-  var padYDp: Float? = null
   var gapDp: Float? = null
   var textSizeDp: Float? = null
-  var animDurationMs: Long? = null
+  var grabMs: Long? = null
 }
 
 @InvokeArg
@@ -235,6 +238,14 @@ class StoragePlugin(private val activity: Activity) : Plugin(activity) {
           val decision = dragGate.consume(isEnded = true)
           val own = activeOwnDrag
           activeOwnDrag = null
+          if (decision == DndRules.DragDecision.OWN_DRAG) {
+            trigger(
+              "dnd-drag-ended",
+              JSObject()
+                .put("dragId", own?.dragId ?: "")
+                .put("accepted", event.result),
+            )
+          }
           if (decision == DndRules.DragDecision.IGNORE_TO_WEBVIEW) return@setOnDragListener false
           lastHoverX = Float.NaN
           lastHoverY = Float.NaN
@@ -765,18 +776,21 @@ class StoragePlugin(private val activity: Activity) : Plugin(activity) {
     DragShadowSpec.resolveStyle(
       dark = FileCardDragShadowBuilder.isDarkTheme(view),
       bg = arg?.bg,
+      surface2 = arg?.surface2,
       border = arg?.border,
       text = arg?.text,
       textMuted = arg?.textMuted,
       accent = arg?.accent,
       accentSoft = arg?.accentSoft,
       shadow = arg?.shadow,
+      widthDp = arg?.widthDp,
+      heightDp = arg?.heightDp,
+      offsetYDp = arg?.offsetYDp,
       radiusDp = arg?.radiusDp,
       padXDp = arg?.padXDp,
-      padYDp = arg?.padYDp,
       gapDp = arg?.gapDp,
       textSizeDp = arg?.textSizeDp,
-      animDurationMs = arg?.animDurationMs,
+      grabMs = arg?.grabMs,
     )
 
   private val legacyPermissions = arrayOf(android.Manifest.permission.READ_EXTERNAL_STORAGE, android.Manifest.permission.WRITE_EXTERNAL_STORAGE)

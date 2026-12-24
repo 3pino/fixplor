@@ -16,27 +16,33 @@ describe('dragShadowStyle', () => {
     }
     const root = document.documentElement;
     root.style.setProperty('--surface', '#ECECE1');
+    root.style.setProperty('--surface-2', '#DFDFD3');
     root.style.setProperty('--border', '#CCCBC0');
     root.style.setProperty('--text', '#1C1B13');
     root.style.setProperty('--accent', '#605700');
+    root.style.setProperty('--ghost-w', '240px');
+    root.style.setProperty('--ghost-h', '46px');
+    root.style.setProperty('--ghost-y', '0px');
     root.style.setProperty('--radius-lg', '14px');
     root.style.setProperty('--space-6', '12px');
-    root.style.setProperty('--space-4', '8px');
     root.style.setProperty('--space-5', '10px');
     root.style.setProperty('--fs-base', '14px');
-    root.style.setProperty('--dur', '0.17s');
+    root.style.setProperty('--grab-ms', '260ms');
     const style = readDragShadowStyle();
     expect(style).toMatchObject({
       bg: '#ECECE1',
+      surface2: '#DFDFD3',
       border: '#CCCBC0',
       text: '#1C1B13',
       accent: '#605700',
+      widthDp: 240,
+      heightDp: 46,
+      offsetYDp: 0,
       radiusDp: 14,
       padXDp: 12,
-      padYDp: 8,
       gapDp: 10,
       textSizeDp: 14,
-      animDurationMs: 170,
+      grabMs: 260,
     });
   });
 });

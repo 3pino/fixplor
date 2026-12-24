@@ -4,9 +4,8 @@ import java.util.Locale
 
 /**
  * Pure JVM specification and helpers for the Android drag shadow card.
- * Keeps visual token defaults, file-kind classification, middle truncation,
- * sizing, and entrance-animation math free of Android framework classes
- * so every rule can be unit-tested on the JVM.
+ * All visual design values come from drag.css via JS (dragShadowStyle.ts);
+ * defaults below are only fallbacks when CSS values are unavailable.
  */
 object DragShadowSpec {
   enum class FileKind {
@@ -20,34 +19,36 @@ object DragShadowSpec {
     FOLDER,
   }
 
-  /** Single source of truth for card colors, geometry, typography, and animation. */
+  /** Card colors, geometry, typography, and animation timing (mirroring drag.css). */
   data class Style(
     val bg: Int,
+    val surface2: Int,
     val border: Int,
     val text: Int,
     val textMuted: Int,
     val accent: Int,
     val accentSoft: Int,
     val shadow: Int,
-    val minWidthDp: Float = 220f,
-    val maxWidthDp: Float = 280f,
-    val maxScreenRatio: Float = 0.70f,
+    val widthDp: Float = 240f,
+    val heightDp: Float = 46f,
+    val offsetYDp: Float = 0f,
+    val maxScreenRatio: Float = 0.85f,
     val radiusDp: Float = 14f,
     val iconTileRadiusDp: Float = 8f,
     val iconTileSizeDp: Float = 30f,
     val iconSizeDp: Float = 18f,
     val padXDp: Float = 12f,
-    val padYDp: Float = 8f,
     val gapDp: Float = 10f,
     val textSizeDp: Float = 14f,
     val borderWidthDp: Float = 1f,
-    val shadowPadDp: Float = 12f,
-    val touchGapDp: Float = 4f,
-    val animDurationMs: Long = 170L,
-    val animStartScale: Float = 0.90f,
-    val animStartAlpha: Float = 0.35f,
-    val animStartOffsetYDp: Float = 14f,
-  )
+    val stackOffsetDp: Float = 4f,
+    val shadowPadDp: Float = 16f,
+    val grabMs: Long = 260L,
+    val animStartScale: Float = 0.92f,
+    val animPopScale: Float = 1.05f,
+  ) {
+    val animTotalDurationMs: Long get() = (grabMs * 1.25f).toLong().coerceAtLeast(0L)
+  }
 
   data class Metrics(
     val cardWidthDp: Float,
@@ -63,12 +64,12 @@ object DragShadowSpec {
   data class AnimFrame(
     val scale: Float,
     val alpha: Float,
-    val offsetYDp: Float,
   )
 
   /** Fallback colors matching @3pino/design-system tokens.css (--hue: 104). */
   val DEFAULT_LIGHT = Style(
     bg = 0xFFECECE1.toInt(),
+    surface2 = 0xFFDFDFD3.toInt(),
     border = 0xFFCCCBC0.toInt(),
     text = 0xFF1C1B13.toInt(),
     textMuted = 0xFF5F5E55.toInt(),
@@ -79,6 +80,7 @@ object DragShadowSpec {
 
   val DEFAULT_DARK = Style(
     bg = 0xFF191911.toInt(),
+    surface2 = 0xFF25241C.toInt(),
     border = 0xFF34332B.toInt(),
     text = 0xFFE9E9DD.toInt(),
     textMuted = 0xFFA09F95.toInt(),
@@ -146,60 +148,66 @@ object DragShadowSpec {
     }
   }
 
-  /** Merge optional overrides passed from JS CSS tokens onto the default theme palette. */
+  /** Merge CSS token values passed from JS (drag.css) onto the fallback palette. */
   fun resolveStyle(
     dark: Boolean,
     bg: String? = null,
+    surface2: String? = null,
     border: String? = null,
     text: String? = null,
     textMuted: String? = null,
     accent: String? = null,
     accentSoft: String? = null,
     shadow: String? = null,
+    widthDp: Float? = null,
+    heightDp: Float? = null,
+    offsetYDp: Float? = null,
     radiusDp: Float? = null,
     padXDp: Float? = null,
-    padYDp: Float? = null,
     gapDp: Float? = null,
     textSizeDp: Float? = null,
-    animDurationMs: Long? = null,
+    grabMs: Long? = null,
   ): Style {
     val base = defaultStyle(dark)
     return base.copy(
       bg = parseHexColor(bg) ?: base.bg,
+      surface2 = parseHexColor(surface2) ?: base.surface2,
       border = parseHexColor(border) ?: base.border,
       text = parseHexColor(text) ?: base.text,
       textMuted = parseHexColor(textMuted) ?: base.textMuted,
       accent = parseHexColor(accent) ?: base.accent,
       accentSoft = parseHexColor(accentSoft) ?: base.accentSoft,
       shadow = parseHexColor(shadow) ?: base.shadow,
-      radiusDp = radiusDp?.takeIf { it.isFinite() && it in 4f..28f } ?: base.radiusDp,
-      padXDp = padXDp?.takeIf { it.isFinite() && it in 6f..24f } ?: base.padXDp,
-      padYDp = padYDp?.takeIf { it.isFinite() && it in 4f..20f } ?: base.padYDp,
-      gapDp = gapDp?.takeIf { it.isFinite() && it in 4f..20f } ?: base.gapDp,
-      textSizeDp = textSizeDp?.takeIf { it.isFinite() && it in 11f..20f } ?: base.textSizeDp,
-      animDurationMs = animDurationMs?.takeIf { it in 100L..300L } ?: base.animDurationMs,
+      widthDp = widthDp?.takeIf { it.isFinite() && it in 120f..480f } ?: base.widthDp,
+      heightDp = heightDp?.takeIf { it.isFinite() && it in 32f..96f } ?: base.heightDp,
+      offsetYDp = offsetYDp?.takeIf { it.isFinite() && it in -200f..200f } ?: base.offsetYDp,
+      radiusDp = radiusDp?.takeIf { it.isFinite() && it in 0f..32f } ?: base.radiusDp,
+      padXDp = padXDp?.takeIf { it.isFinite() && it in 4f..32f } ?: base.padXDp,
+      gapDp = gapDp?.takeIf { it.isFinite() && it in 2f..24f } ?: base.gapDp,
+      textSizeDp = textSizeDp?.takeIf { it.isFinite() && it in 10f..24f } ?: base.textSizeDp,
+      grabMs = grabMs?.takeIf { it in 0L..1000L } ?: base.grabMs,
     )
   }
 
   /**
    * Compute card and shadow dimensions in dp.
-   * Width is clamped to 220–280dp, never exceeding 70% of screen width.
-   * Touch point sits centered horizontally and just above the card top edge
-   * so the card hangs immediately beneath the finger and clears the drop hint above.
+   * Uses CSS --ghost-w (default 240dp) x --ghost-h (default 46dp), capped at maxScreenRatio
+   * on very narrow split-screen windows. Touch point sits at the card center shifted by
+   * --ghost-y (0 = centered directly under the finger).
    */
-  fun computeMetrics(screenWidthDp: Float, style: Style, desiredCardWidthDp: Float? = null): Metrics {
+  fun computeMetrics(screenWidthDp: Float, style: Style): Metrics {
     val safeScreen = if (screenWidthDp.isFinite() && screenWidthDp > 0f) screenWidthDp else 412f
     val screenCap = (safeScreen * style.maxScreenRatio).coerceAtLeast(1f)
-    val minW = style.minWidthDp.coerceAtMost(screenCap)
-    val maxW = style.maxWidthDp.coerceAtMost(screenCap)
-    val cardW = (desiredCardWidthDp ?: maxW).coerceIn(minW, maxW)
-    val cardH = style.padYDp * 2f + style.iconTileSizeDp
-    val padTop = style.shadowPadDp
-    val padBottom = style.shadowPadDp + style.animStartOffsetYDp
-    val shadowW = cardW + style.shadowPadDp * 2f
-    val shadowH = padTop + cardH + padBottom
+    val cardW = style.widthDp.coerceAtMost(screenCap)
+    val cardH = style.heightDp.coerceAtLeast(1f)
+    val scaleExtraX = cardW * (style.animPopScale - 1f).coerceAtLeast(0f) / 2f
+    val scaleExtraY = cardH * (style.animPopScale - 1f).coerceAtLeast(0f) / 2f
+    val padX = style.shadowPadDp + style.stackOffsetDp + scaleExtraX
+    val padY = style.shadowPadDp + style.stackOffsetDp + scaleExtraY
+    val shadowW = cardW + padX * 2f
+    val shadowH = cardH + padY * 2f
     val touchX = shadowW / 2f
-    val touchY = (padTop - style.touchGapDp).coerceAtLeast(0f)
+    val touchY = (shadowH / 2f - style.offsetYDp).coerceIn(0f, shadowH)
     return Metrics(
       cardWidthDp = cardW,
       cardHeightDp = cardH,
@@ -207,8 +215,8 @@ object DragShadowSpec {
       shadowHeightDp = shadowH,
       touchXDp = touchX,
       touchYDp = touchY,
-      cardLeftDp = style.shadowPadDp,
-      cardTopDp = padTop,
+      cardLeftDp = padX,
+      cardTopDp = padY,
     )
   }
 
@@ -264,15 +272,30 @@ object DragShadowSpec {
     return if (Character.isLowSurrogate(s[index]) && Character.isHighSurrogate(s[index - 1])) index - 1 else index
   }
 
-  /** Cubic ease-out animation frame for the snap-to-finger entrance (150–200ms). */
+  /**
+   * Keyframe curve matching sample-fixplor-drag.html card grab animation:
+   * - 0.00..0.45: invisible (alpha 0, scale 0.92) while WebView flyers converge onto the finger
+   * - 0.45..0.80: fade in 0 -> 1 and pop scale 0.92 -> 1.05
+   * - 0.80..1.00: settle scale 1.05 -> 1.00 at alpha 1
+   */
   fun animFrame(rawProgress: Float, style: Style): AnimFrame {
     val t = rawProgress.coerceIn(0f, 1f)
-    val inv = 1f - t
-    val eased = 1f - inv * inv * inv
-    return AnimFrame(
-      scale = style.animStartScale + (1f - style.animStartScale) * eased,
-      alpha = (style.animStartAlpha + (1f - style.animStartAlpha) * eased).coerceIn(0f, 1f),
-      offsetYDp = style.animStartOffsetYDp * (1f - eased),
-    )
+    return when {
+      t < 0.45f -> AnimFrame(scale = style.animStartScale, alpha = 0f)
+      t < 0.80f -> {
+        val u = (t - 0.45f) / 0.35f
+        AnimFrame(
+          scale = style.animStartScale + (style.animPopScale - style.animStartScale) * u,
+          alpha = u.coerceIn(0f, 1f),
+        )
+      }
+      else -> {
+        val u = (t - 0.80f) / 0.20f
+        AnimFrame(
+          scale = style.animPopScale + (1f - style.animPopScale) * u,
+          alpha = 1f,
+        )
+      }
+    }
   }
 }

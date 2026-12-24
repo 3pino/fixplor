@@ -294,6 +294,7 @@ export type ClipboardPeek = { text: boolean; image: boolean } | 'unknown';
 export type OsDropEntry = { rel: string; dir: true } | { rel: string; dir: false; size: number; read: () => Promise<Blob>; nativePath?: string };
 export type NativeDropEvent = { type: 'enter' | 'over' | 'drop' | 'leave'; paths: string[]; position: { x: number; y: number } | null; own?: boolean; dragId?: string };
 export type OwnDropEvent = { dragId: string; position: { x: number; y: number } | null };
+export type DragEndEvent = { dragId: string; accepted: boolean };
 export type OsDropEvent = { id: number | null; error?: string | null; position: { x: number; y: number } | null };
 
 /**
@@ -354,6 +355,7 @@ export interface ExplorerHost {
     listenNative(handler: (ev: NativeDropEvent) => void): Promise<() => void>;
     listen(handler: (ev: OsDropEvent) => void): Promise<() => void>;
     listenOwnDrop?(handler: (ev: OwnDropEvent) => void): Promise<() => void>;
+    listenDragEnd?(handler: (ev: DragEndEvent) => void): Promise<() => void>;
     entries(id: number): Promise<{ entries: OsDropEntry[]; skipped: string[] }>;
     release(id: number): Promise<void>;
     rootsOf(dt: DataTransfer | null | undefined): FileSystemEntry[];

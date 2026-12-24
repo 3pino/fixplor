@@ -25,3 +25,14 @@ export { extractAudioCoverBytes, loadAudioCover } from './audioCover';
 export { cachedAlphaTone, classifyAlphaPixels, probeAlphaUrlTone, probeImgTone, type CheckerTone } from './alphaBg';
 export * from './menuLayout';
 export { dropHint, dropName } from './stores/dropHint.svelte';
+export {
+  DragAnimator,
+  MAX_DRAG_FLYERS,
+  computeCardOffset,
+  prefersReducedMotion,
+  readDragDesignTokens,
+  selectVisibleFlyerSources,
+  type DragAnimMode,
+  type DragDesignTokens,
+  type DragGrabOptions,
+} from './dragAnim';
