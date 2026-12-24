@@ -47,6 +47,8 @@ export type DavFs = {
   open(path: string): Promise<void>;
   downloadFile(path: string): Promise<string>;
   isMissing(e: unknown): boolean;
+  /** この置き場所の外（サーバーの API）で消した項目の、読んだ版（ETag）の記録を捨てる */
+  forget(path: string): void;
   /** 前面の一覧や ETag に触れず、索引用の直下のフォルダを読む */
   indexEntries(path: string): Promise<NetworkJumpListing>;
 };
@@ -250,6 +252,7 @@ export function createDavFs(options: DavOptions): DavFs {
     base,
     sources,
     downloadFile,
+    forget,
     async open(path) {
       await run<void>('fs_open', { path: await downloadFile(path) });
     },

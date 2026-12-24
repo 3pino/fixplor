@@ -1,6 +1,6 @@
 # 設計
 
-最終更新: v0.1.76
+最終更新: v0.1.77
 
 ## 形
 
@@ -75,6 +75,7 @@ explorer-kit（共有の部品）          packages/explorer-kit（このリポ�
   - 保管した接続先と違う接続先には、資格情報を使わない（`auth`）。暗号化されていない `http://` へは送らない（保存も断る）。このデバイスの中の `http://`（localhost・127.0.0.1・::1）のみは許す。リダイレクトは辿らないので、別のサーバーへ転送もされない。
   - 認証が通らない（`auth`）と、画面は「認証情報を入れ直す」の案内を出す（`smb://` のときは、ユーザー名とパスワードを確かめるか、ゲストで開く場合はユーザー名を削除するよう案内する）。置き場所を編集・外すときに、保管した資格情報も更新・消す。
   - **Pinohub Share**（`lib/disnans.ts`、Rust `disnans.rs`）: 起動で、Pinohub が持つサーバー（Android も PC も `plugin:pinohub|server`。tauri-kit の `tauri-plugin-pinohub`。PC は Pinohub の設定ファイル `<設定のフォルダ>/pinohub/config.json` の `server_url`）と同じホストの `smb://<ホスト>/pinohub-share/` を、ネットワークの場所「Pinohub Share」として足して（PC で Pinohub の設定が無いときは、前の Disnans のアプリが保存した接続先 `<設定のフォルダ>/disnans/config.json` の `server_url`、Linux は `$XDG_CONFIG_HOME`、Windows は `%APPDATA%` を読む。移行のあいだのみ）、いちばん上の一覧を読んでおく。足した場所の id とサーバーの URL を `fixplor.disnans` に保存し、接続先が変われば URL も変える（前の URL も、id を保って書き換える。アカウントは決まっている（`pinohub` / `pinohub`）ので、つなぐ前に入れる（前のものは一度だけ置き換える））。この場所は固定で、接続先の編集・外すことはできない（消えていても、接続先があれば起動で付け直す）。Pinohub が無い Android では足さない。
+  - **Pinohub Share のゴミ箱**（`lib/shareTrash.ts`、Rust `pinohub_share.rs`）: ファイルは SMB で扱い、ゴミ箱に入れる・戻す・消すは、サーバーの API（`<サーバー>/disnans/api/shared-trash`）に頼む。利用者はサーバーが Tailscale の接続元で特定する。Android の配布版は WebView の平文の HTTP を止めるので、Rust から呼ぶ。一覧は部品の仮想のフォルダ `.trash/`（`Rules.trashDir`）として共有の直下に見せる。SMB のパス `public/…` は、API では `…`。Shift+Delete は、ゴミ箱に入れてから消す（SMB で消すとゴミ箱に残る）。ゴミ箱の中のファイルは開かない。接続先が無ければ、他の場所と同じくゴミ箱なし。
   - **サーバー機のファイルサーバー（SMB）**（`lib/disnans.ts` の `syncFileServerPlace`）: 同じサーバーのホストの `smb://<ホスト>/` を、ネットワークの場所「ファイルサーバー」として、初回のみ足す（巨大なファイル・大量のファイルは、Pinohub Share でなく、サーバー機の他の共有に置く）。SMB のサーバーは、サーバー機の Samba（3pino Works Server は関与しない）。資格情報は共有のアカウント 1 組で、初めて開くときに、認証の案内から入れる。足した場所の id とサーバーの URL を `fixplor.fileserver` に保存し、サーバーのホストが変われば URL も変える（名前は利用者が変えたまま）。利用者が外したら、足し直さない。Disnans の場所と違い、固定にはしない（編集・外すことができる）。
   - 応答の href は、base の頭を削った形でも合わせる（`rel_of_href`。Disnans の統合サーバーは、`/disnans/dav/` を開いても href が `/dav/…`）。
 - **画像・PDF は Rust の中継で読む**（`fixdav://localhost/…`、Windows・Android は `http://fixdav.localhost/…`）。WebView は認証のヘッダーを付けられず、サーバーの CORS にも頼れないので、Rust が資格情報つきで取りに行く。GET・HEAD・OPTIONS のみ。Range をそのまま渡す（PDF は要る分のみ読む）。メモリに載せるのは 1 回 256 MiB まで。URL に更新日時と大きさを付けて、WebView のキャッシュが古くならないようにする。

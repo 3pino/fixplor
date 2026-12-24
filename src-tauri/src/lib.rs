@@ -6,6 +6,7 @@ mod diagnostics;
 pub mod disnans;
 pub mod fs;
 pub mod ftp;
+pub mod pinohub_share;
 pub mod settings;
 pub mod sftp;
 pub mod smbnet;
@@ -713,6 +714,12 @@ async fn disnans_server() -> Option<String> {
     disnans::server()
 }
 
+/// Pinohub Share のゴミ箱の操作（`server` はサーバーの `/disnans` の URL）
+#[tauri::command]
+async fn share_trash(server: String, call: pinohub_share::TrashCall) -> FsResult<serde_json::Value> {
+    pinohub_share::send(&server, call).await
+}
+
 /// アプリを終える（Android で、最後のタブを閉じたとき。デスクトップは、ウィンドウを閉じる）
 #[tauri::command]
 fn exit_app(app: tauri::AppHandle) {
@@ -863,6 +870,7 @@ pub fn run() {
             clipboard_token,
             clipboard_peek,
             disnans_server,
+            share_trash,
             exit_app,
             ftp::commands::ftp_list,
             fs_jump_search,

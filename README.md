@@ -1,6 +1,6 @@
 # Fixplor
 
-最終更新: v0.1.76
+最終更新: v0.1.77
 
 Windows・Linux・Android 向けのファイルエクスプローラーです。ローカルのファイルの閲覧・操作にアカウントやサーバーは不要です。
 
@@ -8,7 +8,7 @@ Windows・Linux・Android 向けのファイルエクスプローラーです。
 
 - タブ・ブックマーク・一覧表示。デスクトップでは親フォルダやファイルのプレビューも表示できます。
 - 「ドライブ」の「＋」または「設定」→「操作」→「ネットワークの場所」から、WebDAV・SFTP・FTP／明示的 FTPS・SMB の接続先を追加できます。WebDAV は Basic 認証に対応しています。SMB は `smb://ホスト/` で共有一覧、`smb://ホスト/共有名/` で特定の共有を開きます。
-- Pinohub に 3pino Works Server が設定されている場合は、[Pinohub Share](https://github.com/3pino/pino-works-server#pinohub-share) と、同じホストの SMB に接続する「ファイルサーバー」が場所の一覧に追加されます。どちらも SMB で接続します。Pinohub Share は入力なしで開きます。ファイルサーバーは、初回に「認証情報を入れ直す」からユーザー名とパスワードを入力します。Pinohub Share は `public` の中でファイルを追加・変更でき、削除したファイルは Pinohub Share のゴミ箱に入ります（戻すときは Disnans の「ファイル」から）。SMB サービスは接続先に別途必要です。
+- Pinohub に 3pino Works Server が設定されている場合は、[Pinohub Share](https://github.com/3pino/pino-works-server#pinohub-share) と、同じホストの SMB に接続する「ファイルサーバー」が場所の一覧に追加されます。どちらも SMB で接続します。Pinohub Share は入力なしで開きます。ファイルサーバーは、初回に「認証情報を入れ直す」からユーザー名とパスワードを入力します。Pinohub Share は `public` の中でファイルを追加・変更でき、削除したファイルはゴミ箱に入り、共有の直下の `.trash` から元に戻せます。SMB サービスは接続先に別途必要です。
 - `Ctrl+F` は今のフォルダ以下を名前で検索します。`Ctrl+J` は履歴・ブックマーク・インデックスから移動先を探し、`Tab` でフォルダのみとファイルを含む検索を切り替えます。ネットワークの場所は「ジャンプの検索対象にする」で対象にできます（Pinohub Share は既定で有効）。Windows では「設定」→「インデックス」から NTFS インデックスサービスをインストールすると、ジャンプの検索が速くなります。
 
 ## インストール
