@@ -122,7 +122,7 @@ fn icon_file(icon: &gtk::gio::Icon, dirs: &[std::path::PathBuf]) -> Option<std::
 pub fn open_with(path: &Path, app: Option<&str>) -> FsResult<()> {
     use super::error::FsError;
     use gtk::gio::{self, prelude::*};
-    let id = app.ok_or_else(|| FsError::new("invalid", "アプリを選んでください"))?;
+    let id = app.ok_or_else(|| FsError::new("invalid", "アプリを選択してください"))?;
     let found = gio::AppInfo::all().into_iter().find(|a| a.id().is_some_and(|x| x.as_str() == id));
     let found = found.ok_or_else(|| FsError::new("not_found", format!("アプリが見つかりません: {id}")))?;
     found

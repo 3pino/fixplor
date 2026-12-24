@@ -150,7 +150,7 @@ pub fn exchange(server: u32, request: &[u8], cancel: &AtomicBool) -> Result<Answ
         }
         all.extend_from_slice(&chunk[..n]);
     }
-    // 受け取ったと知らせる（サービスは、これを待って接続を切る）
+    // 受け取ったと伝える（サービスは、これを待って接続を切る）
     let _ = connection.write(&[1]);
     protocol::decode(&all).ok_or(Failure::Other)
 }

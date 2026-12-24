@@ -15,14 +15,14 @@
     "tauri": "tauri",
     "tauri:dev": "tauri dev",
     "tauri:build": "tauri build",
-    "icons": "npx --yes -p github:3pino/works#v0.23.1 make-app-icons --hue 104 && tauri icon src-tauri/icons/icon-manifest.json",
+    "icons": "npx --yes -p github:3pino/works#v0.24.0 make-app-icons --hue 104 && tauri icon src-tauri/icons/icon-manifest.json",
     "build:plugin": "vite build -c plugins/fixplor/vite.config.ts && node plugins/fixplor/scripts/pack.mjs",
     "check:plugin": "node plugins/fixplor/scripts/check-boundary.mjs",
     "check:host": "node plugins/fixplor/scripts/host-check.mjs"
   },
   "dependencies": {
     "@3pino/app-kit-web": "github:3pino/app-kit-web#v0.18.0",
-    "@3pino/design-system": "github:3pino/design-system#v0.7.0",
+    "@3pino/design-system": "github:3pino/design-system#v0.8.0",
     "@3pino/explorer-kit": "*",
     "@3pino/ui-kit-web": "github:3pino/ui-kit-web#v0.4.3",
     "@3pino/viewer-kit-web": "github:3pino/viewer-kit-web#v0.2.3",

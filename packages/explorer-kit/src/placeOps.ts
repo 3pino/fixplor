@@ -147,7 +147,7 @@ export async function takeAwayTree(place: PlaceRef, root: string, manifest: Tree
     if (!canTrash(place, root)) throw new Error('ゴミ箱に入れられないため、削除しませんでした');
     return (await place.api.trash(root))?.id ?? '';
   }
-  if (!place.api.removeEmpty && !place.api.remove) throw new Error('元を消せませんでした（コピーは済んでいます）');
+  if (!place.api.removeEmpty && !place.api.remove) throw new Error('元を削除できませんでした（コピーは済んでいます）');
   const entries = [...manifest.entries()].sort(([a, na], [b, nb]) => {
     if (na.kind !== nb.kind) return na.kind === 'file' ? -1 : 1;
     const da = a === '' ? 0 : a.split('/').length;
@@ -217,7 +217,7 @@ export async function takeAway(place: PlaceRef, path: string, plannedTrash: bool
     if (!canTrash(place, path)) throw new Error('ゴミ箱に入れられないため、削除しませんでした');
     return (await place.api.trash(path))?.id ?? '';
   }
-  if (!place.api.remove) throw new Error('元を消せませんでした（コピーは済んでいます）');
+  if (!place.api.remove) throw new Error('元を削除できませんでした（コピーは済んでいます）');
   await place.api.remove(path);
   return '';
 }

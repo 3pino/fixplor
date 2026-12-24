@@ -27,7 +27,7 @@ export type ForeignPaste = {
   items: readonly TransferItem[];
   /** コピー・切り取りした時刻（ms） */
   at: number;
-  /** 元の置き場所の名前（知らせに使う） */
+  /** 元の置き場所の名前（通知に使う） */
   label: string;
   /** 元の置き場所 */
   source: CrossSource;
@@ -370,8 +370,8 @@ export async function crossTransfer(o: CrossOptions): Promise<CrossResult> {
       const intact = left !== undefined && compareTree(trace.read, left) === 'same';
       throw new SourceKeptError(
         intact
-          ? `コピーは済みましたが、元を消せなかったので、元にも残っています: ${o.errorText(e)}`
-          : `コピーは済みましたが、元を消している途中で失敗しました。元の一部が残っている場合があります: ${o.errorText(e)}`,
+          ? `コピーは済みましたが、元を削除できなかったので、元にも残っています: ${o.errorText(e)}`
+          : `コピーは済みましたが、元の削除中に失敗しました。元の一部が残っている場合があります: ${o.errorText(e)}`,
         intact,
         snapshot,
       );

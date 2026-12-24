@@ -37,7 +37,7 @@ impl FileStore {
             None => Err("設定フォルダが分かりません".to_string()),
             Some(p) => match std::fs::read_to_string(p) {
                 Ok(text) if text.trim().is_empty() => Ok(FileData::default()),
-                Ok(text) => serde_json::from_str::<FileData>(&text).map_err(|e| format!("{} を読めません（壊れています。消すと、認証情報を入れ直せます）: {e}", p.display())),
+                Ok(text) => serde_json::from_str::<FileData>(&text).map_err(|e| format!("{} を読めません（壊れています。削除すると、認証情報を再入力できます）: {e}", p.display())),
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(FileData::default()),
                 Err(e) => Err(format!("{} を読めません: {e}", p.display())),
             },

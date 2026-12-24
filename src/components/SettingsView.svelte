@@ -36,7 +36,7 @@
   // 設定（タブの 1 つ）: 「操作」の「ホットキー」（押すと、操作ごとにキーを変えられる画面が開く）と、バージョン（いまの版と、アプリの更新の確認・入れ替え）。
   // 見た目は disnans の設定に合わせる（節 Section・行 SettingRow・スクロールの .scroll・サブページの戻る）。
   // 更新は、取得して入れ替えたあと、アプリを起動し直す。updater は土台の Updater（試験では偽物）。開いたときに版を読む。
-  // 確認は、押したときだけ（裏の確認は土台の startUpdateWatch が行う）。手で確認して最新だったときだけ、notify で「最新です」を知らせる。
+  // 確認は、押したときだけ（裏の確認は土台の startUpdateWatch が行う）。手で確認して最新だったときだけ、notify で「最新です」を表示する。
   let {
     updater,
     addBack,
@@ -45,7 +45,7 @@
     index,
     notify,
   }: {
-    /** 設定の操作結果の知らせ */
+    /** 設定の操作結果の通知 */
     notify?: (text: string, kind?: 'error') => void;
     /** 「インデックス」の設定（このデバイスのドライブ全体のインデックス。デスクトップだけ）。無ければ、この項目は出さない */
     index?: ComponentProps<typeof IndexSettings>;
@@ -139,7 +139,7 @@
           <Section title="振動" class="settings-haptics">
             <SettingRow name="長押しで振動" class="settings-haptics-row">
               {#snippet control()}
-                <Toggle checked={settings.haptics} label="長押しでメニューを出すときに振動する" onchange={(on) => (settings.haptics = on)} />
+                <Toggle checked={settings.haptics} label="長押しメニューの表示時に振動する" onchange={(on) => (settings.haptics = on)} />
               {/snippet}
             </SettingRow>
           </Section>
@@ -147,9 +147,9 @@
 
         <Section title="ビュー" class="settings-views">
           {#if android}
-            <SettingRow name="右スワイプで出す画面" class="settings-swipe-view">
+            <SettingRow name="右スワイプで表示する画面" class="settings-swipe-view">
               {#snippet control()}
-                <select class="select" aria-label="右スワイプで出す画面" value={settings.views.swipe} onchange={(ev) => (settings.views = { ...settings.views, swipe: ev.currentTarget.value })}>
+                <select class="select" aria-label="右スワイプで表示する画面" value={settings.views.swipe} onchange={(ev) => (settings.views = { ...settings.views, swipe: ev.currentTarget.value })}>
                   {#each VIEWS.filter((x) => x.drawer) as v (v.id)}<option value={v.id}>{v.label}</option>{/each}
                 </select>
               {/snippet}
@@ -158,7 +158,7 @@
             {#each VIEWS as v (v.id)}
               <SettingRow name={v.label} class="settings-view-row">
                 {#snippet control()}
-                  <Toggle checked={viewShown(settings.views, v.id)} label={`${v.label}を出す`} onchange={(on) => setViewShown(v.id, on)} />
+                  <Toggle checked={viewShown(settings.views, v.id)} label={`${v.label}を表示`} onchange={(on) => setViewShown(v.id, on)} />
                 {/snippet}
               </SettingRow>
             {/each}

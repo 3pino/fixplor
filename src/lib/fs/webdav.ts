@@ -32,7 +32,7 @@ export type DavOptions = {
   showHidden?: () => boolean;
   /** Rust のコマンドの種類（`dav_*`・`sftp_*`・`ftp_*`・`smbnet_*`）。省くと、接続先の URL（`sftp://` なら sftp、`ftp://`・`ftps://` なら ftp、`smb://` なら smbnet、他は dav）から決める */
   proto?: 'dav' | 'sftp' | 'ftp' | 'smbnet';
-  /** 進み具合の知らせを受ける（試験で差し替える） */
+  /** 進み具合の通知を受ける（試験で差し替える） */
   onProgress?: (handler: (p: DavProgress) => void) => Promise<() => void>;
 };
 
@@ -76,7 +76,7 @@ export function createDavFs(options: DavOptions): DavFs {
   const baseRun = runner(options.call ?? tauriCall);
   const sources = createSources();
   const proxySrc = options.proxySrc ?? ((p: string) => convertFileSrc(p, PROXY_SCHEME));
-  /** Rust を呼ぶ。認証が通らなかったら、利用者に知らせるコールバックを呼んでから、そのまま失敗にする */
+  /** Rust を呼ぶ。認証が通らなかったら、利用者への通知のコールバックを呼んでから、そのまま失敗にする */
   const run: Call = async <T,>(cmd: string, args?: Record<string, unknown> | Uint8Array, headers?: Record<string, string>): Promise<T> => {
     try {
       return await baseRun<T>(cmd, args, headers);
@@ -194,7 +194,7 @@ export function createDavFs(options: DavOptions): DavFs {
       const job = newJob('up');
       let aborted = false;
       const promise = (async () => {
-        // 進み具合を受けてから送る（先に届いた知らせを逃さない）
+        // 進み具合を受けてから送る（先に届いた通知を逃さない）
         const stop = await onProgress((p) => {
           if (p.job === job && p.total > 0) onProg?.(Math.min(1, p.done / p.total));
         });

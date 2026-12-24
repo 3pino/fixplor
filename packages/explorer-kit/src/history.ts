@@ -340,7 +340,7 @@ function madeEntry(o: { label: string; place: PlaceRef; where: (dir: string) => 
     const doomed = checked.filter((c) => c.is === 'same' || c.is === 'unknown');
     const changed = checked.filter((c) => c.is === 'changed').map((c) => c.i);
     if (doomed.length > 0) {
-      if (!env) throw new Error('確認を出せないため、元に戻せません');
+      if (!env) throw new Error('確認を表示できないため、元に戻せません');
       const where = o.where(parentOf(doomed[0].i.path));
       const unknown = doomed.filter((c) => c.is === 'unknown').length;
       if (!(await env.confirm(undoPasteConfirm(doomed.map((c) => c.i.path), where, changed.map((i) => i.path), unknown)))) throw new HistoryDeclinedError(progressed());
@@ -430,8 +430,8 @@ const defaultWhere = (dir: string): string => (dir === '' ? 'いちばん上' : 
 
 /** Fails with the item's name when the source is gone or the name at the destination is taken. */
 async function checkRedo(from: ExplorerApi, source: string, to: ExplorerApi, dest: string): Promise<void> {
-  if (!(await findEntry(from, source))) throw new Error(`「${baseName(source)}」が元の場所に見つからないため、やり直せません`);
-  if (await findEntry(to, dest)) throw new Error(`「${baseName(dest)}」は同じ名前があるため、やり直せません`);
+  if (!(await findEntry(from, source))) throw new Error(`「${baseName(source)}」が元の場所に見つからないため、やり直せません`); // check-typos:ignore (redo)
+  if (await findEntry(to, dest)) throw new Error(`「${baseName(dest)}」は同じ名前があるため、やり直せません`); // check-typos:ignore (redo)
 }
 
 /** コピー（from → to）。元に戻すと、できたコピーを取り除く（ゴミ箱が無ければ、確認のうえ完全に削除）。やり直しは、もう一度コピーする */
@@ -518,7 +518,7 @@ export function crossCopyEntry(ctx: CrossHistoryContext, copies: readonly CrossA
             read: ctx.read,
             onApplied: (list) => (applied = list[0]),
           });
-          if (r.skipped.length > 0) throw new Error(`「${name}」は同じ名前があるため、やり直せません`);
+          if (r.skipped.length > 0) throw new Error(`「${name}」は同じ名前があるため、やり直せません`); // check-typos:ignore (redo)
           if (r.failed.length > 0) throw new Error(leftoverText(r.failed[0].message, r.leftovers));
           digests = applied?.digests;
           return applied?.snapshot;
@@ -553,7 +553,7 @@ export function crossMoveEntry(ctx: CrossHistoryContext, moves: readonly CrossAp
   }));
   const words = {
     0: { missing: (n: string) => `「${n}」が移動先に見つからないため、戻せません`, taken: (n: string) => `「${n}」は元の場所に同じ名前があるため、戻せません`, left: (n: string) => `「${n}」は元の場所へ戻しましたが、移動先を取り除けませんでした` },
-    1: { missing: (n: string) => `「${n}」が元の場所に見つからないため、やり直せません`, taken: (n: string) => `「${n}」は同じ名前があるため、やり直せません`, left: (n: string) => `「${n}」はやり直しましたが、元の場所を取り除けませんでした` },
+    1: { missing: (n: string) => `「${n}」が元の場所に見つからないため、やり直せません`, taken: (n: string) => `「${n}」は同じ名前があるため、やり直せません`, left: (n: string) => `「${n}」はやり直しましたが、元の場所を取り除けませんでした` }, // check-typos:ignore (redo)
   } as const;
 
   /** Removes the copy on the side the item just left. Never removes a copy that changed meanwhile. */
@@ -773,8 +773,8 @@ export function createEntry(
         path,
         snapshot: at.snapshot,
         again: async () => {
-          if (canTrash(place, path) || at.again === false) throw new Error('やり直せません');
-          if (await findEntry(place.api, path)) throw new Error(`「${baseName(path)}」は同じ名前があるため、やり直せません`);
+          if (canTrash(place, path) || at.again === false) throw new Error('やり直せません'); // check-typos:ignore (redo)
+          if (await findEntry(place.api, path)) throw new Error(`「${baseName(path)}」は同じ名前があるため、やり直せません`); // check-typos:ignore (redo)
           if (kind === 'dir') await place.api.mkdir(path);
           else await place.api.write(path, '');
           return (await readTree(place.api, path).catch(() => null)) ?? undefined;
@@ -790,7 +790,7 @@ export function createEntry(
       undone = true;
     },
     async redo(onProgress, env) {
-      if (!undone) throw new Error('やり直せません');
+      if (!undone) throw new Error('やり直せません'); // check-typos:ignore (redo)
       await entry.redo(onProgress, env);
       undone = false;
     },

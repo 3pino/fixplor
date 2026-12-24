@@ -254,7 +254,7 @@
         {:else if childState?.kind === 'ok' && children.length === 0}
           <p class="preview-note muted">空のフォルダです</p>
         {/if}
-        <MiniList {explorer} entries={children} {dropAll} listKey={listPath} label="フォルダの中身" {entryStyle} onpress={press} />
+        <MiniList {explorer} entries={children} {dropAll} listKey={listPath} label="フォルダ内の項目" {entryStyle} onpress={press} />
       {:else if isImage}
         <div class="preview-image" bind:this={imageBox}>
           <img

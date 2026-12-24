@@ -157,7 +157,7 @@
     void fileExplorer.dir;
     untrack(() => (crumbMenu = null));
   });
-  // パンくずが幅に収まらないときは、左（上の階層）から隠れる。隠れているときは、左の端を薄くして知らせる
+  // パンくずが幅に収まらないときは、左（上の階層）から隠れる。隠れているときは、左の端を薄くして示す
   let crumbsEl: HTMLElement | undefined = $state();
   let crumbsClipped = $state(false);
   $effect(() => {
@@ -556,7 +556,7 @@
   const COL_MIN_PX = 48;
   const COL_MAX_PX = 1000;
   type ColumnKey = keyof ColumnWidths;
-  // 初めの幅だけを受け取る（あとはここで持ち、変えたら oncolumnwidths で知らせる）
+  // 初めの幅だけを受け取る（あとはここで持ち、変えたら oncolumnwidths で通知する）
   let colWidths = $state<ColumnWidths>(untrack(() => ({ ...props.columnWidths })));
   const colStyle = $derived(
     (Object.entries(colWidths) as [ColumnKey, number | undefined][])
@@ -623,7 +623,7 @@
   const previewKindOf = (e: Entry): string | null => (host.previewKind ?? host.viewerKind)(e.name, e.mime);
   /**
    * 拡大表示で開く種類。種類が決まらない拡張子（.ahk など）も、バイナリと分かっていなければ、文字として開いてみる
-   * （中身を読んで文字かを決めるのは、ビューアー。文字でなければ、そう知らせる）。拡大表示の前後の一覧には入れない。
+   * （中身を読んで文字かを決めるのは、ビューアー。文字でなければ、そう表示する）。拡大表示の前後の一覧には入れない。
    * プレビューの欄がすでに読んでバイナリと分かっているファイルは、開かない（Space は、これまでどおり選ぶ）
    */
   const openKindOf = (e: Entry): string | null => previewKindOf(e) ?? (host.previewKind && isTextCandidate(e.name, e.mime) && !isKnownBinary(e) ? 'text' : null);
@@ -1152,7 +1152,7 @@
     if (batch) await sendAll(batch, picked);
   }
 
-  /** 並んだ件を順に送る。範囲（置き場所）が変わったら、残りは送らない（変わったことは sendOne が知らせる） */
+  /** 並んだ件を順に送る。範囲（置き場所）が変わったら、残りは送らない（変わったことは sendOne が通知する） */
   async function sendAll(batch: Batch, files: File[]): Promise<(string | null)[]> {
     const task = files.length > 0 ? explorerTasks.start(`${dropName(batch.dir, labels.root)} へ ${files.length}項目をアップロード`, files.length) : null;
     const sent: (string | null)[] = [];
@@ -1329,7 +1329,7 @@
     const whole = (r.copied ?? []).filter((c) => c.sourceIntact);
     const broken = (r.copied ?? []).filter((c) => !c.sourceIntact);
     const stays: string[] = [];
-    if (whole.length > 0) stays.push(`${namesText(whole.map((c) => c.to))}は、元を消せなかったため、元と貼り付け先の両方に残っています`);
+    if (whole.length > 0) stays.push(`${namesText(whole.map((c) => c.to))}は、元を削除できなかったため、元と貼り付け先の両方に残っています`);
     if (broken.length > 0) stays.push(`${namesText(broken.map((c) => c.to))}は、元の一部が消えている場合があるため、元と貼り付け先の両方に残っています`);
     if (r.leftovers) stays.push(`途中までのコピー${namesText(r.leftovers)}が、貼り付け先に残っています`);
     pushParts(`${f.op === 'move' ? '移動' : 'ペースト'}: ${f.items.length} 件`, parts, stays);
@@ -1862,7 +1862,7 @@
     // ゴミ箱の無い置き場所は、完全な削除（元に戻せないので、その文で確認する）
     // （ゴミ箱へ移せない項目（WSL の中など）を含むときも、完全な削除として、確認する）
     const permanent = !explorer.caps.trash || forever || (api.trashable !== undefined && items.some((i) => !api.trashable!(i.path)));
-    // ゴミ箱へ移すだけなら、確認は出さない（終わりの知らせに、取り消せるなら「取り消す」が付く）。完全な削除は、確認してから
+    // ゴミ箱へ移すだけなら、確認は出さない（終わりの通知に、取り消せるなら「取り消す」が付く）。完全な削除は、確認してから
     if (permanent && !(await host.confirm(permanentDeleteConfirm(items)))) return;
     if (!scope.alive()) {
       host.toast(SERVER_CHANGED, 'error');
@@ -2780,7 +2780,7 @@
   });
   /** 選択の操作が押せないときの理由（ホバーで出す） */
   function selectionReason(what: string): string {
-    return noneSelected ? `項目を選ぶと${what}できます` : what;
+    return noneSelected ? `項目を選択すると${what}できます` : what;
   }
 
   /** 空きスペース（項目の外）を押したら、選択を解除する。項目・バー・メニュー・パンくずは解除しない */
@@ -3011,7 +3011,7 @@
 
   /**
    * 移動・コピーを 1 回で行う（貼り付け・ドラッグ）。宛先の一覧は未読なら取り直す。
-   * 上書きの確認や応答を待つあいだに置き場所が変わったら、新しい置き場所へは何も送らない（残りは移さず、知らせる）。
+   * 上書きの確認や応答を待つあいだに置き場所が変わったら、新しい置き場所へは何も送らない（残りは移さず、そのことを表示する）。
    */
   async function transferInScope(op: TransferOp, items: TransferItem[], destDir: string): Promise<void> {
     const why = writeBlock(destDir);
@@ -3110,7 +3110,7 @@
     return () => clearTimeout(t);
   });
 
-  /** 移動・コピーを、元に戻せる履歴に積む（上書きしたものは、元に戻せないことを、元に戻すときに知らせる）。
+  /** 移動・コピーを、元に戻せる履歴に積む（上書きしたものは、元に戻せないことを、元に戻すときに表示する）。
    * Failed items are looked at too: what they left behind is recorded, or reported. Returns the sentences to show now.
    */
   async function recordTransfer(op: TransferOp, count: number, result: TransferResult): Promise<string[]> {
@@ -3491,7 +3491,7 @@
           <div class="file-explorer-tasks-head">
             <span>タスク</span>
             {#if explorerTasks.list.some((t) => t.status !== 'running')}
-              <button type="button" class="file-explorer-tasks-clear" onclick={() => explorerTasks.clearFinished()}>完了済みを消す</button>
+              <button type="button" class="file-explorer-tasks-clear" onclick={() => explorerTasks.clearFinished()}>完了済みをクリア</button>
             {/if}
           </div>
           {#if explorerTasks.list.length === 0}
@@ -3543,7 +3543,7 @@
               <MenuItem icon={RotateCw} onclick={() => run(triggerReload)}>再読み込み</MenuItem>
             {:else if id === 'selectAll'}
               {#if listing?.kind === 'ok' && explorerSelection.showing}
-                <MenuItem icon={SquareCheck} onclick={() => run(() => explorerSelection.selectAll([...listing.entries.values()].map((e) => e.path)))}>すべて選ぶ</MenuItem>
+                <MenuItem icon={SquareCheck} onclick={() => run(() => explorerSelection.selectAll([...listing.entries.values()].map((e) => e.path)))}>すべて選択</MenuItem>
               {/if}
             {:else if id === 'copy'}
               <MenuItem icon={Copy} disabled={noneSelected || copyBlocked !== null} onclick={() => run(copySelected)}>コピー</MenuItem>
@@ -3588,8 +3588,8 @@
         bind:this={searchInput}
         class="input file-explorer-search-input"
         type="search"
-        aria-label={search.mode === 'content' ? 'ファイルの中身を検索' : '名前で検索'}
-        placeholder={search.mode === 'content' ? 'ファイルの中身を検索 (ripgrep)' : '名前で絞り込む'}
+        aria-label={search.mode === 'content' ? 'ファイルの内容を検索' : '名前で検索'}
+        placeholder={search.mode === 'content' ? 'ファイルの内容を検索 (ripgrep)' : '名前で絞り込む'}
         autocomplete="off"
         spellcheck="false"
         bind:value={search.text}
@@ -3599,7 +3599,7 @@
       {#if search.grepAvailable}
         <span class="file-explorer-search-modes" role="group" aria-label="検索の種類">
           <button type="button" class="file-explorer-search-mode" class:active={search.mode === 'name'} onclick={() => setSearchMode('name')}>名前</button>
-          <button type="button" class="file-explorer-search-mode" class:active={search.mode === 'content'} onclick={() => setSearchMode('content')}>中身</button>
+          <button type="button" class="file-explorer-search-mode" class:active={search.mode === 'content'} onclick={() => setSearchMode('content')}>内容</button>
         </span>
       {/if}
       {#if search.mode === 'content'}
@@ -3669,7 +3669,7 @@
         {#if search.grepHits.length === 0}
           <p class="file-explorer-status muted">{search.running ? '検索しています…' : search.error ? '' : search.outcome?.partial ? '見つかりません（検索停止中）' : '見つかりません。'}</p>
         {:else}
-          <ul class="file-explorer-list file-explorer-hits" aria-label="中身検索の結果">
+          <ul class="file-explorer-list file-explorer-hits" aria-label="内容検索の結果">
             {#each search.grepHits as hit (hit.entry.path)}
               {@const look = props.entryStyle?.(hit.entry) ?? null}
               <li class="file-explorer-grep-hit">
@@ -3956,7 +3956,7 @@
     </div>
   {:else if id === 'selectAll'}
     {#if listing?.kind === 'ok' && explorerSelection.showing}
-      <IconButton label="すべて選ぶ" title="すべて選ぶ" onclick={() => explorerSelection.selectAll([...listing.entries.values()].map((e) => e.path))}><SquareCheck size={18} /></IconButton>
+      <IconButton label="すべて選択" title="すべて選択" onclick={() => explorerSelection.selectAll([...listing.entries.values()].map((e) => e.path))}><SquareCheck size={18} /></IconButton>
     {/if}
   {:else if id === 'copy'}
     <IconButton label="コピー" title={copyBlocked ?? selectionReason('コピー')} disabled={noneSelected || copyBlocked !== null} onclick={copySelected}><Copy size={18} /></IconButton>
@@ -4056,7 +4056,7 @@
       {@const only = selectedEntries.length === 1 ? selectedEntries[0] : null}
       {@const order = applyMenuLayout(ENTRY_IDS, entryLayout(props.menuLayout?.entry))}
       {#if order.length > 0}
-      <Menu class="file-explorer-context-menu file-explorer-menu" label="選んだ項目の操作" onclose={() => (ctx = null)}>
+      <Menu class="file-explorer-context-menu file-explorer-menu" label="選択した項目の操作" onclose={() => (ctx = null)}>
         {#each order as id (id)}
           {#if id === 'copy'}
             {#if !allWhole}

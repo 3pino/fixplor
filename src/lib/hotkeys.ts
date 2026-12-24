@@ -103,7 +103,7 @@ export const COMMANDS: readonly Command[] = [
   { id: 'bookmark.moveUp', name: 'ブックマークを上へ移動', group: 'ブックマーク', defaults: [] },
   { id: 'bookmark.moveDown', name: 'ブックマークを下へ移動', group: 'ブックマーク', defaults: [] },
 
-  { id: 'selectAll', name: 'すべて選ぶ', group: '選択', defaults: EXPLORER_HOTKEYS.selectAll },
+  { id: 'selectAll', name: 'すべて選択', group: '選択', defaults: EXPLORER_HOTKEYS.selectAll },
   { id: 'clearSelection', name: '選択解除', group: '選択', defaults: EXPLORER_HOTKEYS.clearSelection },
   { id: 'moveUp', name: '上の項目へフォーカス', group: '選択', defaults: EXPLORER_HOTKEYS.moveUp },
   { id: 'moveDown', name: '下の項目へフォーカス', group: '選択', defaults: EXPLORER_HOTKEYS.moveDown },
