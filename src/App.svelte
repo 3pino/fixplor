@@ -36,6 +36,7 @@
   import { updater } from './lib/stores/updater.svelte';
   import { startAppShell } from '@3pino/app-kit-web/shell';
   import Lightbox from './components/Lightbox.svelte';
+  import FileProperties from '@3pino/explorer-kit/FileProperties.svelte';
   import { createLocalFs, type LocalFs } from './lib/fs/local';
   import { createDavFs } from './lib/fs/webdav';
   import { createCreds, type CredSecret } from './lib/fs/creds';
@@ -923,6 +924,14 @@
     void explorer.dropDragged?.(b.dir, op);
   }
 
+  /** 左の欄のドライブのプロパティ */
+  let driveProperties = $state.raw<{ explorer: Explorer; entry: Entry } | null>(null);
+  function showDriveProperties(id: string, path: string, name: string): void {
+    const tab = activeTab();
+    const bundle = tab.bundles.get(id) ?? createBundle(tab, id);
+    if (bundle) driveProperties = { explorer: bundle.explorer, entry: { name, path, kind: 'dir', size: 0, modified: 0, mime: null } };
+  }
+
   const driveEntries = $derived<NavEntry[]>([
     ...places
       .filter((p) => p.kind === 'volume' || p.kind === 'root')
@@ -934,6 +943,7 @@
         open: () => openAt(LOCAL, p.path),
         openTab: () => openAt(LOCAL, p.path, 'tab'),
         openWindow: () => openAt(LOCAL, p.path, 'window'),
+        properties: () => showDriveProperties(LOCAL, p.path, placeLabel(p)),
         look: { icon: { iconName: 'hard-drive' } },
       })),
     ...sdList.map((v) => ({
@@ -943,6 +953,7 @@
       open: () => openAt(SD + v.id),
       openTab: () => openAt(SD + v.id, '', 'tab'),
       openWindow: () => openAt(SD + v.id, '', 'window'),
+      properties: () => showDriveProperties(SD + v.id, '', v.name),
       look: { icon: { iconName: 'hard-drive' } },
     })),
     ...saved.list.map((p): NavEntry => ({
@@ -1536,6 +1547,9 @@
 <Toasts toasts={host.shell.toasts} dismiss={(id) => host.dismiss(id)} />
 <ConfirmDialog request={host.shell.confirmReq} />
 <Lightbox {host} open={(req) => current?.open(req) ?? Promise.resolve()} />
+{#if driveProperties}
+  <FileProperties explorer={driveProperties.explorer} entry={driveProperties.entry} onclose={() => (driveProperties = null)} />
+{/if}
 {#if dialog}
   <PlaceDialog place={dialog.place} saved={dialog.cred} savedError={dialog.credError} focusPassword={dialog.focusPassword} fixed={dialog.place?.id === disnansId} pin={dialog.pin} onunpin={dialog.place ? () => void unpin(dialog!.place!) : undefined} onsave={saveDialog} onremove={dialog.place ? () => void removeDialog() : undefined} onclose={() => (dialog = null)} />
 {/if}

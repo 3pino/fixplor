@@ -3,6 +3,7 @@ import { copyText } from '@3pino/app-kit-web/core/clipboard';
 import { osName } from '@3pino/app-kit-web/core/platform';
 import { Shell } from '@3pino/app-kit-web/shell';
 import FixplorPdfThumb from '../components/FixplorPdfThumb.svelte';
+import { fixplorPdfInfo } from './pdfViewer';
 import type { LightboxItem } from '@3pino/viewer-kit-web/viewers/types';
 import { errorText } from './labels';
 import { openHref, pathOfOpenHref } from './fs/local';
@@ -143,6 +144,7 @@ export function createHost(state: HostState, fs: OpenSource): ExplorerHost {
     errorText: failureText,
     log: (level, text) => console[level](text),
     PdfThumb: FixplorPdfThumb,
+    pdfInfo: fixplorPdfInfo,
     platform: {
       // このアプリは常に Tauri の中（試験では WebView の内部オブジェクトが無いので、判定に任せない）
       isTauri: () => true,

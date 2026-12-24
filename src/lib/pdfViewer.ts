@@ -20,6 +20,26 @@ export function pdfDocOptions(url: string): DocumentInitParameters {
   };
 }
 
+/** プロパティに出す、ページ数と題名（要る分のみ読む。signal で止める） */
+export async function fixplorPdfInfo(url: string, signal: AbortSignal): Promise<{ pages: number; title?: string }> {
+  const pdfjs = await loadPdfjs();
+  if (signal.aborted) throw new Error('aborted');
+  const task = pdfjs.getDocument(pdfDocOptions(url));
+  const stop = (): void => void task.destroy();
+  signal.addEventListener('abort', stop, { once: true });
+  // パスワードの要る PDF は、聞かずに諦める（待ち続けない）
+  task.onPassword = stop;
+  try {
+    const doc = await task.promise;
+    const info = (await doc.getMetadata().catch(() => null))?.info as { Title?: unknown } | undefined;
+    const title = typeof info?.Title === 'string' ? info.Title.trim().slice(0, 500) : '';
+    return { pages: doc.numPages, ...(title ? { title } : {}) };
+  } finally {
+    signal.removeEventListener('abort', stop);
+    await task.destroy();
+  }
+}
+
 const PARALLEL = 2;
 const CACHE_MAX = 200;
 const cache = new Map<string, Promise<string | null>>();

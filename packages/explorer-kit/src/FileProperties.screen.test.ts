@@ -4,7 +4,7 @@ import { flushSync, mount, unmount } from 'svelte';
 import { readFileSync } from 'node:fs';
 import FileProperties from './FileProperties.svelte';
 import FilePropertiesHost from './test-support/FilePropertiesHost.svelte';
-import type { Entry } from './types';
+import type { Entry, ExplorerApi } from './types';
 import { explorer, fileActionRun, h } from './test-support/screen.svelte';
 
 // プロパティの画面（読むだけ）。置き場所・本体は、メモリの中の偽物（test-support/screen.svelte.ts）
@@ -80,6 +80,95 @@ describe('プロパティ（読むだけ）', () => {
   it('フォルダには本体の操作を出さない', () => {
     const text = open({ ...base, name: 'docs', path: 'docs', kind: 'dir', size: 0, mime: null });
     expect(text).not.toContain('本体の操作');
+  });
+});
+
+describe('置き場所が持つ情報', () => {
+  const text = (): string => document.body.textContent ?? '';
+  const press = (label: string): void => [...document.querySelectorAll('button')].find((b) => b.textContent?.trim() === label)!.click();
+  function show(extra: Partial<ExplorerApi>, entry: Entry = base, entries?: Entry[]): void {
+    target = document.createElement('div');
+    document.body.appendChild(target);
+    const withExtra = { ...explorer, api: { ...explorer.api, ...extra } };
+    instance = mount(FileProperties, { target, props: { explorer: withExtra, entry, entries, onclose: () => {} } });
+    flushSync();
+  }
+
+  it('ファイルのサイズは、本体の操作が無くてもすぐ出る', () => {
+    show({});
+    expect(text()).toContain('2,048 バイト');
+    expect(text()).not.toContain('計算中');
+  });
+
+  it('取れた項目のみを出す', async () => {
+    show({ properties: async () => ({ path: '/home/me/docs/a.txt', remote: false, accessed: 1_700_000_000_000, sizeOnDisk: 4096, readonly: true, owner: 'me', mode: 'r--r--r-- (444)', openWith: 'Editor' }) });
+    await vi.waitFor(() => expect(text()).toContain('r--r--r-- (444)'));
+    for (const part of ['/home/me/docs/a.txt', 'アクセス日時', '4,096 バイト', '読み取り専用', '所有者', 'Editor']) expect(text()).toContain(part);
+    for (const part of ['グループ', 'リンク先', '使用量', 'SHA-256', '不明']) expect(text()).not.toContain(part);
+  });
+
+  it('ドライブは使用量と空きを出し、中は数えない', async () => {
+    show({ properties: async () => ({ remote: false, volume: { total: 4096, free: 1024, fsType: 'ext4' } }) }, { ...base, name: 'C:', path: 'C:', kind: 'dir', size: 0, mime: null });
+    await vi.waitFor(() => expect(text()).toContain('ext4'));
+    expect(text()).toContain('3,072 バイト');
+    expect(h.size).not.toHaveBeenCalled();
+  });
+
+  it('ネットワークの場所の中身は、ボタンを押すまで読まない', async () => {
+    const fetched = vi.fn(async () => new Response(new Uint8Array([71, 73, 70, 56, 57, 97, 10, 0, 20, 0, ...new Array(22).fill(0)]), { status: 206 }));
+    vi.stubGlobal('fetch', fetched);
+    show({}, { ...base, name: 'a.gif', path: 'a.gif', size: 32, mime: null });
+    expect(fetched).not.toHaveBeenCalled();
+    press('詳細を読み込む');
+    await vi.waitFor(() => expect(text()).toContain('10 × 20'));
+    vi.unstubAllGlobals();
+  });
+
+  it('ハッシュは押したときのみ計算し、中止できる', async () => {
+    let stopped: AbortSignal | undefined;
+    const hash = vi.fn((_path: string, on: { progress(n: number): void; signal: AbortSignal }) => {
+      stopped = on.signal;
+      on.progress(1024);
+      return new Promise<string>(() => {});
+    });
+    show({ hash });
+    expect(hash).not.toHaveBeenCalled();
+    press('計算');
+    flushSync();
+    expect(text()).toContain('50%');
+    press('中止');
+    flushSync();
+    expect(stopped?.aborted).toBe(true);
+    expect(text()).toContain('計算');
+  });
+
+  it('複数は合計を途中から出し、閉じると数えるのを止める', async () => {
+    let signal: AbortSignal | undefined;
+    const docs: Entry = { ...base, name: 'docs', path: 'x/docs', kind: 'dir', size: 0, mime: null };
+    show(
+      {
+        sizeLive: (_paths, on) => {
+          signal = on.signal;
+          on.progress({ size: 500, files: 2, dirs: 0 });
+          return new Promise(() => {});
+        },
+      },
+      docs,
+      [docs, { ...base, path: 'x/a.txt' }],
+    );
+    expect(text()).toContain('2 項目');
+    expect(text()).toContain('500 バイト');
+    expect(text()).toContain('2 ファイル');
+    await unmount(instance!);
+    instance = undefined;
+    expect(signal?.aborted).toBe(true);
+  });
+
+  it('sizeLive が無い置き場所では、項目ごとに数えて足す', async () => {
+    const docs: Entry = { ...base, name: 'docs', path: 'docs', kind: 'dir', size: 0, mime: null };
+    show({}, docs, [docs, base]);
+    await vi.waitFor(() => expect(text()).toContain('14,393 バイト'));
+    expect(text()).toContain('4 ファイル・2 フォルダ');
   });
 });
 

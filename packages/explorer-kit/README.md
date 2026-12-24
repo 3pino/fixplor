@@ -77,6 +77,8 @@ npm test -w @3pino/explorer-kit        # 決まり・状態・画面の試験（
 - 置き場所や本体に依ることは、`types.ts` のインターフェースに足す（部品の中で、OS や通信を直接さわらない）。
 - 部品の公開インターフェース（型・関数）を変えたら、`package.json` の版を上げる（ワークスペースなので、タグは打たない）。
 
+プロパティ（`FileProperties.svelte`。複数は `entries`）は、置き場所と本体が次の口を持つ分だけ項目が増えます（すべて任意。無い項目は出しません）: `api.properties(path)`（所有者・権限・ドライブの空きなど）・`api.sizeLive(paths, …)`（途中の値を出して数える）・`api.size(path, signal)`（閉じたら止める）・`api.hash(path, …)`（SHA-256）・`host.pdfInfo(url, signal)`（ページ数・題名）。ファイルの中身の詳細（`details.ts`）は、`urls.readUrl` を Range で読みます。自動で読むのは `properties` が `remote: false` と答えた項目のみで、他はボタンを押したときのみ読みます。
+
 元に戻す・やり直しの履歴（`explorerHistory`。`history.ts`）は、アプリで 1 つ持ちます（名前の変更・移動・コピー・新しいファイル・ゴミ箱へ移す）。ゴミ箱の無い置き場所へのコピーを戻すときは、確認のうえ `api.remove` で完全に削除します。貼り付けたあとに変わったものは消しません。戻せない操作のあとの Ctrl+Z は、そのことを知らせて止まります。
 置き場所が `api.stat(path)`（1 件を読む。任意）と、`move`・`copy`・`putNative`・`getNative` の `signal`（中止。任意）を持つと、確かめが速くなり、大きなファイルの途中でも中止できます。
 

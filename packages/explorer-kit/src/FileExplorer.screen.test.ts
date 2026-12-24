@@ -2925,13 +2925,13 @@ describe('PC の操作（右クリックのメニュー・名前を押して書�
     }
   });
 
-  it('選んでいる項目を右クリックすると、選びはそのまま（まとめて操作できる）。複数のときは、名前の変更・プロパティを出さない', async () => {
+  it('選んでいる項目を右クリックすると、選びはそのまま（まとめて操作できる）。複数のときは、名前の変更を出さない', async () => {
     const el = await render();
     explorerSelection.replace(['a.txt', 'pic.png']);
     flushSync();
     rightClick(el, 'a.txt');
     expect(explorerSelection.paths().sort()).toEqual(['a.txt', 'pic.png']);
-    expect(ctxItems()).toEqual(['コピー', '切り取り', '削除']);
+    expect(ctxItems()).toEqual(['コピー', '切り取り', '削除', 'プロパティ']);
   });
 
   async function renderWith(extra: Record<string, unknown>): Promise<HTMLElement> {

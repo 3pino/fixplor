@@ -463,6 +463,35 @@ async fn fs_size(path: String, limit: Option<u64>) -> FsResult<Size> {
     blocking("fs_size", move || fs::size_within(&fs::abs(&path)?, limit.unwrap_or(u64::MAX))).await
 }
 
+/// プロパティに出す、OS が持つ情報（読むだけ）
+#[tauri::command]
+async fn fs_props(path: String) -> FsResult<fs::Props> {
+    blocking("fs_props", move || fs::props(&fs::abs(&path)?)).await
+}
+
+/// 複数の項目の大きさ（プロパティ）。途中の値を `on_progress` へ流し、`fs_search_cancel` で止める
+#[tauri::command]
+async fn fs_size_live(jobs: tauri::State<'_, Searches>, paths: Vec<String>, job: String, on_progress: tauri::ipc::Channel<fs::Size>) -> FsResult<fs::Size> {
+    cancellable(&jobs, "fs_size_live", Some(job), move |cancel| {
+        let paths = paths.iter().map(|p| fs::abs(p)).collect::<FsResult<Vec<_>>>()?;
+        fs::size_live(&paths, cancel, |now| {
+            let _ = on_progress.send(*now);
+        })
+    })
+    .await
+}
+
+/// ファイルの SHA-256。読んだバイト数を `on_progress` へ流し、`fs_search_cancel` で止める
+#[tauri::command]
+async fn fs_hash(jobs: tauri::State<'_, Searches>, path: String, job: String, on_progress: tauri::ipc::Channel<u64>) -> FsResult<String> {
+    cancellable(&jobs, "fs_hash", Some(job), move |cancel| {
+        fs::sha256(&fs::abs(&path)?, cancel, |done| {
+            let _ = on_progress.send(done);
+        })
+    })
+    .await
+}
+
 /// 動いている検索（画面が付けた job の名前 → 中止の旗）
 #[derive(Default)]
 struct Searches(std::sync::Mutex<std::collections::HashMap<String, std::sync::Arc<std::sync::atomic::AtomicBool>>>);
@@ -811,6 +840,9 @@ pub fn run() {
             fs_trash_restore,
             fs_trash_purge,
             fs_size,
+            fs_size_live,
+            fs_props,
+            fs_hash,
             fs_search,
             fs_search_cancel,
             fs_which,
