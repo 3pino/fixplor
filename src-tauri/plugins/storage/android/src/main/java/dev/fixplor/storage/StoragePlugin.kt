@@ -639,7 +639,7 @@ class StoragePlugin(private val activity: Activity) : Plugin(activity) {
             rawLabel = label,
             kind = fileKind,
             count = uris.size,
-            style = shadowStyle,
+            cardStyle = shadowStyle,
             animationsEnabled = FileCardDragShadowBuilder.areAnimationsEnabled(view),
           )
           val flags = View.DRAG_FLAG_GLOBAL or View.DRAG_FLAG_GLOBAL_URI_READ
@@ -712,7 +712,7 @@ class StoragePlugin(private val activity: Activity) : Plugin(activity) {
             rawLabel = label,
             kind = fileKind,
             count = uris.size,
-            style = shadowStyle,
+            cardStyle = shadowStyle,
             animationsEnabled = FileCardDragShadowBuilder.areAnimationsEnabled(view),
           )
           val flags = View.DRAG_FLAG_GLOBAL or View.DRAG_FLAG_GLOBAL_URI_READ

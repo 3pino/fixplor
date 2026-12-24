@@ -26,50 +26,50 @@ internal class FileCardDragShadowBuilder(
   rawLabel: String,
   private val kind: DragShadowSpec.FileKind,
   private val count: Int,
-  private val style: DragShadowSpec.Style,
+  private val cardStyle: DragShadowSpec.Style,
   private val animationsEnabled: Boolean,
 ) : View.DragShadowBuilder(host) {
   private val density = host.resources.displayMetrics.density.takeIf { it > 0f && it.isFinite() } ?: 1f
   private val screenWidthDp = host.resources.displayMetrics.widthPixels / density
   private val textPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-    color = style.text
-    textSize = style.textSizeDp * density
+    color = cardStyle.text
+    textSize = cardStyle.textSizeDp * density
     isFakeBoldText = count > 1
   }
   private val cardPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-    color = style.bg
-    this.style = Paint.Style.FILL
+    color = cardStyle.bg
+    style = Paint.Style.FILL
   }
   private val stackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-    color = style.bg
-    this.style = Paint.Style.FILL
+    color = cardStyle.bg
+    style = Paint.Style.FILL
     alpha = 215
   }
   private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-    color = style.border
-    this.style = Paint.Style.STROKE
-    strokeWidth = style.borderWidthDp * density
+    color = cardStyle.border
+    style = Paint.Style.STROKE
+    strokeWidth = cardStyle.borderWidthDp * density
   }
   private val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-    this.style = Paint.Style.FILL
+    style = Paint.Style.FILL
   }
   private val tilePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-    color = style.accentSoft
-    this.style = Paint.Style.FILL
+    color = cardStyle.accentSoft
+    style = Paint.Style.FILL
   }
   private val iconPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-    color = style.accent
-    this.style = Paint.Style.STROKE
+    color = cardStyle.accent
+    style = Paint.Style.STROKE
     strokeCap = Paint.Cap.ROUND
     strokeJoin = Paint.Join.ROUND
   }
   private val iconPath = Path()
 
   private val rawTextWidthDp = textPaint.measureText(rawLabel) / density
-  private val chromeWidthDp = style.padXDp * 2f + style.iconTileSizeDp + style.gapDp
+  private val chromeWidthDp = cardStyle.padXDp * 2f + cardStyle.iconTileSizeDp + cardStyle.gapDp
   private val metrics = DragShadowSpec.computeMetrics(
     screenWidthDp = screenWidthDp,
-    style = style,
+    style = cardStyle,
     desiredCardWidthDp = rawTextWidthDp + chromeWidthDp,
   )
   private val shadowWidthPx = (metrics.shadowWidthDp * density).roundToInt().coerceAtLeast(1)
@@ -91,12 +91,12 @@ internal class FileCardDragShadowBuilder(
   }
 
   override fun onDrawShadow(canvas: Canvas) {
-    val frame = DragShadowSpec.animFrame(progress, style)
+    val frame = DragShadowSpec.animFrame(progress, cardStyle)
     val left = metrics.cardLeftDp * density
     val top = metrics.cardTopDp * density
     val right = left + metrics.cardWidthDp * density
     val bottom = top + metrics.cardHeightDp * density
-    val radius = style.radiusDp * density
+    val radius = cardStyle.radiusDp * density
     val centerX = (left + right) / 2f
 
     val cardSave = canvas.save()
@@ -122,16 +122,16 @@ internal class FileCardDragShadowBuilder(
     canvas.drawRoundRect(cardRect, radius, radius, cardPaint)
     canvas.drawRoundRect(cardRect, radius, radius, borderPaint)
 
-    val tileSize = style.iconTileSizeDp * density
-    val tileLeft = left + style.padXDp * density
+    val tileSize = cardStyle.iconTileSizeDp * density
+    val tileLeft = left + cardStyle.padXDp * density
     val tileTop = top + (bottom - top - tileSize) / 2f
     val tileRect = RectF(tileLeft, tileTop, tileLeft + tileSize, tileTop + tileSize)
-    val tileRadius = style.iconTileRadiusDp * density
+    val tileRadius = cardStyle.iconTileRadiusDp * density
     canvas.drawRoundRect(tileRect, tileRadius, tileRadius, tilePaint)
 
-    drawFileIcon(canvas, tileRect.centerX(), tileRect.centerY(), style.iconSizeDp * density)
+    drawFileIcon(canvas, tileRect.centerX(), tileRect.centerY(), cardStyle.iconSizeDp * density)
 
-    val textX = tileRect.right + style.gapDp * density
+    val textX = tileRect.right + cardStyle.gapDp * density
     val fm = textPaint.fontMetrics
     val baseline = (top + bottom - fm.ascent - fm.descent) / 2f
     canvas.drawText(displayLabel, textX, baseline, textPaint)
@@ -148,8 +148,8 @@ internal class FileCardDragShadowBuilder(
     bottom: Float,
     radius: Float,
   ) {
-    val baseAlpha = (style.shadow ushr 24) and 0xFF
-    val rgb = style.shadow and 0x00FFFFFF
+    val baseAlpha = (cardStyle.shadow ushr 24) and 0xFF
+    val rgb = cardStyle.shadow and 0x00FFFFFF
     val layers = arrayOf(
       Triple(5f, 4f, 0.25f),
       Triple(3f, 2.5f, 0.40f),
@@ -255,7 +255,7 @@ internal class FileCardDragShadowBuilder(
     }
     var cancelled = false
     val animator = ValueAnimator.ofFloat(0f, 1f).apply {
-      duration = style.animDurationMs
+      duration = cardStyle.animDurationMs
       interpolator = LinearInterpolator()
       addUpdateListener { va ->
         if (cancelled) return@addUpdateListener
