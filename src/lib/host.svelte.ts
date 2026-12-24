@@ -1,4 +1,4 @@
-import { basicPreviewKind, basicViewerKind, isImageName, type ConfirmOptions, type ExplorerHost, type ToastAction, type ToastKind, type ViewerItem } from '@3pino/explorer-kit';
+import { basicPreviewKind, basicViewerKind, explorerTasks, isImageName, type ConfirmOptions, type ExplorerHost, type ToastAction, type ToastKind, type ViewerItem } from '@3pino/explorer-kit';
 import { copyText } from '@3pino/app-kit-web/core/clipboard';
 import { osName } from '@3pino/app-kit-web/core/platform';
 import { Shell } from '@3pino/app-kit-web/shell';
@@ -65,46 +65,78 @@ export type OpenSource = {
   sources: Sources;
   /** 画面のパス → OS の絶対パス（このデバイスのファイルだけが持つ。あれば、コピーを OS のクリップボードへファイルとして書く） */
   osPath?: (path: string) => string;
-  downloadFile?: (path: string) => Promise<string>;
+  downloadFile?: (path: string, opts?: { forDrag?: boolean; signal?: AbortSignal; onProgress?: (done: number, total: number) => void }) => Promise<string>;
 };
 
-function fileDrag(state: HostState, fs: OpenSource): ExplorerHost['dragOut'] {
+function fileDrag(state: HostState, fs: OpenSource, os: string): ExplorerHost['dragOut'] {
   const { osPath, downloadFile } = fs;
   if (!osPath && !downloadFile) return undefined;
   let pending: Promise<void> | null = null;
   // Keep only the last prepared selection. The backend already cleans old temporary downloads.
   let ready: { key: string; paths: string[]; expires: number } | null = null;
-  const failure = (e: unknown) => { state.toast(`ファイルを渡せませんでした: ${failureText(toFsError(e))}`, 'error'); };
-  const start = (paths: string[], begin?: () => boolean): Promise<void> => {
-    if (!paths.length || paths.some((p) => !p) || (begin && !begin())) return Promise.resolve();
-    return tauriCall<void>('fs_drag_out', { paths });
+  const failure = (e: unknown) => {
+    const fe = toFsError(e);
+    if (fe.code === 'aborted') return;
+    state.toast(`ファイルを渡せませんでした: ${failureText(fe)}`, 'error');
   };
-  return (entries, begin) => {
+  const start = (paths: string[], begin?: () => boolean, own?: { dragId: string }): Promise<void> => {
+    if (!paths.length || paths.some((p) => !p) || (begin && !begin())) return Promise.resolve();
+    const args: Record<string, unknown> = own?.dragId ? { paths, dragId: own.dragId } : { paths };
+    return tauriCall<void>('fs_drag_out', args);
+  };
+  return (entries, begin, own) => {
     if (osPath) {
-      void start(entries.map((entry) => osPath(entry.path)), begin).catch(failure);
+      void start(entries.map((entry) => osPath(entry.path)), begin, own).catch(failure);
       return;
     }
     if (!downloadFile || !entries.length || entries.some((entry) => entry.kind !== 'file')) return;
     const key = JSON.stringify(entries.map(({ path, size, modified }) => [path, size, modified]));
     if (ready?.key === key && ready.expires > Date.now()) {
-      void start(ready.paths, begin).catch(failure);
+      void start(ready.paths, begin, own).catch((e) => {
+        ready = null;
+        failure(e);
+      });
       return;
     }
     if (pending) return;
     ready = null;
-    const notice = state.toast('ファイルを準備中…');
+    const ctl = new AbortController();
+    const totalBytes = entries.reduce((sum, e) => sum + (e.size || 0), 0);
+    const label = entries.length === 1 ? entries[0].name : `${entries.length} 件`;
+    const task = explorerTasks.start(`${label} を準備中`, totalBytes, () => ctl.abort());
     pending = (async () => {
       const paths: string[] = [];
-      for (const { path } of entries) paths.push(await downloadFile(path));
+      let completedBytes = 0;
+      for (const item of entries) {
+        if (ctl.signal.aborted) throw new FsError('aborted', '中止しました');
+        const p = await downloadFile(item.path, {
+          forDrag: os === 'android',
+          signal: ctl.signal,
+          onProgress: (done, total) => {
+            const targetTotal = totalBytes > 0 ? totalBytes : total;
+            if (targetTotal > 0) task.progress(completedBytes + done, targetTotal, item.name);
+          },
+        });
+        completedBytes += item.size || 0;
+        paths.push(p);
+      }
+      task.done();
       ready = { key, paths, expires: Date.now() + 60_000 };
       if (begin && !begin()) {
-        state.toast('準備完了。ファイルをドラッグしてください');
+        state.toast('準備完了。ドラッグして渡せます');
         return;
       }
-      await start(paths);
-    })().catch(failure).finally(() => {
+      await start(paths, undefined, own);
+    })().catch((e) => {
+      const fe = toFsError(e);
+      if (fe.code === 'aborted') {
+        explorerTasks.dismiss(task.id);
+      } else {
+        task.fail(failureText(fe));
+      }
+      failure(e);
+    }).finally(() => {
       pending = null;
-      state.dismiss(notice);
     });
   };
 }
@@ -127,7 +159,7 @@ export function createHost(state: HostState, fs: OpenSource): ExplorerHost {
   const os = osName();
   const nativeFiles = !!osPath && canWriteFiles(os);
   const androidFileDrag = !!osPath && os === 'android';
-  const networkFileDrag = os === 'windows' && !osPath && !!fs.downloadFile;
+  const networkFileDrag = (os === 'windows' || os === 'android') && !osPath && !!fs.downloadFile;
   /** 拡大表示の「保存」は、既定のアプリで開く（表示の URL ではなく、項目のパスで） */
   const forViewer = (item: ViewerItem): LightboxItem => {
     const path = fs.sources.pathOf(item.src);
@@ -138,7 +170,7 @@ export function createHost(state: HostState, fs: OpenSource): ExplorerHost {
     confirm: (opts) => state.confirm(opts),
     addBack: (run) => state.addBack(run),
     openViewer: (item, gallery) => state.shell.openLightbox(forViewer(item), () => gallery().map(forViewer)),
-    dragOut: nativeFiles || androidFileDrag || networkFileDrag ? fileDrag(state, fs) : undefined,
+    dragOut: nativeFiles || androidFileDrag || networkFileDrag ? fileDrag(state, fs, os) : undefined,
     dragOutFilesOnly: androidFileDrag || networkFileDrag,
     viewerKind: basicViewerKind,
     previewKind: basicPreviewKind,

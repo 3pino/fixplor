@@ -49,9 +49,9 @@ pub fn share_log(text: &str) -> Result<(), String> {
 
 /// Start a read-only cross-app drag for the given local files (Android only).
 #[cfg(target_os = "android")]
-pub fn start_drag(paths: &[String]) -> Result<(), String> {
+pub fn start_drag(paths: &[String], drag_id: Option<&str>) -> Result<(), String> {
     let call = CALL.get().ok_or_else(|| "プラグインが登録されていません".to_string())?;
-    call("startDrag", serde_json::json!({ "paths": paths })).map(|_| ())
+    call("startDrag", serde_json::json!({ "paths": paths, "dragId": drag_id })).map(|_| ())
 }
 
 /// 資格情報の箱（Kotlin）を呼ぶ。Android 以外・登録の前は失敗する（呼び出し側は「使えない」にする）

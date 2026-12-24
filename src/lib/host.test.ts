@@ -101,7 +101,7 @@ describe('Windows file drag', () => {
       const begin = vi.fn(() => false);
       expect(host.dragOutFilesOnly).toBe(true);
       host.dragOut?.([entry], begin);
-      expect(downloadFile).toHaveBeenCalledWith('docs/paper.pdf');
+      expect(downloadFile).toHaveBeenCalledWith('docs/paper.pdf', expect.objectContaining({ forDrag: false }));
       expect(begin).not.toHaveBeenCalled();
       expect(call).not.toHaveBeenCalled();
       finish('C:\\Temp\\paper.pdf');
@@ -120,7 +120,7 @@ describe('Windows file drag', () => {
 describe('Android file drag', () => {
   const entry: Entry = { name: 'paper.pdf', path: 'docs/paper.pdf', kind: 'file', size: 500, modified: 1, mime: null };
 
-  it('enables files-only drag-out for local paths on Android and forwards absolute paths to fs_drag_out', () => {
+  it('enables files-only drag-out for local paths on Android and forwards absolute paths and dragId to fs_drag_out', () => {
     const os = vi.spyOn(platform, 'osName').mockReturnValue('android');
     const call = vi.mocked(invoke).mockReset().mockResolvedValue(undefined);
     try {
@@ -131,25 +131,37 @@ describe('Android file drag', () => {
       });
       expect(host.dragOutFilesOnly).toBe(true);
       expect(host.clipboard.files).toBeUndefined();
-      host.dragOut?.([entry], () => true);
-      expect(call).toHaveBeenCalledWith('fs_drag_out', { paths: ['/storage/emulated/0/docs/paper.pdf'] }, undefined);
+      host.dragOut?.([entry], () => true, { dragId: 'own-42' });
+      expect(call).toHaveBeenCalledWith('fs_drag_out', { paths: ['/storage/emulated/0/docs/paper.pdf'], dragId: 'own-42' }, undefined);
     } finally {
       os.mockRestore();
       call.mockReset();
     }
   });
 
-  it('does not enable drag-out for network places on Android', () => {
+  it('enables drag-out for network places on Android using dndCache download with progress and cancellation', async () => {
     const os = vi.spyOn(platform, 'osName').mockReturnValue('android');
+    const call = vi.mocked(invoke).mockReset().mockResolvedValue(undefined);
     try {
+      const downloadFile = vi.fn(async (_path: string, opts?: { forDrag?: boolean }) => {
+        expect(opts?.forDrag).toBe(true);
+        return '/cache/dnd-out/paper.pdf';
+      });
       const host = createHost(new HostState(), {
         open: vi.fn(),
         sources: createSources(),
-        downloadFile: vi.fn(async () => '/cache/paper.pdf'),
+        downloadFile,
       });
-      expect(host.dragOut).toBeUndefined();
+      expect(host.dragOut).toBeDefined();
+      expect(host.dragOutFilesOnly).toBe(true);
+      host.dragOut?.([entry], undefined, { dragId: 'net-1' });
+      await vi.waitFor(() =>
+        expect(call).toHaveBeenCalledWith('fs_drag_out', { paths: ['/cache/dnd-out/paper.pdf'], dragId: 'net-1' }, undefined),
+      );
+      expect(downloadFile).toHaveBeenCalledTimes(1);
     } finally {
       os.mockRestore();
+      call.mockReset();
     }
   });
 });

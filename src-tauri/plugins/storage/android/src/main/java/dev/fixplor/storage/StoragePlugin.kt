@@ -59,6 +59,7 @@ class SecretArgs {
 @InvokeArg
 class StartDragArgs {
   var paths: List<String>? = null
+  var dragId: String? = null
 }
 
 @InvokeArg
@@ -82,7 +83,6 @@ class StoragePlugin(private val activity: Activity) : Plugin(activity) {
     private const val MAX_DROP_SESSIONS = 4
     private const val SESSION_TTL_MS = 60_000L
     private const val HOVER_MIN_DELTA_PX = 4f
-    private val DRAG_OUT_MARKER = Any()
   }
 
   private data class DropItem(val rel: String, val size: Long, val stagedPath: String)
@@ -103,6 +103,7 @@ class StoragePlugin(private val activity: Activity) : Plugin(activity) {
   private val nextSessionId = AtomicLong(1L)
   private val dropSessions = LinkedHashMap<Long, DropSession>()
   private val dragGate = DndRules.DragEventGate()
+  private var activeOwnDrag: DndRules.OwnDragToken? = null
   private var lastHoverX = Float.NaN
   private var lastHoverY = Float.NaN
 
@@ -141,52 +142,78 @@ class StoragePlugin(private val activity: Activity) : Plugin(activity) {
       val density = view.resources.displayMetrics.density
       when (event.action) {
         DragEvent.ACTION_DRAG_STARTED -> {
+          val own = event.localState as? DndRules.OwnDragToken
           val desc = event.clipDescription
           val mimes = if (desc != null) {
             (0 until desc.mimeTypeCount).mapNotNull { desc.getMimeType(it) }
           } else {
             emptyList()
           }
-          val ignored = DndRules.shouldIgnoreDragStart(event.localState != null, mimes)
-          dragGate.onStarted(ignored)
+          val decision = DndRules.classifyDragStart(own != null, event.localState != null, mimes)
+          activeOwnDrag = if (decision == DndRules.DragDecision.OWN_DRAG) own else null
+          lastHoverX = Float.NaN
+          lastHoverY = Float.NaN
+          dragGate.onStarted(decision)
         }
         DragEvent.ACTION_DRAG_ENTERED -> {
-          if (!dragGate.shouldProcess(isEnded = false)) return@setOnDragListener false
+          val decision = dragGate.consume(isEnded = false)
+          if (decision == DndRules.DragDecision.IGNORE_TO_WEBVIEW) return@setOnDragListener false
           // ENTERED coordinates are undefined on Android; wait for ACTION_DRAG_LOCATION.
           lastHoverX = Float.NaN
           lastHoverY = Float.NaN
           true
         }
         DragEvent.ACTION_DRAG_LOCATION -> {
-          if (!dragGate.shouldProcess(isEnded = false)) return@setOnDragListener false
+          val decision = dragGate.consume(isEnded = false)
+          if (decision == DndRules.DragDecision.IGNORE_TO_WEBVIEW) return@setOnDragListener false
           if (lastHoverX.isNaN() || abs(event.x - lastHoverX) >= HOVER_MIN_DELTA_PX || abs(event.y - lastHoverY) >= HOVER_MIN_DELTA_PX) {
             lastHoverX = event.x
             lastHoverY = event.y
-            emitHover("over", DndRules.toCssPx(event.x, density), DndRules.toCssPx(event.y, density))
+            val own = if (decision == DndRules.DragDecision.OWN_DRAG) activeOwnDrag else null
+            emitHover("over", DndRules.toCssPx(event.x, density), DndRules.toCssPx(event.y, density), own)
           }
           true
         }
         DragEvent.ACTION_DRAG_EXITED -> {
-          if (!dragGate.shouldProcess(isEnded = false)) return@setOnDragListener false
+          val decision = dragGate.consume(isEnded = false)
+          if (decision == DndRules.DragDecision.IGNORE_TO_WEBVIEW) return@setOnDragListener false
           lastHoverX = Float.NaN
           lastHoverY = Float.NaN
-          emitHover("leave", null, null)
+          emitHover("leave", null, null, if (decision == DndRules.DragDecision.OWN_DRAG) activeOwnDrag else null)
           true
         }
         DragEvent.ACTION_DRAG_ENDED -> {
-          if (!dragGate.shouldProcess(isEnded = true)) return@setOnDragListener false
+          val decision = dragGate.consume(isEnded = true)
+          val own = activeOwnDrag
+          activeOwnDrag = null
+          if (decision == DndRules.DragDecision.IGNORE_TO_WEBVIEW) return@setOnDragListener false
           lastHoverX = Float.NaN
           lastHoverY = Float.NaN
-          emitHover("leave", null, null)
+          emitHover("leave", null, null, if (decision == DndRules.DragDecision.OWN_DRAG) own else null)
           true
         }
         DragEvent.ACTION_DROP -> {
-          if (!dragGate.shouldProcess(isEnded = false)) return@setOnDragListener false
+          val decision = dragGate.consume(isEnded = false)
+          if (decision == DndRules.DragDecision.IGNORE_TO_WEBVIEW) return@setOnDragListener false
           val cssX = DndRules.toCssPx(event.x, density)
           val cssY = DndRules.toCssPx(event.y, density)
           lastHoverX = Float.NaN
           lastHoverY = Float.NaN
-          emitHover("leave", null, null)
+          if (decision == DndRules.DragDecision.OWN_DRAG) {
+            val own = (event.localState as? DndRules.OwnDragToken) ?: activeOwnDrag
+            emitHover("leave", null, null, own)
+            if (own != null && own.tryClaim()) {
+              trigger(
+                "dnd-own-drop",
+                JSObject()
+                  .put("dragId", own.dragId)
+                  .put("x", cssX.toDouble())
+                  .put("y", cssY.toDouble()),
+              )
+            }
+            return@setOnDragListener true
+          }
+          emitHover("leave", null, null, null)
           handleDrop(event, cssX, cssY)
         }
         else -> false
@@ -194,11 +221,15 @@ class StoragePlugin(private val activity: Activity) : Plugin(activity) {
     }
   }
 
-  private fun emitHover(type: String, x: Float?, y: Float?) {
+  private fun emitHover(type: String, x: Float?, y: Float?, own: DndRules.OwnDragToken?) {
     val payload = JSObject().put("type", type)
     if (x != null && y != null) {
       payload.put("x", x.toDouble())
       payload.put("y", y.toDouble())
+    }
+    if (own != null) {
+      payload.put("own", true)
+      if (own.dragId.isNotEmpty()) payload.put("dragId", own.dragId)
     }
     trigger("dnd-hover", payload)
   }
@@ -552,7 +583,8 @@ class StoragePlugin(private val activity: Activity) : Plugin(activity) {
           val view = webView ?: activity.window.decorView
           val shadow = LabelDragShadowBuilder(view, label)
           val flags = View.DRAG_FLAG_GLOBAL or View.DRAG_FLAG_GLOBAL_URI_READ
-          val started = view.startDragAndDrop(clipData, shadow, DRAG_OUT_MARKER, flags)
+          val token = DndRules.OwnDragToken(args.dragId ?: "")
+          val started = view.startDragAndDrop(clipData, shadow, token, flags)
           if (started) invoke.resolve()
           else invoke.reject("ドラッグを開始できませんでした")
         } catch (e: Exception) {

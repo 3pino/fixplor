@@ -57,6 +57,31 @@ describe('拡大表示・種類', () => {
     expect(host.osDrop).toBe(ui.osDrop);
   });
 
+  it('Android で ui.dragOut があれば、共有ファイルのドラッグ送信を有効化する', async () => {
+    const ui = fakeUi();
+    const dragOut = vi.fn(async () => {});
+    ui.dragOut = dragOut;
+    const urls = {
+      href: (e: { path: string }) => `https://srv/api/shared/${e.path}`,
+      readUrl: (e: { path: string }) => `https://srv/api/shared/${e.path}`,
+      thumbUrl: () => null,
+      pdfSource: () => null,
+    };
+    const host = createHost({ ui }, { platform: { tauri: true, os: 'android', linuxDesktop: false }, urls });
+    expect(host.dragOutFilesOnly).toBe(true);
+    host.dragOut?.(
+      [{ name: 'a.txt', path: 'docs/a.txt', kind: 'file', size: 1, modified: 0, mime: 'text/plain' }],
+      undefined,
+      { dragId: 'p-1' },
+    );
+    await vi.waitFor(() =>
+      expect(dragOut).toHaveBeenCalledWith(
+        [{ url: 'https://srv/api/shared/docs/a.txt', name: 'a.txt' }],
+        { dragId: 'p-1' },
+      ),
+    );
+  });
+
   it('「メッセージを検索」は、そのファイルの名前で本体の検索を開く', () => {
     const { ui, host } = make();
     host.fileAction!.run({ name: 'a.txt', path: 'a.txt', kind: 'file', size: 1, modified: 0, mime: null }, 'a.txt');

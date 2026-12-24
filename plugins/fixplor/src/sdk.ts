@@ -78,6 +78,8 @@ export interface HostUi {
     textName(): string;
   };
   osDrop: ExplorerHost['osDrop'];
+  /** Optional (API 21, Android): start a cross-app read-only drag for shared files. */
+  dragOut?(items: readonly { url: string; name: string }[], opts?: { dragId?: string }): Promise<void>;
 }
 
 /** `disnans.chat`（本文のファイルリンクの「開く」を任せる API） */

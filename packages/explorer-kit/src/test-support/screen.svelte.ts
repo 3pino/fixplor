@@ -154,6 +154,8 @@ const urls: EntryUrls = {
 
 /** OS のドロップ（Linux のデスクトップの経路）。handler はこの画面が登録したもの。readEntries は、届いた id の中身（試験が差し替える） */
 export const osDrop = {
+  hoverHandler: null as ((ev: import('../types').NativeDropEvent) => void) | null,
+  ownDropHandler: null as ((ev: import('../types').OwnDropEvent) => void | Promise<void>) | null,
   handler: null as ((ev: OsDropEvent) => void | Promise<void>) | null,
   readEntries: vi.fn(async (_id: number): Promise<{ entries: OsDropEntry[]; skipped: string[] }> => ({ entries: [], skipped: [] })),
   releaseId: vi.fn(async (_id: number) => {}),
@@ -246,7 +248,15 @@ const host: ExplorerHost = {
   },
   download: { file: downloadFile, intercept: vi.fn(() => false) },
   osDrop: {
-    listenNative: async () => () => {},
+    nativePaths: true,
+    listenNative: async (handler) => {
+      osDrop.hoverHandler = handler;
+      return () => void (osDrop.hoverHandler = null);
+    },
+    listenOwnDrop: async (handler) => {
+      osDrop.ownDropHandler = handler;
+      return () => void (osDrop.ownDropHandler = null);
+    },
     listen: async (handler) => {
       osDrop.handler = handler;
       return () => void (osDrop.handler = null);

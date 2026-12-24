@@ -377,24 +377,147 @@ pub async fn dav_size(conns: State<'_, Conns>, jobs: State<'_, Jobs>, place: Str
 
 /// ファイルを、このデバイスの一時のフォルダへ受け取って、その絶対パスを返す（開くため）
 #[tauri::command]
-pub async fn dav_download(app: tauri::AppHandle, conns: State<'_, Conns>, jobs: State<'_, Jobs>, place: String, base: String, path: String, job: Option<String>) -> FsResult<String> {
+pub async fn dav_download(app: tauri::AppHandle, conns: State<'_, Conns>, jobs: State<'_, Jobs>, place: String, base: String, path: String, job: Option<String>, dnd_cache: Option<bool>) -> FsResult<String> {
     let dav = conns.dav(&place, &base).await?;
     let name = path.rsplit('/').next().filter(|n| !n.is_empty()).ok_or_else(|| FsError::new("invalid", "ファイルを指していません"))?.to_string();
-    let dest = temp_dest(&name)?;
+    let dest = download_dest(&app, &name, dnd_cache.unwrap_or(false))?;
     let progress = reporter(app, job.clone());
     let out = dest.clone();
     run_job(&jobs, job.as_deref(), async move { dav.download(&path, &out, progress).await }).await?;
     Ok(dest.to_string_lossy().into_owned())
 }
 
-/// 受け取り先（一時のフォルダの下に、受け取りごとの新しいフォルダ）
-pub fn temp_dest(name: &str) -> FsResult<PathBuf> {
+/// Download destination inside app cache (`dnd-out/`) for Android cross-app drag out,
+/// or the ordinary temp folder (`fixplor-dav/`) for opening files.
+pub fn download_dest(app: &tauri::AppHandle, name: &str, dnd_cache: bool) -> FsResult<PathBuf> {
+    if !dnd_cache {
+        return temp_dest(name);
+    }
+    let root = dnd_out_root(app)?;
+    temp_dest_in(&root, name)
+}
+
+/// Directory under app cache guaranteed to be exposed by Android FileProvider `<cache-path>`.
+pub fn dnd_out_root(app: &tauri::AppHandle) -> FsResult<PathBuf> {
+    use tauri::Manager;
+    Ok(app.path().app_cache_dir().map_err(|e| FsError::new("io", e.to_string()))?.join("dnd-out"))
+}
+
+/// Validate that `raw` points to an existing regular file strictly inside `app_cache_dir/dnd-inbox/`.
+pub fn resolve_dnd_inbox_file(app: &tauri::AppHandle, raw: &str) -> FsResult<PathBuf> {
+    use tauri::Manager;
+    let inbox = app.path().app_cache_dir().map_err(|e| FsError::new("io", e.to_string()))?.join("dnd-inbox");
+    let root = std::fs::canonicalize(&inbox).map_err(|e| FsError::io(&e, &inbox))?;
+    let path = std::fs::canonicalize(raw).map_err(|e| FsError::io(&e, std::path::Path::new(raw)))?;
+    if !path.starts_with(&root) || !path.is_file() {
+        return Err(FsError::new("denied", "このファイルは受け取れません"));
+    }
+    Ok(path)
+}
+
+fn temp_dest_in(root: &std::path::Path, name: &str) -> FsResult<PathBuf> {
     use std::time::{SystemTime, UNIX_EPOCH};
     let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
-    let dir = temp_root().join(format!("{nanos:x}-{}", std::process::id()));
-    std::fs::create_dir_all(temp_root()).map_err(|e| FsError::io(&e, &dir))?;
+    let dir = root.join(format!("{nanos:x}-{}", std::process::id()));
+    std::fs::create_dir_all(root).map_err(|e| FsError::io(&e, &dir))?;
     std::fs::create_dir(&dir).map_err(|e| FsError::io(&e, &dir))?;
     Ok(dir.join(download_file_name(name, cfg!(windows))))
+}
+
+/// 受け取り先（一時のフォルダの下に、受け取りごとの新しいフォルダ）
+pub fn temp_dest(name: &str) -> FsResult<PathBuf> {
+    temp_dest_in(&temp_root(), name)
+}
+
+/// Upload a staged file from `app_cache_dir/dnd-inbox/` directly to WebDAV, SFTP, FTP, or SMB
+/// without buffering the file in JS memory. Supports `dav-progress` and `dav_cancel`.
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn net_dnd_put_local(
+    app: tauri::AppHandle,
+    conns: State<'_, Conns>,
+    jobs: State<'_, Jobs>,
+    puts: State<'_, Puts>,
+    proto: String,
+    place: String,
+    base: String,
+    path: String,
+    local: String,
+    if_match: Option<String>,
+    job: String,
+) -> FsResult<DavEntry> {
+    use tokio::io::AsyncReadExt;
+
+    let src = resolve_dnd_inbox_file(&app, &local)?;
+    let size = tokio::fs::metadata(&src).await.map_err(|e| FsError::io(&e, &src))?.len();
+    let progress = reporter(app, Some(job.clone()));
+    let (tx, task): (tokio::sync::mpsc::Sender<Bytes>, tokio::task::JoinHandle<FsResult<DavEntry>>) = match proto.as_str() {
+        "dav" => {
+            let dav = conns.dav(&place, &base).await?;
+            start_put(&jobs, dav, path, size, if_match, job.clone(), progress)
+        }
+        "sftp" => {
+            let conn = crate::sftp::pool::session(&conns, &place, &base).await?;
+            let (tx, rx) = tokio::sync::mpsc::channel::<Bytes>(2);
+            let stop = stop_signal(&jobs, Some(&job));
+            let rx = until_stopped(stop.clone(), rx);
+            let task = tokio::spawn(settle(stop, async move { crate::sftp::ops::put_stream(&conn.sftp, &conn.root, &path, size, if_match, rx, progress).await }));
+            (tx, task)
+        }
+        "ftp" => {
+            let held = crate::ftp::pool::lease(&conns, &place, &base, false).await?;
+            let (tx, rx) = tokio::sync::mpsc::channel::<Bytes>(2);
+            let all = conns.inner().clone();
+            let stop = stop_signal(&jobs, Some(&job));
+            let rx = until_stopped(stop.clone(), rx);
+            let (p, b) = (place.clone(), base.clone());
+            let task = tokio::spawn(settle(stop, async move { crate::ftp::ops::put_stream(held, all, p, b, path, size, if_match, rx, progress).await }));
+            (tx, task)
+        }
+        "smbnet" => {
+            let conn = crate::smbnet::pool::session(&conns, &place, &base).await?;
+            let (tx, rx) = tokio::sync::mpsc::channel::<Bytes>(2);
+            let smbnet = conns.smbnet.clone();
+            let stop = stop_signal(&jobs, Some(&job));
+            let rx = until_stopped(stop.clone(), rx);
+            let p = place.clone();
+            let task = tokio::spawn(settle(stop, async move {
+                let res = crate::smbnet::ops::put_stream(&conn, &path, size, if_match, rx, progress).await;
+                if let Err(ref e) = res {
+                    if crate::smbnet::pool::should_forget(e) {
+                        smbnet.forget(&p, &conn);
+                    }
+                }
+                res
+            }));
+            (tx, task)
+        }
+        _ => return Err(FsError::new("unsupported", "この接続方式には対応していません")),
+    };
+    puts.insert(&job, tx.clone(), task);
+
+    let read_res: FsResult<()> = async {
+        let mut file = tokio::fs::File::open(&src).await.map_err(|e| FsError::io(&e, &src))?;
+        let mut buf = vec![0u8; 256 * 1024];
+        loop {
+            let n = file.read(&mut buf).await.map_err(|e| FsError::io(&e, &src))?;
+            if n == 0 {
+                break;
+            }
+            if tx.send(Bytes::copy_from_slice(&buf[..n])).await.is_err() {
+                break;
+            }
+        }
+        Ok(())
+    }
+    .await;
+    drop(tx);
+    let finish_res = finish_put(&jobs, &puts, &job).await;
+    match (read_res, finish_res) {
+        (Ok(()), r) => r,
+        (Err(read_err), Ok(_)) => Err(read_err),
+        (Err(_), Err(finish_err)) => Err(finish_err),
+    }
 }
 
 fn download_file_name(name: &str, windows: bool) -> String {

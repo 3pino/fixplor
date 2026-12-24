@@ -4,7 +4,7 @@
 use super::ops;
 use super::pool::{session, with};
 use crate::fs::{FsError, FsResult};
-use crate::webdav::commands::{index_listing, reporter, run_job, run_stoppable, settle, stop_signal, temp_dest, until_stopped, Conns, Jobs, Puts};
+use crate::webdav::commands::{download_dest, index_listing, reporter, run_job, run_stoppable, settle, stop_signal, until_stopped, Conns, Jobs, Puts};
 use crate::webdav::DavEntry;
 use tauri::State;
 
@@ -191,9 +191,9 @@ pub async fn smbnet_get_local(
 
 /// ファイルを、このデバイスの一時のフォルダへ受け取って、その絶対パスを返す（開くため）
 #[tauri::command]
-pub async fn smbnet_download(app: tauri::AppHandle, conns: State<'_, Conns>, jobs: State<'_, Jobs>, place: String, base: String, path: String, job: Option<String>) -> FsResult<String> {
+pub async fn smbnet_download(app: tauri::AppHandle, conns: State<'_, Conns>, jobs: State<'_, Jobs>, place: String, base: String, path: String, job: Option<String>, dnd_cache: Option<bool>) -> FsResult<String> {
     let name = path.rsplit('/').next().filter(|n| !n.is_empty()).ok_or_else(|| FsError::new("invalid", "ファイルを指していません"))?.to_string();
-    let dest = temp_dest(&name)?;
+    let dest = download_dest(&app, &name, dnd_cache.unwrap_or(false))?;
     let progress = reporter(app, job.clone());
     let out = dest.clone();
     run_job(&jobs, job.as_deref(), with(&conns, &place, &base, |c| {
