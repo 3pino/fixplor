@@ -53,6 +53,7 @@
   import DropHint from '@3pino/explorer-kit/DropHint.svelte';
   import { allFilesGranted, fixAllFiles } from './lib/allFiles';
   import { places as saved, type DavPlace } from './lib/places.svelte';
+  import { withShareTrash } from './lib/shareTrash';
   import { SHARE_HUE, ensureShareCred, readDisnansId, syncDisnansPlace, syncFileServerPlace } from './lib/disnans';
   import { hueColor } from './lib/rules';
   import { defineBrandIcons } from '@3pino/ui-kit-web/brandIcons';
@@ -143,6 +144,8 @@
   let certIssue = $state.raw<Record<string, 'tls' | 'cert_changed'>>({});
   /** アプリ側で固定する Pinohub Share の id */
   let disnansId = $state<string | null>(readDisnansId({ read }));
+  /** Pinohub Share のゴミ箱の API の接続先（起動で読む。無ければゴミ箱は付かない） */
+  let shareServer: string | null = null;
   defineBrandIcons();
   /** 狭い画面（Android）の、左から出す場所の欄。開いているあいだは、「戻る」でも閉じる（ダイアログも同じく host.addBack で層を登録する） */
   let navOpen = $state(false);
@@ -291,9 +294,10 @@
     } else {
       const p = saved.get(id);
       if (!p) return null;
-      const fs = davFsFor(p);
-      // ゴミ箱は無い。削除は、確認のうえ完全に削除する
-      const made = makeBundle(p.id, fs, { caps: { restore: false, trash: false }, labels: { root: p.name } });
+      // Pinohub Share はサーバーのゴミ箱を使う。他の置き場所にゴミ箱は無く、削除は確認のうえ完全に削除する
+      const trashServer = p.id === disnansId ? shareServer : null;
+      const fs = trashServer ? withShareTrash(davFsFor(p), trashServer) : davFsFor(p);
+      const made = makeBundle(p.id, fs, { caps: { restore: !!trashServer, trash: !!trashServer }, labels: { root: p.name } });
       b = { id: p.id, explorer: made, open: externalOpener(host, fs), dav: { base: p.url } };
     }
     tab.bundles.set(id, b);
@@ -578,6 +582,7 @@
         seedBookmarks();
         // Pinohub Share を、ネットワークの場所に揃える（このデバイスの Pinohub などの接続先から）
         const server = await localFs.disnansServer();
+        shareServer = server;
         disnansId = syncDisnansPlace(server, saved, { read, write });
         const share = disnansId ? saved.get(disnansId) : undefined;
         // つなぐ前に、共有のアカウントを入れる
