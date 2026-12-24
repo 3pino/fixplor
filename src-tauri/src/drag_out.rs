@@ -28,6 +28,7 @@ struct DecodedDragImage {
     height: u32,
     hot_x: i32,
     hot_y: i32,
+    #[cfg(target_os = "linux")]
     scale: f64,
     bgra: Vec<u8>,
 }
@@ -56,6 +57,7 @@ fn decode_drag_image(arg: Option<DragImageArg>) -> Option<DecodedDragImage> {
     if rgba.len() != expected {
         return None;
     }
+    #[cfg(target_os = "linux")]
     let scale = if arg.scale.is_finite() && arg.scale > 0.0 {
         arg.scale.clamp(1.0, 4.0)
     } else {
@@ -68,6 +70,7 @@ fn decode_drag_image(arg: Option<DragImageArg>) -> Option<DecodedDragImage> {
         height: arg.height,
         hot_x,
         hot_y,
+        #[cfg(target_os = "linux")]
         scale,
         bgra: rgba_to_premultiplied_bgra(&rgba),
     })
@@ -78,7 +81,7 @@ fn decode_drag_image(arg: Option<DragImageArg>) -> Option<DecodedDragImage> {
 #[cfg(any(windows, target_os = "linux", test))]
 fn rgba_to_premultiplied_bgra(rgba: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(rgba.len());
-    for px in rgba.chunks_exact(4) {
+    for px in rgba.as_chunks::<4>().0 {
         let a = u32::from(px[3]);
         let r = (u32::from(px[0]) * a + 127) / 255;
         let g = (u32::from(px[1]) * a + 127) / 255;
@@ -107,11 +110,11 @@ fn decode_base64(input: &str) -> Option<Vec<u8>> {
         .bytes()
         .filter(|b| !b.is_ascii_whitespace())
         .collect();
-    if bytes.is_empty() || bytes.len() % 4 != 0 {
+    if bytes.is_empty() || !bytes.len().is_multiple_of(4) {
         return None;
     }
     let mut out = Vec::with_capacity(bytes.len() / 4 * 3);
-    for chunk in bytes.chunks_exact(4) {
+    for chunk in bytes.as_chunks::<4>().0 {
         let a = val(chunk[0])?;
         let b = val(chunk[1])?;
         out.push((a << 2) | (b >> 4));
