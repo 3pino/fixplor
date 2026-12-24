@@ -1,0 +1,141 @@
+package dev.fixplor.storage
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.FileNotFoundException
+import java.nio.file.Files
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+
+class DndDeferredRegistryTest {
+  @Test
+  fun registersOpaqueTokensAndSanitizesMetadataWithoutSecrets() {
+    val reg = DndDeferredRegistry()
+    val t1 = reg.register("k1", "../../secret/report.pdf", "application/pdf", 1234L, nowMs = 100L)
+    val t2 = reg.register("k2", "report.pdf", "", -5L, nowMs = 100L)
+    assertTrue(reg.isValidToken(t1))
+    assertTrue(reg.isValidToken(t2))
+    assertNotEquals(t1, t2)
+    assertFalse(reg.isValidToken("../evil"))
+    assertFalse(reg.isValidToken("short"))
+
+    val m1 = reg.queryMeta(t1, nowMs = 200L)!!
+    assertEquals("report.pdf", m1.displayName)
+    assertEquals("application/pdf", m1.mime)
+    assertEquals(1234L, m1.size)
+
+    val m2 = reg.queryMeta(t2, nowMs = 200L)!!
+    assertEquals("application/octet-stream", m2.mime)
+    assertEquals(-1L, m2.size)
+  }
+
+  @Test
+  fun downloadsOnlyOnOpenFileAndSupportsConcurrentWaiters() {
+    val root = Files.createTempDirectory("fixplor-deferred-test").toFile()
+    val pool = Executors.newFixedThreadPool(4)
+    try {
+      val fileA = root.resolve("a.bin").apply { writeText("hello-a") }
+      val fileB = root.resolve("b.bin").apply { writeText("hello-b") }
+      val reg = DndDeferredRegistry(ttlMs = 60_000L, openTimeoutMs = 5_000L)
+      val tokA = reg.register("ka", "a.bin", "application/octet-stream", 7L, nowMs = 0L)
+      val tokB = reg.register("kb", "b.bin", "application/octet-stream", 7L, nowMs = 0L)
+
+      val reqCountA = AtomicInteger(0)
+      val reqCountB = AtomicInteger(0)
+      val startedBoth = CountDownLatch(2)
+
+      val fA1 = pool.submit<String> {
+        reg.openOrAwait(tokA, "r", root.canonicalPath, nowMs = 10L) { t, k ->
+          assertEquals("ka", k)
+          reqCountA.incrementAndGet()
+          startedBoth.countDown()
+          pool.execute {
+            Thread.sleep(50)
+            reg.provide(t, fileA, root.canonicalPath, null)
+          }
+        }.readText()
+      }
+      val fA2 = pool.submit<String> {
+        reg.openOrAwait(tokA, "r", root.canonicalPath, nowMs = 10L) { _, _ ->
+          reqCountA.incrementAndGet()
+        }.readText()
+      }
+      val fB = pool.submit<String> {
+        reg.openOrAwait(tokB, "r", root.canonicalPath, nowMs = 10L) { t, k ->
+          assertEquals("kb", k)
+          reqCountB.incrementAndGet()
+          startedBoth.countDown()
+          reg.provide(t, fileB, root.canonicalPath, null)
+        }.readText()
+      }
+
+      assertTrue(startedBoth.await(3, TimeUnit.SECONDS))
+      assertEquals("hello-a", fA1.get(3, TimeUnit.SECONDS))
+      assertEquals("hello-a", fA2.get(3, TimeUnit.SECONDS))
+      assertEquals("hello-b", fB.get(3, TimeUnit.SECONDS))
+      assertEquals(1, reqCountA.get())
+      assertEquals(1, reqCountB.get())
+    } finally {
+      pool.shutdownNow()
+      root.deleteRecursively()
+    }
+  }
+
+  @Test
+  fun rejectsWriteModeOutsideRootExpiredAndCancelledRequests() {
+    val root = Files.createTempDirectory("fixplor-deferred-sec").toFile()
+    val outside = Files.createTempFile("outside", ".txt").toFile().apply { writeText("secret") }
+    try {
+      val reg = DndDeferredRegistry(ttlMs = 100L, openTimeoutMs = 2_000L)
+      val tok = reg.register("k1", "ok.txt", "text/plain", 4L, nowMs = 0L)
+
+      val writeRejected = try {
+        reg.openOrAwait(tok, "rw", root.canonicalPath, nowMs = 10L) { _, _ -> }
+        false
+      } catch (_: FileNotFoundException) {
+        true
+      }
+      assertTrue(writeRejected)
+
+      val outsideRejected = try {
+        reg.openOrAwait(tok, "r", root.canonicalPath, nowMs = 10L) { t, _ ->
+          reg.provide(t, outside, root.canonicalPath, null)
+        }
+        false
+      } catch (_: FileNotFoundException) {
+        true
+      }
+      assertTrue(outsideRejected)
+
+      val tok2 = reg.register("k2", "exp.txt", "text/plain", 4L, nowMs = 0L)
+      assertNull(reg.queryMeta(tok2, nowMs = 200L))
+      val expired = try {
+        reg.openOrAwait(tok2, "r", root.canonicalPath, nowMs = 200L) { _, _ -> }
+        false
+      } catch (_: FileNotFoundException) {
+        true
+      }
+      assertTrue(expired)
+
+      val tok3 = reg.register("k3", "cancel.txt", "text/plain", 4L, nowMs = 300L)
+      val failedOnDestroy = try {
+        reg.openOrAwait(tok3, "r", root.canonicalPath, nowMs = 310L) { _, _ ->
+          reg.failAll("終了しました")
+        }
+        false
+      } catch (_: FileNotFoundException) {
+        true
+      }
+      assertTrue(failedOnDestroy)
+    } finally {
+      outside.delete()
+      root.deleteRecursively()
+    }
+  }
+}

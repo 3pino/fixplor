@@ -49,7 +49,7 @@ export function createExplorerView({ plugin, disnans, shelf = createShelf() }: P
         urls,
         rules: createRules(caps.attachmentsDir),
         labels: { root: '共有フォルダ', upload: 'アップロード', scope: 'サーバー' },
-        host: createHost(disnans, { platform: plugin.app.platform, urls }),
+        host: createHost(disnans, { platform: plugin.app.platform, files }),
         caps: { trash: caps.trash, restore: caps.restore },
         scope: {
           key: () => String(generation),

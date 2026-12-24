@@ -1,18 +1,19 @@
 import Search from '@lucide/svelte/icons/search';
-import { basicPreviewKind, basicViewerKind, isImageName, type EntryUrls, type ExplorerHost } from '@3pino/explorer-kit';
+import { basicPreviewKind, basicViewerKind, isImageName, type ExplorerHost } from '@3pino/explorer-kit';
 import { errorText } from './errors';
 import PdfThumb from './PdfThumb.svelte';
 import { bridge } from './pdfThumbBridge';
-import type { HostGlobal, HostPlatform } from './sdk';
+import type { HostFiles, HostGlobal, HostPlatform, SharedEntry } from './sdk';
 
 /**
  * エクスプローラーの部品が本体から借りる機能（ExplorerHost）を、プラグインの口（`disnans.ui`・`disnans.app.platform`）で作る。
  * 本体の状態は触らない（プレーンな値と関数だけを受け渡す）。
  */
-export function createHost(disnans: Pick<HostGlobal, 'ui'>, opts: { platform: HostPlatform; urls?: EntryUrls }): ExplorerHost {
+export function createHost(disnans: Pick<HostGlobal, 'ui'>, opts: { platform: HostPlatform; files?: Pick<HostFiles, 'dragOut'> }): ExplorerHost {
   const ui = disnans.ui;
   bridge.render = (el, o) => ui.renderPdfThumb(el, o.url, { key: o.key });
-  const androidDragOut = opts.platform.os === 'android' && typeof ui.dragOut === 'function' && !!opts.urls;
+  const dragOutFn = opts.files?.dragOut;
+  const androidDragOut = opts.platform.os === 'android' && typeof dragOutFn === 'function';
   /** 画像（Linux の WebView の代わりの経路も含めて、本体が読む）。部品は File を受ける */
   const readImage = async (): Promise<File | null> => {
     const blob = await ui.clipboard.readImage();
@@ -26,10 +27,10 @@ export function createHost(disnans: Pick<HostGlobal, 'ui'>, opts: { platform: Ho
     openViewableOnDesktop: true,
     ...(androidDragOut
       ? {
-          dragOut: (entries, _begin, own) => {
-            const items = entries.filter((e) => e.kind === 'file').map((e) => ({ url: opts.urls!.readUrl(e), name: e.name }));
+          dragOut: (entries, begin, own) => {
+            const items = entries.filter((e) => e.kind === 'file').map((e) => e as SharedEntry);
             if (items.length === 0) return;
-            void ui.dragOut!(items, own ? { dragId: own.dragId } : undefined).catch((e) => {
+            void dragOutFn.call(opts.files, items, { ...(own ? { dragId: own.dragId } : {}), ...(begin ? { begin } : {}) }).catch((e) => {
               ui.toast(`ファイルを渡せませんでした: ${errorText(e)}`, 'error');
             });
           },

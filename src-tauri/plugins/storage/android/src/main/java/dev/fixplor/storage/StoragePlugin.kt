@@ -63,6 +63,27 @@ class StartDragArgs {
 }
 
 @InvokeArg
+class DeferredDragItemArg {
+  var key: String? = null
+  var name: String? = null
+  var mime: String? = null
+  var size: Long = -1L
+}
+
+@InvokeArg
+class StartDeferredDragArgs {
+  var items: List<DeferredDragItemArg>? = null
+  var dragId: String? = null
+}
+
+@InvokeArg
+class ProvideDndFileArgs {
+  var token: String? = null
+  var path: String? = null
+  var error: String? = null
+}
+
+@InvokeArg
 class DndSessionArgs {
   var id: Long = 0
 }
@@ -109,13 +130,22 @@ class StoragePlugin(private val activity: Activity) : Plugin(activity) {
 
   override fun load(webView: WebView) {
     this.webView = webView
+    DndContentProvider.onOpenRequested = { token, key ->
+      trigger("dnd-open-request", JSObject().put("token", token).put("key", key))
+    }
     webView.post { installDropListener(webView) }
     val inbox = File(activity.cacheDir, DND_DIR)
-    cleanupExecutor.execute { DndRules.cleanupStaleDirs(inbox, maxAgeMs = 0L) }
+    val outRoot = File(activity.cacheDir, DndContentProvider.DND_OUT_DIR)
+    cleanupExecutor.execute {
+      DndRules.cleanupStaleDirs(inbox, maxAgeMs = 0L)
+      DndRules.cleanupStaleDirs(outRoot, maxAgeMs = 0L)
+    }
   }
 
   @Suppress("OVERRIDE_DEPRECATION")
   override fun onDestroy() {
+    DndContentProvider.onOpenRequested = null
+    DndContentProvider.registry.failAll("アプリが終了しました")
     val sessions = synchronized(dropSessions) {
       val list = dropSessions.values.toList()
       dropSessions.clear()
@@ -594,6 +624,87 @@ class StoragePlugin(private val activity: Activity) : Plugin(activity) {
     } catch (e: Exception) {
       invoke.reject("ドラッグを開始できませんでした: ${e.message}")
     }
+  }
+
+  /**
+   * Start a deferred cross-app drag immediately without waiting for network downloads.
+   * ClipData holds unguessable DndContentProvider URIs; downloads only run when an external
+   * receiver calls openFile(). Dropping inside the same app never calls openFile().
+   */
+  @Command
+  fun startDeferredDrag(invoke: Invoke) {
+    try {
+      val args = invoke.parseArgs(StartDeferredDragArgs::class.java)
+      val items = args.items ?: emptyList()
+      if (items.isEmpty()) {
+        invoke.reject("ドラッグするファイルがありません")
+        return
+      }
+      val tokens = ArrayList<String>(items.size)
+      val uris = ArrayList<Uri>(items.size)
+      val mimes = ArrayList<String>(items.size)
+      var firstName = ""
+      for (item in items) {
+        val key = item.key?.takeIf { it.isNotBlank() } ?: run {
+          DndContentProvider.registry.removeTokens(tokens)
+          invoke.reject("ドラッグする項目が不正です")
+          return
+        }
+        val safeName = DndRules.sanitizeFileName(item.name)
+        val mime = item.mime?.trim()?.takeIf { it.isNotEmpty() && !it.endsWith("/*") }
+          ?: safeName.substringAfterLast('.', "").lowercase().takeIf { it.isNotEmpty() }
+            ?.let { MimeTypeMap.getSingleton().getMimeTypeFromExtension(it) }
+          ?: "application/octet-stream"
+        val tok = DndContentProvider.registry.register(key = key, rawName = safeName, rawMime = mime, size = item.size)
+        tokens.add(tok)
+        uris.add(DndContentProvider.uriFor(activity.packageName, tok))
+        mimes.add(mime)
+        if (firstName.isEmpty()) firstName = safeName
+      }
+      val label = if (uris.size == 1) firstName else "${uris.size} 件"
+      val desc = ClipDescription(label, DndRules.outgoingMimeTypesFor(mimes))
+      val clipData = ClipData(desc, ClipData.Item(uris[0]))
+      for (i in 1 until uris.size) clipData.addItem(ClipData.Item(uris[i]))
+      val tokenObj = DndRules.OwnDragToken(args.dragId ?: "")
+      activity.runOnUiThread {
+        try {
+          val view = webView ?: activity.window.decorView
+          val shadow = LabelDragShadowBuilder(view, label)
+          val flags = View.DRAG_FLAG_GLOBAL or View.DRAG_FLAG_GLOBAL_URI_READ
+          val started = view.startDragAndDrop(clipData, shadow, tokenObj, flags)
+          if (started) {
+            val arr = JSArray()
+            for (t in tokens) arr.put(t)
+            invoke.resolve(JSObject().put("tokens", arr))
+          } else {
+            DndContentProvider.registry.removeTokens(tokens)
+            invoke.reject("ドラッグを開始できませんでした")
+          }
+        } catch (e: Exception) {
+          DndContentProvider.registry.removeTokens(tokens)
+          invoke.reject("ドラッグを開始できませんでした: ${e.message}")
+        }
+      }
+    } catch (e: Exception) {
+      invoke.reject("ドラッグを開始できませんでした: ${e.message}")
+    }
+  }
+
+  /**
+   * Complete a pending DndContentProvider openFile() request with a downloaded file inside
+   * cacheDir/dnd-out/, or with an error message to fail the binder waiter cleanly.
+   */
+  @Command
+  fun provideDndFile(invoke: Invoke) {
+    val args = invoke.parseArgs(ProvideDndFileArgs::class.java)
+    val rootCanonical = try {
+      File(activity.cacheDir, DndContentProvider.DND_OUT_DIR).canonicalPath
+    } catch (_: Exception) {
+      ""
+    }
+    val file = args.path?.takeIf { it.isNotBlank() }?.let { File(it) }
+    val ok = DndContentProvider.registry.provide(args.token, file, rootCanonical, args.error)
+    invoke.resolve(JSObject().put("ok", ok))
   }
 
   private class LabelDragShadowBuilder(private val host: View, private val label: String) : View.DragShadowBuilder(host) {

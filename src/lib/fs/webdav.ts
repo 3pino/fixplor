@@ -196,17 +196,33 @@ export function createDavFs(options: DavOptions): DavFs {
       return e;
     },
     copy: (from, to, overwrite, signal) => transfer('copy', from, to, overwrite, signal),
-    copyLocalFile: async (fromAbs, toPath, overwrite) =>
-      entry(
-        await run<DavEntry>('net_dnd_put_local', {
-          ...at,
-          proto,
-          path: toPath,
-          local: fromAbs,
-          ifMatch: overwrite ? (etags.get(toPath) ?? null) : null,
-          job: newJob('up'),
-        }),
-      ),
+    copyLocalFile: async (fromAbs, toPath, overwrite, opts) => {
+      const job = newJob('up');
+      const stop = opts?.onProgress
+        ? await onProgress((p) => {
+            if (p.job === job && p.total > 0) opts.onProgress?.(Math.min(1, p.done / p.total));
+          })
+        : null;
+      try {
+        return entry(
+          await runCancellable(
+            opts?.signal,
+            () => run<boolean>('dav_cancel', { job }),
+            () =>
+              run<DavEntry>('net_dnd_put_local', {
+                ...at,
+                proto,
+                path: toPath,
+                local: fromAbs,
+                ifMatch: overwrite ? (etags.get(toPath) ?? null) : null,
+                job,
+              }),
+          ),
+        );
+      } finally {
+        stop?.();
+      }
+    },
     upload(path, file, onProg, opts) {
       const job = newJob('up');
       let aborted = false;

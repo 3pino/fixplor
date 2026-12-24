@@ -139,9 +139,15 @@ describe('Android file drag', () => {
     }
   });
 
-  it('enables drag-out for network places on Android using dndCache download with progress and cancellation', async () => {
+  it('starts deferred drag immediately on Android network places and downloads only on dnd-open-request', async () => {
     const os = vi.spyOn(platform, 'osName').mockReturnValue('android');
-    const call = vi.mocked(invoke).mockReset().mockResolvedValue(undefined);
+    const core = await import('@tauri-apps/api/core');
+    let emitOpen!: (payload: { token: string; key: string }) => void;
+    const listenerMock = vi.mocked(core.addPluginListener).mockImplementation(async (_plugin, event, cb) => {
+      if (event === 'dnd-open-request') emitOpen = cb as typeof emitOpen;
+      return { unregister: vi.fn(async () => {}) } as never;
+    });
+    const call = vi.mocked(invoke).mockReset().mockResolvedValue(['tok-1']);
     try {
       const downloadFile = vi.fn(async (_path: string, opts?: { forDrag?: boolean }) => {
         expect(opts?.forDrag).toBe(true);
@@ -154,13 +160,30 @@ describe('Android file drag', () => {
       });
       expect(host.dragOut).toBeDefined();
       expect(host.dragOutFilesOnly).toBe(true);
-      host.dragOut?.([entry], undefined, { dragId: 'net-1' });
+
+      // F1: If begin() returns false (finger already lifted), never invoke fs_drag_out_deferred.
+      host.dragOut?.([entry], () => false, { dragId: 'net-skip' });
+      expect(call).not.toHaveBeenCalled();
+      expect(downloadFile).not.toHaveBeenCalled();
+
+      host.dragOut?.([entry], () => true, { dragId: 'net-1' });
+      await vi.waitFor(() => expect(call).toHaveBeenCalledWith('fs_drag_out_deferred', expect.objectContaining({ dragId: 'net-1' }), undefined));
+      // No download has started yet (e.g. dropping inside Fixplor downloads zero bytes).
+      expect(downloadFile).not.toHaveBeenCalled();
+
+      const deferredArgs = call.mock.calls.find((c) => c[0] === 'fs_drag_out_deferred')?.[1] as { items: { key: string }[] };
+      await vi.waitFor(() => expect(emitOpen).toBeDefined());
+      emitOpen({ token: 'tok-1', key: deferredArgs.items[0].key });
       await vi.waitFor(() =>
-        expect(call).toHaveBeenCalledWith('fs_drag_out', { paths: ['/cache/dnd-out/paper.pdf'], dragId: 'net-1' }, undefined),
+        expect(call).toHaveBeenCalledWith('plugin:fixplor-storage|provide_dnd_file', {
+          token: 'tok-1',
+          path: '/cache/dnd-out/paper.pdf',
+        }),
       );
       expect(downloadFile).toHaveBeenCalledTimes(1);
     } finally {
       os.mockRestore();
+      listenerMock.mockReset();
       call.mockReset();
     }
   });

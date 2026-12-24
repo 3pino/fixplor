@@ -128,6 +128,15 @@ object DndRules {
   }
 
   /**
+   * Only allow serving outgoing drag files located strictly inside the app's dnd-out cache root.
+   */
+  fun isSafeOutgoingFile(fileCanonicalPath: String, allowedRootCanonicalPath: String): Boolean {
+    val root = allowedRootCanonicalPath.trimEnd('/')
+    if (root.isEmpty()) return false
+    return fileCanonicalPath.startsWith("$root/")
+  }
+
+  /**
    * Turn an untrusted display name into a single safe basename (no separators,
    * no control characters, never "." or "..", capped to 255 UTF-8 bytes).
    */

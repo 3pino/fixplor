@@ -166,7 +166,12 @@ export interface ExplorerApi {
   /** Copies an item. `signal` works as in `move` */
   copy(from: string, to: string, overwrite?: boolean, signal?: AbortSignal): Promise<Entry>;
   /** Copies a local OS file (outside this place's root, e.g. Android DnD cache) to `path`. */
-  copyLocalFile?(fromAbs: string, toPath: string, overwrite: boolean): Promise<Entry>;
+  copyLocalFile?(
+    fromAbs: string,
+    toPath: string,
+    overwrite: boolean,
+    opts?: { signal?: AbortSignal; onProgress?: (ratio: number) => void },
+  ): Promise<Entry>;
   /** 複数のコピーをまとめて行う（任意） */
   copyMany?(pairs: readonly { from: string; to: string; overwrite?: boolean }[], signal?: AbortSignal): Promise<{ entry?: Entry; error?: string; code?: string }[]>;
   /** この置き場所の中の移動・コピーを、同時にいくつまで送ってよいか（任意。省くと 1。moveMany・copyMany があれば、そちらを使う） */

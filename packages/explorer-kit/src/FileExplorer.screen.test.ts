@@ -4513,8 +4513,18 @@ describe('Android drag and drop', () => {
       await vi.waitFor(() => expect(osDrop.releaseId).toHaveBeenCalledWith(9));
       expect(read).not.toHaveBeenCalled();
       expect(h.write).not.toHaveBeenCalled();
-      expect(copyLocalFile).toHaveBeenCalledWith('/cache/dnd-inbox/1/0/new.bin', 'new.bin', false);
-      expect(copyLocalFile).toHaveBeenCalledWith('/cache/dnd-inbox/1/1/a.txt', 'a.txt', true);
+      expect(copyLocalFile).toHaveBeenCalledWith(
+        '/cache/dnd-inbox/1/0/new.bin',
+        'new.bin',
+        false,
+        expect.objectContaining({ signal: expect.any(AbortSignal), onProgress: expect.any(Function) }),
+      );
+      expect(copyLocalFile).toHaveBeenCalledWith(
+        '/cache/dnd-inbox/1/1/a.txt',
+        'a.txt',
+        true,
+        expect.objectContaining({ signal: expect.any(AbortSignal), onProgress: expect.any(Function) }),
+      );
     } finally {
       document.elementFromPoint = origEfp;
       explorer.host.platform.osName = origOs;
@@ -4548,7 +4558,12 @@ describe('Android drag and drop', () => {
         skipped: [],
       });
       await vi.waitFor(() => expect(osDrop.releaseId).toHaveBeenCalledWith(12));
-      expect(copyLocalFile).toHaveBeenCalledWith('/cache/dnd-inbox/12/0/late.bin', 'docs/late.bin', false);
+      expect(copyLocalFile).toHaveBeenCalledWith(
+        '/cache/dnd-inbox/12/0/late.bin',
+        'docs/late.bin',
+        false,
+        expect.objectContaining({ signal: expect.any(AbortSignal), onProgress: expect.any(Function) }),
+      );
     } finally {
       document.elementFromPoint = origEfp;
       explorer.host.platform.osName = origOs;
@@ -4749,10 +4764,46 @@ describe('Android drag and drop', () => {
     }
   });
 
-  it('removes the dashed outline CSS rule on file-explorer-body during external drags', async () => {
+  it('removes body outline CSS rules during drags in FileExplorer and MiniList', async () => {
     const fs = await import('node:fs');
     const svelte = fs.readFileSync('src/FileExplorer.svelte', 'utf8');
-    expect(svelte).not.toContain('file-explorer-body-external-drop {\n    outline: 2px dashed');
+    const mini = fs.readFileSync('src/MiniList.svelte', 'utf8');
     expect(svelte).not.toContain('outline: 2px dashed var(--accent)');
+    expect(svelte).not.toContain('.file-explorer-body.file-explorer-body-drag-target {');
+    expect(mini).not.toContain('.mini-drop-all {');
+  });
+
+  it('F1: begin() returns false if finger lifted before drag starts', async () => {
+    const origOs = explorer.host.platform.osName;
+    const origDragOut = explorer.host.dragOut;
+    const origFilesOnly = explorer.host.dragOutFilesOnly;
+    let capturedBegin: (() => boolean) | undefined;
+    const dragOut = vi.fn((_entries: readonly Entry[], begin?: () => boolean) => {
+      capturedBegin = begin;
+    });
+    explorer.host.platform.osName = () => 'android';
+    explorer.host.dragOut = dragOut;
+    explorer.host.dragOutFilesOnly = true;
+    vi.useFakeTimers();
+    try {
+      const el = await render();
+      const body = el.querySelector<HTMLElement>('.file-explorer-body')!;
+      explorerSelection.start('a.txt');
+      flushSync();
+      body.dispatchEvent(new Event('touchstart', { bubbles: true }));
+      const fileRow = el.querySelector<HTMLElement>('li.file-explorer-item[data-path="a.txt"]')!;
+      fileRow.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: 20, clientY: 20 }));
+      vi.advanceTimersByTime(LONG_PRESS_MS + 20);
+      fileRow.dispatchEvent(new MouseEvent('pointermove', { bubbles: true, clientX: 50, clientY: 20 }));
+      expect(dragOut).toHaveBeenCalledTimes(1);
+      expect(capturedBegin?.()).toBe(true);
+      body.dispatchEvent(new Event('touchend', { bubbles: true }));
+      expect(capturedBegin?.()).toBe(false);
+    } finally {
+      vi.useRealTimers();
+      explorer.host.platform.osName = origOs;
+      explorer.host.dragOut = origDragOut;
+      explorer.host.dragOutFilesOnly = origFilesOnly;
+    }
   });
 });

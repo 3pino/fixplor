@@ -689,6 +689,13 @@ async fn fs_drag_out(window: tauri::WebviewWindow, paths: Vec<String>, drag_id: 
     result
 }
 
+#[tauri::command]
+async fn fs_drag_out_deferred(items: Vec<drag_out::DeferredDragItem>, drag_id: Option<String>) -> FsResult<Vec<String>> {
+    let result = drag_out::start_deferred(items, drag_id).await;
+    trace("fs_drag_out_deferred", &result);
+    result
+}
+
 /// コピー・切り取りしたファイルを、OS のクリップボードへ書く（他のアプリに貼り付けられる）。
 /// `op` は copy か move。`token` は、書いたものの印（貼り付けのとき、まだ自分が書いたままかを確認する）。Windows・Linux だけ
 #[tauri::command]
@@ -871,6 +878,7 @@ pub fn run() {
             fs_open_with,
             fs_open,
             fs_drag_out,
+            fs_drag_out_deferred,
             clipboard_set_files,
             clipboard_token,
             clipboard_peek,

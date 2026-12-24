@@ -381,10 +381,14 @@ pub async fn dav_size(conns: State<'_, Conns>, jobs: State<'_, Jobs>, place: Str
 pub async fn dav_download(app: tauri::AppHandle, conns: State<'_, Conns>, jobs: State<'_, Jobs>, place: String, base: String, path: String, job: Option<String>, dnd_cache: Option<bool>) -> FsResult<String> {
     let dav = conns.dav(&place, &base).await?;
     let name = path.rsplit('/').next().filter(|n| !n.is_empty()).ok_or_else(|| FsError::new("invalid", "ファイルを指していません"))?.to_string();
-    let dest = download_dest(&app, &name, dnd_cache.unwrap_or(false))?;
+    let for_dnd = dnd_cache.unwrap_or(false);
+    let dest = download_dest(&app, &name, for_dnd)?;
     let progress = reporter(app, job.clone());
     let out = dest.clone();
-    run_job(&jobs, job.as_deref(), async move { dav.download(&path, &out, progress).await }).await?;
+    if let Err(err) = run_job(&jobs, job.as_deref(), async move { dav.download(&path, &out, progress).await }).await {
+        cleanup_download_dest(&dest, for_dnd);
+        return Err(err);
+    }
     Ok(dest.to_string_lossy().into_owned())
 }
 
@@ -395,7 +399,35 @@ pub fn download_dest(app: &tauri::AppHandle, name: &str, dnd_cache: bool) -> FsR
         return temp_dest(name);
     }
     let root = dnd_out_root(app)?;
+    cleanup_old_dnd_out(&root);
     temp_dest_in(&root, name)
+}
+
+/// Remove failed/cancelled downloads inside `dnd-out/` immediately so partial files never accumulate.
+pub fn cleanup_download_dest(dest: &std::path::Path, dnd_cache: bool) {
+    if !dnd_cache {
+        return;
+    }
+    if let Some(dir) = dest.parent() {
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}
+
+fn cleanup_old_dnd_out(root: &std::path::Path) {
+    let max_age = std::time::Duration::from_secs(15 * 60);
+    let Ok(entries) = std::fs::read_dir(root) else { return };
+    for entry in entries.flatten() {
+        let Ok(meta) = entry.metadata() else { continue };
+        let Ok(modified) = meta.modified() else { continue };
+        if modified.elapsed().is_ok_and(|age| age >= max_age) {
+            let p = entry.path();
+            if meta.is_dir() {
+                let _ = std::fs::remove_dir_all(p);
+            } else {
+                let _ = std::fs::remove_file(p);
+            }
+        }
+    }
 }
 
 /// Directory under app cache guaranteed to be exposed by Android FileProvider `<cache-path>`.

@@ -54,6 +54,19 @@ pub fn start_drag(paths: &[String], drag_id: Option<&str>) -> Result<(), String>
     call("startDrag", serde_json::json!({ "paths": paths, "dragId": drag_id })).map(|_| ())
 }
 
+/// Start a deferred read-only cross-app drag backed by DndContentProvider URIs (Android only).
+#[cfg(target_os = "android")]
+pub fn start_drag_deferred(items: &[serde_json::Value], drag_id: Option<&str>) -> Result<Vec<String>, String> {
+    let call = CALL.get().ok_or_else(|| "プラグインが登録されていません".to_string())?;
+    let res = call("startDeferredDrag", serde_json::json!({ "items": items, "dragId": drag_id }))?;
+    let tokens = res
+        .get("tokens")
+        .and_then(|v| v.as_array())
+        .map(|arr| arr.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect())
+        .unwrap_or_default();
+    Ok(tokens)
+}
+
 /// 資格情報の箱（Kotlin）を呼ぶ。Android 以外・登録の前は失敗する（呼び出し側は「使えない」にする）
 #[cfg(target_os = "android")]
 pub fn call_secret(command: &str, payload: serde_json::Value) -> Result<serde_json::Value, String> {

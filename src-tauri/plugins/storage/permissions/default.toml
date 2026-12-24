@@ -6,6 +6,7 @@ permissions = [
   "allow-check",
   "allow-dnd-entries",
   "allow-dnd-release",
+  "allow-provide-dnd-file",
   "allow-register-listener",
   "allow-remove-listener",
 ]

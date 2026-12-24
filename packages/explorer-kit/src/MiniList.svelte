@@ -148,10 +148,6 @@
     background: color-mix(in oklch, var(--accent) 28%, var(--bg));
     outline: 1px solid var(--accent);
   }
-  .mini-drop-all {
-    outline: 1px dashed var(--accent);
-    outline-offset: -2px;
-  }
   .mini-current,
   .mini-current:hover {
     background: color-mix(in oklch, var(--accent) 18%, var(--bg));
