@@ -294,6 +294,7 @@ export type ClipboardPeek = { text: boolean; image: boolean } | 'unknown';
 export type OsDropEntry = { rel: string; dir: true } | { rel: string; dir: false; size: number; read: () => Promise<Blob>; nativePath?: string };
 export type NativeDropEvent = { type: 'enter' | 'over' | 'drop' | 'leave'; paths: string[]; position: { x: number; y: number } | null; own?: boolean; dragId?: string };
 export type OwnDropEvent = { dragId: string; position: { x: number; y: number } | null };
+export type DragEndEvent = { dragId: string; accepted: boolean };
 export type OsDropEvent = { id: number | null; error?: string | null; position: { x: number; y: number } | null };
 
 /**
@@ -308,8 +309,15 @@ export interface ExplorerHost {
   openViewer(item: ViewerItem, gallery: () => ViewerItem[]): void;
   /** デスクトップの「開く」でも、表示できるファイルを本体の拡大表示に渡す */
   openViewableOnDesktop?: boolean;
-  /** Prepare a native copy-only drag. Call begin just before handing off a held pointer. */
-  dragOut?: (entries: readonly Entry[], begin?: () => boolean, own?: { dragId: string }) => void;
+  /** Prepare a native copy-only drag. Call begin just before handing off a held pointer. Return false on start failure so row visuals reset. */
+  dragOut?: (
+    entries: readonly Entry[],
+    begin?: () => boolean,
+    own?: {
+      dragId: string;
+      dragImage?: { width: number; height: number; hotX: number; hotY: number; scale: number; rgbaBase64: string };
+    },
+  ) => void | boolean | Promise<boolean>;
   dragOutFilesOnly?: boolean;
   viewerKind(name: string, mime?: string | null): string | null;
   /** プレビュー（Space など）で開ける種類。省くと viewerKind を使う */
@@ -354,6 +362,7 @@ export interface ExplorerHost {
     listenNative(handler: (ev: NativeDropEvent) => void): Promise<() => void>;
     listen(handler: (ev: OsDropEvent) => void): Promise<() => void>;
     listenOwnDrop?(handler: (ev: OwnDropEvent) => void): Promise<() => void>;
+    listenDragEnd?(handler: (ev: DragEndEvent) => void): Promise<() => void>;
     entries(id: number): Promise<{ entries: OsDropEntry[]; skipped: string[] }>;
     release(id: number): Promise<void>;
     rootsOf(dt: DataTransfer | null | undefined): FileSystemEntry[];

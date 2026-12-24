@@ -21,6 +21,8 @@ class DndContentProvider : ContentProvider() {
     val registry = DndDeferredRegistry()
     @Volatile
     var onOpenRequested: ((token: String, key: String) -> Unit)? = null
+    @Volatile
+    var onOpenTimeout: ((token: String, key: String) -> Unit)? = null
 
     fun uriFor(packageName: String, token: String): Uri =
       Uri.Builder()
@@ -72,7 +74,12 @@ class DndContentProvider : ContentProvider() {
   override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
     val token = tokenOf(uri) ?: throw FileNotFoundException("無効な指定です")
     val handler = onOpenRequested ?: throw FileNotFoundException("アプリが準備できていません")
-    val file = registry.openOrAwait(token, mode, rootCanonical()) { tok, key ->
+    val file = registry.openOrAwait(
+      token = token,
+      mode = mode,
+      rootCanonical = rootCanonical(),
+      onTimeout = { tok, key -> onOpenTimeout?.invoke(tok, key) },
+    ) { tok, key ->
       handler(tok, key)
     }
     return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)

@@ -5,19 +5,12 @@ import android.content.ClipData
 import android.content.ClipDescription
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.graphics.Canvas
-import android.graphics.Color
-import android.graphics.Paint
-import android.graphics.Point
-import android.graphics.RectF
-import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.OpenableColumns
+import android.net.Uri
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
-import android.text.TextPaint
-import android.text.TextUtils
 import android.view.DragEvent
 import android.view.View
 import android.webkit.MimeTypeMap
@@ -57,9 +50,43 @@ class SecretArgs {
 }
 
 @InvokeArg
+class DragShadowStyleArg {
+  var bg: String? = null
+  var surface2: String? = null
+  var border: String? = null
+  var text: String? = null
+  var textMuted: String? = null
+  var accent: String? = null
+  var accentSoft: String? = null
+  var shadow: String? = null
+  var widthDp: Float? = null
+  var heightDp: Float? = null
+  var offsetYDp: Float? = null
+  var radiusDp: Float? = null
+  var padXDp: Float? = null
+  var gapDp: Float? = null
+  var textSizeDp: Float? = null
+  var borderWidthDp: Float? = null
+  var stackOffsetDp: Float? = null
+  var iconTileSizeDp: Float? = null
+  var iconTileRadiusDp: Float? = null
+  var iconSizeDp: Float? = null
+  var shadowPadDp: Float? = null
+  var shadowSpreadDp: Float? = null
+  var shadowOffsetYDp: Float? = null
+  var grabMs: Long? = null
+  var animStartScale: Float? = null
+  var animPopScale: Float? = null
+  var animTotalRatio: Float? = null
+  var animStartStop: Float? = null
+  var animPopStop: Float? = null
+}
+
+@InvokeArg
 class StartDragArgs {
   var paths: List<String>? = null
   var dragId: String? = null
+  var shadowStyle: DragShadowStyleArg? = null
 }
 
 @InvokeArg
@@ -74,6 +101,7 @@ class DeferredDragItemArg {
 class StartDeferredDragArgs {
   var items: List<DeferredDragItemArg>? = null
   var dragId: String? = null
+  var shadowStyle: DragShadowStyleArg? = null
 }
 
 @InvokeArg
@@ -125,6 +153,7 @@ class StoragePlugin(private val activity: Activity) : Plugin(activity) {
   private val dropSessions = LinkedHashMap<Long, DropSession>()
   private val dragGate = DndRules.DragEventGate()
   private var activeOwnDrag: DndRules.OwnDragToken? = null
+  private var activeShadowCancel: (() -> Unit)? = null
   private var lastHoverX = Float.NaN
   private var lastHoverY = Float.NaN
 
@@ -132,6 +161,9 @@ class StoragePlugin(private val activity: Activity) : Plugin(activity) {
     this.webView = webView
     DndContentProvider.onOpenRequested = { token, key ->
       trigger("dnd-open-request", JSObject().put("token", token).put("key", key))
+    }
+    DndContentProvider.onOpenTimeout = { token, key ->
+      trigger("dnd-open-cancel", JSObject().put("token", token).put("key", key).put("reason", "timeout"))
     }
     webView.post { installDropListener(webView) }
     val inbox = File(activity.cacheDir, DND_DIR)
@@ -145,7 +177,9 @@ class StoragePlugin(private val activity: Activity) : Plugin(activity) {
   @Suppress("OVERRIDE_DEPRECATION")
   override fun onDestroy() {
     DndContentProvider.onOpenRequested = null
+    DndContentProvider.onOpenTimeout = null
     DndContentProvider.registry.failAll("アプリが終了しました")
+    cancelActiveShadowAnimation()
     val sessions = synchronized(dropSessions) {
       val list = dropSessions.values.toList()
       dropSessions.clear()
@@ -213,9 +247,18 @@ class StoragePlugin(private val activity: Activity) : Plugin(activity) {
           true
         }
         DragEvent.ACTION_DRAG_ENDED -> {
+          cancelActiveShadowAnimation()
           val decision = dragGate.consume(isEnded = true)
           val own = activeOwnDrag
           activeOwnDrag = null
+          if (decision == DndRules.DragDecision.OWN_DRAG) {
+            trigger(
+              "dnd-drag-ended",
+              JSObject()
+                .put("dragId", own?.dragId ?: "")
+                .put("accepted", event.result),
+            )
+          }
           if (decision == DndRules.DragDecision.IGNORE_TO_WEBVIEW) return@setOnDragListener false
           lastHoverX = Float.NaN
           lastHoverY = Float.NaN
@@ -602,21 +645,36 @@ class StoragePlugin(private val activity: Activity) : Plugin(activity) {
           ?: "*/*"
         mimes.add(mime)
       }
-      val label = if (uris.size == 1) firstName else "${uris.size} 件"
+      val label = DragShadowSpec.formatLabel(firstName, uris.size)
+      val fileKind = DragShadowSpec.classifyFileKind(firstName, mimes.firstOrNull())
       val desc = ClipDescription(label, DndRules.outgoingMimeTypesFor(mimes))
       val clipData = ClipData(desc, ClipData.Item(uris[0]))
       for (i in 1 until uris.size) {
         clipData.addItem(ClipData.Item(uris[i]))
       }
+      val styleArg = args.shadowStyle
       activity.runOnUiThread {
         try {
+          cancelActiveShadowAnimation()
           val view = webView ?: activity.window.decorView
-          val shadow = LabelDragShadowBuilder(view, label)
-          val flags = View.DRAG_FLAG_GLOBAL or View.DRAG_FLAG_GLOBAL_URI_READ
+          val shadowStyle = resolveShadowStyle(view, styleArg)
+          val shadow = FileCardDragShadowBuilder(
+            host = view,
+            rawLabel = label,
+            kind = fileKind,
+            count = uris.size,
+            cardStyle = shadowStyle,
+            animationsEnabled = FileCardDragShadowBuilder.areAnimationsEnabled(view),
+          )
+          val flags = View.DRAG_FLAG_GLOBAL or View.DRAG_FLAG_GLOBAL_URI_READ or View.DRAG_FLAG_OPAQUE
           val token = DndRules.OwnDragToken(args.dragId ?: "")
           val started = view.startDragAndDrop(clipData, shadow, token, flags)
-          if (started) invoke.resolve()
-          else invoke.reject("ドラッグを開始できませんでした")
+          if (started) {
+            activeShadowCancel = shadow.startEntranceAnimation(view)
+            invoke.resolve()
+          } else {
+            invoke.reject("ドラッグを開始できませんでした")
+          }
         } catch (e: Exception) {
           invoke.reject("ドラッグを開始できませんでした: ${e.message}")
         }
@@ -661,18 +719,30 @@ class StoragePlugin(private val activity: Activity) : Plugin(activity) {
         mimes.add(mime)
         if (firstName.isEmpty()) firstName = safeName
       }
-      val label = if (uris.size == 1) firstName else "${uris.size} 件"
+      val label = DragShadowSpec.formatLabel(firstName, uris.size)
+      val fileKind = DragShadowSpec.classifyFileKind(firstName, mimes.firstOrNull())
       val desc = ClipDescription(label, DndRules.outgoingMimeTypesFor(mimes))
       val clipData = ClipData(desc, ClipData.Item(uris[0]))
       for (i in 1 until uris.size) clipData.addItem(ClipData.Item(uris[i]))
       val tokenObj = DndRules.OwnDragToken(args.dragId ?: "")
+      val styleArg = args.shadowStyle
       activity.runOnUiThread {
         try {
+          cancelActiveShadowAnimation()
           val view = webView ?: activity.window.decorView
-          val shadow = LabelDragShadowBuilder(view, label)
-          val flags = View.DRAG_FLAG_GLOBAL or View.DRAG_FLAG_GLOBAL_URI_READ
+          val shadowStyle = resolveShadowStyle(view, styleArg)
+          val shadow = FileCardDragShadowBuilder(
+            host = view,
+            rawLabel = label,
+            kind = fileKind,
+            count = uris.size,
+            cardStyle = shadowStyle,
+            animationsEnabled = FileCardDragShadowBuilder.areAnimationsEnabled(view),
+          )
+          val flags = View.DRAG_FLAG_GLOBAL or View.DRAG_FLAG_GLOBAL_URI_READ or View.DRAG_FLAG_OPAQUE
           val started = view.startDragAndDrop(clipData, shadow, tokenObj, flags)
           if (started) {
+            activeShadowCancel = shadow.startEntranceAnimation(view)
             val arr = JSArray()
             for (t in tokens) arr.put(t)
             invoke.resolve(JSObject().put("tokens", arr))
@@ -707,34 +777,47 @@ class StoragePlugin(private val activity: Activity) : Plugin(activity) {
     invoke.resolve(JSObject().put("ok", ok))
   }
 
-  private class LabelDragShadowBuilder(private val host: View, private val label: String) : View.DragShadowBuilder(host) {
-    private val density = host.resources.displayMetrics.density
-    private val textPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-      color = Color.WHITE
-      textSize = 14f * density
-    }
-    private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-      color = Color.argb(220, 32, 36, 44)
-    }
-    private val maxTextWidth = 220f * density
-    private val padX = 14f * density
-    private val padY = 8f * density
-    private val display = TextUtils.ellipsize(label, textPaint, maxTextWidth, TextUtils.TruncateAt.END).toString()
-    private val shadowWidth = (textPaint.measureText(display) + padX * 2f).toInt().coerceAtLeast(1)
-    private val shadowHeight = (textPaint.fontMetrics.let { it.descent - it.ascent } + padY * 2f).toInt().coerceAtLeast(1)
-
-    override fun onProvideShadowMetrics(outShadowSize: Point, outShadowTouchPoint: Point) {
-      outShadowSize.set(shadowWidth, shadowHeight)
-      outShadowTouchPoint.set(shadowWidth / 2, shadowHeight / 2)
-    }
-
-    override fun onDrawShadow(canvas: Canvas) {
-      val radius = shadowHeight / 2f
-      canvas.drawRoundRect(RectF(0f, 0f, shadowWidth.toFloat(), shadowHeight.toFloat()), radius, radius, bgPaint)
-      val baseline = padY - textPaint.fontMetrics.ascent
-      canvas.drawText(display, padX, baseline, textPaint)
+  private fun cancelActiveShadowAnimation() {
+    val cancel = activeShadowCancel
+    activeShadowCancel = null
+    if (cancel != null) {
+      activity.runOnUiThread { runCatching { cancel() } }
     }
   }
+
+  private fun resolveShadowStyle(view: View, arg: DragShadowStyleArg?): DragShadowSpec.Style =
+    DragShadowSpec.resolveStyle(
+      dark = FileCardDragShadowBuilder.isDarkTheme(view),
+      bg = arg?.bg,
+      surface2 = arg?.surface2,
+      border = arg?.border,
+      text = arg?.text,
+      textMuted = arg?.textMuted,
+      accent = arg?.accent,
+      accentSoft = arg?.accentSoft,
+      shadow = arg?.shadow,
+      widthDp = arg?.widthDp,
+      heightDp = arg?.heightDp,
+      offsetYDp = arg?.offsetYDp,
+      radiusDp = arg?.radiusDp,
+      padXDp = arg?.padXDp,
+      gapDp = arg?.gapDp,
+      textSizeDp = arg?.textSizeDp,
+      borderWidthDp = arg?.borderWidthDp,
+      stackOffsetDp = arg?.stackOffsetDp,
+      iconTileSizeDp = arg?.iconTileSizeDp,
+      iconTileRadiusDp = arg?.iconTileRadiusDp,
+      iconSizeDp = arg?.iconSizeDp,
+      shadowPadDp = arg?.shadowPadDp,
+      shadowSpreadDp = arg?.shadowSpreadDp,
+      shadowOffsetYDp = arg?.shadowOffsetYDp,
+      grabMs = arg?.grabMs,
+      animStartScale = arg?.animStartScale,
+      animPopScale = arg?.animPopScale,
+      animTotalRatio = arg?.animTotalRatio,
+      animStartStop = arg?.animStartStop,
+      animPopStop = arg?.animPopStop,
+    )
 
   private val legacyPermissions = arrayOf(android.Manifest.permission.READ_EXTERNAL_STORAGE, android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
 

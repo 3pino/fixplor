@@ -13,6 +13,7 @@ import type { Sources } from './fs/sources';
 import { FsError } from './fs/types';
 import { canWriteFiles, fileClipboard, peekClipboard } from './osClipboard';
 import { createAndroidOsDrop } from './androidDrop';
+import { readDragShadowStyle } from './dragShadowStyle';
 
 // 共有の部品（エクスプローラー）へ貸す、本体の機能: 通知・確認・「戻る」・ファイルを開く・クリップボード・このデバイスの種類。
 // 通知・確認・戻るの状態は、土台の Shell（@3pino/app-kit-web/shell）が持つ。
@@ -79,6 +80,7 @@ type DeferredEntry = {
 };
 
 const deferredEntries = new Map<string, DeferredEntry>();
+const activeDeferred = new Map<string, AbortController>();
 let deferredSeq = 0;
 let deferredListenerPromise: Promise<void> | null = null;
 let deferredStateRef: HostState | null = null;
@@ -89,56 +91,94 @@ function pruneDeferredEntries(now = Date.now()): void {
   }
 }
 
-async function provideDeferredFile(token: string, path: string | null, error: string | null): Promise<void> {
-  await invoke(`plugin:${STORAGE_PLUGIN}|provide_dnd_file`, {
-    token,
-    ...(path ? { path } : {}),
-    ...(error ? { error } : {}),
-  }).catch(() => {});
+async function provideDeferredFile(token: string, path: string | null, error: string | null): Promise<boolean> {
+  try {
+    const res = await invoke<{ ok?: boolean } | null>(`plugin:${STORAGE_PLUGIN}|provide_dnd_file`, {
+      token,
+      ...(path ? { path } : {}),
+      ...(error ? { error } : {}),
+    });
+    return res?.ok === true;
+  } catch {
+    return false;
+  }
 }
 
 function ensureDeferredListener(state: HostState): Promise<void> {
   deferredStateRef = state;
   if (deferredListenerPromise) return deferredListenerPromise;
-  deferredListenerPromise = addPluginListener<{ token?: string; key?: string }>(STORAGE_PLUGIN, 'dnd-open-request', (p) => {
-    const token = typeof p?.token === 'string' ? p.token : '';
-    const key = typeof p?.key === 'string' ? p.key : '';
-    if (!token) return;
-    pruneDeferredEntries();
-    const reg = key ? deferredEntries.get(key) : undefined;
-    if (!reg) {
-      void provideDeferredFile(token, null, '期限切れです');
-      return;
-    }
-    const ctl = new AbortController();
-    const totalBytes = reg.entry.size > 0 ? reg.entry.size : 0;
-    const task = explorerTasks.start(`${reg.entry.name}を取得中`, totalBytes, () => ctl.abort());
-    void (async () => {
-      try {
-        const localPath = await reg.downloadFile(reg.entry.path, {
-          forDrag: true,
-          signal: ctl.signal,
-          onProgress: (done, total) => {
-            const target = totalBytes > 0 ? totalBytes : total;
-            if (target > 0) task.progress(done, target, reg.entry.name);
-          },
-        });
-        task.done();
-        await provideDeferredFile(token, localPath, null);
-      } catch (e) {
-        const fe = toFsError(e);
-        if (fe.code === 'aborted') {
-          explorerTasks.dismiss(task.id);
-          await provideDeferredFile(token, null, '取り消しました');
-        } else {
-          const msg = failureText(fe);
-          task.fail(msg);
-          deferredStateRef?.toast(`ファイルを渡せませんでした: ${msg}`, 'error');
-          await provideDeferredFile(token, null, msg);
-        }
+  deferredListenerPromise = Promise.all([
+    addPluginListener<{ token?: string; key?: string }>(STORAGE_PLUGIN, 'dnd-open-request', (p) => {
+      const token = typeof p?.token === 'string' ? p.token : '';
+      const key = typeof p?.key === 'string' ? p.key : '';
+      if (!token) return;
+      pruneDeferredEntries();
+      const reg = key ? deferredEntries.get(key) : undefined;
+      if (!reg) {
+        void provideDeferredFile(token, null, '期限切れです');
+        return;
       }
-    })();
-  }).then(() => {}).catch(() => {
+      const ctl = new AbortController();
+      activeDeferred.set(token, ctl);
+      let cancelledByTimeout = false;
+      const onCancel = () => {
+        if (ctl.signal.aborted) return;
+        cancelledByTimeout = true;
+        ctl.abort();
+      };
+      const totalBytes = reg.entry.size > 0 ? reg.entry.size : 0;
+      const task = explorerTasks.start(`${reg.entry.name}を取得中`, totalBytes, () => ctl.abort());
+      (ctl as AbortController & { _onTimeout?: () => void })._onTimeout = onCancel;
+      void (async () => {
+        try {
+          const localPath = await reg.downloadFile(reg.entry.path, {
+            forDrag: true,
+            signal: ctl.signal,
+            onProgress: (done, total) => {
+              const target = totalBytes > 0 ? totalBytes : total;
+              if (target > 0) task.progress(done, target, reg.entry.name);
+            },
+          });
+          const ok = await provideDeferredFile(token, localPath, null);
+          if (ok) {
+            task.done();
+          } else {
+            const msg = cancelledByTimeout ? '時間切れです' : '期限切れまたは取り消しました';
+            task.fail(msg);
+            deferredStateRef?.toast(`ファイルを渡せませんでした: ${msg}`, 'error');
+          }
+        } catch (e) {
+          const fe = toFsError(e);
+          if (fe.code === 'aborted' && !cancelledByTimeout) {
+            explorerTasks.dismiss(task.id);
+            await provideDeferredFile(token, null, '取り消しました');
+          } else if (cancelledByTimeout) {
+            const msg = '時間切れです';
+            task.fail(msg);
+            deferredStateRef?.toast(`ファイルを渡せませんでした: ${msg}`, 'error');
+          } else {
+            const msg = failureText(fe);
+            task.fail(msg);
+            deferredStateRef?.toast(`ファイルを渡せませんでした: ${msg}`, 'error');
+            await provideDeferredFile(token, null, msg);
+          }
+        } finally {
+          activeDeferred.delete(token);
+        }
+      })();
+    }),
+    addPluginListener<{ token?: string; reason?: string }>(STORAGE_PLUGIN, 'dnd-open-cancel', (p) => {
+      const token = typeof p?.token === 'string' ? p.token : '';
+      if (!token) return;
+      const ctl = activeDeferred.get(token) as (AbortController & { _onTimeout?: () => void }) | undefined;
+      if (!ctl) return;
+      if (p?.reason === 'timeout' && ctl._onTimeout) {
+        ctl._onTimeout();
+      } else {
+        ctl.abort();
+      }
+    }),
+  ]).then(() => {}).catch(() => {
     deferredListenerPromise = null;
   });
   return deferredListenerPromise;
@@ -147,7 +187,7 @@ function ensureDeferredListener(state: HostState): Promise<void> {
 function fileDrag(state: HostState, fs: OpenSource, os: string): ExplorerHost['dragOut'] {
   const { osPath, downloadFile } = fs;
   if (!osPath && !downloadFile) return undefined;
-  let pending: Promise<void> | null = null;
+  let pending: Promise<boolean> | null = null;
   // Keep only the last prepared selection. The backend already cleans old temporary downloads.
   let ready: { key: string; paths: string[]; expires: number } | null = null;
   const failure = (e: unknown) => {
@@ -155,21 +195,29 @@ function fileDrag(state: HostState, fs: OpenSource, os: string): ExplorerHost['d
     if (fe.code === 'aborted') return;
     state.toast(`ファイルを渡せませんでした: ${failureText(fe)}`, 'error');
   };
-  const start = (paths: string[], begin?: () => boolean, own?: { dragId: string }): Promise<void> => {
-    if (!paths.length || paths.some((p) => !p) || (begin && !begin())) return Promise.resolve();
-    const args: Record<string, unknown> = own?.dragId ? { paths, dragId: own.dragId } : { paths };
-    return tauriCall<void>('fs_drag_out', args);
+  const start = (paths: string[], begin?: () => boolean, own?: { dragId: string; dragImage?: unknown }): Promise<boolean> => {
+    if (!paths.length || paths.some((p) => !p) || (begin && !begin())) return Promise.resolve(false);
+    const shadowStyle = os === 'android' ? readDragShadowStyle() : undefined;
+    const args: Record<string, unknown> = {
+      paths,
+      ...(own?.dragId ? { dragId: own.dragId } : {}),
+      ...(own?.dragImage ? { dragImage: own.dragImage } : {}),
+      ...(shadowStyle ? { shadowStyle } : {}),
+    };
+    return tauriCall<void>('fs_drag_out', args).then(() => true);
   };
   return (entries, begin, own) => {
     if (osPath) {
-      void start(entries.map((entry) => osPath(entry.path)), begin, own).catch(failure);
-      return;
+      return start(entries.map((entry) => osPath(entry.path)), begin, own).catch((e) => {
+        failure(e);
+        return false;
+      });
     }
-    if (!downloadFile || !entries.length || entries.some((entry) => entry.kind !== 'file')) return;
+    if (!downloadFile || !entries.length || entries.some((entry) => entry.kind !== 'file')) return false;
     if (os === 'android') {
       // Android network places start immediately with opaque DndContentProvider URIs;
       // actual downloads only run if another app calls openFile() on a binder thread.
-      if (begin && !begin()) return;
+      if (begin && !begin()) return false;
       pruneDeferredEntries();
       const now = Date.now();
       const keys: string[] = [];
@@ -180,22 +228,30 @@ function fileDrag(state: HostState, fs: OpenSource, os: string): ExplorerHost['d
         return { key, name: entry.name, mime: entry.mime, size: entry.size > 0 ? entry.size : -1 };
       });
       void ensureDeferredListener(state);
-      const args: Record<string, unknown> = own?.dragId ? { items, dragId: own.dragId } : { items };
-      void tauriCall<string[]>('fs_drag_out_deferred', args).catch((e) => {
-        for (const k of keys) deferredEntries.delete(k);
-        failure(e);
-      });
-      return;
+      const shadowStyle = readDragShadowStyle();
+      const args: Record<string, unknown> = {
+        items,
+        ...(own?.dragId ? { dragId: own.dragId } : {}),
+        ...(shadowStyle ? { shadowStyle } : {}),
+      };
+      return tauriCall<string[]>('fs_drag_out_deferred', args).then(
+        () => true,
+        (e) => {
+          for (const k of keys) deferredEntries.delete(k);
+          failure(e);
+          return false;
+        },
+      );
     }
     const key = JSON.stringify(entries.map(({ path, size, modified }) => [path, size, modified]));
     if (ready?.key === key && ready.expires > Date.now()) {
-      void start(ready.paths, begin, own).catch((e) => {
+      return start(ready.paths, begin, own).catch((e) => {
         ready = null;
         failure(e);
+        return false;
       });
-      return;
     }
-    if (pending) return;
+    if (pending) return false;
     ready = null;
     const ctl = new AbortController();
     const totalBytes = entries.reduce((sum, e) => sum + (e.size || 0), 0);
@@ -221,9 +277,9 @@ function fileDrag(state: HostState, fs: OpenSource, os: string): ExplorerHost['d
       ready = { key, paths, expires: Date.now() + 60_000 };
       if (begin && !begin()) {
         state.toast('準備完了。ドラッグして渡せます');
-        return;
+        return false;
       }
-      await start(paths, undefined, own);
+      return await start(paths, undefined, own);
     })().catch((e) => {
       const fe = toFsError(e);
       if (fe.code === 'aborted') {
@@ -232,9 +288,11 @@ function fileDrag(state: HostState, fs: OpenSource, os: string): ExplorerHost['d
         task.fail(failureText(fe));
       }
       failure(e);
+      return false;
     }).finally(() => {
       pending = null;
     });
+    return pending;
   };
 }
 
@@ -311,6 +369,16 @@ export function createHost(state: HostState, fs: OpenSource): ExplorerHost {
     osDrop: os === 'android' ? createAndroidOsDrop() : {
       listenNative: async () => () => {},
       listen: async () => () => {},
+      listenDragEnd: async (handler) => {
+        if (typeof window === 'undefined' || !('__TAURI_INTERNALS__' in window)) return () => {};
+        const { listen } = await import('@tauri-apps/api/event');
+        return listen<{ dragId?: string; accepted?: boolean }>('dnd-drag-ended', (ev) => {
+          handler({
+            dragId: typeof ev.payload?.dragId === 'string' ? ev.payload.dragId : '',
+            accepted: ev.payload?.accepted === true,
+          });
+        });
+      },
       entries: async () => ({ entries: [], skipped: [] }),
       release: async () => {},
       rootsOf: () => [],

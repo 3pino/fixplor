@@ -52,6 +52,9 @@
   import { needsLoad } from './types';
   import { dropHint, dropName } from './stores/dropHint.svelte';
   import { claimOwnDrag, getOwnDrag, registerOwnDrag } from './ownDrag';
+  import { DragAnimator } from './dragAnim';
+  import { renderDragCardImage } from './dragCardImage';
+  import './drag.css';
   import Menu from '@3pino/ui-kit-web/Menu.svelte';
   import MenuItem from '@3pino/ui-kit-web/MenuItem.svelte';
   import { applyMenuLayout, ENTRY_MENU_ITEMS, entryLayout, HEADER_ITEMS, headerLayout, headerShown, POPUP_MENU_ITEMS, popupLayout, SPACE_MENU_ITEMS, type MenuLayouts } from './menuLayout';
@@ -303,6 +306,13 @@
   $effect(() => {
     void fileExplorer.dir;
     untrack(() => {
+      clearPendingCollapses();
+      dragAnim.reset();
+      suppressItemAnimPaths.clear();
+      pcOsDrag = null;
+      androidDragReady = null;
+      androidDragActive = false;
+      androidDragPaths = new Set();
       explorerSelection.clear();
       cursorPath = null;
       renamingPath = null;
@@ -310,6 +320,14 @@
       // 横にスクロールしていたところは、フォルダを移ったら左端へ戻す
       if (bodyEl) bodyEl.scrollLeft = 0;
     });
+  });
+
+  // M7: Keep collapsed rows collapsed until the directory listing reload finishes.
+  $effect(() => {
+    const l = listing;
+    if (l?.kind === 'ok' && !l.stale && pendingCollapses.length > 0) {
+      untrack(() => flushPendingCollapses(true));
+    }
   });
 
   // 戻る・上の階層へ上がったとき、いたフォルダを、一覧で選んで（フォーカスして）見えるようにする
@@ -487,8 +505,11 @@
     });
   }
   const LIST_ANIM_MS = 180;
+  const suppressItemAnimPaths = new Set<string>();
   function itemAnim(node: Element): { duration: number; css?: (t: number) => string } {
     const el = node as HTMLElement;
+    const p = el.dataset.path;
+    if (p && suppressItemAnimPaths.has(p)) return { duration: 0 };
     if (!animateList || typeof el.animate !== 'function' || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return { duration: 0 };
     if (dirView.view === 'grid') return { duration: LIST_ANIM_MS, css: (t) => `opacity: ${t}` };
     const h = el.offsetHeight;
@@ -1438,7 +1459,45 @@
     let unlistenHover: (() => void) | undefined;
     let unlistenOsDropFn: (() => void) | undefined;
     let unlistenOwnDropFn: (() => void) | undefined;
+    let unlistenDragEndFn: (() => void) | undefined;
+    const onViewportReset = (ev?: Event) => {
+      // L1: Do not tear down an active PC drag card on transient blur/resize events.
+      if ((ev?.type === 'blur' || ev?.type === 'resize') && (dragItems !== null || pcOsDrag !== null)) {
+        stopDragAutoScroll();
+        return;
+      }
+      if (dragAnim.isActive) dragAnim.reset();
+      stopDragAutoScroll();
+      pcOsDrag = null;
+      androidDragReady = null;
+      androidDragActive = false;
+      androidDragPaths = new Set();
+    };
+    const onVisibilityReset = () => {
+      if (document.visibilityState === 'hidden') onViewportReset();
+    };
+    window.addEventListener('resize', onViewportReset);
+    window.addEventListener('orientationchange', onViewportReset);
+    window.addEventListener('blur', onViewportReset);
+    document.addEventListener('visibilitychange', onVisibilityReset);
     const androidOs = host.platform.osName() === 'android';
+    const desktopOs = host.platform.osName() === 'windows' || host.platform.osName() === 'linux';
+    if (desktopOs && host.osDrop.listenDragEnd) {
+      host.osDrop.listenDragEnd((ev) => {
+        const cur = pcOsDrag;
+        if (!cur || (ev.dragId && ev.dragId !== cur.dragId)) return;
+        pcOsDrag = null;
+        if (cur.dropHandled) return;
+        if (!ev.accepted && cur.inWindow) {
+          void dragAnim.dropBack(cur.lastPos);
+        } else {
+          dragAnim.restoreRows(cur.token);
+        }
+      }).then((u) => {
+        if (destroyed) u();
+        else unlistenDragEndFn = u;
+      }).catch(() => {});
+    }
     if (host.platform.isLinuxDesktop() || androidOs) {
       host.osDrop.listenNative((ev) => {
         if (ev.type === 'enter' || ev.type === 'over') {
@@ -1479,6 +1538,10 @@
           const dirEl = el?.closest<HTMLElement>('[data-drop-dir]');
           const destDir = dirEl?.dataset.dropDir ?? fileExplorer.dir;
           if (ev.own) {
+            if (ev.position) {
+              lastAndroidDragPos = ev.position;
+              dragAnim.move(ev.position.x, ev.position.y);
+            }
             const own = getOwnDrag(ev.dragId);
             const samePlace = own !== null && own.api === api && own.scopeKey === scopeSource.key();
             if (samePlace && own.items.every((i) => isNoopDrop(i, destDir))) {
@@ -1505,7 +1568,10 @@
           externalDragOver = false;
           dragTarget = null;
           dropHint.hide();
-          if (androidOs && ev.type === 'leave' && !androidDragReady) androidDragActive = false;
+          if (androidOs && ev.type === 'leave' && !androidDragReady) {
+            androidDragActive = false;
+            androidDragPaths = new Set();
+          }
         }
       }).then((u) => {
         if (destroyed) u(); // destroy 後に登録完了 → 即 unlisten
@@ -1521,19 +1587,39 @@
           dragTarget = null;
           dropHint.hide();
           androidDragActive = false;
+          androidDragPaths = new Set();
           const pos = ev.position;
-          if (!pos) return;
+          ownDropTakenDragId = ev.dragId;
+          if (!pos) {
+            void dragAnim.dropBack(lastAndroidDragPos);
+            return;
+          }
           const target = document.elementFromPoint(pos.x, pos.y);
-          if (!target?.closest('.file-explorer')) return;
+          if (!target?.closest('.file-explorer')) {
+            void dragAnim.dropBack(pos);
+            return;
+          }
           const own = claimOwnDrag(ev.dragId);
-          if (!own) return;
+          if (!own) {
+            void dragAnim.dropBack(pos);
+            return;
+          }
           const dirEl = target.closest<HTMLElement>('[data-drop-dir]');
           const destDir = dirEl?.dataset.dropDir ?? fileExplorer.dir;
           const serverUrl = scopeSource.key();
-          if (own.api === api && own.scopeKey === serverUrl) {
-            await performInternalTransfer('move', own.items, destDir, true);
+          const samePlace = own.api === api && own.scopeKey === serverUrl;
+          if (samePlace && own.items.every((i) => isNoopDrop(i, destDir))) {
+            void dragAnim.dropBack(pos);
             return;
           }
+          const targetEl = dirEl?.closest<HTMLElement>('.file-explorer-item, .file-explorer-crumb') ?? dirEl ?? null;
+          const dragToken = dragAnim.currentToken;
+          void dragAnim.dropInto(targetEl, pos, { keepDimmed: samePlace });
+          if (samePlace) {
+            await performInternalTransfer('move', own.items, destDir, true, true, dragToken);
+            return;
+          }
+          dragAnim.restoreRows(dragToken);
           const why = writeBlock(destDir);
           if (why) {
             host.toast(why, 'error');
@@ -1584,6 +1670,23 @@
         }).catch(() => {});
       }
 
+      if (androidOs && host.osDrop.listenDragEnd) {
+        host.osDrop.listenDragEnd((ev) => {
+          if (ownDropTakenDragId && ownDropTakenDragId === ev.dragId) {
+            ownDropTakenDragId = null;
+            return;
+          }
+          ownDropTakenDragId = null;
+          dragAnim.reset();
+          androidDragReady = null;
+          androidDragActive = false;
+          androidDragPaths = new Set();
+        }).then((u) => {
+          if (destroyed) u();
+          else unlistenDragEndFn = u;
+        }).catch(() => {});
+      }
+
       host.osDrop.listen(async (ev) => {
         externalDragOver = false;
         externalDragDepth = 0;
@@ -1591,6 +1694,7 @@
           dragTarget = null;
           dropHint.hide();
           androidDragActive = false;
+          androidDragPaths = new Set();
         }
         if (ev.id === null) {
           if (ev.error) host.toast(`ドロップを受け取れませんでした: ${ev.error}`, 'error');
@@ -1662,12 +1766,19 @@
     return () => {
       destroyed = true;
       unsubServer();
+      stopDragAutoScroll();
+      dragAnim.destroy();
       window.removeEventListener('focus', onFocus);
+      window.removeEventListener('resize', onViewportReset);
+      window.removeEventListener('orientationchange', onViewportReset);
+      window.removeEventListener('blur', onViewportReset);
+      document.removeEventListener('visibilitychange', onVisibilityReset);
       document.removeEventListener('visibilitychange', onVisible);
       document.removeEventListener('paste', onPasteEvent);
       unlistenHover?.();
       unlistenOsDropFn?.();
       unlistenOwnDropFn?.();
+      unlistenDragEndFn?.();
     };
   });
 
@@ -2365,6 +2476,7 @@
       activeTouchDown = false;
       androidDragReady = null;
       androidDragActive = false;
+      androidDragPaths = new Set();
       touchDragEnd();
     };
     el.addEventListener('touchstart', onTouchStart, { passive: false });
@@ -2923,7 +3035,130 @@
   let mkdirBusy = $state(false);
 
   // ---- 内部 DnD（項目をフォルダ・パンくず・空きスペースへドラッグ＆ドロップ） ----
-  // The HTML drag for drop targets inside the app is separate from the OS file drag.
+  // Shared DragAnimator renders the card + grab/into/back animations on both Android and PC.
+  const dragAnim = new DragAnimator();
+  let lastAndroidDragPos: { x: number; y: number } = { x: 0, y: 0 };
+  let ownDropTakenDragId: string | null = null;
+  let pcDragPos: { x: number; y: number } = { x: 0, y: 0 };
+  let pcDragDropHandled = false;
+  let pcOsDrag: { dragId: string; lastPos: { x: number; y: number }; inWindow: boolean; dropHandled: boolean; token: number } | null = null;
+  let dragAutoScrollRaf = 0;
+  let pendingCollapses: { paths: string[]; token: number | null; animDone: boolean; timer: ReturnType<typeof setTimeout> }[] = [];
+  function clearPendingCollapses(): void {
+    for (const c of pendingCollapses) {
+      clearTimeout(c.timer);
+      for (const p of c.paths) suppressItemAnimPaths.delete(p);
+    }
+    pendingCollapses = [];
+  }
+  function flushPendingCollapses(listingReady: boolean): void {
+    const keep: typeof pendingCollapses = [];
+    for (const c of pendingCollapses) {
+      if (listingReady && c.animDone) {
+        clearTimeout(c.timer);
+        if (c.token !== null) dragAnim.releaseCollapses(c.token);
+        else dragAnim.releaseCollapses();
+        for (const p of c.paths) suppressItemAnimPaths.delete(p);
+      } else {
+        keep.push(c);
+      }
+    }
+    pendingCollapses = keep;
+  }
+  const escapeHtml = (s: string): string =>
+    s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const cardLabelText = (items: readonly { name: string; kind: string }[]): string =>
+    items.length > 1 ? `${items.length}件のファイル` : items[0]?.name ?? '';
+  const cardLabelHtml = (items: readonly { name: string; kind: string }[]): string => {
+    if (items.length > 1) return `${items.length}件のファイル`;
+    const first = items[0];
+    if (!first) return '';
+    if (first.kind === 'file') {
+      const [stem, ext] = splitExt(first.name);
+      if (ext) return `<span class="file-explorer-name-stem">${escapeHtml(stem)}</span><span class="file-explorer-name-ext">${escapeHtml(ext)}</span>`;
+    }
+    return `<span class="file-explorer-name-stem">${escapeHtml(first.name)}</span>`;
+  };
+  const rowElForPath = (path: string): HTMLElement | null => {
+    const nodes = bodyEl?.querySelectorAll<HTMLElement>('.file-explorer-item') ?? [];
+    for (const el of nodes) if (el.dataset.path === path) return el;
+    return null;
+  };
+  const rowElsForPaths = (paths: readonly string[]): HTMLElement[] => {
+    const wanted = new Set(paths);
+    const out: HTMLElement[] = [];
+    const nodes = bodyEl?.querySelectorAll<HTMLElement>('.file-explorer-item') ?? [];
+    for (const el of nodes) if (el.dataset.path && wanted.has(el.dataset.path)) out.push(el);
+    return out;
+  };
+  const safeCardImgSrc = (src: string): boolean => {
+    const s = src.trim().toLowerCase();
+    return s.startsWith('http://') || s.startsWith('https://') || s.startsWith('asset://') || s.startsWith('data:image/') || s.startsWith('blob:') || s.startsWith('/');
+  };
+  // L8: Copy thumbnail / image icon <img> as well as <svg> icons into the drag card.
+  const cardIconHtml = (firstEl: HTMLElement | undefined): string => {
+    const icon = firstEl?.querySelector('.file-explorer-icon, .file-explorer-thumb');
+    if (icon) {
+      const img = icon.querySelector('img');
+      const src = img?.getAttribute('src');
+      if (src && safeCardImgSrc(src)) {
+        const clone = document.createElement('img');
+        clone.src = src;
+        clone.alt = '';
+        return clone.outerHTML;
+      }
+      const svg = icon.querySelector('svg');
+      if (svg) return svg.outerHTML;
+    }
+    return '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/></svg>';
+  };
+  const MAX_AUTO_SCROLL_STEP = 12;
+  const needsCustomDragAutoScroll = (): boolean => {
+    if (host.platform.isLinuxDesktop()) return true;
+    if (typeof navigator === 'undefined') return false;
+    const ua = navigator.userAgent;
+    return /AppleWebKit\//.test(ua) && !/Chrome\/|Chromium\/|Edg\//.test(ua);
+  };
+  function stopDragAutoScroll(): void {
+    if (dragAutoScrollRaf) {
+      cancelAnimationFrame(dragAutoScrollRaf);
+      dragAutoScrollRaf = 0;
+    }
+  }
+  function autoScrollDelta(x: number, y: number, r: DOMRect): number {
+    // M4: Only scroll while cursor is strictly inside the list box (both x and y).
+    if (x < r.left || x > r.right || y < r.top || y > r.bottom) return 0;
+    const edge = 44;
+    if (y < r.top + edge) return -Math.min(MAX_AUTO_SCROLL_STEP, Math.max(2, Math.round((r.top + edge - y) * 0.25)));
+    if (y > r.bottom - edge) return Math.min(MAX_AUTO_SCROLL_STEP, Math.max(2, Math.round((y - (r.bottom - edge)) * 0.25)));
+    return 0;
+  }
+  function updateDragAutoScroll(x: number, y: number): void {
+    const el = bodyEl;
+    if (!el || !dragItems || !needsCustomDragAutoScroll()) {
+      stopDragAutoScroll();
+      return;
+    }
+    if (autoScrollDelta(x, y, el.getBoundingClientRect()) === 0) {
+      stopDragAutoScroll();
+      return;
+    }
+    if (dragAutoScrollRaf) return;
+    const step = () => {
+      if (!dragItems || !bodyEl) {
+        dragAutoScrollRaf = 0;
+        return;
+      }
+      const d = autoScrollDelta(pcDragPos.x, pcDragPos.y, bodyEl.getBoundingClientRect());
+      if (d === 0) {
+        dragAutoScrollRaf = 0;
+        return;
+      }
+      bodyEl.scrollTop += d;
+      dragAutoScrollRaf = requestAnimationFrame(step);
+    };
+    dragAutoScrollRaf = requestAnimationFrame(step);
+  }
   let dragItems = $state<TransferItem[] | null>(null);
   let dragTarget = $state<string | null>(null);
 
@@ -2935,6 +3170,15 @@
   const ANDROID_DRAG_DISTANCE = 10;
   let androidDragReady = $state.raw<{ entry: Entry; x: number; y: number; touchSeq: number } | null>(null);
   let androidDragActive = $state(false);
+  let androidDragPaths = $state.raw<Set<string>>(new Set());
+  const isAndroidDragArmed = (path: string): boolean => {
+    const ready = androidDragReady;
+    if (!ready) return false;
+    if (ready.entry.path === path) return true;
+    return explorerSelection.active && explorerSelection.has(ready.entry.path) && explorerSelection.has(path);
+  };
+  const isAndroidDragging = (path: string): boolean =>
+    androidDragReady === null && androidDragActive && androidDragPaths.has(path);
   const DRAG_OUT_DISTANCE = 5;
   let dragOutPress = $state.raw<{ entry: Entry; pointer: number; x: number; y: number; source: Element; started: boolean } | null>(null);
   const dragOutAllowed = (e: Entry) => !!host.dragOut && !e.trash && (!host.dragOutFilesOnly || e.kind === 'file');
@@ -2946,6 +3190,7 @@
     if (Math.hypot(x - ready.x, y - ready.y) < ANDROID_DRAG_DISTANCE) return;
     androidDragReady = null;
     androidDragActive = true;
+    lastAndroidDragPos = { x, y };
     const expectedSeq = ready.touchSeq;
     dragOutItem(ready.entry, () => activeTouchDown && touchSeq === expectedSeq);
   }
@@ -2981,16 +3226,30 @@
       if (dragOutPress !== press || !press.source.isConnected) return false;
       clearDragOut();
       return true;
-    });
+    }, { x: ev.clientX, y: ev.clientY });
   }
 
-  function dragOutItem(e: Entry, begin?: () => boolean): void {
+  function dragOutItem(e: Entry, begin?: () => boolean, startPos?: { x: number; y: number }): void {
     const entries = explorerSelection.active && explorerSelection.has(e.path) ? selectedEntries : [e];
     const allowed = entries.filter(dragOutAllowed);
     if (androidDragOut && allowed.length < entries.length && allowed.length > 0) {
       host.toast('フォルダを除き、ファイルのみ渡します');
     }
     if (androidDragOut && allowed.length > 0) {
+      androidDragPaths = new Set(allowed.map((x) => x.path));
+      ownDropTakenDragId = null;
+      const sourceEls = rowElsForPaths(allowed.map((x) => x.path));
+      const dragToken = dragAnim.grab({
+        x: lastAndroidDragPos.x,
+        y: lastAndroidDragPos.y,
+        mode: 'touch',
+        sources: sourceEls,
+        draggingClass: 'is-dragging',
+        iconHtml: cardIconHtml(sourceEls[0]),
+        labelHtml: cardLabelHtml(allowed),
+        many: allowed.length > 1,
+        nativeCard: true,
+      });
       const dragId = registerOwnDrag({
         api,
         scopeKey: scopeSource.key(),
@@ -2998,7 +3257,75 @@
         items: allowed.map(transferItemOf),
         source: { api, urls: explorer.urls, index: dirIndex, trash: explorer.caps.trash },
       });
-      host.dragOut?.(allowed, begin, { dragId });
+      const resetOnFail = () => {
+        // M6: Restore row visuals immediately when startDragAndDrop fails or is rejected.
+        androidDragReady = null;
+        androidDragActive = false;
+        androidDragPaths = new Set();
+        ownDropTakenDragId = null;
+        dragAnim.restoreRows(dragToken);
+      };
+      try {
+        const res = host.dragOut?.(allowed, begin, { dragId });
+        if (res === false) resetOnFail();
+        else if (res && typeof (res as Promise<boolean>).then === 'function') {
+          void (res as Promise<boolean>).then((ok) => {
+            if (ok === false) resetOnFail();
+          }, resetOnFail);
+        }
+      } catch {
+        resetOnFail();
+      }
+      return;
+    }
+    const desktopOs = host.platform.osName() === 'windows' || host.platform.osName() === 'linux';
+    if (desktopOs && allowed.length > 0) {
+      const sourceEls = rowElsForPaths(allowed.map((x) => x.path));
+      const pos = startPos ?? pcDragPos;
+      const dragId = `pc-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+      const dragImage = renderDragCardImage({
+        sourceEl: sourceEls[0],
+        label: cardLabelText(allowed),
+        many: allowed.length > 1,
+      });
+      let dragToken: number | null = null;
+      let started = false;
+      // N1: Delay visual grab & pcOsDrag until host.dragOut actually starts the OS drag
+      // (after any network download completes and begin() confirms the button is still held).
+      const startVisual = (): boolean => {
+        if (begin && !begin()) return false;
+        if (started) return true;
+        started = true;
+        dragToken = dragAnim.grab({
+          x: pos.x,
+          y: pos.y,
+          mode: 'mouse',
+          sources: sourceEls,
+          draggingClass: 'is-dragging',
+          iconHtml: cardIconHtml(sourceEls[0]),
+          labelHtml: cardLabelHtml(allowed),
+          many: allowed.length > 1,
+          // N2: Only hide WebView's card if an OS drag bitmap was actually built.
+          nativeCard: !!dragImage,
+        });
+        pcOsDrag = { dragId, lastPos: { ...pos }, inWindow: true, dropHandled: false, token: dragToken };
+        return true;
+      };
+      const resetDesktop = () => {
+        if (pcOsDrag?.dragId === dragId) pcOsDrag = null;
+        if (dragToken !== null) dragAnim.restoreRows(dragToken);
+      };
+      try {
+        const res = host.dragOut?.(allowed, startVisual, { dragId, dragImage });
+        if (res === false) resetDesktop();
+        else if (res && typeof (res as Promise<boolean>).then === 'function') {
+          void (res as Promise<boolean>).then((ok) => {
+            if (ok === false) resetDesktop();
+          }, resetDesktop);
+        }
+      } catch {
+        resetDesktop();
+      }
       return;
     }
     host.dragOut?.(allowed, begin);
@@ -3021,7 +3348,7 @@
       ev.preventDefault();
       if (!dragOutOnPointer) {
         pressEnd('dragstart');
-        dragOutItem(e);
+        dragOutItem(e, undefined, { x: ev.clientX, y: ev.clientY });
       }
       return;
     }
@@ -3029,14 +3356,51 @@
     const item = transferItemOf(e);
     const items = explorerSelection.active && explorerSelection.has(e.path) ? selectedItems : [item];
     dragItems = items;
+    pcDragDropHandled = false;
+    pcDragPos = { x: ev.clientX, y: ev.clientY };
     setExplorerDragItems(items.map((i) => ({ path: i.path, kind: i.kind === 'dir' ? 'dir' : 'file' })));
     ev.dataTransfer!.effectAllowed = 'copyMove';
     ev.dataTransfer!.setData(EXPLORER_DRAG_TYPE, items.map((i) => i.path).join('|'));
     // フォルダが含まれるときだけ印を付ける（ドロップ先が、落とす前にフォルダかを見分けられる）
     if (items.some((i) => i.kind === 'dir')) ev.dataTransfer!.setData(EXPLORER_DRAG_DIR_TYPE, '1');
+    const sourceEls = rowElsForPaths(items.map((i) => i.path));
+    const iconHtml = cardIconHtml(sourceEls[0]);
+    const labelHtml = cardLabelHtml(items.map((i) => ({ name: baseName(i.path), kind: i.kind })));
+    // M1: Pass an attached offscreen DOM card to setDragImage so both Chromium and WebKitGTK
+    // keep the single card visible inside and outside the window without breaking dragstart.
+    let useNativeCard = false;
+    if (typeof ev.dataTransfer.setDragImage === 'function') {
+      const handle = dragAnim.prepareDragImage({
+        iconHtml,
+        labelHtml,
+        many: items.length > 1,
+        x: ev.clientX,
+        y: ev.clientY,
+      });
+      if (handle) {
+        ev.dataTransfer.setDragImage(handle.element, handle.offsetX, handle.offsetY);
+        useNativeCard = true;
+      }
+    }
+    dragAnim.grab({
+      x: ev.clientX,
+      y: ev.clientY,
+      mode: 'mouse',
+      sources: sourceEls,
+      draggingClass: 'is-dragging',
+      iconHtml,
+      labelHtml,
+      many: items.length > 1,
+      nativeCard: useNativeCard,
+    });
   }
 
   function endItemDrag(): void {
+    stopDragAutoScroll();
+    if (!pcDragDropHandled && dragAnim.isActive) {
+      void dragAnim.dropBack(pcDragPos);
+    }
+    pcDragDropHandled = false;
     dragItems = null;
     setExplorerDragItems(null);
     dragTarget = null;
@@ -3077,12 +3441,22 @@
       if (!items) return;
       ev.preventDefault();
       ev.stopPropagation();
+      pcDragDropHandled = true;
+      stopDragAutoScroll();
       const op: TransferOp = dropHint.copyOnDrop(ev) ? 'copy' : 'move';
-      await performInternalTransfer(op, items, folderPath, true);
+      const targetEl = (ev.currentTarget as HTMLElement | null) ?? rowElForPath(folderPath);
+      const dragToken = dragAnim.currentToken;
+      void dragAnim.dropInto(targetEl, { x: ev.clientX, y: ev.clientY }, { keepDimmed: op === 'move' });
+      await performInternalTransfer(op, items, folderPath, true, op === 'move', dragToken);
       return;
     }
 
     if (isExternalFileDrag(ev)) {
+      if (pcOsDrag) {
+        pcOsDrag.dropHandled = true;
+        const targetEl = (ev.currentTarget as HTMLElement | null) ?? rowElForPath(folderPath);
+        void dragAnim.dropInto(targetEl, { x: ev.clientX, y: ev.clientY }, { keepDimmed: false });
+      }
       await bodyExternalDrop(ev, folderPath);
     }
   }
@@ -3115,12 +3489,22 @@
     if (isInternalDrag(ev)) {
       if (!items) return;
       ev.preventDefault();
+      pcDragDropHandled = true;
+      stopDragAutoScroll();
       const op: TransferOp = dropHint.copyOnDrop(ev) ? 'copy' : 'move';
-      await performInternalTransfer(op, items, dirPath, true);
+      const targetEl = (ev.currentTarget as HTMLElement | null) ?? null;
+      const dragToken = dragAnim.currentToken;
+      void dragAnim.dropInto(targetEl, { x: ev.clientX, y: ev.clientY }, { keepDimmed: op === 'move' });
+      await performInternalTransfer(op, items, dirPath, true, op === 'move', dragToken);
       return;
     }
 
     if (isExternalFileDrag(ev)) {
+      if (pcOsDrag) {
+        pcOsDrag.dropHandled = true;
+        const targetEl = (ev.currentTarget as HTMLElement | null) ?? null;
+        void dragAnim.dropInto(targetEl, { x: ev.clientX, y: ev.clientY }, { keepDimmed: false });
+      }
       await bodyExternalDrop(ev, dirPath);
     }
   }
@@ -3129,7 +3513,11 @@
     explorer.dropDragged = async (destDir, op) => {
       const items = dragItems;
       if (!items) return;
-      await performInternalTransfer(op, items, destDir, true);
+      pcDragDropHandled = true;
+      stopDragAutoScroll();
+      const dragToken = dragAnim.currentToken;
+      void dragAnim.dropInto(null, pcDragPos, { keepDimmed: op === 'move' });
+      await performInternalTransfer(op, items, destDir, true, op === 'move', dragToken);
     };
     return () => {
       explorer.dropDragged = null;
@@ -3142,41 +3530,50 @@
     return !item.trash && item.kind === 'dir' && (destDir === item.path || destDir.startsWith(item.path + '/'));
   }
 
-  async function performInternalTransfer(op: TransferOp, items: TransferItem[], destDir: string, selectLanded = false): Promise<void> {
+  async function performInternalTransfer(op: TransferOp, items: TransferItem[], destDir: string, selectLanded = false, animateRows = false, dragToken: number | null = null): Promise<void> {
     const moving = items.filter((item) => !isNoopDrop(item, destDir));
-    if (moving.length === 0) return;
-    await transferInScope(op, moving, destDir, selectLanded);
+    if (moving.length === 0) {
+      if (animateRows) dragAnim.restoreRows(dragToken);
+      return;
+    }
+    await transferInScope(op, moving, destDir, selectLanded, animateRows, dragToken);
   }
 
   /**
    * 移動・コピーを 1 回で行う（貼り付け・ドラッグ）。宛先の一覧は未読なら取り直す。
    * 上書きの確認や応答を待つあいだに置き場所が変わったら、新しい置き場所へは何も送らない（残りは移さず、そのことを表示する）。
    */
-  async function transferInScope(op: TransferOp, items: TransferItem[], destDir: string, selectLanded = false): Promise<void> {
+  async function transferInScope(op: TransferOp, items: TransferItem[], destDir: string, selectLanded = false, animateRows = false, dragToken: number | null = null): Promise<void> {
     const why = writeBlock(destDir);
     if (why) {
+      if (animateRows) dragAnim.restoreRows(dragToken);
       host.toast(why, 'error');
       return;
     }
     const scope = beginScope();
     const fetched = await fetchDestEntries(destDir);
     if (!scope.alive()) {
+      if (animateRows) dragAnim.restoreRows(dragToken);
       host.toast(SERVER_CHANGED, 'error');
       return;
     }
-    if (!fetched) return; // エラーは fetchDestEntries がトーストで通知済み
+    if (!fetched) {
+      if (animateRows) dragAnim.restoreRows(dragToken);
+      return; // エラーは fetchDestEntries がトーストで通知済み
+    }
     const release = explorerHistory.hold();
     try {
-      await transferTo(op, items, destDir, scope, fetched, selectLanded);
+      await transferTo(op, items, destDir, scope, fetched, selectLanded, animateRows, dragToken);
     } finally {
       release();
     }
   }
 
-  async function transferTo(op: TransferOp, items: TransferItem[], destDir: string, scope: Scope, fetched: ReadonlyMap<string, Entry>, selectLanded = false): Promise<void> {
+  async function transferTo(op: TransferOp, items: TransferItem[], destDir: string, scope: Scope, fetched: ReadonlyMap<string, Entry>, selectLanded = false, animateRows = false, dragToken: number | null = null): Promise<void> {
     const verb = op === 'move' ? '移動' : 'コピー';
     const ctl = new AbortController();
     const task = explorerTasks.start(`${dropName(destDir, labels.root)} へ ${items.length}項目を${verb}`, items.length, () => ctl.abort());
+    let confirmShown = false;
     const result = await runTransfer({
       rules,
       errorText: (e) => host.errorText(e),
@@ -3184,7 +3581,11 @@
       items,
       destDir,
       destEntries: new Map(fetched),
-      confirm: (c) => host.confirm(c),
+      confirm: (c) => {
+        confirmShown = true;
+        if (animateRows) dragAnim.restoreRows(dragToken);
+        return host.confirm(c);
+      },
       api: scopedTransfer(scope),
       concurrency: api.transferConcurrency,
       invalidate: (p) => {
@@ -3193,6 +3594,29 @@
       onProgress: (done, total, name) => task.progress(done, total, name),
       signal: ctl.signal,
     });
+    if (animateRows) {
+      if (op === 'move' && scope.alive() && !confirmShown && !result.aborted && result.failed.length === 0 && result.applied.length > 0) {
+        const movedPaths = result.applied.map((a) => a.from);
+        for (const p of movedPaths) suppressItemAnimPaths.add(p);
+        const entry = {
+          paths: movedPaths,
+          token: dragToken,
+          animDone: false,
+          timer: setTimeout(() => {
+            entry.animDone = true;
+            flushPendingCollapses(true);
+          }, 60_000),
+        };
+        pendingCollapses.push(entry);
+        void dragAnim.collapseRows(rowElsForPaths(movedPaths), dragToken).finally(() => {
+          entry.animDone = true;
+          const l = listing;
+          flushPendingCollapses(l?.kind === 'ok' && !l.stale);
+        });
+      } else {
+        dragAnim.restoreRows(dragToken);
+      }
+    }
     if (!scope.alive()) {
       // An entry would act on the new place, so nothing of this can be undone.
       if (result.applied.length > 0 || result.failed.some((x) => x.to !== undefined)) explorerHistory.pushBarrier(`${verb}: ${items.length} 件`, SERVER_CHANGED);
@@ -3370,6 +3794,10 @@
     if (roots.length === 0) return;
     ev.preventDefault();
     ev.stopPropagation();
+    if (pcOsDrag && !pcOsDrag.dropHandled) {
+      pcOsDrag.dropHandled = true;
+      void dragAnim.dropInto(null, { x: ev.clientX, y: ev.clientY }, { keepDimmed: false });
+    }
     // destDir と serverUrl は await 前にキャプチャ（ユーザーが await 中にフォルダ/置き場所を変えても意図した先へ）
     const destDir = overrideDir ?? fileExplorer.dir;
     const serverUrl = scopeSource.key();
@@ -3556,8 +3984,15 @@
       if (!items) return;
       ev.preventDefault();
       ev.stopPropagation();
+      pcDragDropHandled = true;
+      stopDragAutoScroll();
+      if (items.every((i) => isNoopDrop(i, fileExplorer.dir))) {
+        void dragAnim.dropBack({ x: ev.clientX, y: ev.clientY });
+        return;
+      }
       const op: TransferOp = dropHint.copyOnDrop(ev) ? 'copy' : 'move';
-      await performInternalTransfer(op, items, fileExplorer.dir, true);
+      void dragAnim.dropInto(null, { x: ev.clientX, y: ev.clientY }, { keepDimmed: op === 'move' });
+      await performInternalTransfer(op, items, fileExplorer.dir, true, op === 'move');
       return;
     }
     if (isExternalFileDrag(ev)) {
@@ -3628,10 +4063,31 @@
   onpointerup={(ev) => { if (dragOutPress?.pointer === ev.pointerId) clearDragOut(); }}
   onpointercancel={(ev) => { if (dragOutPress?.pointer === ev.pointerId) clearDragOut(); }}
   onlostpointercapture={(ev) => { if (dragOutPress?.pointer === ev.pointerId) clearDragOut(); }}
+  ondragovercapture={(ev) => {
+    if ((!dragItems && !pcOsDrag) || !dragAnim.isActive) return;
+    if (ev.clientX !== 0 || ev.clientY !== 0) {
+      pcDragPos = { x: ev.clientX, y: ev.clientY };
+      if (pcOsDrag) {
+        pcOsDrag.lastPos = { x: ev.clientX, y: ev.clientY };
+        pcOsDrag.inWindow = true;
+      }
+      dragAnim.move(ev.clientX, ev.clientY);
+      updateDragAutoScroll(ev.clientX, ev.clientY);
+    }
+  }}
+  ondragleavecapture={(ev) => {
+    if (ev.relatedTarget === null) {
+      stopDragAutoScroll();
+      if (pcOsDrag) pcOsDrag.inWindow = false;
+    }
+  }}
   onblur={clearDragOut}
   onkeydown={(ev) => {
     if (bodyEl?.closest('[inert]')) return;
-    if (ev.key === 'Escape') clearDragOut();
+    if (ev.key === 'Escape') {
+      clearDragOut();
+      stopDragAutoScroll();
+    }
     searchWindowKey(ev);
     escapeKey(ev);
     explorerKey(ev);
@@ -3965,6 +4421,8 @@
             class:file-explorer-item-selected={explorerSelection.has(e.path)}
             class:file-explorer-item-cursor={explorerSelection.desktop && cursorPath === e.path}
             class:file-explorer-item-drag-target={e.kind === 'dir' && dragTarget === e.path}
+            class:file-explorer-item-drag-armed={isAndroidDragArmed(e.path)}
+            class:file-explorer-item-dragging={isAndroidDragging(e.path)}
             transition:itemAnim
             draggable={!touchPointer && dragOutPress?.entry.path !== e.path && !(renaming && (pressInRename || renameTo !== baseName(e.path)))}
             onpointerdown={(ev) => {
@@ -5179,11 +5637,6 @@
     .file-explorer-row:hover {
       background: var(--hover);
     }
-  }
-  .file-explorer-item-drag-target {
-    outline: 2px solid var(--accent);
-    outline-offset: -1px;
-    border-radius: var(--radius-sm);
   }
   .file-explorer-crumb.file-explorer-crumb-drag-over {
     background: color-mix(in oklch, var(--accent) 20%, var(--bg));

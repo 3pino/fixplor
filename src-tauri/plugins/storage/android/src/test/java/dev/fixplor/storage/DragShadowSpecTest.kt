@@ -1,0 +1,112 @@
+package dev.fixplor.storage
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class DragShadowSpecTest {
+  @Test
+  fun formatLabelUsesCountForMultipleItems() {
+    assertEquals("report.pdf", DragShadowSpec.formatLabel("report.pdf", 1))
+    assertEquals("3件のファイル", DragShadowSpec.formatLabel("report.pdf", 3))
+  }
+
+  @Test
+  fun classifyFileKindDetectsMimeAndExtensions() {
+    assertEquals(DragShadowSpec.FileKind.IMAGE, DragShadowSpec.classifyFileKind("photo.bin", "image/jpeg"))
+    assertEquals(DragShadowSpec.FileKind.PDF, DragShadowSpec.classifyFileKind("doc.pdf"))
+    assertEquals(DragShadowSpec.FileKind.AUDIO, DragShadowSpec.classifyFileKind("track.mp3"))
+    assertEquals(DragShadowSpec.FileKind.VIDEO, DragShadowSpec.classifyFileKind("clip.mp4"))
+    assertEquals(DragShadowSpec.FileKind.ARCHIVE, DragShadowSpec.classifyFileKind("backup.zip"))
+    assertEquals(DragShadowSpec.FileKind.TEXT, DragShadowSpec.classifyFileKind("notes.md"))
+    assertEquals(DragShadowSpec.FileKind.FOLDER, DragShadowSpec.classifyFileKind("docs", isDir = true))
+    assertEquals(DragShadowSpec.FileKind.FILE, DragShadowSpec.classifyFileKind("blob.unknown"))
+  }
+
+  @Test
+  fun computeMetricsCentersCardAtFingerByDefault() {
+    val style = DragShadowSpec.defaultStyle(dark = true)
+    val metrics = DragShadowSpec.computeMetrics(screenWidthDp = 412f, style = style)
+    assertEquals(240f, metrics.cardWidthDp, 0.01f)
+    assertEquals(46f, metrics.cardHeightDp, 0.01f)
+    assertEquals(metrics.shadowWidthDp / 2f, metrics.touchXDp, 0.01f)
+    assertEquals(metrics.shadowHeightDp / 2f, metrics.touchYDp, 0.01f)
+  }
+
+  @Test
+  fun computeMetricsRespectsOffsetAndNarrowScreenCap() {
+    val style = DragShadowSpec.resolveStyle(dark = false, offsetYDp = 12f)
+    val narrow = DragShadowSpec.computeMetrics(screenWidthDp = 240f, style = style)
+    assertEquals(204f, narrow.cardWidthDp, 0.01f)
+    assertEquals(narrow.shadowHeightDp / 2f - 12f, narrow.touchYDp, 0.01f)
+  }
+
+  @Test
+  fun middleTruncatePreservesExtension() {
+    val result = DragShadowSpec.middleTruncatePreservingExt(
+      text = "very_long_quarterly_financial_report_2026_final.pdf",
+      maxWidth = 18f,
+    ) { it.length.toFloat() }
+    assertTrue(result.endsWith(".pdf"))
+    assertTrue(result.contains("\u2026"))
+    assertTrue(result.length <= 18)
+  }
+
+  @Test
+  fun middleTruncateLeavesShortNamesUnchanged() {
+    val result = DragShadowSpec.middleTruncatePreservingExt(
+      text = "memo.txt",
+      maxWidth = 20f,
+    ) { it.length.toFloat() }
+    assertEquals("memo.txt", result)
+  }
+
+  @Test
+  fun parseHexColorSupportsShortSixAndEightDigits() {
+    assertEquals(0xFF112233.toInt(), DragShadowSpec.parseHexColor("#123"))
+    assertEquals(0xFFECECE1.toInt(), DragShadowSpec.parseHexColor("#ecece1"))
+    assertEquals(0x24605700, DragShadowSpec.parseHexColor("#24605700"))
+    assertNull(DragShadowSpec.parseHexColor("oklch(0.5 0.1 104)"))
+  }
+
+  @Test
+  fun resolveStyleAppliesCssTokenOverrides() {
+    val resolved = DragShadowSpec.resolveStyle(
+      dark = false,
+      bg = "#FFFFFF",
+      surface2 = "#EEEEEE",
+      accent = "#123456",
+      widthDp = 260f,
+      heightDp = 50f,
+      offsetYDp = 8f,
+      radiusDp = 16f,
+      grabMs = 300L,
+    )
+    assertEquals(0xFFFFFFFF.toInt(), resolved.bg)
+    assertEquals(0xFFEEEEEE.toInt(), resolved.surface2)
+    assertEquals(0xFF123456.toInt(), resolved.accent)
+    assertEquals(260f, resolved.widthDp, 0.01f)
+    assertEquals(50f, resolved.heightDp, 0.01f)
+    assertEquals(8f, resolved.offsetYDp, 0.01f)
+    assertEquals(16f, resolved.radiusDp, 0.01f)
+    assertEquals(300L, resolved.grabMs)
+    assertEquals(375L, resolved.animTotalDurationMs)
+  }
+
+  @Test
+  fun animFrameMatchesSampleGrabKeyframes() {
+    val style = DragShadowSpec.defaultStyle(dark = true)
+    val start = DragShadowSpec.animFrame(0f, style)
+    val hold = DragShadowSpec.animFrame(0.4f, style)
+    val peak = DragShadowSpec.animFrame(0.8f, style)
+    val end = DragShadowSpec.animFrame(1f, style)
+    assertEquals(0f, start.alpha, 0.001f)
+    assertEquals(0.92f, start.scale, 0.001f)
+    assertEquals(0f, hold.alpha, 0.001f)
+    assertEquals(1f, peak.alpha, 0.001f)
+    assertEquals(1.05f, peak.scale, 0.001f)
+    assertEquals(1f, end.alpha, 0.001f)
+    assertEquals(1f, end.scale, 0.001f)
+  }
+}
