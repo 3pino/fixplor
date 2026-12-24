@@ -12,7 +12,12 @@ pub struct DeferredDragItem {
 }
 
 #[cfg(any(windows, target_os = "linux"))]
-pub async fn start(window: tauri::WebviewWindow, paths: Vec<String>, _drag_id: Option<String>) -> FsResult<()> {
+pub async fn start(
+    window: tauri::WebviewWindow,
+    paths: Vec<String>,
+    _drag_id: Option<String>,
+    _shadow_style: Option<serde_json::Value>,
+) -> FsResult<()> {
     crate::clipboard::check(&paths)?;
     let (tx, rx) = tokio::sync::oneshot::channel();
     let source = window.clone();
@@ -25,7 +30,12 @@ pub async fn start(window: tauri::WebviewWindow, paths: Vec<String>, _drag_id: O
 }
 
 #[cfg(target_os = "android")]
-pub async fn start(_window: tauri::WebviewWindow, paths: Vec<String>, drag_id: Option<String>) -> FsResult<()> {
+pub async fn start(
+    _window: tauri::WebviewWindow,
+    paths: Vec<String>,
+    drag_id: Option<String>,
+    shadow_style: Option<serde_json::Value>,
+) -> FsResult<()> {
     if paths.is_empty() {
         return Err(FsError::new("invalid", "ドラッグするファイルがありません"));
     }
@@ -40,14 +50,21 @@ pub async fn start(_window: tauri::WebviewWindow, paths: Vec<String>, drag_id: O
             Ok(abs.to_string_lossy().into_owned())
         })
         .collect::<FsResult<Vec<_>>>()?;
-    tokio::task::spawn_blocking(move || tauri_plugin_fixplor_storage::start_drag(&resolved, drag_id.as_deref()))
-        .await
-        .map_err(|e| FsError::new("io", format!("Native file drag failed: {e}")))?
-        .map_err(|e| FsError::new("io", e))
+    tokio::task::spawn_blocking(move || {
+        tauri_plugin_fixplor_storage::start_drag(&resolved, drag_id.as_deref(), shadow_style.as_ref())
+    })
+    .await
+    .map_err(|e| FsError::new("io", format!("Native file drag failed: {e}")))?
+    .map_err(|e| FsError::new("io", e))
 }
 
 #[cfg(not(any(windows, target_os = "linux", target_os = "android")))]
-pub async fn start(_window: tauri::WebviewWindow, _paths: Vec<String>, _drag_id: Option<String>) -> FsResult<()> {
+pub async fn start(
+    _window: tauri::WebviewWindow,
+    _paths: Vec<String>,
+    _drag_id: Option<String>,
+    _shadow_style: Option<serde_json::Value>,
+) -> FsResult<()> {
     Err(FsError::new(
         "unsupported",
         "Native file drag is unavailable",
@@ -55,7 +72,11 @@ pub async fn start(_window: tauri::WebviewWindow, _paths: Vec<String>, _drag_id:
 }
 
 #[cfg(target_os = "android")]
-pub async fn start_deferred(items: Vec<DeferredDragItem>, drag_id: Option<String>) -> FsResult<Vec<String>> {
+pub async fn start_deferred(
+    items: Vec<DeferredDragItem>,
+    drag_id: Option<String>,
+    shadow_style: Option<serde_json::Value>,
+) -> FsResult<Vec<String>> {
     if items.is_empty() {
         return Err(FsError::new("invalid", "ドラッグするファイルがありません"));
     }
@@ -63,14 +84,20 @@ pub async fn start_deferred(items: Vec<DeferredDragItem>, drag_id: Option<String
         .into_iter()
         .map(|i| serde_json::json!({ "key": i.key, "name": i.name, "mime": i.mime, "size": i.size }))
         .collect();
-    tokio::task::spawn_blocking(move || tauri_plugin_fixplor_storage::start_drag_deferred(&payload, drag_id.as_deref()))
-        .await
-        .map_err(|e| FsError::new("io", format!("Native deferred drag failed: {e}")))?
-        .map_err(|e| FsError::new("io", e))
+    tokio::task::spawn_blocking(move || {
+        tauri_plugin_fixplor_storage::start_drag_deferred(&payload, drag_id.as_deref(), shadow_style.as_ref())
+    })
+    .await
+    .map_err(|e| FsError::new("io", format!("Native deferred drag failed: {e}")))?
+    .map_err(|e| FsError::new("io", e))
 }
 
 #[cfg(not(target_os = "android"))]
-pub async fn start_deferred(_items: Vec<DeferredDragItem>, _drag_id: Option<String>) -> FsResult<Vec<String>> {
+pub async fn start_deferred(
+    _items: Vec<DeferredDragItem>,
+    _drag_id: Option<String>,
+    _shadow_style: Option<serde_json::Value>,
+) -> FsResult<Vec<String>> {
     Err(FsError::new("unsupported", "Deferred file drag is unavailable"))
 }
 

@@ -49,16 +49,31 @@ pub fn share_log(text: &str) -> Result<(), String> {
 
 /// Start a read-only cross-app drag for the given local files (Android only).
 #[cfg(target_os = "android")]
-pub fn start_drag(paths: &[String], drag_id: Option<&str>) -> Result<(), String> {
+pub fn start_drag(
+    paths: &[String],
+    drag_id: Option<&str>,
+    shadow_style: Option<&serde_json::Value>,
+) -> Result<(), String> {
     let call = CALL.get().ok_or_else(|| "プラグインが登録されていません".to_string())?;
-    call("startDrag", serde_json::json!({ "paths": paths, "dragId": drag_id })).map(|_| ())
+    call(
+        "startDrag",
+        serde_json::json!({ "paths": paths, "dragId": drag_id, "shadowStyle": shadow_style }),
+    )
+    .map(|_| ())
 }
 
 /// Start a deferred read-only cross-app drag backed by DndContentProvider URIs (Android only).
 #[cfg(target_os = "android")]
-pub fn start_drag_deferred(items: &[serde_json::Value], drag_id: Option<&str>) -> Result<Vec<String>, String> {
+pub fn start_drag_deferred(
+    items: &[serde_json::Value],
+    drag_id: Option<&str>,
+    shadow_style: Option<&serde_json::Value>,
+) -> Result<Vec<String>, String> {
     let call = CALL.get().ok_or_else(|| "プラグインが登録されていません".to_string())?;
-    let res = call("startDeferredDrag", serde_json::json!({ "items": items, "dragId": drag_id }))?;
+    let res = call(
+        "startDeferredDrag",
+        serde_json::json!({ "items": items, "dragId": drag_id, "shadowStyle": shadow_style }),
+    )?;
     let tokens = res
         .get("tokens")
         .and_then(|v| v.as_array())

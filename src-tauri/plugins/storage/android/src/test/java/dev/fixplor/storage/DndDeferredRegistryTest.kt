@@ -135,4 +135,36 @@ class DndDeferredRegistryTest {
       root.deleteRecursively()
     }
   }
+
+  @Test
+  fun notifiesTimeoutOnceAndRejectsLateProvide() {
+    val root = Files.createTempDirectory("fixplor-deferred-timeout").toFile()
+    try {
+      val file = root.resolve("late.txt").apply { writeText("late") }
+      val reg = DndDeferredRegistry(ttlMs = 60_000L, openTimeoutMs = 30L)
+      val tok = reg.register("k-slow", "late.txt", "text/plain", 4L, nowMs = 0L)
+      val timedOut = AtomicInteger(0)
+      val failed = try {
+        reg.openOrAwait(
+          token = tok,
+          mode = "r",
+          rootCanonical = root.canonicalPath,
+          nowMs = 10L,
+          onTimeout = { t, k ->
+            assertEquals(tok, t)
+            assertEquals("k-slow", k)
+            timedOut.incrementAndGet()
+          },
+        ) { _, _ -> }
+        false
+      } catch (_: FileNotFoundException) {
+        true
+      }
+      assertTrue(failed)
+      assertEquals(1, timedOut.get())
+      assertFalse(reg.provide(tok, file, root.canonicalPath, null))
+    } finally {
+      root.deleteRecursively()
+    }
+  }
 }

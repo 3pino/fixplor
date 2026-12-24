@@ -143,17 +143,24 @@ describe('Android file drag', () => {
     const os = vi.spyOn(platform, 'osName').mockReturnValue('android');
     const core = await import('@tauri-apps/api/core');
     let emitOpen!: (payload: { token: string; key: string }) => void;
+    let emitCancel!: (payload: { token: string; reason?: string }) => void;
     const listenerMock = vi.mocked(core.addPluginListener).mockImplementation(async (_plugin, event, cb) => {
       if (event === 'dnd-open-request') emitOpen = cb as typeof emitOpen;
+      if (event === 'dnd-open-cancel') emitCancel = cb as typeof emitCancel;
       return { unregister: vi.fn(async () => {}) } as never;
     });
-    const call = vi.mocked(invoke).mockReset().mockResolvedValue(['tok-1']);
+    const call = vi.mocked(invoke).mockReset().mockImplementation(async (cmd) => {
+      if (cmd === 'fs_drag_out_deferred') return ['tok-1'];
+      if (cmd === 'plugin:fixplor-storage|provide_dnd_file') return { ok: true };
+      return undefined;
+    });
     try {
-      const downloadFile = vi.fn(async (_path: string, opts?: { forDrag?: boolean }) => {
+      const downloadFile = vi.fn(async (_path: string, opts?: { forDrag?: boolean; signal?: AbortSignal }) => {
         expect(opts?.forDrag).toBe(true);
         return '/cache/dnd-out/paper.pdf';
       });
-      const host = createHost(new HostState(), {
+      const state = new HostState();
+      const host = createHost(state, {
         open: vi.fn(),
         sources: createSources(),
         downloadFile,
@@ -172,7 +179,10 @@ describe('Android file drag', () => {
       expect(downloadFile).not.toHaveBeenCalled();
 
       const deferredArgs = call.mock.calls.find((c) => c[0] === 'fs_drag_out_deferred')?.[1] as { items: { key: string }[] };
-      await vi.waitFor(() => expect(emitOpen).toBeDefined());
+      await vi.waitFor(() => {
+        expect(emitOpen).toBeDefined();
+        expect(emitCancel).toBeDefined();
+      });
       emitOpen({ token: 'tok-1', key: deferredArgs.items[0].key });
       await vi.waitFor(() =>
         expect(call).toHaveBeenCalledWith('plugin:fixplor-storage|provide_dnd_file', {
@@ -181,6 +191,25 @@ describe('Android file drag', () => {
         }),
       );
       expect(downloadFile).toHaveBeenCalledTimes(1);
+
+      // N1: ok: false from provide_dnd_file reports failure instead of done.
+      call.mockImplementation(async (cmd) => {
+        if (cmd === 'plugin:fixplor-storage|provide_dnd_file') return { ok: false };
+        return undefined;
+      });
+      emitOpen({ token: 'tok-fail', key: deferredArgs.items[0].key });
+      await vi.waitFor(() => expect(state.shell.toasts.some((t) => t.kind === 'error')).toBe(true));
+
+      // N1: dnd-open-cancel with timeout aborts the running download.
+      let seenSignal: AbortSignal | undefined;
+      downloadFile.mockImplementationOnce(async (_path, opts?: { forDrag?: boolean; signal?: AbortSignal }) => {
+        seenSignal = opts?.signal;
+        return new Promise<string>(() => {});
+      });
+      emitOpen({ token: 'tok-slow', key: deferredArgs.items[0].key });
+      await vi.waitFor(() => expect(seenSignal).toBeDefined());
+      emitCancel({ token: 'tok-slow', reason: 'timeout' });
+      expect(seenSignal?.aborted).toBe(true);
     } finally {
       os.mockRestore();
       listenerMock.mockReset();

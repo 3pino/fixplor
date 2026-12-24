@@ -1505,7 +1505,10 @@
           externalDragOver = false;
           dragTarget = null;
           dropHint.hide();
-          if (androidOs && ev.type === 'leave' && !androidDragReady) androidDragActive = false;
+          if (androidOs && ev.type === 'leave' && !androidDragReady) {
+            androidDragActive = false;
+            androidDragPaths = new Set();
+          }
         }
       }).then((u) => {
         if (destroyed) u(); // destroy 後に登録完了 → 即 unlisten
@@ -1521,6 +1524,7 @@
           dragTarget = null;
           dropHint.hide();
           androidDragActive = false;
+          androidDragPaths = new Set();
           const pos = ev.position;
           if (!pos) return;
           const target = document.elementFromPoint(pos.x, pos.y);
@@ -1591,6 +1595,7 @@
           dragTarget = null;
           dropHint.hide();
           androidDragActive = false;
+          androidDragPaths = new Set();
         }
         if (ev.id === null) {
           if (ev.error) host.toast(`ドロップを受け取れませんでした: ${ev.error}`, 'error');
@@ -2365,6 +2370,7 @@
       activeTouchDown = false;
       androidDragReady = null;
       androidDragActive = false;
+      androidDragPaths = new Set();
       touchDragEnd();
     };
     el.addEventListener('touchstart', onTouchStart, { passive: false });
@@ -2935,6 +2941,15 @@
   const ANDROID_DRAG_DISTANCE = 10;
   let androidDragReady = $state.raw<{ entry: Entry; x: number; y: number; touchSeq: number } | null>(null);
   let androidDragActive = $state(false);
+  let androidDragPaths = $state.raw<Set<string>>(new Set());
+  const isAndroidDragArmed = (path: string): boolean => {
+    const ready = androidDragReady;
+    if (!ready) return false;
+    if (ready.entry.path === path) return true;
+    return explorerSelection.active && explorerSelection.has(ready.entry.path) && explorerSelection.has(path);
+  };
+  const isAndroidDragging = (path: string): boolean =>
+    androidDragReady === null && androidDragActive && androidDragPaths.has(path);
   const DRAG_OUT_DISTANCE = 5;
   let dragOutPress = $state.raw<{ entry: Entry; pointer: number; x: number; y: number; source: Element; started: boolean } | null>(null);
   const dragOutAllowed = (e: Entry) => !!host.dragOut && !e.trash && (!host.dragOutFilesOnly || e.kind === 'file');
@@ -2991,6 +3006,7 @@
       host.toast('フォルダを除き、ファイルのみ渡します');
     }
     if (androidDragOut && allowed.length > 0) {
+      androidDragPaths = new Set(allowed.map((x) => x.path));
       const dragId = registerOwnDrag({
         api,
         scopeKey: scopeSource.key(),
@@ -3965,6 +3981,8 @@
             class:file-explorer-item-selected={explorerSelection.has(e.path)}
             class:file-explorer-item-cursor={explorerSelection.desktop && cursorPath === e.path}
             class:file-explorer-item-drag-target={e.kind === 'dir' && dragTarget === e.path}
+            class:file-explorer-item-drag-armed={isAndroidDragArmed(e.path)}
+            class:file-explorer-item-dragging={isAndroidDragging(e.path)}
             transition:itemAnim
             draggable={!touchPointer && dragOutPress?.entry.path !== e.path && !(renaming && (pressInRename || renameTo !== baseName(e.path)))}
             onpointerdown={(ev) => {
@@ -5184,6 +5202,26 @@
     outline: 2px solid var(--accent);
     outline-offset: -1px;
     border-radius: var(--radius-sm);
+  }
+  .file-explorer-item-drag-armed {
+    position: relative;
+    z-index: 2;
+    transform: scale(1.015);
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+    box-shadow: var(--shadow);
+    transition: transform var(--dur) var(--ease), box-shadow var(--dur) var(--ease);
+  }
+  .file-explorer-item-dragging {
+    opacity: 0.4;
+    transition: opacity var(--dur) var(--ease);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .file-explorer-item-drag-armed,
+    .file-explorer-item-dragging {
+      transition: none;
+      transform: none;
+    }
   }
   .file-explorer-crumb.file-explorer-crumb-drag-over {
     background: color-mix(in oklch, var(--accent) 20%, var(--bg));

@@ -683,15 +683,24 @@ fn fs_open(app: tauri::AppHandle, path: String) -> FsResult<()> {
 }
 
 #[tauri::command]
-async fn fs_drag_out(window: tauri::WebviewWindow, paths: Vec<String>, drag_id: Option<String>) -> FsResult<()> {
-    let result = drag_out::start(window, paths, drag_id).await;
+async fn fs_drag_out(
+    window: tauri::WebviewWindow,
+    paths: Vec<String>,
+    drag_id: Option<String>,
+    shadow_style: Option<serde_json::Value>,
+) -> FsResult<()> {
+    let result = drag_out::start(window, paths, drag_id, shadow_style).await;
     trace("fs_drag_out", &result);
     result
 }
 
 #[tauri::command]
-async fn fs_drag_out_deferred(items: Vec<drag_out::DeferredDragItem>, drag_id: Option<String>) -> FsResult<Vec<String>> {
-    let result = drag_out::start_deferred(items, drag_id).await;
+async fn fs_drag_out_deferred(
+    items: Vec<drag_out::DeferredDragItem>,
+    drag_id: Option<String>,
+    shadow_style: Option<serde_json::Value>,
+) -> FsResult<Vec<String>> {
+    let result = drag_out::start_deferred(items, drag_id, shadow_style).await;
     trace("fs_drag_out_deferred", &result);
     result
 }

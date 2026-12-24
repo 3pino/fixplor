@@ -150,6 +150,7 @@ class DndDeferredRegistry(
     mode: String,
     rootCanonical: String,
     nowMs: Long = System.currentTimeMillis(),
+    onTimeout: (token: String, key: String) -> Unit = { _, _ -> },
     onRequest: (token: String, key: String) -> Unit,
   ): File {
     if (mode != "r") throw FileNotFoundException("読み取りのみ対応しています")
@@ -179,12 +180,16 @@ class DndDeferredRegistry(
       throw FileNotFoundException("取り消しました")
     }
     if (!finished) {
-      synchronized(lock) {
+      val timedOut = synchronized(lock) {
         if (entry.state is State.Pending) {
           entry.state = State.Failed("時間切れです")
           entry.latch.countDown()
+          true
+        } else {
+          false
         }
       }
+      if (timedOut) onTimeout(entry.token, entry.key)
       throw FileNotFoundException("時間切れです")
     }
     val finalState = synchronized(lock) { entry.state }
