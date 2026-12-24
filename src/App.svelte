@@ -52,7 +52,7 @@
   import DropHint from '@3pino/explorer-kit/DropHint.svelte';
   import { allFilesGranted, fixAllFiles } from './lib/allFiles';
   import { places as saved, type DavPlace } from './lib/places.svelte';
-  import { SHARE_HUE, keepShareCred, readDisnansId, syncDisnansPlace, syncFileServerPlace } from './lib/disnans';
+  import { SHARE_HUE, ensureShareCred, readDisnansId, syncDisnansPlace, syncFileServerPlace } from './lib/disnans';
   import { hueColor } from './lib/rules';
   import { defineBrandIcons } from '@3pino/ui-kit-web/brandIcons';
   import { read, settings, write } from './lib/settings.svelte';
@@ -577,10 +577,10 @@
         seedBookmarks();
         // Pinohub Share を、ネットワークの場所に揃える（このデバイスの Pinohub などの接続先から）
         const server = await localFs.disnansServer();
-        const urlBefore = disnansId ? saved.get(disnansId)?.url : undefined;
         disnansId = syncDisnansPlace(server, saved, { read, write });
         const share = disnansId ? saved.get(disnansId) : undefined;
-        if (share && urlBefore) await keepShareCred(creds, share, urlBefore);
+        // つなぐ前に、共有のアカウントを入れる
+        if (share) await ensureShareCred(creds, share, { read, write });
         // 同じサーバー機の SMB（巨大・大量のファイル用）も、初めてだけ足す
         syncFileServerPlace(server, saved, { read, write });
         const vols = await localFs.volumes();

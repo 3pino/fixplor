@@ -392,6 +392,8 @@ describe('Pinohub Share の場所', () => {
     // Pinohub Share のドライブ行には編集ボタンを出さない
     const disnansRow = [...target.querySelectorAll('.place-row')].find((r) => r.textContent?.includes('Pinohub Share'))!;
     expect(disnansRow.querySelector('button[title="編集"]')).toBeNull();
+    // 共有のアカウントは利用者が入れなくてよい
+    expect(called('dav_cred_set')).toEqual([{ place: places.list[0].id, base: 'smb://100.1.2.3/pinohub-share/', user: 'pinohub', password: 'pinohub', key: null }]);
     // 開かなくても、いちばん上を読んでおく
     expect(called('smbnet_list')).toEqual([{ place: places.list[0].id, base: 'smb://100.1.2.3/pinohub-share/', path: '' }]);
     expect(names()).toEqual(['local.txt']);
@@ -423,7 +425,8 @@ describe('Pinohub Share の場所', () => {
     await settle();
     expect(opt.checked).toBe(false);
     expect(places.get(place.id)).toEqual({ ...place, jumpIndex: false });
-    expect(called('dav_cred_set')).toEqual([]);
+    // 入れたのは起動のときの共有のアカウントだけ（検索の設定では触らない）
+    expect(called('dav_cred_set')).toHaveLength(1);
     expect(called('dav_cred_clear')).toEqual([]);
 
     openJump();

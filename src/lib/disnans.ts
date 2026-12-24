@@ -2,7 +2,7 @@ import type { Creds } from './fs/creds';
 import type { DavPlace } from './places.svelte';
 
 // Pinohub Share（サーバー機の共有フォルダ。SMB）を、ネットワークの場所として自動で足す。
-// 接続先は、pinohub が持つサーバーの `/disnans`（Android も PC も、`plugin:pinohub|server`）。PC で pinohub に無ければ、前の disnans のアプリが保存したサーバーの URL（Rust の disnans_server）。共有フォルダは、その URL と同じホストの `smb://<ホスト>/pinohub-share/`。資格情報は共有のアカウントで、初めて開くときに利用者が入れる。
+// 接続先は、pinohub が持つサーバーの `/disnans`（Android も PC も、`plugin:pinohub|server`）。PC で pinohub に無ければ、前の disnans のアプリが保存したサーバーの URL（Rust の disnans_server）。共有フォルダは、その URL と同じホストの `smb://<ホスト>/pinohub-share/`。アカウントは決まっている（ユーザー名とパスワードが `pinohub`）ので、Fixplor が入れる。
 // 前の URL（WebDAV・`disnans` 共有）で保存した場所は、id を変えずにこの URL に書き換える。
 // 足した場所の id と、そのときのサーバーの URL を保存しておく。
 // - disnans の接続先が変わったら（サーバーの移行など）、足した場所の URL も変える
@@ -11,6 +11,11 @@ import type { DavPlace } from './places.svelte';
 export const DISNANS_KEY = 'fixplor.disnans';
 export const SHARE_NAME = 'Pinohub Share';
 export const SHARE_HUE = 170;
+/** Pinohub Share のアカウント（秘密ではない。接続できるアドレスはサーバーが限る） */
+export const SHARE_USER = 'pinohub';
+export const SHARE_PASSWORD = 'pinohub';
+/** 決まっているアカウントを入れた URL */
+export const SHARE_CRED_KEY = 'fixplor.sharecred';
 /** 前に自動で付けていた名前（自動で足した場所がこの名前のままなら、付け直す） */
 const OLD_SHARE_NAMES = ['disnans', 'Disnans'];
 
@@ -37,14 +42,18 @@ export function shareUrlOf(server: string | null | undefined): string | null {
 }
 
 /**
- * 同じホストの共有の名前が変わったら、入れた資格情報を新しい URL に移す（同じアカウント）。
- * 移せなければ、開いたときに認証の案内が出る
+ * Pinohub Share に、決まっているアカウントを入れる。前に入れたアカウントは一度だけ置き換え、そのあと利用者が入れ直したものは変えない。
+ * URL が変わったときと、消されているときは入れ直す
  */
-export async function keepShareCred(creds: Pick<Creds, 'all' | 'set'>, place: { id: string; url: string }, before: string): Promise<void> {
-  if (before === place.url || !before.startsWith('smb://') || smbUrlOf(before) !== smbUrlOf(place.url)) return;
+export async function ensureShareCred(
+  creds: Pick<Creds, 'info' | 'set'>,
+  place: { id: string; url: string },
+  store: { read(key: string): string | null; write(key: string, value: string): void },
+): Promise<void> {
   try {
-    const [c] = await creds.all([place.id]);
-    if (c && c.base === before) await creds.set(place.id, place.url, c.user, c.password, c.key);
+    if (store.read(SHARE_CRED_KEY) === place.url && (await creds.info(place.id))) return;
+    await creds.set(place.id, place.url, SHARE_USER, SHARE_PASSWORD);
+    store.write(SHARE_CRED_KEY, place.url);
   } catch {
     // 保管先が使えないときは、開いたときに案内が出る
   }
