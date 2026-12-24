@@ -36,6 +36,12 @@ export type DavOptions = {
   onProgress?: (handler: (p: DavProgress) => void) => Promise<() => void>;
 };
 
+export type DownloadOpts = {
+  forDrag?: boolean;
+  signal?: AbortSignal;
+  onProgress?: (done: number, total: number) => void;
+};
+
 export type DavFs = {
   api: ExplorerApi;
   urls: EntryUrls;
@@ -45,7 +51,7 @@ export type DavFs = {
   sources: Sources;
   /** ファイルを、このデバイスの一時のフォルダへ受け取ってから、既定のアプリで開く */
   open(path: string): Promise<void>;
-  downloadFile(path: string): Promise<string>;
+  downloadFile(path: string, opts?: DownloadOpts): Promise<string>;
   isMissing(e: unknown): boolean;
   /** この置き場所の外（サーバーの API）で消した項目の、読んだ版（ETag）の記録を捨てる */
   forget(path: string): void;
@@ -190,6 +196,33 @@ export function createDavFs(options: DavOptions): DavFs {
       return e;
     },
     copy: (from, to, overwrite, signal) => transfer('copy', from, to, overwrite, signal),
+    copyLocalFile: async (fromAbs, toPath, overwrite, opts) => {
+      const job = newJob('up');
+      const stop = opts?.onProgress
+        ? await onProgress((p) => {
+            if (p.job === job && p.total > 0) opts.onProgress?.(Math.min(1, p.done / p.total));
+          })
+        : null;
+      try {
+        return entry(
+          await runCancellable(
+            opts?.signal,
+            () => run<boolean>('dav_cancel', { job }),
+            () =>
+              run<DavEntry>('net_dnd_put_local', {
+                ...at,
+                proto,
+                path: toPath,
+                local: fromAbs,
+                ifMatch: overwrite ? (etags.get(toPath) ?? null) : null,
+                job,
+              }),
+          ),
+        );
+      } finally {
+        stop?.();
+      }
+    },
     upload(path, file, onProg, opts) {
       const job = newJob('up');
       let aborted = false;
@@ -244,7 +277,20 @@ export function createDavFs(options: DavOptions): DavFs {
     nameError: (_dir, name) => basicNameError(name),
   };
 
-  const downloadFile = (path: string): Promise<string> => run<string>(`${proto}_download`, { ...at, path, job: newJob('dl') });
+  const downloadFile = async (path: string, opts?: DownloadOpts): Promise<string> => {
+    const job = newJob('dl');
+    const args = { ...at, path, job, ...(opts?.forDrag ? { dndCache: true } : {}) };
+    const stop = opts?.onProgress
+      ? await onProgress((p) => {
+          if (p.job === job) opts.onProgress?.(p.done, p.total);
+        })
+      : () => {};
+    try {
+      return await runCancellable(opts?.signal, () => run<boolean>('dav_cancel', { job }), () => run<string>(`${proto}_download`, args));
+    } finally {
+      stop();
+    }
+  };
   return {
     api,
     urls,

@@ -43,12 +43,13 @@ export function createExplorerView({ plugin, disnans, shelf = createShelf() }: P
         generation++;
         for (const cb of [...listeners]) cb();
       });
+      const urls = createUrls(files);
       const explorer = createExplorer({
         api: createFilesApi(files),
-        urls: createUrls(files),
+        urls,
         rules: createRules(caps.attachmentsDir),
         labels: { root: '共有フォルダ', upload: 'アップロード', scope: 'サーバー' },
-        host: createHost(disnans, { platform: plugin.app.platform }),
+        host: createHost(disnans, { platform: plugin.app.platform, files }),
         caps: { trash: caps.trash, restore: caps.restore },
         scope: {
           key: () => String(generation),

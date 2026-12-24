@@ -1,7 +1,8 @@
 import { addPluginListener, invoke } from '@tauri-apps/api/core';
-import type { ExplorerHost, NativeDropEvent, OsDropEntry, OsDropEvent } from '@3pino/explorer-kit';
+import type { ExplorerHost, NativeDropEvent, OsDropEntry, OsDropEvent, OwnDropEvent } from '@3pino/explorer-kit';
 
-type AndroidHoverPayload = { type?: string; x?: number; y?: number };
+type AndroidHoverPayload = { type?: string; x?: number; y?: number; own?: boolean; dragId?: string };
+type AndroidOwnDropPayload = { dragId?: string; x?: number; y?: number };
 type AndroidDropPayload = { id?: number; error?: string; x?: number; y?: number };
 type AndroidEntryPayload = { rel: string; size: number; stagedPath: string };
 
@@ -18,11 +19,15 @@ export function createAndroidOsDrop(): ExplorerHost['osDrop'] {
       : null;
 
   return {
+    nativePaths: true,
     async listenNative(handler: (ev: NativeDropEvent) => void): Promise<() => void> {
       const listener = await addPluginListener<AndroidHoverPayload>(PLUGIN, 'dnd-hover', (p) => {
         const type = p?.type === 'enter' || p?.type === 'over' || p?.type === 'leave' || p?.type === 'drop' ? p.type : null;
         if (!type) return;
-        handler({ type, paths: [], position: positionOf(p) });
+        const ev: NativeDropEvent = { type, paths: [], position: positionOf(p) };
+        if (p?.own === true) ev.own = true;
+        if (typeof p?.dragId === 'string' && p.dragId) ev.dragId = p.dragId;
+        handler(ev);
       });
       return () => {
         void listener.unregister().catch(() => {});
@@ -36,6 +41,16 @@ export function createAndroidOsDrop(): ExplorerHost['osDrop'] {
           error: typeof p?.error === 'string' ? p.error : null,
           position: p ? positionOf(p) : null,
         });
+      });
+      return () => {
+        void listener.unregister().catch(() => {});
+      };
+    },
+
+    async listenOwnDrop(handler: (ev: OwnDropEvent) => void): Promise<() => void> {
+      const listener = await addPluginListener<AndroidOwnDropPayload>(PLUGIN, 'dnd-own-drop', (p) => {
+        if (typeof p?.dragId !== 'string' || !p.dragId) return;
+        handler({ dragId: p.dragId, position: positionOf(p) });
       });
       return () => {
         void listener.unregister().catch(() => {});

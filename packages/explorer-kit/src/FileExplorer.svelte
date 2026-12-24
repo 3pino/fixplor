@@ -51,6 +51,7 @@
   import { watchDirSlide } from './slideAnim.svelte';
   import { needsLoad } from './types';
   import { dropHint, dropName } from './stores/dropHint.svelte';
+  import { claimOwnDrag, getOwnDrag, registerOwnDrag } from './ownDrag';
   import Menu from '@3pino/ui-kit-web/Menu.svelte';
   import MenuItem from '@3pino/ui-kit-web/MenuItem.svelte';
   import { applyMenuLayout, ENTRY_MENU_ITEMS, entryLayout, HEADER_ITEMS, headerLayout, headerShown, POPUP_MENU_ITEMS, popupLayout, SPACE_MENU_ITEMS, type MenuLayouts } from './menuLayout';
@@ -1436,6 +1437,7 @@
     let destroyed = false;
     let unlistenHover: (() => void) | undefined;
     let unlistenOsDropFn: (() => void) | undefined;
+    let unlistenOwnDropFn: (() => void) | undefined;
     const androidOs = host.platform.osName() === 'android';
     if (host.platform.isLinuxDesktop() || androidOs) {
       host.osDrop.listenNative((ev) => {
@@ -1443,28 +1445,67 @@
           // position=null は fail closed（ハイライトしない）
           if (!ev.position) {
             externalDragOver = false;
-            if (androidOs) dragTarget = null;
+            if (androidOs) {
+              dragTarget = null;
+              dropHint.hide();
+            }
             return;
           }
           const el = document.elementFromPoint(ev.position.x, ev.position.y);
           const inExplorer = !!el?.closest('.file-explorer');
-          externalDragDepth = inExplorer ? 1 : 0;
-          externalDragOver = inExplorer;
-          if (androidOs) {
-            if (!inExplorer) dragTarget = null;
-            else {
-              const dirEl = el?.closest<HTMLElement>('[data-drop-dir]');
-              if (dirEl?.dataset.dropDir !== undefined) {
-                dragTarget = dirEl.classList.contains('file-explorer-crumb') ? '__crumb__' + dirEl.dataset.dropDir : dirEl.dataset.dropDir;
-              } else {
-                dragTarget = '';
-              }
+          if (!androidOs) {
+            externalDragDepth = inExplorer ? 1 : 0;
+            externalDragOver = inExplorer;
+            if (!inExplorer) {
+              dragTarget = null;
+              dropHint.hide();
+              return;
             }
+            const dirEl = el?.closest<HTMLElement>('[data-drop-dir]');
+            const destDir = dirEl?.dataset.dropDir ?? fileExplorer.dir;
+            dragTarget = dirEl?.dataset.dropDir !== undefined
+              ? (dirEl.classList.contains('file-explorer-crumb') ? '__crumb__' + dirEl.dataset.dropDir : dirEl.dataset.dropDir)
+              : '';
+            dropHint.show({ clientX: ev.position.x, clientY: ev.position.y }, dropHint.label(dropName(destDir, labels.root), 'copy'));
+            return;
           }
+          externalDragDepth = 0;
+          externalDragOver = false;
+          if (!inExplorer) {
+            dragTarget = null;
+            dropHint.hide();
+            return;
+          }
+          const dirEl = el?.closest<HTMLElement>('[data-drop-dir]');
+          const destDir = dirEl?.dataset.dropDir ?? fileExplorer.dir;
+          if (ev.own) {
+            const own = getOwnDrag(ev.dragId);
+            const samePlace = own !== null && own.api === api && own.scopeKey === scopeSource.key();
+            if (samePlace && own.items.every((i) => isNoopDrop(i, destDir))) {
+              dragTarget = null;
+              dropHint.hide();
+              return;
+            }
+            dragTarget = dirEl?.dataset.dropDir !== undefined
+              ? (dirEl.classList.contains('file-explorer-crumb') ? '__crumb__' + dirEl.dataset.dropDir : dirEl.dataset.dropDir)
+              : '';
+            if (samePlace) {
+              dropHint.showMove({ clientX: ev.position.x, clientY: ev.position.y, ctrlKey: false }, dropName(destDir, labels.root), true);
+            } else {
+              dropHint.show({ clientX: ev.position.x, clientY: ev.position.y }, dropHint.label(dropName(destDir, labels.root), 'copy'), true);
+            }
+            return;
+          }
+          dragTarget = dirEl?.dataset.dropDir !== undefined
+            ? (dirEl.classList.contains('file-explorer-crumb') ? '__crumb__' + dirEl.dataset.dropDir : dirEl.dataset.dropDir)
+            : '';
+          dropHint.show({ clientX: ev.position.x, clientY: ev.position.y }, dropHint.label(dropName(destDir, labels.root), 'copy'), true);
         } else if (ev.type === 'leave' || ev.type === 'drop') {
           externalDragDepth = 0;
           externalDragOver = false;
-          if (androidOs) dragTarget = null;
+          dragTarget = null;
+          dropHint.hide();
+          if (androidOs && ev.type === 'leave' && !androidDragReady) androidDragActive = false;
         }
       }).then((u) => {
         if (destroyed) u(); // destroy 後に登録完了 → 即 unlisten
@@ -1473,10 +1514,84 @@
         if (!destroyed) host.toast(`ホバーイベントを受け取れませんでした: ${host.errorText(e)}`, 'error');
       });
 
+      if (androidOs && host.osDrop.listenOwnDrop) {
+        host.osDrop.listenOwnDrop(async (ev) => {
+          externalDragOver = false;
+          externalDragDepth = 0;
+          dragTarget = null;
+          dropHint.hide();
+          androidDragActive = false;
+          const pos = ev.position;
+          if (!pos) return;
+          const target = document.elementFromPoint(pos.x, pos.y);
+          if (!target?.closest('.file-explorer')) return;
+          const own = claimOwnDrag(ev.dragId);
+          if (!own) return;
+          const dirEl = target.closest<HTMLElement>('[data-drop-dir]');
+          const destDir = dirEl?.dataset.dropDir ?? fileExplorer.dir;
+          const serverUrl = scopeSource.key();
+          if (own.api === api && own.scopeKey === serverUrl) {
+            await performInternalTransfer('move', own.items, destDir, true);
+            return;
+          }
+          const why = writeBlock(destDir);
+          if (why) {
+            host.toast(why, 'error');
+            return;
+          }
+          const ctl = new AbortController();
+          const task = explorerTasks.start(`${own.label} から ${own.items.length}項目をコピー`, own.items.length, () => ctl.abort());
+          const release = explorerHistory.hold();
+          const dest: CrossSource = { api, urls: explorer.urls, index: dirIndex, trash: explorer.caps.trash };
+          try {
+            const r = await crossTransfer({
+              op: 'copy',
+              items: own.items,
+              destDir,
+              from: own.source,
+              to: dest,
+              errorText: (e) => host.errorText(e),
+              onItem: (done, total, name) => task.progress(done, total, name),
+              signal: ctl.signal,
+            });
+            if (r.done.length > 0) explorerHistory.pushBarrier(`コピー: ${r.done.length} 件`);
+            if (r.failed.length > 0) {
+              const msg = r.failed.map(({ path, message }) => `「${baseName(path)}」: ${message}`).join('。');
+              task.fail(msg);
+              host.toast(`${r.failed.length} 件をコピーできませんでした: ${msg}`, 'error');
+            } else if (r.aborted) {
+              host.toast(cancelledText('コピー', r.done.length));
+            } else {
+              task.done();
+              if (r.skipped.length > 0) host.toast(`同じ名前があるので、${r.skipped.length} 件をコピーしませんでした`, 'error');
+            }
+            if (fileExplorer.dir === destDir && scopeSource.key() === serverUrl) {
+              const landed = r.done.map((i) => childPath(destDir, baseName(i)));
+              if (landed.length > 0) pendingSelect = { dir: destDir, scopeKey: serverUrl, paths: landed };
+            }
+          } catch (e) {
+            if (ctl.signal.aborted) host.toast('コピーを中止しました');
+            else {
+              task.fail(host.errorText(e));
+              host.toast(host.errorText(e), 'error');
+            }
+          } finally {
+            release();
+          }
+        }).then((u) => {
+          if (destroyed) u();
+          else unlistenOwnDropFn = u;
+        }).catch(() => {});
+      }
+
       host.osDrop.listen(async (ev) => {
         externalDragOver = false;
         externalDragDepth = 0;
-        if (androidOs) dragTarget = null;
+        if (androidOs) {
+          dragTarget = null;
+          dropHint.hide();
+          androidDragActive = false;
+        }
         if (ev.id === null) {
           if (ev.error) host.toast(`ドロップを受け取れませんでした: ${ev.error}`, 'error');
           return;
@@ -1502,8 +1617,8 @@
         const dirEl = target.closest<HTMLElement>('[data-drop-dir]');
         const destDir = dirEl?.dataset.dropDir ?? fileExplorer.dir;
         const serverUrl = scopeSource.key();
-        // L10: Fail fast before staging into cache when the destination cannot receive native files.
-        if (androidOs && !api.copyLocalFile && !api.putNative) {
+        // L10: Fail fast before staging into cache when native-path drops cannot be written here.
+        if (androidOs && host.osDrop.nativePaths && !api.copyLocalFile && !api.putNative) {
           host.toast('この場所にはドロップできません', 'error');
           await releaseDrop();
           return;
@@ -1552,6 +1667,7 @@
       document.removeEventListener('paste', onPasteEvent);
       unlistenHover?.();
       unlistenOsDropFn?.();
+      unlistenOwnDropFn?.();
     };
   });
 
@@ -2064,7 +2180,8 @@
       vibrate(15);
       // Android: long-pressing an already-selected file arms cross-app drag; folders keep range selection.
       if (androidDragOut && pressLog && explorerSelection.active && explorerSelection.has(path) && dragOutAllowed(e)) {
-        androidDragReady = { entry: e, x: ev.clientX, y: ev.clientY };
+        androidDragReady = { entry: e, x: ev.clientX, y: ev.clientY, touchSeq };
+        androidDragActive = true;
         logPress('armed Android drag');
         return;
       }
@@ -2081,9 +2198,10 @@
   //  - タッチ: 長押しで選んだ項目から、指をなぞった範囲まで
   /** 直前の押しがタッチ・ペンか（そのあいだ、項目はドラッグ（HTML5）にしない） */
   let touchPointer = $state(false);
-  let touchDrag: { anchor: string; base: string[]; x: number; y: number } | null = null;
+  let touchDrag = $state.raw<{ anchor: string; base: string[]; x: number; y: number } | null>(null);
   /** 指がいま画面に触れているか（Android WebView が長押し contextmenu 時に pointercancel を送っても、指は残っている） */
   let activeTouchDown = false;
+  let touchSeq = 0;
   let band = $state<{ x1: number; y1: number; x2: number; y2: number } | null>(null);
   /** 囲みの始点。x・y は押した画面の座標、ax・ay は一覧の中の座標（スクロールしても、囲みの始点は同じ項目の上に残る） */
   let bandFrom: { x: number; y: number; ax: number; ay: number; base: string[]; pointerId: number } | null = null;
@@ -2227,22 +2345,26 @@
     if (!el) return;
     const onTouchStart = (): void => {
       activeTouchDown = true;
+      touchSeq++;
     };
     const onTouchMove = (ev: TouchEvent): void => {
-      if (androidDragReady) {
+      if (androidDragReady || androidDragActive) {
         if (ev.cancelable) ev.preventDefault();
+        ev.stopPropagation();
         const t = ev.touches[0];
-        if (t) moveAndroidDrag(t.clientX, t.clientY);
+        if (androidDragReady && t) moveAndroidDrag(t.clientX, t.clientY);
         return;
       }
       if (!touchDrag) return;
       if (ev.cancelable) ev.preventDefault();
+      ev.stopPropagation();
       const t = ev.touches[0];
       if (t) touchDragMoveAt(t.clientX, t.clientY);
     };
     const onTouchFinish = (): void => {
       activeTouchDown = false;
       androidDragReady = null;
+      androidDragActive = false;
       touchDragEnd();
     };
     el.addEventListener('touchstart', onTouchStart, { passive: false });
@@ -2303,7 +2425,10 @@
       pressFrom = null;
       longPressed = true;
       vibrate(15);
-      if (activeTouchDown) androidDragReady = { entry: e, x: ev.clientX, y: ev.clientY };
+      if (activeTouchDown) {
+        androidDragReady = { entry: e, x: ev.clientX, y: ev.clientY, touchSeq };
+        androidDragActive = true;
+      }
       logPress('contextmenu armed Android drag');
       ev.preventDefault();
       return;
@@ -2808,7 +2933,8 @@
   const dragOutOnPointer = !!host.dragOut && host.platform.osName() === 'windows';
   const androidDragOut = !!host.dragOut && host.platform.osName() === 'android';
   const ANDROID_DRAG_DISTANCE = 10;
-  let androidDragReady: { entry: Entry; x: number; y: number } | null = null;
+  let androidDragReady = $state.raw<{ entry: Entry; x: number; y: number; touchSeq: number } | null>(null);
+  let androidDragActive = $state(false);
   const DRAG_OUT_DISTANCE = 5;
   let dragOutPress = $state.raw<{ entry: Entry; pointer: number; x: number; y: number; source: Element; started: boolean } | null>(null);
   const dragOutAllowed = (e: Entry) => !!host.dragOut && !e.trash && (!host.dragOutFilesOnly || e.kind === 'file');
@@ -2819,7 +2945,9 @@
     if (!ready) return;
     if (Math.hypot(x - ready.x, y - ready.y) < ANDROID_DRAG_DISTANCE) return;
     androidDragReady = null;
-    dragOutItem(ready.entry);
+    androidDragActive = true;
+    const expectedSeq = ready.touchSeq;
+    dragOutItem(ready.entry, () => activeTouchDown && touchSeq === expectedSeq);
   }
 
   function armDragOut(ev: PointerEvent, e: Entry): void {
@@ -2861,6 +2989,17 @@
     const allowed = entries.filter(dragOutAllowed);
     if (androidDragOut && allowed.length < entries.length && allowed.length > 0) {
       host.toast('フォルダを除き、ファイルのみ渡します');
+    }
+    if (androidDragOut && allowed.length > 0) {
+      const dragId = registerOwnDrag({
+        api,
+        scopeKey: scopeSource.key(),
+        label: labels.root,
+        items: allowed.map(transferItemOf),
+        source: { api, urls: explorer.urls, index: dirIndex, trash: explorer.caps.trash },
+      });
+      host.dragOut?.(allowed, begin, { dragId });
+      return;
     }
     host.dragOut?.(allowed, begin);
   }
@@ -2939,7 +3078,7 @@
       ev.preventDefault();
       ev.stopPropagation();
       const op: TransferOp = dropHint.copyOnDrop(ev) ? 'copy' : 'move';
-      await performInternalTransfer(op, items, folderPath);
+      await performInternalTransfer(op, items, folderPath, true);
       return;
     }
 
@@ -2977,7 +3116,7 @@
       if (!items) return;
       ev.preventDefault();
       const op: TransferOp = dropHint.copyOnDrop(ev) ? 'copy' : 'move';
-      await performInternalTransfer(op, items, dirPath);
+      await performInternalTransfer(op, items, dirPath, true);
       return;
     }
 
@@ -2990,7 +3129,7 @@
     explorer.dropDragged = async (destDir, op) => {
       const items = dragItems;
       if (!items) return;
-      await performInternalTransfer(op, items, destDir);
+      await performInternalTransfer(op, items, destDir, true);
     };
     return () => {
       explorer.dropDragged = null;
@@ -3003,17 +3142,17 @@
     return !item.trash && item.kind === 'dir' && (destDir === item.path || destDir.startsWith(item.path + '/'));
   }
 
-  async function performInternalTransfer(op: TransferOp, items: TransferItem[], destDir: string): Promise<void> {
+  async function performInternalTransfer(op: TransferOp, items: TransferItem[], destDir: string, selectLanded = false): Promise<void> {
     const moving = items.filter((item) => !isNoopDrop(item, destDir));
     if (moving.length === 0) return;
-    await transferInScope(op, moving, destDir);
+    await transferInScope(op, moving, destDir, selectLanded);
   }
 
   /**
    * 移動・コピーを 1 回で行う（貼り付け・ドラッグ）。宛先の一覧は未読なら取り直す。
    * 上書きの確認や応答を待つあいだに置き場所が変わったら、新しい置き場所へは何も送らない（残りは移さず、そのことを表示する）。
    */
-  async function transferInScope(op: TransferOp, items: TransferItem[], destDir: string): Promise<void> {
+  async function transferInScope(op: TransferOp, items: TransferItem[], destDir: string, selectLanded = false): Promise<void> {
     const why = writeBlock(destDir);
     if (why) {
       host.toast(why, 'error');
@@ -3028,13 +3167,13 @@
     if (!fetched) return; // エラーは fetchDestEntries がトーストで通知済み
     const release = explorerHistory.hold();
     try {
-      await transferTo(op, items, destDir, scope, fetched);
+      await transferTo(op, items, destDir, scope, fetched, selectLanded);
     } finally {
       release();
     }
   }
 
-  async function transferTo(op: TransferOp, items: TransferItem[], destDir: string, scope: Scope, fetched: ReadonlyMap<string, Entry>): Promise<void> {
+  async function transferTo(op: TransferOp, items: TransferItem[], destDir: string, scope: Scope, fetched: ReadonlyMap<string, Entry>, selectLanded = false): Promise<void> {
     const verb = op === 'move' ? '移動' : 'コピー';
     const ctl = new AbortController();
     const task = explorerTasks.start(`${dropName(destDir, labels.root)} へ ${items.length}項目を${verb}`, items.length, () => ctl.abort());
@@ -3066,11 +3205,15 @@
     const told = await recordTransfer(op, items.length, result);
     // 同じフォルダへのコピー（` copy` を付けた名前になる）は、そのまま名前の書き換えに入る
     const only = result.applied.length === 1 && op === 'copy' ? result.applied[0] : null;
-    if (only && parentOf(only.from) === parentOf(only.to) && parentOf(only.to) === fileExplorer.dir) {
+    const renameOnly = !!(only && parentOf(only.from) === parentOf(only.to) && parentOf(only.to) === fileExplorer.dir);
+    if (renameOnly && only) {
       pendingRename = only.to;
       setTimeout(() => {
         if (pendingRename === only.to) pendingRename = null;
       }, 5000);
+    } else if (selectLanded && result.applied.length > 0 && fileExplorer.dir === destDir && scope.alive()) {
+      const landed = result.applied.map((a) => a.to).filter((p) => parentOf(p) === destDir);
+      if (landed.length > 0) pendingSelect = { dir: destDir, scopeKey: scope.url, paths: landed };
     }
     const failure = transferFailure(result);
     const msg = failure === null ? null : [failure, ...told].join('。');
@@ -3095,6 +3238,38 @@
       pendingRename = null;
       explorerSelection.replace([path]);
       startRename(made);
+    });
+  });
+
+  /** Select items that landed from a drop once the listing updates; cancel if the user navigated away. */
+  let pendingSelect = $state<{ dir: string; scopeKey: string; paths: string[] } | null>(null);
+  $effect(() => {
+    const req = pendingSelect;
+    if (!req) return;
+    const dir = fileExplorer.dir;
+    const sk = scopeSource.key();
+    if (dir !== req.dir || sk !== req.scopeKey) {
+      untrack(() => { pendingSelect = null; });
+      return;
+    }
+    const l = listing;
+    if (l?.kind !== 'ok' || l.stale) return;
+    const present = req.paths.filter((p) => [...l.entries.values()].some((e) => e.path === p));
+    untrack(() => {
+      pendingSelect = null;
+      if (present.length === 0) return;
+      explorerSelection.replace(present);
+      if (explorerSelection.desktop) {
+        void tick().then(() => {
+          if (fileExplorer.dir !== req.dir || scopeSource.key() !== req.scopeKey) return;
+          const active = document.activeElement;
+          const typing = renamingPath !== null || (active instanceof HTMLElement && (active.isContentEditable || !!active.closest('input, textarea, [contenteditable="true"]')));
+          if (typing) return;
+          focusRow(present[0]);
+          const el = [...(bodyEl?.querySelectorAll<HTMLElement>('.file-explorer-item') ?? [])].find((x) => x.dataset.path === present[0]);
+          if (el) scrollIntoViewBelowHeader(el);
+        });
+      }
     });
   });
 
@@ -3280,13 +3455,16 @@
 
     if (declined.size > 0) host.toast(`上書きを取り消した ${declined.size} 件は送っていません`);
     const todo = entries.filter((e) => !declined.has(e.rel));
-    const task = todo.length > 0 ? explorerTasks.start(`${dropName(destDir, labels.root)} へ ${todo.length}項目をアップロード`, todo.length) : null;
+    const uploadCtl = new AbortController();
+    const task = todo.length > 0 ? explorerTasks.start(`${dropName(destDir, labels.root)} へ ${todo.length}項目をアップロード`, todo.length, () => uploadCtl.abort()) : null;
     // 逐次処理（OsDropEntry は親先の順に並んでいる）
     let doneCount = 0;
+    const landedRootPaths: string[] = [];
     // Taken in from outside: nothing to go back to, so the next undo must not reach for something older.
     explorerHistory.pushBarrier(`取り込み: ${todo.length} 件`);
     for (const e of entries) {
       if (declined.has(e.rel)) continue;
+      if (uploadCtl.signal.aborted) break;
       if (scopeSource.key() !== serverUrl) {
         task?.fail(UPLOAD_SCOPE_CHANGED);
         host.toast(UPLOAD_SCOPE_CHANGED, 'error');
@@ -3297,6 +3475,7 @@
         try {
           await api.mkdir(path);
           dirIndex.invalidate(path);
+          if (!e.rel.includes('/')) landedRootPaths.push(path);
         } catch (err) {
           // 409 exists を含むすべてのエラーで中断（マージ禁止・再開禁止）
           const msg = `フォルダ「${e.rel}」を作れませんでした: ${host.errorText(err)}`;
@@ -3308,9 +3487,12 @@
         try {
           if (e.nativePath) {
             if (api.copyLocalFile) {
-              await api.copyLocalFile(e.nativePath, path, overwritten.has(e.rel));
+              await api.copyLocalFile(e.nativePath, path, overwritten.has(e.rel), {
+                signal: uploadCtl.signal,
+                onProgress: (ratio) => task?.progress(doneCount + ratio, todo.length, e.rel),
+              });
             } else if (api.putNative && !overwritten.has(e.rel)) {
-              await api.putNative(path, e.nativePath);
+              await api.putNative(path, e.nativePath, uploadCtl.signal);
             } else {
               throw new Error('この場所では、この方法でコピーできません');
             }
@@ -3324,14 +3506,24 @@
             await api.write(path, blob);
           }
           dirIndex.invalidate(path);
+          if (!e.rel.includes('/')) landedRootPaths.push(path);
         } catch (err) {
+          if (uploadCtl.signal.aborted) break;
           host.toast(`「${e.rel}」を送れませんでした: ${host.errorText(err)}`, 'error');
           // ファイルの失敗は続ける（並行他ファイルへの影響なし）
         }
       }
       task?.progress(++doneCount, todo.length, e.rel);
     }
-    task?.done();
+    if (uploadCtl.signal.aborted) {
+      if (task) explorerTasks.dismiss(task.id);
+      host.toast(cancelledText('アップロード', doneCount));
+    } else {
+      task?.done();
+    }
+    if (landedRootPaths.length > 0 && fileExplorer.dir === destDir && scopeSource.key() === serverUrl) {
+      pendingSelect = { dir: destDir, scopeKey: serverUrl, paths: landedRootPaths };
+    }
   }
 
   function bodyDragOver(ev: DragEvent): void {
@@ -3365,7 +3557,7 @@
       ev.preventDefault();
       ev.stopPropagation();
       const op: TransferOp = dropHint.copyOnDrop(ev) ? 'copy' : 'move';
-      await performInternalTransfer(op, items, fileExplorer.dir);
+      await performInternalTransfer(op, items, fileExplorer.dir, true);
       return;
     }
     if (isExternalFileDrag(ev)) {
@@ -3446,7 +3638,7 @@
   }}
 />
 
-<div class="file-explorer" class:file-explorer-wait={waitCursor} class:file-explorer-name-fixed={colWidths.name !== undefined} role="region" aria-label="ファイルエクスプローラー" style={colStyle}
+<div class="file-explorer" class:file-explorer-wait={waitCursor} class:file-explorer-name-fixed={colWidths.name !== undefined} data-touch-dragging={androidDragReady !== null || androidDragActive || touchDrag !== null ? '' : undefined} role="region" aria-label="ファイルエクスプローラー" style={colStyle}
   ondragenter={explorerDragEnter}
   ondragleave={explorerDragLeave}
 >
@@ -4997,16 +5189,6 @@
     background: color-mix(in oklch, var(--accent) 20%, var(--bg));
     outline: 2px solid var(--accent);
     outline-offset: -1px;
-  }
-  .file-explorer-body.file-explorer-body-drag-target {
-    outline: 2px solid var(--accent);
-    outline-offset: -2px;
-    border-radius: var(--radius-sm);
-  }
-  .file-explorer-body.file-explorer-body-external-drop {
-    outline: 2px dashed var(--accent);
-    outline-offset: -2px;
-    border-radius: var(--radius-sm);
   }
   .file-explorer {
     position: relative;

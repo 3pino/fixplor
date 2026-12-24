@@ -25,16 +25,37 @@ describe('createAndroidOsDrop', () => {
     const off = await drop.listenNative((ev) => received.push(ev));
 
     emit({ type: 'enter', x: 120, y: 240 });
-    emit({ type: 'over', x: 130, y: 250 });
+    emit({ type: 'over', x: 130, y: 250, own: true, dragId: 'own-7' });
     emit({ type: 'leave' });
     emit({ type: 'unknown', x: 0, y: 0 });
 
+    expect(drop.nativePaths).toBe(true);
     expect(addPluginListener).toHaveBeenCalledWith('fixplor-storage', 'dnd-hover', expect.any(Function));
     expect(received).toEqual([
       { type: 'enter', paths: [], position: { x: 120, y: 240 } },
-      { type: 'over', paths: [], position: { x: 130, y: 250 } },
+      { type: 'over', paths: [], position: { x: 130, y: 250 }, own: true, dragId: 'own-7' },
       { type: 'leave', paths: [], position: null },
     ]);
+
+    off();
+    expect(unregister).toHaveBeenCalledTimes(1);
+  });
+
+  it('forwards own-drop events and unregisters cleanly', async () => {
+    const unregister = vi.fn(async () => {});
+    let emit!: (p: unknown) => void;
+    vi.mocked(addPluginListener).mockImplementationOnce(async (_plugin, _event, cb) => {
+      emit = cb;
+      return { unregister } as never;
+    });
+    const drop = createAndroidOsDrop();
+    const received: unknown[] = [];
+    const off = await drop.listenOwnDrop!((ev) => received.push(ev));
+
+    emit({ dragId: 'own-9', x: 55, y: 66 });
+    emit({ x: 10, y: 20 });
+    expect(addPluginListener).toHaveBeenCalledWith('fixplor-storage', 'dnd-own-drop', expect.any(Function));
+    expect(received).toEqual([{ dragId: 'own-9', position: { x: 55, y: 66 } }]);
 
     off();
     expect(unregister).toHaveBeenCalledTimes(1);

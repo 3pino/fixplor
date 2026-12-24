@@ -1,4 +1,5 @@
-import { basicPreviewKind, basicViewerKind, isImageName, type ConfirmOptions, type ExplorerHost, type ToastAction, type ToastKind, type ViewerItem } from '@3pino/explorer-kit';
+import { addPluginListener, invoke } from '@tauri-apps/api/core';
+import { basicPreviewKind, basicViewerKind, explorerTasks, isImageName, type ConfirmOptions, type Entry, type ExplorerHost, type ToastAction, type ToastKind, type ViewerItem } from '@3pino/explorer-kit';
 import { copyText } from '@3pino/app-kit-web/core/clipboard';
 import { osName } from '@3pino/app-kit-web/core/platform';
 import { Shell } from '@3pino/app-kit-web/shell';
@@ -65,46 +66,174 @@ export type OpenSource = {
   sources: Sources;
   /** 画面のパス → OS の絶対パス（このデバイスのファイルだけが持つ。あれば、コピーを OS のクリップボードへファイルとして書く） */
   osPath?: (path: string) => string;
-  downloadFile?: (path: string) => Promise<string>;
+  downloadFile?: (path: string, opts?: { forDrag?: boolean; signal?: AbortSignal; onProgress?: (done: number, total: number) => void }) => Promise<string>;
 };
 
-function fileDrag(state: HostState, fs: OpenSource): ExplorerHost['dragOut'] {
+const DEFERRED_DRAG_TTL_MS = 15 * 60 * 1000;
+const STORAGE_PLUGIN = 'fixplor-storage';
+
+type DeferredEntry = {
+  entry: Entry;
+  downloadFile: NonNullable<OpenSource['downloadFile']>;
+  expiresAtMs: number;
+};
+
+const deferredEntries = new Map<string, DeferredEntry>();
+let deferredSeq = 0;
+let deferredListenerPromise: Promise<void> | null = null;
+let deferredStateRef: HostState | null = null;
+
+function pruneDeferredEntries(now = Date.now()): void {
+  for (const [k, v] of deferredEntries) {
+    if (now >= v.expiresAtMs) deferredEntries.delete(k);
+  }
+}
+
+async function provideDeferredFile(token: string, path: string | null, error: string | null): Promise<void> {
+  await invoke(`plugin:${STORAGE_PLUGIN}|provide_dnd_file`, {
+    token,
+    ...(path ? { path } : {}),
+    ...(error ? { error } : {}),
+  }).catch(() => {});
+}
+
+function ensureDeferredListener(state: HostState): Promise<void> {
+  deferredStateRef = state;
+  if (deferredListenerPromise) return deferredListenerPromise;
+  deferredListenerPromise = addPluginListener<{ token?: string; key?: string }>(STORAGE_PLUGIN, 'dnd-open-request', (p) => {
+    const token = typeof p?.token === 'string' ? p.token : '';
+    const key = typeof p?.key === 'string' ? p.key : '';
+    if (!token) return;
+    pruneDeferredEntries();
+    const reg = key ? deferredEntries.get(key) : undefined;
+    if (!reg) {
+      void provideDeferredFile(token, null, '期限切れです');
+      return;
+    }
+    const ctl = new AbortController();
+    const totalBytes = reg.entry.size > 0 ? reg.entry.size : 0;
+    const task = explorerTasks.start(`${reg.entry.name}を取得中`, totalBytes, () => ctl.abort());
+    void (async () => {
+      try {
+        const localPath = await reg.downloadFile(reg.entry.path, {
+          forDrag: true,
+          signal: ctl.signal,
+          onProgress: (done, total) => {
+            const target = totalBytes > 0 ? totalBytes : total;
+            if (target > 0) task.progress(done, target, reg.entry.name);
+          },
+        });
+        task.done();
+        await provideDeferredFile(token, localPath, null);
+      } catch (e) {
+        const fe = toFsError(e);
+        if (fe.code === 'aborted') {
+          explorerTasks.dismiss(task.id);
+          await provideDeferredFile(token, null, '取り消しました');
+        } else {
+          const msg = failureText(fe);
+          task.fail(msg);
+          deferredStateRef?.toast(`ファイルを渡せませんでした: ${msg}`, 'error');
+          await provideDeferredFile(token, null, msg);
+        }
+      }
+    })();
+  }).then(() => {}).catch(() => {
+    deferredListenerPromise = null;
+  });
+  return deferredListenerPromise;
+}
+
+function fileDrag(state: HostState, fs: OpenSource, os: string): ExplorerHost['dragOut'] {
   const { osPath, downloadFile } = fs;
   if (!osPath && !downloadFile) return undefined;
   let pending: Promise<void> | null = null;
   // Keep only the last prepared selection. The backend already cleans old temporary downloads.
   let ready: { key: string; paths: string[]; expires: number } | null = null;
-  const failure = (e: unknown) => { state.toast(`ファイルを渡せませんでした: ${failureText(toFsError(e))}`, 'error'); };
-  const start = (paths: string[], begin?: () => boolean): Promise<void> => {
-    if (!paths.length || paths.some((p) => !p) || (begin && !begin())) return Promise.resolve();
-    return tauriCall<void>('fs_drag_out', { paths });
+  const failure = (e: unknown) => {
+    const fe = toFsError(e);
+    if (fe.code === 'aborted') return;
+    state.toast(`ファイルを渡せませんでした: ${failureText(fe)}`, 'error');
   };
-  return (entries, begin) => {
+  const start = (paths: string[], begin?: () => boolean, own?: { dragId: string }): Promise<void> => {
+    if (!paths.length || paths.some((p) => !p) || (begin && !begin())) return Promise.resolve();
+    const args: Record<string, unknown> = own?.dragId ? { paths, dragId: own.dragId } : { paths };
+    return tauriCall<void>('fs_drag_out', args);
+  };
+  return (entries, begin, own) => {
     if (osPath) {
-      void start(entries.map((entry) => osPath(entry.path)), begin).catch(failure);
+      void start(entries.map((entry) => osPath(entry.path)), begin, own).catch(failure);
       return;
     }
     if (!downloadFile || !entries.length || entries.some((entry) => entry.kind !== 'file')) return;
+    if (os === 'android') {
+      // Android network places start immediately with opaque DndContentProvider URIs;
+      // actual downloads only run if another app calls openFile() on a binder thread.
+      if (begin && !begin()) return;
+      pruneDeferredEntries();
+      const now = Date.now();
+      const keys: string[] = [];
+      const items = entries.map((entry) => {
+        const key = `d-${now.toString(36)}-${++deferredSeq}`;
+        keys.push(key);
+        deferredEntries.set(key, { entry, downloadFile, expiresAtMs: now + DEFERRED_DRAG_TTL_MS });
+        return { key, name: entry.name, mime: entry.mime, size: entry.size > 0 ? entry.size : -1 };
+      });
+      void ensureDeferredListener(state);
+      const args: Record<string, unknown> = own?.dragId ? { items, dragId: own.dragId } : { items };
+      void tauriCall<string[]>('fs_drag_out_deferred', args).catch((e) => {
+        for (const k of keys) deferredEntries.delete(k);
+        failure(e);
+      });
+      return;
+    }
     const key = JSON.stringify(entries.map(({ path, size, modified }) => [path, size, modified]));
     if (ready?.key === key && ready.expires > Date.now()) {
-      void start(ready.paths, begin).catch(failure);
+      void start(ready.paths, begin, own).catch((e) => {
+        ready = null;
+        failure(e);
+      });
       return;
     }
     if (pending) return;
     ready = null;
-    const notice = state.toast('ファイルを準備中…');
+    const ctl = new AbortController();
+    const totalBytes = entries.reduce((sum, e) => sum + (e.size || 0), 0);
+    const label = entries.length === 1 ? entries[0].name : `${entries.length} 件`;
+    const task = explorerTasks.start(`${label}を準備中`, totalBytes, () => ctl.abort());
     pending = (async () => {
       const paths: string[] = [];
-      for (const { path } of entries) paths.push(await downloadFile(path));
+      let completedBytes = 0;
+      for (const item of entries) {
+        if (ctl.signal.aborted) throw new FsError('aborted', '中止しました');
+        const p = await downloadFile(item.path, {
+          forDrag: false,
+          signal: ctl.signal,
+          onProgress: (done, total) => {
+            const targetTotal = totalBytes > 0 ? totalBytes : total;
+            if (targetTotal > 0) task.progress(completedBytes + done, targetTotal, item.name);
+          },
+        });
+        completedBytes += item.size || 0;
+        paths.push(p);
+      }
+      task.done();
       ready = { key, paths, expires: Date.now() + 60_000 };
       if (begin && !begin()) {
-        state.toast('準備完了。ファイルをドラッグしてください');
+        state.toast('準備完了。ドラッグして渡せます');
         return;
       }
-      await start(paths);
-    })().catch(failure).finally(() => {
+      await start(paths, undefined, own);
+    })().catch((e) => {
+      const fe = toFsError(e);
+      if (fe.code === 'aborted') {
+        explorerTasks.dismiss(task.id);
+      } else {
+        task.fail(failureText(fe));
+      }
+      failure(e);
+    }).finally(() => {
       pending = null;
-      state.dismiss(notice);
     });
   };
 }
@@ -127,7 +256,7 @@ export function createHost(state: HostState, fs: OpenSource): ExplorerHost {
   const os = osName();
   const nativeFiles = !!osPath && canWriteFiles(os);
   const androidFileDrag = !!osPath && os === 'android';
-  const networkFileDrag = os === 'windows' && !osPath && !!fs.downloadFile;
+  const networkFileDrag = (os === 'windows' || os === 'android') && !osPath && !!fs.downloadFile;
   /** 拡大表示の「保存」は、既定のアプリで開く（表示の URL ではなく、項目のパスで） */
   const forViewer = (item: ViewerItem): LightboxItem => {
     const path = fs.sources.pathOf(item.src);
@@ -138,7 +267,7 @@ export function createHost(state: HostState, fs: OpenSource): ExplorerHost {
     confirm: (opts) => state.confirm(opts),
     addBack: (run) => state.addBack(run),
     openViewer: (item, gallery) => state.shell.openLightbox(forViewer(item), () => gallery().map(forViewer)),
-    dragOut: nativeFiles || androidFileDrag || networkFileDrag ? fileDrag(state, fs) : undefined,
+    dragOut: nativeFiles || androidFileDrag || networkFileDrag ? fileDrag(state, fs, os) : undefined,
     dragOutFilesOnly: androidFileDrag || networkFileDrag,
     viewerKind: basicViewerKind,
     previewKind: basicPreviewKind,

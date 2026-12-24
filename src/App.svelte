@@ -1366,13 +1366,18 @@
     // デスクトップは、どんなに狭くても、場所の欄はいつも見える（引き出しにしない）
     // 設定の画面には、場所の欄が無い（開くと、暗い幕だけが残って、押すまで操作できなくなる）
     if (!android || activeSettings || ev.touches.length !== 1 || typeof window.matchMedia !== 'function' || !window.matchMedia(NARROW_QUERY).matches) return;
+    if (document.querySelector('.file-explorer[data-touch-dragging]')) return;
     if (ev.target instanceof Element && ev.target.closest('input, textarea, dialog, [role="dialog"], [role="menu"], .menu-backdrop')) return;
     swipe = { x: ev.touches[0].clientX, y: ev.touches[0].clientY, target: ev.target, dir: null };
   }
 
   function swipeMove(ev: TouchEvent): void {
-    // 一覧の長押しからのなぞり（範囲の選択）は、touchmove を止めている。それはスワイプにしない
-    if (!swipe || ev.defaultPrevented || ev.touches.length !== 1) return;
+    // 一覧の長押しからのなぞり（範囲の選択・ドラッグ）は、スワイプにしない
+    if (!swipe || ev.touches.length !== 1) return;
+    if (ev.defaultPrevented || document.querySelector('.file-explorer[data-touch-dragging]')) {
+      swipe = null;
+      return;
+    }
     const dx = ev.touches[0].clientX - swipe.x;
     const dy = ev.touches[0].clientY - swipe.y;
     if (swipe.dir === null) {

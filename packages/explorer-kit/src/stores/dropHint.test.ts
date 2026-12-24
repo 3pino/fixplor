@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
-import { dropHint } from './dropHint.svelte';
+import { clampTouchHintPos, dropHint } from './dropHint.svelte';
 
 const at = { clientX: 1, clientY: 2 };
 const key = (type: 'keydown' | 'keyup', k = 'Control'): KeyboardEvent => new KeyboardEvent(type, { key: k });
@@ -33,6 +33,23 @@ describe('ドラッグ中の一言', () => {
     dropHint.show(at, 'ブックマークに追加');
     dropHint.key(key('keydown'));
     expect(dropHint.text).toBe('ブックマークに追加');
+    expect(dropHint.touch).toBe(false);
     dropHint.hide();
+  });
+
+  it('タッチのときは指の上に出し、画面の端で切れない位置に収める', () => {
+    dropHint.showMove({ clientX: 100, clientY: 200, ctrlKey: false }, 'docs', true);
+    expect(dropHint.touch).toBe(true);
+    dropHint.hide();
+    expect(dropHint.touch).toBe(false);
+
+    // 通常位置: 指の上・中央揃え
+    expect(clampTouchHintPos(200, 300, 120, 32, 400, 800)).toEqual({ left: 140, top: 220 });
+    // 左端
+    expect(clampTouchHintPos(10, 300, 120, 32, 400, 800)).toEqual({ left: 8, top: 220 });
+    // 右端
+    expect(clampTouchHintPos(395, 300, 120, 32, 400, 800)).toEqual({ left: 272, top: 220 });
+    // 上端
+    expect(clampTouchHintPos(200, 20, 120, 32, 400, 800)).toEqual({ left: 140, top: 8 });
   });
 });

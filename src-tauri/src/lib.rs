@@ -683,9 +683,16 @@ fn fs_open(app: tauri::AppHandle, path: String) -> FsResult<()> {
 }
 
 #[tauri::command]
-async fn fs_drag_out(window: tauri::WebviewWindow, paths: Vec<String>) -> FsResult<()> {
-    let result = drag_out::start(window, paths).await;
+async fn fs_drag_out(window: tauri::WebviewWindow, paths: Vec<String>, drag_id: Option<String>) -> FsResult<()> {
+    let result = drag_out::start(window, paths, drag_id).await;
     trace("fs_drag_out", &result);
+    result
+}
+
+#[tauri::command]
+async fn fs_drag_out_deferred(items: Vec<drag_out::DeferredDragItem>, drag_id: Option<String>) -> FsResult<Vec<String>> {
+    let result = drag_out::start_deferred(items, drag_id).await;
+    trace("fs_drag_out_deferred", &result);
     result
 }
 
@@ -746,6 +753,11 @@ pub fn run() {
             #[cfg(any(windows, target_os = "linux"))]
             desktop::claim_instance(&app.path().app_data_dir()?)?;
             diagnostics::startup(app.handle());
+            if let Ok(dnd_out) = webdav::commands::dnd_out_root(app.handle()) {
+                std::thread::spawn(move || {
+                    webdav::commands::clean_temp(&dnd_out, std::time::Duration::from_secs(24 * 60 * 60));
+                });
+            }
             // 証明書の固定の保存先: アプリの設定フォルダ（デスクトップは OS の設定の場所、Android はアプリ専用の領域）
             let pins = app.path().app_config_dir().ok().map(|d| d.join("dav-pins.json"));
             // 資格情報の保管先: 同じ設定フォルダの dav-creds.json（暗号化しない）。以前の OS のキーチェーンに残っているものは、読むときと起動時に移す
@@ -866,6 +878,7 @@ pub fn run() {
             fs_open_with,
             fs_open,
             fs_drag_out,
+            fs_drag_out_deferred,
             clipboard_set_files,
             clipboard_token,
             clipboard_peek,
@@ -924,6 +937,7 @@ pub fn run() {
             webdav::commands::dav_size,
             webdav::commands::dav_download,
             webdav::commands::dav_cancel,
+            webdav::commands::net_dnd_put_local,
             webdav::commands::dav_cred_info,
             webdav::commands::dav_cred_set,
             webdav::commands::dav_cred_all,

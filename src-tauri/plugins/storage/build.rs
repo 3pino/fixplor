@@ -6,6 +6,7 @@ const COMMANDS: &[&str] = &[
     "secret_delete",
     "dnd_entries",
     "dnd_release",
+    "provide_dnd_file",
     "register_listener",
     "remove_listener",
 ];

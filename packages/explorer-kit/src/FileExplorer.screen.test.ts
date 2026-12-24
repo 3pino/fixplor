@@ -5,6 +5,7 @@ import { LONG_PRESS_MS } from '@3pino/ui-kit-web/sortable';
 import { defineBuiltinIcon } from '@3pino/ui-kit-web/icons';
 import FileExplorer from './FileExplorer.svelte';
 import { DOUBLE_CLICK_MS, EXPLORER_DRAG_TYPE } from './ops';
+import { registerOwnDrag, resetOwnDrags } from './ownDrag';
 import { explorerTasks } from './stores/tasks.svelte';
 import { explorerHistory } from './history';
 import type { Entry, ExplorerApi } from './types';
@@ -37,6 +38,9 @@ afterEach(async () => {
   dsk.desktop = false;
   dsk.linux = false;
   osDrop.handler = null;
+  osDrop.hoverHandler = null;
+  osDrop.ownDropHandler = null;
+  resetOwnDrags();
   osDrop.readEntries.mockClear();
   osDrop.releaseId.mockClear();
   if (instance) await unmount(instance);
@@ -4509,8 +4513,18 @@ describe('Android drag and drop', () => {
       await vi.waitFor(() => expect(osDrop.releaseId).toHaveBeenCalledWith(9));
       expect(read).not.toHaveBeenCalled();
       expect(h.write).not.toHaveBeenCalled();
-      expect(copyLocalFile).toHaveBeenCalledWith('/cache/dnd-inbox/1/0/new.bin', 'new.bin', false);
-      expect(copyLocalFile).toHaveBeenCalledWith('/cache/dnd-inbox/1/1/a.txt', 'a.txt', true);
+      expect(copyLocalFile).toHaveBeenCalledWith(
+        '/cache/dnd-inbox/1/0/new.bin',
+        'new.bin',
+        false,
+        expect.objectContaining({ signal: expect.any(AbortSignal), onProgress: expect.any(Function) }),
+      );
+      expect(copyLocalFile).toHaveBeenCalledWith(
+        '/cache/dnd-inbox/1/1/a.txt',
+        'a.txt',
+        true,
+        expect.objectContaining({ signal: expect.any(AbortSignal), onProgress: expect.any(Function) }),
+      );
     } finally {
       document.elementFromPoint = origEfp;
       explorer.host.platform.osName = origOs;
@@ -4544,7 +4558,12 @@ describe('Android drag and drop', () => {
         skipped: [],
       });
       await vi.waitFor(() => expect(osDrop.releaseId).toHaveBeenCalledWith(12));
-      expect(copyLocalFile).toHaveBeenCalledWith('/cache/dnd-inbox/12/0/late.bin', 'docs/late.bin', false);
+      expect(copyLocalFile).toHaveBeenCalledWith(
+        '/cache/dnd-inbox/12/0/late.bin',
+        'docs/late.bin',
+        false,
+        expect.objectContaining({ signal: expect.any(AbortSignal), onProgress: expect.any(Function) }),
+      );
     } finally {
       document.elementFromPoint = origEfp;
       explorer.host.platform.osName = origOs;
@@ -4642,6 +4661,149 @@ describe('Android drag and drop', () => {
       explorer.host.platform.osName = origOs;
       explorer.api.copyLocalFile = origCopyLocal;
       explorer.api.putNative = origPutNative;
+    }
+  });
+
+  it('Android own drop moves inside the same place, ignores duplicates, and keeps source on move failure', async () => {
+    const origOs = explorer.host.platform.osName;
+    explorer.host.platform.osName = () => 'android';
+    h.list.mockImplementation(async (dir) => (dir === 'docs' ? [] : listing));
+    const el = await render();
+    await vi.waitFor(() => expect(osDrop.ownDropHandler).not.toBeNull());
+    const docsRow = el.querySelector<HTMLElement>('li.file-explorer-item[data-path="docs"] .file-explorer-row')!;
+    const origEfp = document.elementFromPoint;
+    document.elementFromPoint = () => docsRow;
+    const toastSpy = vi.spyOn(explorer.host, 'toast');
+    try {
+      // 1. Successful same-place own drop executes move (never copy), and duplicate drop is ignored.
+      h.move.mockClear();
+      h.copy.mockClear();
+      const dragId = registerOwnDrag({
+        api: explorer.api,
+        scopeKey: explorer.scope.key(),
+        label: 'PC',
+        items: [{ path: 'a.txt', kind: 'file' }],
+        source: { api: explorer.api, urls: explorer.urls, index: dirIndex, trash: false },
+      });
+      await osDrop.ownDropHandler!({ dragId, position: { x: 20, y: 20 } });
+      await osDrop.ownDropHandler!({ dragId, position: { x: 20, y: 20 } });
+      expect(h.move).toHaveBeenCalledTimes(1);
+      expect(h.move).toHaveBeenCalledWith('a.txt', 'docs/a.txt', false);
+      expect(h.copy).not.toHaveBeenCalled();
+
+      // 2. Failed move keeps source intact and reports an error (no deletion).
+      h.move.mockClear();
+      h.remove.mockClear();
+      h.trash.mockClear();
+      h.move.mockRejectedValueOnce(new Error('disk full'));
+      const failId = registerOwnDrag({
+        api: explorer.api,
+        scopeKey: explorer.scope.key(),
+        label: 'PC',
+        items: [{ path: 'a.txt', kind: 'file' }],
+        source: { api: explorer.api, urls: explorer.urls, index: dirIndex, trash: false },
+      });
+      await osDrop.ownDropHandler!({ dragId: failId, position: { x: 20, y: 20 } });
+      expect(h.move).toHaveBeenCalledTimes(1);
+      expect(h.remove).not.toHaveBeenCalled();
+      expect(h.trash).not.toHaveBeenCalled();
+      expect(toastSpy).toHaveBeenCalledWith(expect.stringContaining('disk full'), 'error');
+    } finally {
+      toastSpy.mockRestore();
+      document.elementFromPoint = origEfp;
+      explorer.host.platform.osName = origOs;
+    }
+  });
+
+  it('selects dropped items when staying in the destination folder, and skips selection after navigating away', async () => {
+    const origOs = explorer.host.platform.osName;
+    const origCopyLocal = explorer.api.copyLocalFile;
+    explorer.host.platform.osName = () => 'android';
+    const currentEntries = [...listing];
+    h.list.mockImplementation(async () => currentEntries);
+    explorer.api.copyLocalFile = vi.fn(async (_from, to) => {
+      const made = entry(to.split('/').pop()!, 'file');
+      currentEntries.push(made);
+      return made;
+    });
+    const el = await render();
+    await vi.waitFor(() => expect(osDrop.handler).not.toBeNull());
+    const body = el.querySelector<HTMLElement>('.file-explorer-body')!;
+    const origEfp = document.elementFromPoint;
+    document.elementFromPoint = () => body;
+    try {
+      osDrop.readEntries.mockResolvedValueOnce({
+        entries: [{ rel: 'dropped.txt', dir: false, size: 12, nativePath: '/cache/dnd-inbox/1/0/dropped.txt', read: async () => new Blob() }],
+        skipped: [],
+      });
+      await osDrop.handler!({ id: 51, position: { x: 10, y: 10 } });
+      await vi.waitFor(() => expect(explorerSelection.has('dropped.txt')).toBe(true));
+
+      // Navigate away before drop finishes -> must NOT select in the new folder.
+      explorerSelection.clear();
+      let finishCopy!: (e: Entry) => void;
+      explorer.api.copyLocalFile = vi.fn(() => new Promise<Entry>((resolve) => { finishCopy = resolve; }));
+      osDrop.readEntries.mockResolvedValueOnce({
+        entries: [{ rel: 'late.txt', dir: false, size: 12, nativePath: '/cache/dnd-inbox/2/0/late.txt', read: async () => new Blob() }],
+        skipped: [],
+      });
+      const pending = osDrop.handler!({ id: 52, position: { x: 10, y: 10 } });
+      await vi.waitFor(() => expect(explorer.api.copyLocalFile).toHaveBeenCalled());
+      fileExplorer.open('docs');
+      flushSync();
+      const late = entry('late.txt', 'file');
+      currentEntries.push(late);
+      finishCopy(late);
+      await pending;
+      expect(explorerSelection.has('late.txt')).toBe(false);
+    } finally {
+      h.current = null;
+      document.elementFromPoint = origEfp;
+      explorer.host.platform.osName = origOs;
+      explorer.api.copyLocalFile = origCopyLocal;
+    }
+  });
+
+  it('removes body outline CSS rules during drags in FileExplorer and MiniList', async () => {
+    const fs = await import('node:fs');
+    const svelte = fs.readFileSync('src/FileExplorer.svelte', 'utf8');
+    const mini = fs.readFileSync('src/MiniList.svelte', 'utf8');
+    expect(svelte).not.toContain('outline: 2px dashed var(--accent)');
+    expect(svelte).not.toContain('.file-explorer-body.file-explorer-body-drag-target {');
+    expect(mini).not.toContain('.mini-drop-all {');
+  });
+
+  it('F1: begin() returns false if finger lifted before drag starts', async () => {
+    const origOs = explorer.host.platform.osName;
+    const origDragOut = explorer.host.dragOut;
+    const origFilesOnly = explorer.host.dragOutFilesOnly;
+    let capturedBegin: (() => boolean) | undefined;
+    const dragOut = vi.fn((_entries: readonly Entry[], begin?: () => boolean) => {
+      capturedBegin = begin;
+    });
+    explorer.host.platform.osName = () => 'android';
+    explorer.host.dragOut = dragOut;
+    explorer.host.dragOutFilesOnly = true;
+    vi.useFakeTimers();
+    try {
+      const el = await render();
+      const body = el.querySelector<HTMLElement>('.file-explorer-body')!;
+      explorerSelection.start('a.txt');
+      flushSync();
+      body.dispatchEvent(new Event('touchstart', { bubbles: true }));
+      const fileRow = el.querySelector<HTMLElement>('li.file-explorer-item[data-path="a.txt"]')!;
+      fileRow.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: 20, clientY: 20 }));
+      vi.advanceTimersByTime(LONG_PRESS_MS + 20);
+      fileRow.dispatchEvent(new MouseEvent('pointermove', { bubbles: true, clientX: 50, clientY: 20 }));
+      expect(dragOut).toHaveBeenCalledTimes(1);
+      expect(capturedBegin?.()).toBe(true);
+      body.dispatchEvent(new Event('touchend', { bubbles: true }));
+      expect(capturedBegin?.()).toBe(false);
+    } finally {
+      vi.useRealTimers();
+      explorer.host.platform.osName = origOs;
+      explorer.host.dragOut = origDragOut;
+      explorer.host.dragOutFilesOnly = origFilesOnly;
     }
   });
 });

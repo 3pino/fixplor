@@ -3,15 +3,17 @@ import { basicPreviewKind, basicViewerKind, isImageName, type ExplorerHost } fro
 import { errorText } from './errors';
 import PdfThumb from './PdfThumb.svelte';
 import { bridge } from './pdfThumbBridge';
-import type { HostGlobal, HostPlatform } from './sdk';
+import type { HostFiles, HostGlobal, HostPlatform, SharedEntry } from './sdk';
 
 /**
  * エクスプローラーの部品が本体から借りる機能（ExplorerHost）を、プラグインの口（`disnans.ui`・`disnans.app.platform`）で作る。
  * 本体の状態は触らない（プレーンな値と関数だけを受け渡す）。
  */
-export function createHost(disnans: Pick<HostGlobal, 'ui'>, opts: { platform: HostPlatform }): ExplorerHost {
+export function createHost(disnans: Pick<HostGlobal, 'ui'>, opts: { platform: HostPlatform; files?: Pick<HostFiles, 'dragOut'> }): ExplorerHost {
   const ui = disnans.ui;
   bridge.render = (el, o) => ui.renderPdfThumb(el, o.url, { key: o.key });
+  const dragOutFn = opts.files?.dragOut;
+  const androidDragOut = opts.platform.os === 'android' && typeof dragOutFn === 'function';
   /** 画像（Linux の WebView の代わりの経路も含めて、本体が読む）。部品は File を受ける */
   const readImage = async (): Promise<File | null> => {
     const blob = await ui.clipboard.readImage();
@@ -23,6 +25,18 @@ export function createHost(disnans: Pick<HostGlobal, 'ui'>, opts: { platform: Ho
     addBack: (run) => ui.onBack(run),
     openViewer: (item, gallery) => ui.openLightbox(item, gallery),
     openViewableOnDesktop: true,
+    ...(androidDragOut
+      ? {
+          dragOut: (entries, begin, own) => {
+            const items = entries.filter((e) => e.kind === 'file').map((e) => e as SharedEntry);
+            if (items.length === 0) return;
+            void dragOutFn.call(opts.files, items, { ...(own ? { dragId: own.dragId } : {}), ...(begin ? { begin } : {}) }).catch((e) => {
+              ui.toast(`ファイルを渡せませんでした: ${errorText(e)}`, 'error');
+            });
+          },
+          dragOutFilesOnly: true,
+        }
+      : {}),
     viewerKind: (name, mime) => basicViewerKind(name, mime),
     // Space・Ctrl+Enter のプレビュー。Disnans の拡大表示が出せる種類（写真・PDF・文字）だけ。音声と動画は、本体の拡大表示に無いので除く
     previewKind: (name, mime) => {

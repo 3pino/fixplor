@@ -13,6 +13,8 @@ class DropHintState {
   private keyNewer = false;
   x = $state(0);
   y = $state(0);
+  /** Show the hint above the touch point instead of below-right of a mouse cursor. */
+  touch = $state(false);
 
   get text(): string {
     return this.name !== null ? this.label(this.name, this.ctrl ? 'copy' : 'move') : this.fixed;
@@ -23,24 +25,26 @@ class DropHintState {
     return op === 'copy' ? `${name} にコピー` : op === 'move' ? `${name} へ移動` : `${name} に追加`;
   }
 
-  show(ev: { clientX: number; clientY: number }, text: string): void {
+  show(ev: { clientX: number; clientY: number }, text: string, touch = false): void {
     this.name = null;
     this.fixed = text;
     this.x = ev.clientX;
     this.y = ev.clientY;
+    this.touch = touch;
   }
 
   /**
    * 移動（Ctrl でコピー）の一言。Ctrl の押し・離しには、次の dragover を待たずに合わせる
    * （WebKitGTK は、ポインターを止めていると dragover が 0.5 秒ほどごとにしか来ない）
    */
-  showMove(ev: { clientX: number; clientY: number; ctrlKey: boolean }, name: string): void {
+  showMove(ev: { clientX: number; clientY: number; ctrlKey: boolean }, name: string, touch = false): void {
     this.name = name;
     this.fixed = '';
     this.ctrl = ev.ctrlKey;
     this.keyNewer = false;
     this.x = ev.clientX;
     this.y = ev.clientY;
+    this.touch = touch;
   }
 
   /** Ctrl の押し・離し（DropHint.svelte が、ウィンドウのキーの出来事を渡す） */
@@ -59,10 +63,31 @@ class DropHintState {
     this.fixed = '';
     this.name = null;
     this.keyNewer = false;
+    this.touch = false;
   }
 }
 
 export const dropHint = new DropHintState();
+
+/**
+ * Compute touch drop-hint position centered above the finger and clamped inside the viewport.
+ */
+export function clampTouchHintPos(
+  x: number,
+  y: number,
+  hintW: number,
+  hintH: number,
+  viewW: number,
+  viewH: number,
+  gap = 48,
+  margin = 8,
+): { left: number; top: number } {
+  const maxLeft = Math.max(margin, viewW - hintW - margin);
+  const maxTop = Math.max(margin, viewH - hintH - margin);
+  const left = Math.min(Math.max(margin, x - hintW / 2), maxLeft);
+  const top = Math.min(Math.max(margin, y - hintH - gap), maxTop);
+  return { left, top };
+}
 
 /** 落とし先のフォルダの名前（いちばん上は root の名前） */
 export function dropName(path: string, root: string): string {

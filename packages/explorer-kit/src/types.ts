@@ -166,7 +166,12 @@ export interface ExplorerApi {
   /** Copies an item. `signal` works as in `move` */
   copy(from: string, to: string, overwrite?: boolean, signal?: AbortSignal): Promise<Entry>;
   /** Copies a local OS file (outside this place's root, e.g. Android DnD cache) to `path`. */
-  copyLocalFile?(fromAbs: string, toPath: string, overwrite: boolean): Promise<Entry>;
+  copyLocalFile?(
+    fromAbs: string,
+    toPath: string,
+    overwrite: boolean,
+    opts?: { signal?: AbortSignal; onProgress?: (ratio: number) => void },
+  ): Promise<Entry>;
   /** 複数のコピーをまとめて行う（任意） */
   copyMany?(pairs: readonly { from: string; to: string; overwrite?: boolean }[], signal?: AbortSignal): Promise<{ entry?: Entry; error?: string; code?: string }[]>;
   /** この置き場所の中の移動・コピーを、同時にいくつまで送ってよいか（任意。省くと 1。moveMany・copyMany があれば、そちらを使う） */
@@ -287,7 +292,8 @@ export type ClipboardPeek = { text: boolean; image: boolean } | 'unknown';
 
 /** OS からドロップされた 1 件（フォルダか、中身を読めるファイル）。rel はドロップした根からの相対パス */
 export type OsDropEntry = { rel: string; dir: true } | { rel: string; dir: false; size: number; read: () => Promise<Blob>; nativePath?: string };
-export type NativeDropEvent = { type: 'enter' | 'over' | 'drop' | 'leave'; paths: string[]; position: { x: number; y: number } | null };
+export type NativeDropEvent = { type: 'enter' | 'over' | 'drop' | 'leave'; paths: string[]; position: { x: number; y: number } | null; own?: boolean; dragId?: string };
+export type OwnDropEvent = { dragId: string; position: { x: number; y: number } | null };
 export type OsDropEvent = { id: number | null; error?: string | null; position: { x: number; y: number } | null };
 
 /**
@@ -303,7 +309,7 @@ export interface ExplorerHost {
   /** デスクトップの「開く」でも、表示できるファイルを本体の拡大表示に渡す */
   openViewableOnDesktop?: boolean;
   /** Prepare a native copy-only drag. Call begin just before handing off a held pointer. */
-  dragOut?: (entries: readonly Entry[], begin?: () => boolean) => void;
+  dragOut?: (entries: readonly Entry[], begin?: () => boolean, own?: { dragId: string }) => void;
   dragOutFilesOnly?: boolean;
   viewerKind(name: string, mime?: string | null): string | null;
   /** プレビュー（Space など）で開ける種類。省くと viewerKind を使う */
@@ -343,8 +349,11 @@ export interface ExplorerHost {
   };
   /** OS からのドロップ（フォルダごと取り込む） */
   osDrop: {
+    /** True when entries are staged as native file paths (fail fast if destination lacks copyLocalFile/putNative). */
+    nativePaths?: boolean;
     listenNative(handler: (ev: NativeDropEvent) => void): Promise<() => void>;
     listen(handler: (ev: OsDropEvent) => void): Promise<() => void>;
+    listenOwnDrop?(handler: (ev: OwnDropEvent) => void): Promise<() => void>;
     entries(id: number): Promise<{ entries: OsDropEntry[]; skipped: string[] }>;
     release(id: number): Promise<void>;
     rootsOf(dt: DataTransfer | null | undefined): FileSystemEntry[];

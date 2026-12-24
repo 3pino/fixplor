@@ -57,6 +57,20 @@ describe('拡大表示・種類', () => {
     expect(host.osDrop).toBe(ui.osDrop);
   });
 
+  it('Android で files.dragOut があれば、共有ファイルのドラッグ送信を有効化する', async () => {
+    const ui = fakeUi();
+    const dragOut = vi.fn(async () => {});
+    const files = { dragOut };
+    const host = createHost({ ui }, { platform: { tauri: true, os: 'android', linuxDesktop: false }, files });
+    const entry = { name: 'a.txt', path: 'docs/a.txt', kind: 'file' as const, size: 1, modified: 0, mime: 'text/plain', file_id: 'f1', message_id: null };
+    const begin = vi.fn(() => true);
+    expect(host.dragOutFilesOnly).toBe(true);
+    host.dragOut?.([entry], begin, { dragId: 'p-1' });
+    await vi.waitFor(() =>
+      expect(dragOut).toHaveBeenCalledWith([entry], { dragId: 'p-1', begin }),
+    );
+  });
+
   it('「メッセージを検索」は、そのファイルの名前で本体の検索を開く', () => {
     const { ui, host } = make();
     host.fileAction!.run({ name: 'a.txt', path: 'a.txt', kind: 'file', size: 1, modified: 0, mime: null }, 'a.txt');

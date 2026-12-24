@@ -49,6 +49,8 @@ export interface HostFiles {
   trash(path: string): Promise<SharedTrash>;
   restore(id: string): Promise<SharedEntry>;
   purge(id: string): Promise<void>;
+  /** Optional (API 21, Android): start a deferred cross-app read-only drag for shared files. */
+  dragOut?(items: readonly SharedEntry[], opts?: { dragId?: string; begin?: () => boolean }): Promise<void>;
 }
 
 export type LightboxItem = { src: string; alt: string; downloadUrl?: string; kind?: 'image' | 'pdf' | (string & {}) };

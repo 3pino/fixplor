@@ -101,7 +101,7 @@ describe('Windows file drag', () => {
       const begin = vi.fn(() => false);
       expect(host.dragOutFilesOnly).toBe(true);
       host.dragOut?.([entry], begin);
-      expect(downloadFile).toHaveBeenCalledWith('docs/paper.pdf');
+      expect(downloadFile).toHaveBeenCalledWith('docs/paper.pdf', expect.objectContaining({ forDrag: false }));
       expect(begin).not.toHaveBeenCalled();
       expect(call).not.toHaveBeenCalled();
       finish('C:\\Temp\\paper.pdf');
@@ -120,7 +120,7 @@ describe('Windows file drag', () => {
 describe('Android file drag', () => {
   const entry: Entry = { name: 'paper.pdf', path: 'docs/paper.pdf', kind: 'file', size: 500, modified: 1, mime: null };
 
-  it('enables files-only drag-out for local paths on Android and forwards absolute paths to fs_drag_out', () => {
+  it('enables files-only drag-out for local paths on Android and forwards absolute paths and dragId to fs_drag_out', () => {
     const os = vi.spyOn(platform, 'osName').mockReturnValue('android');
     const call = vi.mocked(invoke).mockReset().mockResolvedValue(undefined);
     try {
@@ -131,25 +131,60 @@ describe('Android file drag', () => {
       });
       expect(host.dragOutFilesOnly).toBe(true);
       expect(host.clipboard.files).toBeUndefined();
-      host.dragOut?.([entry], () => true);
-      expect(call).toHaveBeenCalledWith('fs_drag_out', { paths: ['/storage/emulated/0/docs/paper.pdf'] }, undefined);
+      host.dragOut?.([entry], () => true, { dragId: 'own-42' });
+      expect(call).toHaveBeenCalledWith('fs_drag_out', { paths: ['/storage/emulated/0/docs/paper.pdf'], dragId: 'own-42' }, undefined);
     } finally {
       os.mockRestore();
       call.mockReset();
     }
   });
 
-  it('does not enable drag-out for network places on Android', () => {
+  it('starts deferred drag immediately on Android network places and downloads only on dnd-open-request', async () => {
     const os = vi.spyOn(platform, 'osName').mockReturnValue('android');
+    const core = await import('@tauri-apps/api/core');
+    let emitOpen!: (payload: { token: string; key: string }) => void;
+    const listenerMock = vi.mocked(core.addPluginListener).mockImplementation(async (_plugin, event, cb) => {
+      if (event === 'dnd-open-request') emitOpen = cb as typeof emitOpen;
+      return { unregister: vi.fn(async () => {}) } as never;
+    });
+    const call = vi.mocked(invoke).mockReset().mockResolvedValue(['tok-1']);
     try {
+      const downloadFile = vi.fn(async (_path: string, opts?: { forDrag?: boolean }) => {
+        expect(opts?.forDrag).toBe(true);
+        return '/cache/dnd-out/paper.pdf';
+      });
       const host = createHost(new HostState(), {
         open: vi.fn(),
         sources: createSources(),
-        downloadFile: vi.fn(async () => '/cache/paper.pdf'),
+        downloadFile,
       });
-      expect(host.dragOut).toBeUndefined();
+      expect(host.dragOut).toBeDefined();
+      expect(host.dragOutFilesOnly).toBe(true);
+
+      // F1: If begin() returns false (finger already lifted), never invoke fs_drag_out_deferred.
+      host.dragOut?.([entry], () => false, { dragId: 'net-skip' });
+      expect(call).not.toHaveBeenCalled();
+      expect(downloadFile).not.toHaveBeenCalled();
+
+      host.dragOut?.([entry], () => true, { dragId: 'net-1' });
+      await vi.waitFor(() => expect(call).toHaveBeenCalledWith('fs_drag_out_deferred', expect.objectContaining({ dragId: 'net-1' }), undefined));
+      // No download has started yet (e.g. dropping inside Fixplor downloads zero bytes).
+      expect(downloadFile).not.toHaveBeenCalled();
+
+      const deferredArgs = call.mock.calls.find((c) => c[0] === 'fs_drag_out_deferred')?.[1] as { items: { key: string }[] };
+      await vi.waitFor(() => expect(emitOpen).toBeDefined());
+      emitOpen({ token: 'tok-1', key: deferredArgs.items[0].key });
+      await vi.waitFor(() =>
+        expect(call).toHaveBeenCalledWith('plugin:fixplor-storage|provide_dnd_file', {
+          token: 'tok-1',
+          path: '/cache/dnd-out/paper.pdf',
+        }),
+      );
+      expect(downloadFile).toHaveBeenCalledTimes(1);
     } finally {
       os.mockRestore();
+      listenerMock.mockReset();
+      call.mockReset();
     }
   });
 });

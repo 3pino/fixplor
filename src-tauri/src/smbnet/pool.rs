@@ -198,7 +198,7 @@ pub fn connect_for_test(base: &str, user: &str, pass: &str) -> FsResult<Conn> {
 }
 
 /// 接続をやり直すべき失敗（切断・認証失敗・入出力異常）は、壊れた接続をプールから外す
-pub(super) fn should_forget(e: &FsError) -> bool {
+pub(crate) fn should_forget(e: &FsError) -> bool {
     matches!(e.code, "offline" | "auth" | "io")
 }
 

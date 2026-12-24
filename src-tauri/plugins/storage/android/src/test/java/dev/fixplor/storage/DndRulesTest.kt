@@ -191,4 +191,34 @@ class DndRulesTest {
       root.deleteRecursively()
     }
   }
+
+  @Test
+  fun classifiesOwnDragSeparatelyAndClaimsDropOnce() {
+    assertEquals(
+      DndRules.DragDecision.OWN_DRAG,
+      DndRules.classifyDragStart(isOwnDrag = true, hasLocalState = true, mimeTypes = listOf("image/png", "text/uri-list")),
+    )
+    assertEquals(
+      DndRules.DragDecision.IGNORE_TO_WEBVIEW,
+      DndRules.classifyDragStart(isOwnDrag = false, hasLocalState = true, mimeTypes = listOf("image/png")),
+    )
+    assertEquals(
+      DndRules.DragDecision.IGNORE_TO_WEBVIEW,
+      DndRules.classifyDragStart(isOwnDrag = false, hasLocalState = false, mimeTypes = listOf("text/plain")),
+    )
+    assertEquals(
+      DndRules.DragDecision.EXTERNAL_ACCEPT,
+      DndRules.classifyDragStart(isOwnDrag = false, hasLocalState = false, mimeTypes = listOf("image/png", "text/uri-list")),
+    )
+
+    val gate = DndRules.DragEventGate()
+    assertTrue(gate.onStarted(DndRules.DragDecision.OWN_DRAG))
+    assertEquals(DndRules.DragDecision.OWN_DRAG, gate.consume(isEnded = false))
+    assertEquals(DndRules.DragDecision.OWN_DRAG, gate.consume(isEnded = true))
+    assertEquals(DndRules.DragDecision.IGNORE_TO_WEBVIEW, gate.consume(isEnded = false))
+
+    val token = DndRules.OwnDragToken("own-1")
+    assertTrue(token.tryClaim())
+    assertFalse(token.tryClaim())
+  }
 }
