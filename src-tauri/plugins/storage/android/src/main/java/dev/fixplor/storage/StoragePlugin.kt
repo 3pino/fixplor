@@ -230,11 +230,14 @@ class StoragePlugin(private val activity: Activity) : Plugin(activity) {
         DragEvent.ACTION_DRAG_LOCATION -> {
           val decision = dragGate.consume(isEnded = false)
           if (decision == DndRules.DragDecision.IGNORE_TO_WEBVIEW) return@setOnDragListener false
+          val cssX = DndRules.toCssPx(event.x, density)
+          val cssY = DndRules.toCssPx(event.y, density)
+          val own = if (decision == DndRules.DragDecision.OWN_DRAG) activeOwnDrag else null
+          own?.recordPosition(cssX, cssY)
           if (lastHoverX.isNaN() || abs(event.x - lastHoverX) >= HOVER_MIN_DELTA_PX || abs(event.y - lastHoverY) >= HOVER_MIN_DELTA_PX) {
             lastHoverX = event.x
             lastHoverY = event.y
-            val own = if (decision == DndRules.DragDecision.OWN_DRAG) activeOwnDrag else null
-            emitHover("over", DndRules.toCssPx(event.x, density), DndRules.toCssPx(event.y, density), own)
+            emitHover("over", cssX, cssY, own)
           }
           true
         }
@@ -274,6 +277,7 @@ class StoragePlugin(private val activity: Activity) : Plugin(activity) {
           lastHoverY = Float.NaN
           if (decision == DndRules.DragDecision.OWN_DRAG) {
             val own = (event.localState as? DndRules.OwnDragToken) ?: activeOwnDrag
+            own?.recordPosition(cssX, cssY)
             emitHover("leave", null, null, own)
             if (own != null && own.tryClaim()) {
               trigger(
@@ -281,7 +285,8 @@ class StoragePlugin(private val activity: Activity) : Plugin(activity) {
                 JSObject()
                   .put("dragId", own.dragId)
                   .put("x", cssX.toDouble())
-                  .put("y", cssY.toDouble()),
+                  .put("y", cssY.toDouble())
+                  .put("moved", own.moved),
               )
             }
             return@setOnDragListener true

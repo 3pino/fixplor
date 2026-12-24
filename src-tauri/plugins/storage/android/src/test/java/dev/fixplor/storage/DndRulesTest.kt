@@ -220,5 +220,19 @@ class DndRulesTest {
     val token = DndRules.OwnDragToken("own-1")
     assertTrue(token.tryClaim())
     assertFalse(token.tryClaim())
+
+    // Tracks movement from first CSS position, including drag-away-and-back gestures.
+    val still = DndRules.OwnDragToken("own-still")
+    still.recordPosition(100f, 200f)
+    still.recordPosition(104f, 203f)
+    still.recordPosition(100f, 200f)
+    assertFalse(still.moved)
+
+    val movedBack = DndRules.OwnDragToken("own-moved")
+    movedBack.recordPosition(100f, 200f)
+    movedBack.recordPosition(Float.NaN, 200f)
+    movedBack.recordPosition(115f, 200f)
+    movedBack.recordPosition(100f, 200f)
+    assertTrue(movedBack.moved)
   }
 }

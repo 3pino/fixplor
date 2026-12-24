@@ -2,7 +2,7 @@ import { addPluginListener, invoke } from '@tauri-apps/api/core';
 import type { DragEndEvent, ExplorerHost, NativeDropEvent, OsDropEntry, OsDropEvent, OwnDropEvent } from '@3pino/explorer-kit';
 
 type AndroidHoverPayload = { type?: string; x?: number; y?: number; own?: boolean; dragId?: string };
-type AndroidOwnDropPayload = { dragId?: string; x?: number; y?: number };
+type AndroidOwnDropPayload = { dragId?: string; x?: number; y?: number; moved?: boolean };
 type AndroidDragEndPayload = { dragId?: string; accepted?: boolean };
 type AndroidDropPayload = { id?: number; error?: string; x?: number; y?: number };
 type AndroidEntryPayload = { rel: string; size: number; stagedPath: string };
@@ -51,7 +51,9 @@ export function createAndroidOsDrop(): ExplorerHost['osDrop'] {
     async listenOwnDrop(handler: (ev: OwnDropEvent) => void): Promise<() => void> {
       const listener = await addPluginListener<AndroidOwnDropPayload>(PLUGIN, 'dnd-own-drop', (p) => {
         if (typeof p?.dragId !== 'string' || !p.dragId) return;
-        handler({ dragId: p.dragId, position: positionOf(p) });
+        const ev: OwnDropEvent = { dragId: p.dragId, position: positionOf(p) };
+        if (typeof p.moved === 'boolean') ev.moved = p.moved;
+        handler(ev);
       });
       return () => {
         void listener.unregister().catch(() => {});
