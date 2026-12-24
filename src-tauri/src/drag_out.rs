@@ -18,6 +18,7 @@ pub struct DragImageArg {
     pub height: u32,
     pub hot_x: i32,
     pub hot_y: i32,
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     pub scale: f64,
     pub rgba_base64: String,
 }
