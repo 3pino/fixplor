@@ -38,7 +38,7 @@ class DndDeferredRegistryTest {
   @Test
   fun downloadsOnlyOnOpenFileAndSupportsConcurrentWaiters() {
     val root = Files.createTempDirectory("fixplor-deferred-test").toFile()
-    val pool = Executors.newFixedThreadPool(4)
+    val pool = Executors.newCachedThreadPool()
     try {
       val fileA = root.resolve("a.bin").apply { writeText("hello-a") }
       val fileB = root.resolve("b.bin").apply { writeText("hello-b") }
@@ -51,14 +51,10 @@ class DndDeferredRegistryTest {
       val startedBoth = CountDownLatch(2)
 
       val fA1 = pool.submit<String> {
-        reg.openOrAwait(tokA, "r", root.canonicalPath, nowMs = 10L) { t, k ->
+        reg.openOrAwait(tokA, "r", root.canonicalPath, nowMs = 10L) { _, k ->
           assertEquals("ka", k)
           reqCountA.incrementAndGet()
           startedBoth.countDown()
-          pool.execute {
-            Thread.sleep(50)
-            reg.provide(t, fileA, root.canonicalPath, null)
-          }
         }.readText()
       }
       val fA2 = pool.submit<String> {
@@ -67,18 +63,20 @@ class DndDeferredRegistryTest {
         }.readText()
       }
       val fB = pool.submit<String> {
-        reg.openOrAwait(tokB, "r", root.canonicalPath, nowMs = 10L) { t, k ->
+        reg.openOrAwait(tokB, "r", root.canonicalPath, nowMs = 10L) { _, k ->
           assertEquals("kb", k)
           reqCountB.incrementAndGet()
           startedBoth.countDown()
-          reg.provide(t, fileB, root.canonicalPath, null)
         }.readText()
       }
 
-      assertTrue(startedBoth.await(3, TimeUnit.SECONDS))
-      assertEquals("hello-a", fA1.get(3, TimeUnit.SECONDS))
-      assertEquals("hello-a", fA2.get(3, TimeUnit.SECONDS))
-      assertEquals("hello-b", fB.get(3, TimeUnit.SECONDS))
+      assertTrue(startedBoth.await(5, TimeUnit.SECONDS))
+      // Provide B before A to verify independent concurrent waiters never block each other.
+      assertTrue(reg.provide(tokB, fileB, root.canonicalPath, null))
+      assertEquals("hello-b", fB.get(5, TimeUnit.SECONDS))
+      assertTrue(reg.provide(tokA, fileA, root.canonicalPath, null))
+      assertEquals("hello-a", fA1.get(5, TimeUnit.SECONDS))
+      assertEquals("hello-a", fA2.get(5, TimeUnit.SECONDS))
       assertEquals(1, reqCountA.get())
       assertEquals(1, reqCountB.get())
     } finally {
