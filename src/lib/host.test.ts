@@ -7,7 +7,11 @@ import { openHref } from './fs/local';
 import { createSources } from './fs/sources';
 import { FsError } from './fs/types';
 
-vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(), convertFileSrc: (p: string) => p }));
+vi.mock('@tauri-apps/api/core', () => ({
+  invoke: vi.fn(),
+  addPluginListener: vi.fn(async () => ({ unregister: vi.fn(async () => {}) })),
+  convertFileSrc: (p: string) => p,
+}));
 
 describe('本体の機能（通知・確認・戻る）', () => {
   it('戻るは、あとから積んだものを外してから呼ぶ。外したものは呼ばない', () => {
@@ -109,6 +113,43 @@ describe('Windows file drag', () => {
     } finally {
       os.mockRestore();
       call.mockReset();
+    }
+  });
+});
+
+describe('Android file drag', () => {
+  const entry: Entry = { name: 'paper.pdf', path: 'docs/paper.pdf', kind: 'file', size: 500, modified: 1, mime: null };
+
+  it('enables files-only drag-out for local paths on Android and forwards absolute paths to fs_drag_out', () => {
+    const os = vi.spyOn(platform, 'osName').mockReturnValue('android');
+    const call = vi.mocked(invoke).mockReset().mockResolvedValue(undefined);
+    try {
+      const host = createHost(new HostState(), {
+        open: vi.fn(),
+        sources: createSources(),
+        osPath: (path) => `/storage/emulated/0/${path}`,
+      });
+      expect(host.dragOutFilesOnly).toBe(true);
+      expect(host.clipboard.files).toBeUndefined();
+      host.dragOut?.([entry], () => true);
+      expect(call).toHaveBeenCalledWith('fs_drag_out', { paths: ['/storage/emulated/0/docs/paper.pdf'] }, undefined);
+    } finally {
+      os.mockRestore();
+      call.mockReset();
+    }
+  });
+
+  it('does not enable drag-out for network places on Android', () => {
+    const os = vi.spyOn(platform, 'osName').mockReturnValue('android');
+    try {
+      const host = createHost(new HostState(), {
+        open: vi.fn(),
+        sources: createSources(),
+        downloadFile: vi.fn(async () => '/cache/paper.pdf'),
+      });
+      expect(host.dragOut).toBeUndefined();
+    } finally {
+      os.mockRestore();
     }
   });
 });

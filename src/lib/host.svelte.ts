@@ -11,6 +11,7 @@ import { tauriCall, toFsError } from './fs/call';
 import type { Sources } from './fs/sources';
 import { FsError } from './fs/types';
 import { canWriteFiles, fileClipboard, peekClipboard } from './osClipboard';
+import { createAndroidOsDrop } from './androidDrop';
 
 // 共有の部品（エクスプローラー）へ貸す、本体の機能: 通知・確認・「戻る」・ファイルを開く・クリップボード・このデバイスの種類。
 // 通知・確認・戻るの状態は、土台の Shell（@3pino/app-kit-web/shell）が持つ。
@@ -125,6 +126,7 @@ export function createHost(state: HostState, fs: OpenSource): ExplorerHost {
   const osPath = fs.osPath;
   const os = osName();
   const nativeFiles = !!osPath && canWriteFiles(os);
+  const androidFileDrag = !!osPath && os === 'android';
   const networkFileDrag = os === 'windows' && !osPath && !!fs.downloadFile;
   /** 拡大表示の「保存」は、既定のアプリで開く（表示の URL ではなく、項目のパスで） */
   const forViewer = (item: ViewerItem): LightboxItem => {
@@ -136,8 +138,8 @@ export function createHost(state: HostState, fs: OpenSource): ExplorerHost {
     confirm: (opts) => state.confirm(opts),
     addBack: (run) => state.addBack(run),
     openViewer: (item, gallery) => state.shell.openLightbox(forViewer(item), () => gallery().map(forViewer)),
-    dragOut: nativeFiles || networkFileDrag ? fileDrag(state, fs) : undefined,
-    dragOutFilesOnly: networkFileDrag,
+    dragOut: nativeFiles || androidFileDrag || networkFileDrag ? fileDrag(state, fs) : undefined,
+    dragOutFilesOnly: androidFileDrag || networkFileDrag,
     viewerKind: basicViewerKind,
     previewKind: basicPreviewKind,
     isImage: isImageName,
@@ -177,7 +179,7 @@ export function createHost(state: HostState, fs: OpenSource): ExplorerHost {
         return true;
       },
     },
-    osDrop: {
+    osDrop: os === 'android' ? createAndroidOsDrop() : {
       listenNative: async () => () => {},
       listen: async () => () => {},
       entries: async () => ({ entries: [], skipped: [] }),

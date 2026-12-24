@@ -165,6 +165,8 @@ export interface ExplorerApi {
   moveMany?(pairs: readonly { from: string; to: string; overwrite?: boolean }[], signal?: AbortSignal): Promise<{ entry?: Entry; error?: string; code?: string }[]>;
   /** Copies an item. `signal` works as in `move` */
   copy(from: string, to: string, overwrite?: boolean, signal?: AbortSignal): Promise<Entry>;
+  /** Copies a local OS file (outside this place's root, e.g. Android DnD cache) to `path`. */
+  copyLocalFile?(fromAbs: string, toPath: string, overwrite: boolean): Promise<Entry>;
   /** 複数のコピーをまとめて行う（任意） */
   copyMany?(pairs: readonly { from: string; to: string; overwrite?: boolean }[], signal?: AbortSignal): Promise<{ entry?: Entry; error?: string; code?: string }[]>;
   /** この置き場所の中の移動・コピーを、同時にいくつまで送ってよいか（任意。省くと 1。moveMany・copyMany があれば、そちらを使う） */
@@ -284,7 +286,7 @@ export type ViewerItem = { src: string; alt: string; downloadUrl: string; kind?:
 export type ClipboardPeek = { text: boolean; image: boolean } | 'unknown';
 
 /** OS からドロップされた 1 件（フォルダか、中身を読めるファイル）。rel はドロップした根からの相対パス */
-export type OsDropEntry = { rel: string; dir: true } | { rel: string; dir: false; size: number; read: () => Promise<Blob> };
+export type OsDropEntry = { rel: string; dir: true } | { rel: string; dir: false; size: number; read: () => Promise<Blob>; nativePath?: string };
 export type NativeDropEvent = { type: 'enter' | 'over' | 'drop' | 'leave'; paths: string[]; position: { x: number; y: number } | null };
 export type OsDropEvent = { id: number | null; error?: string | null; position: { x: number; y: number } | null };
 

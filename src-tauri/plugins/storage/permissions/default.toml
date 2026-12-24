@@ -1,5 +1,11 @@
 "$schema" = "schemas/schema.json"
 
 [default]
-description = "全ファイルへのアクセスの確認を許す"
-permissions = ["allow-check"]
+description = "全ファイルへのアクセスの確認と、ドラッグ＆ドロップの受け取りを許す"
+permissions = [
+  "allow-check",
+  "allow-dnd-entries",
+  "allow-dnd-release",
+  "allow-register-listener",
+  "allow-remove-listener",
+]

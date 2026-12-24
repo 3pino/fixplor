@@ -2,25 +2,43 @@ package dev.fixplor.storage
 
 import android.app.Activity
 import android.content.ClipData
+import android.content.ClipDescription
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Point
+import android.graphics.RectF
+import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.provider.OpenableColumns
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import android.text.TextPaint
+import android.text.TextUtils
+import android.view.DragEvent
+import android.view.View
 import android.webkit.MimeTypeMap
+import android.webkit.WebView
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import app.tauri.annotation.Command
 import app.tauri.annotation.InvokeArg
 import app.tauri.annotation.TauriPlugin
 import app.tauri.plugin.Invoke
+import app.tauri.plugin.JSArray
 import app.tauri.plugin.JSObject
 import app.tauri.plugin.Plugin
 import java.io.File
+import java.io.InputStream
 import java.security.KeyStore
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicLong
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
+import kotlin.math.abs
 
 @InvokeArg
 class OpenFileArgs {
@@ -38,6 +56,16 @@ class SecretArgs {
   var value: String? = null
 }
 
+@InvokeArg
+class StartDragArgs {
+  var paths: List<String>? = null
+}
+
+@InvokeArg
+class DndSessionArgs {
+  var id: Long = 0
+}
+
 /**
  * 全ファイルへのアクセス（check・request）と、資格情報の箱（secretGet・secretSet・secretDelete）。
  * 資格情報は、Rust（OsStore）からだけ呼ぶ。WebView の JS へは権限を出さない（default.toml に入れない）。
@@ -50,6 +78,519 @@ class StoragePlugin(private val activity: Activity) : Plugin(activity) {
   companion object {
     private const val KEY_ALIAS = "fixplor-secrets"
     private const val SECRET_DIR = "secrets"
+    private const val DND_DIR = "dnd-inbox"
+    private const val MAX_DROP_SESSIONS = 4
+    private const val SESSION_TTL_MS = 60_000L
+    private const val HOVER_MIN_DELTA_PX = 4f
+    private val DRAG_OUT_MARKER = Any()
+  }
+
+  private data class DropItem(val rel: String, val size: Long, val stagedPath: String)
+  private class DropSession(val id: Long, val dir: File, val createdAtMs: Long) {
+    var done: Boolean = false
+    var resolved: Boolean = false
+    var cancelled: Boolean = false
+    var activeStream: InputStream? = null
+    var error: String? = null
+    var items: List<DropItem> = emptyList()
+    var skipped: List<String> = emptyList()
+    var waiter: Invoke? = null
+  }
+
+  private var webView: WebView? = null
+  private val dndExecutor = Executors.newFixedThreadPool(MAX_DROP_SESSIONS)
+  private val cleanupExecutor = Executors.newSingleThreadExecutor()
+  private val nextSessionId = AtomicLong(1L)
+  private val dropSessions = LinkedHashMap<Long, DropSession>()
+  private val dragGate = DndRules.DragEventGate()
+  private var lastHoverX = Float.NaN
+  private var lastHoverY = Float.NaN
+
+  override fun load(webView: WebView) {
+    this.webView = webView
+    webView.post { installDropListener(webView) }
+    val inbox = File(activity.cacheDir, DND_DIR)
+    cleanupExecutor.execute { DndRules.cleanupStaleDirs(inbox, maxAgeMs = 0L) }
+  }
+
+  @Suppress("OVERRIDE_DEPRECATION")
+  override fun onDestroy() {
+    val sessions = synchronized(dropSessions) {
+      val list = dropSessions.values.toList()
+      dropSessions.clear()
+      for (s in list) s.cancelled = true
+      list
+    }
+    for (s in sessions) {
+      s.waiter?.reject("取り消しました")
+      s.waiter = null
+      val stream = s.activeStream
+      if (stream != null) {
+        Thread { runCatching { stream.close() } }.start()
+      }
+    }
+    cleanupExecutor.execute {
+      for (s in sessions) s.dir.deleteRecursively()
+    }
+    dndExecutor.shutdown()
+    cleanupExecutor.shutdown()
+  }
+
+  private fun installDropListener(target: WebView) {
+    target.setOnDragListener { view, event ->
+      val density = view.resources.displayMetrics.density
+      when (event.action) {
+        DragEvent.ACTION_DRAG_STARTED -> {
+          val desc = event.clipDescription
+          val mimes = if (desc != null) {
+            (0 until desc.mimeTypeCount).mapNotNull { desc.getMimeType(it) }
+          } else {
+            emptyList()
+          }
+          val ignored = DndRules.shouldIgnoreDragStart(event.localState != null, mimes)
+          dragGate.onStarted(ignored)
+        }
+        DragEvent.ACTION_DRAG_ENTERED -> {
+          if (!dragGate.shouldProcess(isEnded = false)) return@setOnDragListener false
+          // ENTERED coordinates are undefined on Android; wait for ACTION_DRAG_LOCATION.
+          lastHoverX = Float.NaN
+          lastHoverY = Float.NaN
+          true
+        }
+        DragEvent.ACTION_DRAG_LOCATION -> {
+          if (!dragGate.shouldProcess(isEnded = false)) return@setOnDragListener false
+          if (lastHoverX.isNaN() || abs(event.x - lastHoverX) >= HOVER_MIN_DELTA_PX || abs(event.y - lastHoverY) >= HOVER_MIN_DELTA_PX) {
+            lastHoverX = event.x
+            lastHoverY = event.y
+            emitHover("over", DndRules.toCssPx(event.x, density), DndRules.toCssPx(event.y, density))
+          }
+          true
+        }
+        DragEvent.ACTION_DRAG_EXITED -> {
+          if (!dragGate.shouldProcess(isEnded = false)) return@setOnDragListener false
+          lastHoverX = Float.NaN
+          lastHoverY = Float.NaN
+          emitHover("leave", null, null)
+          true
+        }
+        DragEvent.ACTION_DRAG_ENDED -> {
+          if (!dragGate.shouldProcess(isEnded = true)) return@setOnDragListener false
+          lastHoverX = Float.NaN
+          lastHoverY = Float.NaN
+          emitHover("leave", null, null)
+          true
+        }
+        DragEvent.ACTION_DROP -> {
+          if (!dragGate.shouldProcess(isEnded = false)) return@setOnDragListener false
+          val cssX = DndRules.toCssPx(event.x, density)
+          val cssY = DndRules.toCssPx(event.y, density)
+          lastHoverX = Float.NaN
+          lastHoverY = Float.NaN
+          emitHover("leave", null, null)
+          handleDrop(event, cssX, cssY)
+        }
+        else -> false
+      }
+    }
+  }
+
+  private fun emitHover(type: String, x: Float?, y: Float?) {
+    val payload = JSObject().put("type", type)
+    if (x != null && y != null) {
+      payload.put("x", x.toDouble())
+      payload.put("y", y.toDouble())
+    }
+    trigger("dnd-hover", payload)
+  }
+
+  private fun resolveSession(invoke: Invoke, session: DropSession) {
+    val err = session.error
+    if (err != null) {
+      invoke.reject(err)
+      return
+    }
+    val entries = JSArray()
+    for (item in session.items) {
+      entries.put(
+        JSObject()
+          .put("rel", item.rel)
+          .put("size", item.size)
+          .put("stagedPath", item.stagedPath),
+      )
+    }
+    val skipped = JSArray()
+    for (s in session.skipped) skipped.put(s)
+    invoke.resolve(JSObject().put("entries", entries).put("skipped", skipped))
+  }
+
+  private fun evictExpiredSessionsLocked(nowMs: Long): List<File> {
+    val stale = ArrayList<File>()
+    val iter = dropSessions.entries.iterator()
+    while (iter.hasNext()) {
+      val s = iter.next().value
+      if (DndRules.shouldEvictSession(s.done, s.waiter != null, s.resolved, s.createdAtMs, nowMs, SESSION_TTL_MS)) {
+        stale.add(s.dir)
+        iter.remove()
+      }
+    }
+    return stale
+  }
+
+  private fun handleDrop(event: DragEvent, cssX: Float, cssY: Float): Boolean {
+    val clip = event.clipData ?: return false
+    var sawUri = false
+    val accepted = ArrayList<Uri>()
+    val skipped = ArrayList<String>()
+    for (i in 0 until clip.itemCount) {
+      val uri = clip.getItemAt(i).uri ?: continue
+      sawUri = true
+      if (DndRules.isSafeIncomingUri(uri.scheme, uri.authority, uri.userInfo, activity.packageName)) {
+        accepted.add(uri)
+      } else {
+        skipped.add("非対応の項目")
+      }
+    }
+    if (!sawUri) return false
+    if (accepted.isEmpty()) {
+      trigger("dnd-drop", JSObject().put("error", "この項目は受け取れません").put("x", cssX.toDouble()).put("y", cssY.toDouble()))
+      return true
+    }
+    if (accepted.size > DndRules.MAX_DROP_FILES) {
+      trigger(
+        "dnd-drop",
+        JSObject()
+          .put("error", "ファイルが多すぎます（${DndRules.MAX_DROP_FILES} 件まで）")
+          .put("x", cssX.toDouble())
+          .put("y", cssY.toDouble()),
+      )
+      return true
+    }
+    // L3: Reject when the sender did not grant temporary read permissions.
+    val perms = try {
+      activity.requestDragAndDropPermissions(event)
+    } catch (_: Exception) {
+      null
+    }
+    if (perms == null) {
+      trigger("dnd-drop", JSObject().put("error", "この項目は受け取れません").put("x", cssX.toDouble()).put("y", cssY.toDouble()))
+      return true
+    }
+    val nowMs = System.currentTimeMillis()
+    val staleDirs: List<File>
+    val session: DropSession? = synchronized(dropSessions) {
+      staleDirs = evictExpiredSessionsLocked(nowMs)
+      if (dropSessions.size >= MAX_DROP_SESSIONS) {
+        null
+      } else {
+        val id = nextSessionId.getAndIncrement()
+        val dir = File(File(activity.cacheDir, DND_DIR), id.toString())
+        DropSession(id, dir, nowMs).also { dropSessions[id] = it }
+      }
+    }
+    if (staleDirs.isNotEmpty()) {
+      cleanupExecutor.execute { for (d in staleDirs) d.deleteRecursively() }
+    }
+    if (session == null) {
+      perms.release()
+      trigger("dnd-drop", JSObject().put("error", "ドロップが多すぎます。先に進行中の処理を終えてください").put("x", cssX.toDouble()).put("y", cssY.toDouble()))
+      return true
+    }
+
+    // A2: Emit drop immediately with coordinates so JS locks the destination before copying finishes.
+    trigger(
+      "dnd-drop",
+      JSObject()
+        .put("id", session.id)
+        .put("x", cssX.toDouble())
+        .put("y", cssY.toDouble()),
+    )
+
+    dndExecutor.execute {
+      val items = ArrayList<DropItem>()
+      val usedNames = HashSet<String>()
+      var totalCopied = 0L
+      var lastFailure = "この項目は受け取れません"
+      try {
+        session.dir.mkdirs()
+        val resolver = activity.contentResolver
+        for ((index, uri) in accepted.withIndex()) {
+          if (synchronized(dropSessions) { session.cancelled }) break
+          val mime = try { resolver.getType(uri) } catch (_: Exception) { null }
+          val fallbackExt = mime?.let { MimeTypeMap.getSingleton().getExtensionFromMimeType(it) }
+          var rawName: String? = null
+          var declaredSize = -1L
+          try {
+            resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { c ->
+              if (c.moveToFirst()) {
+                val ni = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                val si = c.getColumnIndex(OpenableColumns.SIZE)
+                if (ni >= 0 && !c.isNull(ni)) rawName = c.getString(ni)
+                if (si >= 0 && !c.isNull(si)) declaredSize = c.getLong(si)
+              }
+            }
+          } catch (_: Exception) {
+            // Fall back to URI segment or MIME extension below.
+          }
+          val baseName = DndRules.sanitizeFileName(rawName ?: uri.lastPathSegment, fallbackExt)
+          val safeName = DndRules.uniqueFileName(baseName, usedNames)
+          val freeBytes = (session.dir.usableSpace - DndRules.MIN_FREE_SPACE_BYTES).coerceAtLeast(0L)
+          val remainingTotal = (DndRules.MAX_DROP_TOTAL_BYTES - totalCopied).coerceAtLeast(0L)
+          val allowedBytes = minOf(freeBytes, remainingTotal)
+          if (declaredSize > freeBytes) {
+            lastFailure = "空き容量が足りません"
+            skipped.add("$safeName（空き容量が足りません）")
+            continue
+          }
+          if (declaredSize > remainingTotal) {
+            lastFailure = "合計が大きすぎます"
+            skipped.add("$safeName（合計が大きすぎます）")
+            continue
+          }
+          val itemDir = File(session.dir, index.toString()).apply { mkdirs() }
+          val outFile = File(itemDir, safeName)
+          try {
+            val size = resolver.openInputStream(uri)?.use { input ->
+              synchronized(dropSessions) {
+                if (session.cancelled) throw DndRules.DropCancelledException()
+                session.activeStream = input
+              }
+              try {
+                outFile.outputStream().buffered().use { output ->
+                  val limitMsg = if (freeBytes <= remainingTotal) "空き容量が足りません" else "合計が大きすぎます"
+                  DndRules.copyStreamBounded(
+                    input,
+                    output,
+                    maxBytes = allowedBytes,
+                    isCancelled = { synchronized(dropSessions) { session.cancelled } },
+                    limitMessage = limitMsg,
+                  )
+                }
+              } finally {
+                synchronized(dropSessions) { session.activeStream = null }
+              }
+            } ?: throw IllegalStateException("openInputStream returned null")
+            totalCopied += size
+            items.add(DropItem(rel = safeName, size = size, stagedPath = outFile.absolutePath))
+          } catch (ex: DndRules.DropCancelledException) {
+            outFile.delete()
+            itemDir.delete()
+            break
+          } catch (ex: DndRules.DropLimitException) {
+            outFile.delete()
+            itemDir.delete()
+            lastFailure = ex.message ?: "大きすぎます"
+            skipped.add("$safeName（$lastFailure）")
+          } catch (ex: Exception) {
+            outFile.delete()
+            itemDir.delete()
+            if (DndRules.isNoSpaceError(ex)) {
+              lastFailure = "空き容量が足りません"
+              skipped.add("$safeName（空き容量が足りません）")
+            } else {
+              skipped.add(safeName)
+            }
+          }
+        }
+      } finally {
+        perms.release()
+      }
+
+      val waiterToFinish: Invoke?
+      val shouldDelete: Boolean
+      synchronized(dropSessions) {
+        if (session.cancelled) {
+          dropSessions.remove(session.id)
+          waiterToFinish = session.waiter
+          session.waiter = null
+          shouldDelete = true
+        } else if (items.isEmpty()) {
+          session.done = true
+          session.error = lastFailure
+          dropSessions.remove(session.id)
+          waiterToFinish = session.waiter
+          session.waiter = null
+          shouldDelete = true
+        } else {
+          session.done = true
+          session.items = items
+          session.skipped = skipped
+          waiterToFinish = session.waiter
+          session.waiter = null
+          if (waiterToFinish != null) session.resolved = true
+          shouldDelete = false
+        }
+      }
+      if (shouldDelete) {
+        session.dir.deleteRecursively()
+        if (waiterToFinish != null) {
+          val msg = if (session.cancelled) "取り消しました" else lastFailure
+          activity.runOnUiThread { waiterToFinish.reject(msg) }
+        }
+      } else if (waiterToFinish != null) {
+        activity.runOnUiThread { resolveSession(waiterToFinish, session) }
+      }
+    }
+    return true
+  }
+
+  /**
+   * Return staged entries for an Android drop session (called from JS).
+   * Waits until native staging completes so JS can lock the destination at drop time.
+   */
+  @Command
+  fun dndEntries(invoke: Invoke) {
+    val args = invoke.parseArgs(DndSessionArgs::class.java)
+    var oldWaiter: Invoke? = null
+    val ready: DropSession?
+    val rejectedMsg: String?
+    synchronized(dropSessions) {
+      val session = dropSessions[args.id]
+      when {
+        session == null -> {
+          ready = null
+          rejectedMsg = "このドロップは終わっています"
+        }
+        session.cancelled -> {
+          ready = null
+          rejectedMsg = "取り消しました"
+        }
+        session.done -> {
+          session.resolved = true
+          ready = session
+          rejectedMsg = null
+        }
+        else -> {
+          oldWaiter = session.waiter
+          session.waiter = invoke
+          ready = null
+          rejectedMsg = null
+        }
+      }
+    }
+    oldWaiter?.reject("取り消しました")
+    if (rejectedMsg != null) {
+      invoke.reject(rejectedMsg)
+      return
+    }
+    if (ready != null) {
+      resolveSession(invoke, ready)
+    }
+  }
+
+  /**
+   * Release a drop session, cancelling in-flight staging and deleting cached files.
+   */
+  @Command
+  fun dndRelease(invoke: Invoke) {
+    val args = invoke.parseArgs(DndSessionArgs::class.java)
+    val session: DropSession?
+    val waiter: Invoke?
+    val stream: InputStream?
+    val deleteNow: Boolean
+    synchronized(dropSessions) {
+      session = dropSessions.remove(args.id)
+      if (session != null) {
+        session.cancelled = true
+        waiter = session.waiter
+        session.waiter = null
+        stream = session.activeStream
+        deleteNow = session.done
+      } else {
+        waiter = null
+        stream = null
+        deleteNow = false
+      }
+    }
+    waiter?.reject("取り消しました")
+    if (stream != null) {
+      Thread { runCatching { stream.close() } }.start()
+    }
+    if (session != null && deleteNow) {
+      cleanupExecutor.execute { session.dir.deleteRecursively() }
+    }
+    invoke.resolve()
+  }
+
+  /**
+   * Start a read-only global cross-app drag for selected local files.
+   * Only called from Rust (fs_drag_out); not exposed to WebView permissions.
+   */
+  @Command
+  fun startDrag(invoke: Invoke) {
+    try {
+      val args = invoke.parseArgs(StartDragArgs::class.java)
+      val paths = args.paths ?: emptyList()
+      if (paths.isEmpty()) {
+        invoke.reject("ドラッグするファイルがありません")
+        return
+      }
+      val uris = ArrayList<Uri>(paths.size)
+      val mimes = ArrayList<String>(paths.size)
+      var firstName = ""
+      for (path in paths) {
+        val file = File(path)
+        if (!file.exists() || !file.isFile) {
+          invoke.reject("ファイル以外はドラッグできません")
+          return
+        }
+        if (firstName.isEmpty()) firstName = file.name
+        val uri = FileProvider.getUriForFile(activity, "${activity.packageName}.fileprovider", file)
+        uris.add(uri)
+        val mime = activity.contentResolver.getType(uri)
+          ?: MimeTypeMap.getSingleton().getMimeTypeFromExtension(file.extension.lowercase())
+          ?: "*/*"
+        mimes.add(mime)
+      }
+      val label = if (uris.size == 1) firstName else "${uris.size} 件"
+      val desc = ClipDescription(label, DndRules.outgoingMimeTypesFor(mimes))
+      val clipData = ClipData(desc, ClipData.Item(uris[0]))
+      for (i in 1 until uris.size) {
+        clipData.addItem(ClipData.Item(uris[i]))
+      }
+      activity.runOnUiThread {
+        try {
+          val view = webView ?: activity.window.decorView
+          val shadow = LabelDragShadowBuilder(view, label)
+          val flags = View.DRAG_FLAG_GLOBAL or View.DRAG_FLAG_GLOBAL_URI_READ
+          val started = view.startDragAndDrop(clipData, shadow, DRAG_OUT_MARKER, flags)
+          if (started) invoke.resolve()
+          else invoke.reject("ドラッグを開始できませんでした")
+        } catch (e: Exception) {
+          invoke.reject("ドラッグを開始できませんでした: ${e.message}")
+        }
+      }
+    } catch (e: Exception) {
+      invoke.reject("ドラッグを開始できませんでした: ${e.message}")
+    }
+  }
+
+  private class LabelDragShadowBuilder(private val host: View, private val label: String) : View.DragShadowBuilder(host) {
+    private val density = host.resources.displayMetrics.density
+    private val textPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+      color = Color.WHITE
+      textSize = 14f * density
+    }
+    private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+      color = Color.argb(220, 32, 36, 44)
+    }
+    private val maxTextWidth = 220f * density
+    private val padX = 14f * density
+    private val padY = 8f * density
+    private val display = TextUtils.ellipsize(label, textPaint, maxTextWidth, TextUtils.TruncateAt.END).toString()
+    private val shadowWidth = (textPaint.measureText(display) + padX * 2f).toInt().coerceAtLeast(1)
+    private val shadowHeight = (textPaint.fontMetrics.let { it.descent - it.ascent } + padY * 2f).toInt().coerceAtLeast(1)
+
+    override fun onProvideShadowMetrics(outShadowSize: Point, outShadowTouchPoint: Point) {
+      outShadowSize.set(shadowWidth, shadowHeight)
+      outShadowTouchPoint.set(shadowWidth / 2, shadowHeight / 2)
+    }
+
+    override fun onDrawShadow(canvas: Canvas) {
+      val radius = shadowHeight / 2f
+      canvas.drawRoundRect(RectF(0f, 0f, shadowWidth.toFloat(), shadowHeight.toFloat()), radius, radius, bgPaint)
+      val baseline = padY - textPaint.fontMetrics.ascent
+      canvas.drawText(display, padX, baseline, textPaint)
+    }
   }
 
   private val legacyPermissions = arrayOf(android.Manifest.permission.READ_EXTERNAL_STORAGE, android.Manifest.permission.WRITE_EXTERNAL_STORAGE)

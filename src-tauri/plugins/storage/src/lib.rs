@@ -47,6 +47,13 @@ pub fn share_log(text: &str) -> Result<(), String> {
     call("shareLog", serde_json::json!({ "text": text })).map(|_| ())
 }
 
+/// Start a read-only cross-app drag for the given local files (Android only).
+#[cfg(target_os = "android")]
+pub fn start_drag(paths: &[String]) -> Result<(), String> {
+    let call = CALL.get().ok_or_else(|| "プラグインが登録されていません".to_string())?;
+    call("startDrag", serde_json::json!({ "paths": paths })).map(|_| ())
+}
+
 /// 資格情報の箱（Kotlin）を呼ぶ。Android 以外・登録の前は失敗する（呼び出し側は「使えない」にする）
 #[cfg(target_os = "android")]
 pub fn call_secret(command: &str, payload: serde_json::Value) -> Result<serde_json::Value, String> {
