@@ -4432,3 +4432,79 @@ describe('列の幅・待つカーソル・戻ったときのフォーカス・�
     }
   });
 });
+
+describe('Android drag and drop', () => {
+  it('starts outgoing drag when long-pressing an already-selected item and moving, without changing selection on lift', async () => {
+    const origOs = explorer.host.platform.osName;
+    const origDragOut = explorer.host.dragOut;
+    const origFilesOnly = explorer.host.dragOutFilesOnly;
+    const dragOut = vi.fn();
+    explorer.host.platform.osName = () => 'android';
+    explorer.host.dragOut = dragOut;
+    explorer.host.dragOutFilesOnly = true;
+    vi.useFakeTimers();
+    try {
+      const el = await render();
+      explorerSelection.start('a.txt');
+      explorerSelection.start('pic.png');
+      flushSync();
+
+      const row = el.querySelector<HTMLElement>('li.file-explorer-item[data-path="a.txt"]')!;
+      row.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: 20, clientY: 20 }));
+      vi.advanceTimersByTime(LONG_PRESS_MS + 20);
+      expect(dragOut).not.toHaveBeenCalled();
+
+      // Moving past the drag threshold after long-press starts native drag with all selected files.
+      row.dispatchEvent(new MouseEvent('pointermove', { bubbles: true, clientX: 40, clientY: 20 }));
+      expect(dragOut).toHaveBeenCalledTimes(1);
+      expect(dragOut.mock.calls[0][0].map((x: Entry) => x.path).sort()).toEqual(['a.txt', 'pic.png']);
+
+      // Lifting without moving leaves the selection intact.
+      row.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: 20, clientY: 20 }));
+      vi.advanceTimersByTime(LONG_PRESS_MS + 20);
+      row.dispatchEvent(new MouseEvent('pointerup', { bubbles: true, clientX: 20, clientY: 20 }));
+      expect(dragOut).toHaveBeenCalledTimes(1);
+      expect(explorerSelection.paths().sort()).toEqual(['a.txt', 'pic.png']);
+    } finally {
+      vi.useRealTimers();
+      explorer.host.platform.osName = origOs;
+      explorer.host.dragOut = origDragOut;
+      explorer.host.dragOutFilesOnly = origFilesOnly;
+    }
+  });
+
+  it('copies Android staged drops via copyLocalFile without calling read() or api.write()', async () => {
+    const origOs = explorer.host.platform.osName;
+    const origCopyLocal = explorer.api.copyLocalFile;
+    const copyLocalFile = vi.fn(async (_from: string, to: string, _overwrite: boolean) => ({ ...entry(to.split('/').pop()!), path: to }));
+    explorer.host.platform.osName = () => 'android';
+    explorer.api.copyLocalFile = copyLocalFile;
+    const el = await render();
+    await vi.waitFor(() => expect(osDrop.handler).not.toBeNull());
+    const body = el.querySelector<HTMLElement>('.file-explorer-body')!;
+    const origEfp = document.elementFromPoint;
+    document.elementFromPoint = () => body;
+    const read = vi.fn(() => Promise.reject(new Error('must not load into JS memory')));
+    try {
+      osDrop.readEntries.mockResolvedValueOnce({
+        entries: [
+          { rel: 'new.bin', dir: false, size: 100, nativePath: '/cache/dnd-inbox/1/0/new.bin', read },
+          { rel: 'a.txt', dir: false, size: 10, nativePath: '/cache/dnd-inbox/1/1/a.txt', read },
+        ],
+        skipped: [],
+      });
+      void osDrop.handler!({ id: 9, position: { x: 10, y: 10 } });
+      await vi.waitFor(() => expect(ui.confirmReq).not.toBeNull());
+      ui.confirmReq!.resolve(true);
+      await vi.waitFor(() => expect(osDrop.releaseId).toHaveBeenCalledWith(9));
+      expect(read).not.toHaveBeenCalled();
+      expect(h.write).not.toHaveBeenCalled();
+      expect(copyLocalFile).toHaveBeenCalledWith('/cache/dnd-inbox/1/0/new.bin', 'new.bin', false);
+      expect(copyLocalFile).toHaveBeenCalledWith('/cache/dnd-inbox/1/1/a.txt', 'a.txt', true);
+    } finally {
+      document.elementFromPoint = origEfp;
+      explorer.host.platform.osName = origOs;
+      explorer.api.copyLocalFile = origCopyLocal;
+    }
+  });
+});

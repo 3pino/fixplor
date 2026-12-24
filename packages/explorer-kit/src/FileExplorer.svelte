@@ -1436,18 +1436,35 @@
     let destroyed = false;
     let unlistenHover: (() => void) | undefined;
     let unlistenOsDropFn: (() => void) | undefined;
-    if (host.platform.isLinuxDesktop()) {
+    const androidOs = host.platform.osName() === 'android';
+    if (host.platform.isLinuxDesktop() || androidOs) {
       host.osDrop.listenNative((ev) => {
         if (ev.type === 'enter' || ev.type === 'over') {
           // position=null は fail closed（ハイライトしない）
-          if (!ev.position) { externalDragOver = false; return; }
+          if (!ev.position) {
+            externalDragOver = false;
+            if (androidOs) dragTarget = null;
+            return;
+          }
           const el = document.elementFromPoint(ev.position.x, ev.position.y);
           const inExplorer = !!el?.closest('.file-explorer');
           externalDragDepth = inExplorer ? 1 : 0;
           externalDragOver = inExplorer;
+          if (androidOs) {
+            if (!inExplorer) dragTarget = null;
+            else {
+              const dirEl = el?.closest<HTMLElement>('[data-drop-dir]');
+              if (dirEl?.dataset.dropDir !== undefined) {
+                dragTarget = dirEl.classList.contains('file-explorer-crumb') ? '__crumb__' + dirEl.dataset.dropDir : dirEl.dataset.dropDir;
+              } else {
+                dragTarget = '';
+              }
+            }
+          }
         } else if (ev.type === 'leave' || ev.type === 'drop') {
           externalDragDepth = 0;
           externalDragOver = false;
+          if (androidOs) dragTarget = null;
         }
       }).then((u) => {
         if (destroyed) u(); // destroy 後に登録完了 → 即 unlisten
@@ -1459,6 +1476,7 @@
       host.osDrop.listen(async (ev) => {
         externalDragOver = false;
         externalDragDepth = 0;
+        if (androidOs) dragTarget = null;
         if (ev.id === null) {
           if (ev.error) host.toast(`ドロップを受け取れませんでした: ${ev.error}`, 'error');
           return;
@@ -1990,7 +2008,8 @@
     host.log('info', `[explorer] 長押し: ${what} 経過=${Date.now() - pressLog.t}ms 種類=${pressLog.type} 選択モード=${explorerSelection.active}`);
   }
 
-  function pressStart(ev: PointerEvent, path: string): void {
+  function pressStart(ev: PointerEvent, e: Entry): void {
+    const path = e.path;
     if (ev.pointerType === 'mouse' && ev.button !== 0) return;
     // 項目の「…」の上の長押しは、選択に入れない
     if (ev.target instanceof Element && ev.target.closest('.explorer-entry-actions, .file-explorer-rename')) return;
@@ -2011,6 +2030,12 @@
       longPressed = true;
       pressFrom = null;
       vibrate(15);
+      // Android: long-pressing an already-selected item arms cross-app drag; moving starts it, lifting leaves selection intact.
+      if (androidDragOut && pressLog && explorerSelection.active && explorerSelection.has(path) && selectedEntries.some(dragOutAllowed)) {
+        androidDragReady = { entry: e, x: ev.clientX, y: ev.clientY };
+        logPress('armed Android drag');
+        return;
+      }
       const before = explorerSelection.paths();
       explorerSelection.start(path);
       // タッチ・ペンは、そのまま指をなぞると範囲を選ぶ（長押しのまま、ドラッグでの選択を始める）
@@ -2172,6 +2197,12 @@
       activeTouchDown = true;
     };
     const onTouchMove = (ev: TouchEvent): void => {
+      if (androidDragReady) {
+        if (ev.cancelable) ev.preventDefault();
+        const t = ev.touches[0];
+        if (t) moveAndroidDrag(t.clientX, t.clientY);
+        return;
+      }
       if (!touchDrag) return;
       if (ev.cancelable) ev.preventDefault();
       const t = ev.touches[0];
@@ -2179,6 +2210,7 @@
     };
     const onTouchFinish = (): void => {
       activeTouchDown = false;
+      androidDragReady = null;
       touchDragEnd();
     };
     el.addEventListener('touchstart', onTouchStart, { passive: false });
@@ -2195,6 +2227,10 @@
   });
 
   function pressMove(ev: PointerEvent): void {
+    if (androidDragReady) {
+      moveAndroidDrag(ev.clientX, ev.clientY);
+      return;
+    }
     if (touchDrag) {
       touchDragMove(ev);
       return;
@@ -2230,6 +2266,16 @@
       return;
     }
     if (touch) logPress(`contextmenu 長押し済み=${longPressed}`);
+    if (touch && !longPressed && androidDragOut && explorerSelection.active && explorerSelection.has(path) && selectedEntries.some(dragOutAllowed)) {
+      clearTimeout(pressTimer);
+      pressFrom = null;
+      longPressed = true;
+      vibrate(15);
+      if (activeTouchDown) androidDragReady = { entry: e, x: ev.clientX, y: ev.clientY };
+      logPress('contextmenu armed Android drag');
+      ev.preventDefault();
+      return;
+    }
     if (touch && !explorerSelection.active && !longPressed) {
       clearTimeout(pressTimer);
       pressFrom = null;
@@ -2728,10 +2774,21 @@
   let pressInRename = $state(false);
 
   const dragOutOnPointer = !!host.dragOut && host.platform.osName() === 'windows';
+  const androidDragOut = !!host.dragOut && host.platform.osName() === 'android';
+  const ANDROID_DRAG_DISTANCE = 10;
+  let androidDragReady: { entry: Entry; x: number; y: number } | null = null;
   const DRAG_OUT_DISTANCE = 5;
   let dragOutPress = $state.raw<{ entry: Entry; pointer: number; x: number; y: number; source: Element; started: boolean } | null>(null);
   const dragOutAllowed = (e: Entry) => !!host.dragOut && !e.trash && (!host.dragOutFilesOnly || e.kind === 'file');
   let dragOutClickPath: string | null = null;
+
+  function moveAndroidDrag(x: number, y: number): void {
+    const ready = androidDragReady;
+    if (!ready) return;
+    if (Math.hypot(x - ready.x, y - ready.y) < ANDROID_DRAG_DISTANCE) return;
+    androidDragReady = null;
+    dragOutItem(ready.entry);
+  }
 
   function armDragOut(ev: PointerEvent, e: Entry): void {
     if (ev.button !== 0) return;
@@ -3142,6 +3199,7 @@
 
     // 上書きを取り消した根のファイル（その 1 件だけ送らない。他は続ける）
     const declined = new Set<string>();
+    const overwritten = new Set<string>();
     const rootEntries = entries.filter((e) => !e.rel.includes('/'));
     for (const e of rootEntries) {
       const nameErr = rules.nameError(destDir, e.rel);
@@ -3163,6 +3221,7 @@
             declined.add(e.rel);
             continue;
           }
+          overwritten.add(e.rel);
           if (scopeSource.key() !== serverUrl) {
             host.toast(UPLOAD_SCOPE_CHANGED, 'error');
             return;
@@ -3199,13 +3258,23 @@
         }
       } else {
         try {
-          const blob = await e.read();
-          if (scopeSource.key() !== serverUrl) {
-            task?.fail(UPLOAD_SCOPE_CHANGED);
-            host.toast(UPLOAD_SCOPE_CHANGED, 'error');
-            return;
+          if (e.nativePath) {
+            if (api.copyLocalFile) {
+              await api.copyLocalFile(e.nativePath, path, overwritten.has(e.rel));
+            } else if (api.putNative && !overwritten.has(e.rel)) {
+              await api.putNative(path, e.nativePath);
+            } else {
+              throw new Error('この場所では、この方法でコピーできません');
+            }
+          } else {
+            const blob = await e.read();
+            if (scopeSource.key() !== serverUrl) {
+              task?.fail(UPLOAD_SCOPE_CHANGED);
+              host.toast(UPLOAD_SCOPE_CHANGED, 'error');
+              return;
+            }
+            await api.write(path, blob);
           }
-          await api.write(path, blob);
           dirIndex.invalidate(path);
         } catch (err) {
           host.toast(`「${e.rel}」を送れませんでした: ${host.errorText(err)}`, 'error');
@@ -3660,17 +3729,23 @@
             draggable={!touchPointer && dragOutPress?.entry.path !== e.path && !(renaming && (pressInRename || renameTo !== baseName(e.path)))}
             onpointerdown={(ev) => {
               pressInRename = ev.target instanceof Element && !!ev.target.closest('.file-explorer-rename');
-              pressStart(ev, e.path);
+              pressStart(ev, e);
               armDragOut(ev, e);
             }}
             onpointermove={pressMove}
             onpointerup={() => {
-              if (!activeTouchDown) touchDragEnd();
+              if (!activeTouchDown) {
+                touchDragEnd();
+                androidDragReady = null;
+              }
               pressEnd('pointerup');
             }}
             onpointerleave={() => pressEnd('pointerleave')}
             onpointercancel={() => {
-              if (!activeTouchDown) touchDragEnd();
+              if (!activeTouchDown) {
+                touchDragEnd();
+                androidDragReady = null;
+              }
               pressEnd('pointercancel');
             }}
             oncontextmenu={(ev) => rowContextMenu(ev, e)}
@@ -3762,7 +3837,7 @@
                 target={link && !sel ? '_blank' : undefined}
                 rel={link && !sel ? 'noopener' : undefined}
                 aria-pressed={sel ? explorerSelection.has(e.path) : undefined}
-                data-drop-dir={(sel ? explorerSelection.desktop && e.kind === 'dir' : action === 'enter') ? e.path : undefined}
+                data-drop-dir={(sel ? (explorerSelection.desktop || (host.platform.osName() === 'android' && !e.trash)) && e.kind === 'dir' : action === 'enter') ? e.path : undefined}
                 ondblclick={sel && explorerSelection.desktop ? () => activateEntry(e) : undefined}
                 onclick={(ev: MouseEvent) =>
                   rowClick(ev, e, () => {

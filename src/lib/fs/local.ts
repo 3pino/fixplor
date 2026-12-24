@@ -463,6 +463,7 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
     move: async (from, to, overwrite, signal) => entry(await stoppable<FsEntry>('fs_move', { from: os(from), to: os(to), overwrite: overwrite === true }, signal)),
     moveMany: (pairs, signal) => many('fs_move_many', pairs, signal),
     copy: async (from, to, overwrite, signal) => entry(await stoppable<FsEntry>('fs_copy', { from: os(from), to: os(to), overwrite: overwrite === true }, signal)),
+    copyLocalFile: async (fromAbs, toPath, overwrite) => entry(await run<FsEntry>('fs_copy', { from: fromAbs, to: os(toPath), overwrite })),
     copyMany: (pairs, signal) => many('fs_copy_many', pairs, signal),
     upload(path, file, onProgress, opts) {
       // デバイスの中の書き込みなので、途中の進み具合は出さない（終わったら 1）。途中では止められない
