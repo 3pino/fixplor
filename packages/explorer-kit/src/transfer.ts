@@ -138,7 +138,7 @@ export type TransferInput = {
   /** 上書きの確認。false なら、その項目は何もしない */
   confirm: (c: ReturnType<typeof overwriteConfirm>) => Promise<boolean>;
   api: Pick<ExplorerApi, 'move' | 'moveMany' | 'copy' | 'copyMany'>;
-  /** 変わったパスを知らせる（一覧の写しを捨てる） */
+  /** 変わったパスを通知する（一覧の写しを捨てる） */
   invalidate: (path: string) => void;
   /** 並列実行の上限（省略時は 1。batch API `moveMany`/`copyMany` がある場合はそちらを優先） */
   concurrency?: number;

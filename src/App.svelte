@@ -105,7 +105,7 @@
   let networkSaving = $state<string | null>(null);
   /** 切り取り・コピーのバッファは、同じ置き場所のタブで共有する（別の置き場所とは共有しない。パスが別のものになる） */
   const bufferOf = new Map<string, ExplorerBuffer>();
-  /** bufferOf に加えた回数（bufferOf は反応しない入れ物なので、加えたことを知らせる） */
+  /** bufferOf に加えた回数（bufferOf は反応しない入れ物なので、加えたことを通知する） */
   let buffersAdded = $state(0);
 
   /**
@@ -338,7 +338,7 @@
   function setCurrent(b: Bundle): void {
     const t = activeTab();
     t.currentId = b.id;
-    // タブの名前・保存は、タブの並びの変化で更新する（タブの中身は反応しない入れ物なので、並びを作り直して知らせる）
+    // タブの名前・保存は、タブの並びの変化で更新する（タブの中身は反応しない入れ物なので、並びを作り直して反映する）
     tabs = [...tabs];
     current = b;
   }

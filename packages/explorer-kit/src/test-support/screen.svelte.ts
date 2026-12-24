@@ -51,12 +51,12 @@ export const dsk = { desktop: false, linux: false };
 
 /** 置き場所の見分け。key を替えると、置き場所が変わったことになる */
 export const place = { key: 'http://a.test', listeners: new Set<() => void>() };
-/** 置き場所の見分けだけを替える（変わったことは知らせない）。戻すのは mockRestore */
+/** 置き場所の見分けだけを替える（変わったことは通知しない）。戻すのは mockRestore */
 export function scopeAs(key: string): { mockRestore(): void } {
   place.key = key;
   return { mockRestore: () => void (place.key = 'http://a.test') };
 }
-/** 置き場所を替える（key を替えて、変わったことを知らせる） */
+/** 置き場所を替える（key を替えて、変わったことを通知する） */
 export function switchPlace(key: string): void {
   place.key = key;
   for (const cb of [...place.listeners]) cb();

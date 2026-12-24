@@ -67,7 +67,7 @@ pub async fn ftp_put_open(
     if_match: Option<String>,
     job: String,
 ) -> FsResult<()> {
-    // つなぐ・ログインの失敗は、ここで知らせる（送り始めてからではなく）
+    // つなぐ・ログインの失敗は、ここで返す（送り始めてからではなく）
     let held = lease(&conns, &place, &base, false).await?;
     let progress = reporter(app, Some(job.clone()));
     let (tx, rx) = tokio::sync::mpsc::channel::<bytes::Bytes>(2);

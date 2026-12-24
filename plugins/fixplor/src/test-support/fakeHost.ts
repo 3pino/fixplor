@@ -14,7 +14,7 @@ export type FakeFiles = HostFiles & {
   /** 呼ばれたメソッドと引数 */
   calls: [string, ...unknown[]][];
   tree: Map<string, Node>;
-  /** サーバーの側の変更（他のデバイス）を知らせる */
+  /** サーバーの側の変更（他のデバイス）を通知する */
   external(path: string, change: () => void): void;
   listeners: number;
   /** upload を、解くまで止めておく */
@@ -286,7 +286,7 @@ export type FakeDisnans = {
   files: FakeFiles;
   views: Map<string, (session: unknown | null) => HostView>;
   saved: { data: unknown };
-  /** サーバーの切り替えを知らせる */
+  /** サーバーの切り替えを通知する */
   switchServer(): void;
   serverListeners: number;
   isMobile: boolean;

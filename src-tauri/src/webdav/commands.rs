@@ -208,7 +208,7 @@ struct ProgressEvent<'a> {
 
 pub fn reporter(app: tauri::AppHandle, job: Option<String>) -> Option<Progress> {
     let job = job?;
-    // 1% 進むごと（と、最後）に知らせる
+    // 1% 進むごと（と、最後）に通知する
     let last = Arc::new(Mutex::new(u64::MAX));
     Some(Arc::new(move |done, total| {
         let step = (done * 100).checked_div(total).unwrap_or(0);

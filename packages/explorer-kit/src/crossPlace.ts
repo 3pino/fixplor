@@ -27,7 +27,7 @@ export type ForeignPaste = {
   items: readonly TransferItem[];
   /** コピー・切り取りした時刻（ms） */
   at: number;
-  /** 元の置き場所の名前（知らせに使う） */
+  /** 元の置き場所の名前（通知に使う） */
   label: string;
   /** 元の置き場所 */
   source: CrossSource;

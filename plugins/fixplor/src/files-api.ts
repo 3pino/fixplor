@@ -28,11 +28,11 @@ export function createFilesApi(files: HostFiles): ExplorerApi {
     upload(path, file, onProgress) {
       const ac = new AbortController();
       const promise = files.upload(path, file, {
-        // 本体は送った量・全体の量で知らせる。部品は 0〜1 の割合
+        // 本体は送った量・全体の量を返す。部品は 0〜1 の割合
         onProgress: onProgress ? (sent, total) => onProgress(total > 0 ? sent / total : 0) : undefined,
         signal: ac.signal,
       });
-      // 中止は、部品が見分ける code「aborted」にそろえる（本体は AbortError で知らせる）
+      // 中止は、部品が見分ける code「aborted」にそろえる（本体は AbortError を返す）
       return { promise: promise.catch((e: unknown) => Promise.reject(ac.signal.aborted || isAbort(e) ? abortedError() : e)), abort: () => ac.abort() };
     },
   };
