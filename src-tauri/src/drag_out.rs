@@ -15,7 +15,29 @@ pub async fn start(window: tauri::WebviewWindow, paths: Vec<String>) -> FsResult
     rx.await.map_err(failed)?
 }
 
-#[cfg(not(any(windows, target_os = "linux")))]
+#[cfg(target_os = "android")]
+pub async fn start(_window: tauri::WebviewWindow, paths: Vec<String>) -> FsResult<()> {
+    if paths.is_empty() {
+        return Err(FsError::new("invalid", "ドラッグするファイルがありません"));
+    }
+    let resolved = paths
+        .iter()
+        .map(|p| {
+            let abs = crate::fs::abs(p)?;
+            let meta = std::fs::metadata(&abs).map_err(|e| FsError::io(&e, &abs))?;
+            if !meta.is_file() {
+                return Err(FsError::new("unsupported", "ファイル以外はドラッグできません"));
+            }
+            Ok(abs.to_string_lossy().into_owned())
+        })
+        .collect::<FsResult<Vec<_>>>()?;
+    tokio::task::spawn_blocking(move || tauri_plugin_fixplor_storage::start_drag(&resolved))
+        .await
+        .map_err(|e| FsError::new("io", format!("Native file drag failed: {e}")))?
+        .map_err(|e| FsError::new("io", e))
+}
+
+#[cfg(not(any(windows, target_os = "linux", target_os = "android")))]
 pub async fn start(_window: tauri::WebviewWindow, _paths: Vec<String>) -> FsResult<()> {
     Err(FsError::new(
         "unsupported",
