@@ -88,6 +88,7 @@ class StoragePlugin(private val activity: Activity) : Plugin(activity) {
   private data class DropItem(val rel: String, val size: Long, val stagedPath: String)
   private class DropSession(val id: Long, val dir: File, val createdAtMs: Long) {
     var done: Boolean = false
+    var resolved: Boolean = false
     var cancelled: Boolean = false
     var activeStream: InputStream? = null
     var error: String? = null
@@ -227,7 +228,7 @@ class StoragePlugin(private val activity: Activity) : Plugin(activity) {
     val iter = dropSessions.entries.iterator()
     while (iter.hasNext()) {
       val s = iter.next().value
-      if (s.done && s.waiter == null && nowMs - s.createdAtMs >= SESSION_TTL_MS) {
+      if (DndRules.shouldEvictSession(s.done, s.waiter != null, s.resolved, s.createdAtMs, nowMs, SESSION_TTL_MS)) {
         stale.add(s.dir)
         iter.remove()
       }
@@ -415,6 +416,7 @@ class StoragePlugin(private val activity: Activity) : Plugin(activity) {
           session.skipped = skipped
           waiterToFinish = session.waiter
           session.waiter = null
+          if (waiterToFinish != null) session.resolved = true
           shouldDelete = false
         }
       }
@@ -453,6 +455,7 @@ class StoragePlugin(private val activity: Activity) : Plugin(activity) {
           rejectedMsg = "取り消しました"
         }
         session.done -> {
+          session.resolved = true
           ready = session
           rejectedMsg = null
         }
@@ -539,7 +542,7 @@ class StoragePlugin(private val activity: Activity) : Plugin(activity) {
         mimes.add(mime)
       }
       val label = if (uris.size == 1) firstName else "${uris.size} 件"
-      val desc = ClipDescription(label, DndRules.mimeTypesFor(mimes))
+      val desc = ClipDescription(label, DndRules.outgoingMimeTypesFor(mimes))
       val clipData = ClipData(desc, ClipData.Item(uris[0]))
       for (i in 1 until uris.size) {
         clipData.addItem(ClipData.Item(uris[i]))

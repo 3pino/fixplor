@@ -15,6 +15,7 @@ object DndRules {
   const val MAX_DROP_FILES = 100
   const val MAX_DROP_TOTAL_BYTES = 4L * 1024 * 1024 * 1024
   const val MIN_FREE_SPACE_BYTES = 64L * 1024 * 1024
+  const val MIME_URI_LIST = "text/uri-list"
   private const val DEFAULT_NAME = "file"
   private val SAFE_EXT = Regex("^[a-zA-Z0-9]{1,16}$")
 
@@ -168,6 +169,31 @@ object DndRules {
     }
     return if (clean.isEmpty()) arrayOf("*/*") else clean.toTypedArray()
   }
+
+  /**
+   * MIME types for outgoing cross-app drags. Always includes `text/uri-list`
+   * so receivers that ignore text-only drags still accept `.txt` / `.md` / `.log` files.
+   */
+  fun outgoingMimeTypesFor(mimes: List<String>): Array<String> {
+    val list = mimeTypesFor(mimes).toMutableList()
+    if (list.none { it.equals(MIME_URI_LIST, ignoreCase = true) }) {
+      list.add(MIME_URI_LIST)
+    }
+    return list.toTypedArray()
+  }
+
+  /**
+   * R1: Only evict finished drop sessions that were never handed out to JS.
+   * Sessions already resolved to JS may still be copying or waiting on overwrite confirmation.
+   */
+  fun shouldEvictSession(
+    done: Boolean,
+    hasWaiter: Boolean,
+    resolved: Boolean,
+    createdAtMs: Long,
+    nowMs: Long,
+    ttlMs: Long,
+  ): Boolean = done && !hasWaiter && !resolved && nowMs - createdAtMs >= ttlMs
 
   fun toCssPx(px: Float, density: Float): Float =
     if (density > 0f && density.isFinite()) px / density else px

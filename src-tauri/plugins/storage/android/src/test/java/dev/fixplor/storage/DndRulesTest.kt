@@ -99,6 +99,40 @@ class DndRulesTest {
       DndRules.mimeTypesFor(listOf("image/png", "  ", "application/pdf", "image/png")),
     )
     assertArrayEquals(arrayOf("*/*"), DndRules.mimeTypesFor(emptyList()))
+    val txtOutgoing = DndRules.outgoingMimeTypesFor(listOf("text/plain"))
+    assertArrayEquals(arrayOf("text/plain", "text/uri-list"), txtOutgoing)
+    assertFalse(DndRules.shouldIgnoreDragStart(false, txtOutgoing.toList()))
+    assertArrayEquals(arrayOf("text/html", "text/uri-list"), DndRules.outgoingMimeTypesFor(listOf("text/html")))
+    assertArrayEquals(arrayOf("TEXT/URI-LIST"), DndRules.outgoingMimeTypesFor(listOf("TEXT/URI-LIST")))
+    assertArrayEquals(arrayOf("*/*", "text/uri-list"), DndRules.outgoingMimeTypesFor(emptyList()))
+  }
+
+  @Test
+  fun evictsOnlyUnclaimedExpiredFinishedSessions() {
+    assertTrue(
+      DndRules.shouldEvictSession(
+        done = true,
+        hasWaiter = false,
+        resolved = false,
+        createdAtMs = 0L,
+        nowMs = 60_000L,
+        ttlMs = 60_000L,
+      ),
+    )
+    // R1: Do not evict a session already handed out to JS while copying or awaiting overwrite confirmation.
+    assertFalse(
+      DndRules.shouldEvictSession(
+        done = true,
+        hasWaiter = false,
+        resolved = true,
+        createdAtMs = 0L,
+        nowMs = 120_000L,
+        ttlMs = 60_000L,
+      ),
+    )
+    assertFalse(DndRules.shouldEvictSession(done = false, hasWaiter = false, resolved = false, createdAtMs = 0L, nowMs = 120_000L, ttlMs = 60_000L))
+    assertFalse(DndRules.shouldEvictSession(done = true, hasWaiter = true, resolved = false, createdAtMs = 0L, nowMs = 120_000L, ttlMs = 60_000L))
+    assertFalse(DndRules.shouldEvictSession(done = true, hasWaiter = false, resolved = false, createdAtMs = 10_000L, nowMs = 60_000L, ttlMs = 60_000L))
   }
 
   @Test
