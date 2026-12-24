@@ -718,7 +718,7 @@ class StoragePlugin(private val activity: Activity) : Plugin(activity) {
       secretFile(args.id).delete()
       invoke.resolve()
     } catch (e: Exception) {
-      invoke.reject("資格情報を消せません")
+      invoke.reject("資格情報を削除できません")
     }
   }
 }
