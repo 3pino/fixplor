@@ -1,7 +1,7 @@
 import { convertFileSrc } from '@tauri-apps/api/core';
 import { isAndroid } from '@3pino/app-kit-web/core/platform';
 import { PDF_THUMB_MAX_BYTES } from '@3pino/viewer-kit-web/viewers/pdfThumb';
-import { basicNameError, isImageName, isPdfName, resolveTypedPath, textToPath, type Entry, type EntryUrls, type ExplorerApi, type Rules } from '@3pino/explorer-kit';
+import { basicNameError, isImageName, isPdfName, resolveTypedPath, textToPath, type Entry, type EntryProps, type EntryUrls, type ExplorerApi, type Rules } from '@3pino/explorer-kit';
 import { fromOs, isWindowsPath, toOs } from './mapping';
 
 /** Android: 画面のいちばん上は内部ストレージ（ここの下だけを見せる。SD カードは別の置き場所として開く） */
@@ -454,6 +454,24 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
     async size(path) {
       const s = await run<FsSize>('fs_size', { path: os(path) });
       return { size: s.size, files: s.files, dirs: s.dirs };
+    },
+    async sizeLive(paths, { progress, signal }) {
+      const job = `size-${++searchSeq}`;
+      const channel = await makeChannel<FsSize>();
+      channel.onmessage = (s) => progress({ size: s.size, files: s.files, dirs: s.dirs });
+      const args = { paths: paths.map(os), job, onProgress: channel };
+      const s = await runCancellable(signal, () => run<boolean>('fs_search_cancel', { job }), () => run<FsSize>('fs_size_live', args));
+      return { size: s.size, files: s.files, dirs: s.dirs };
+    },
+    async properties(path) {
+      return await run<EntryProps>('fs_props', { path: os(path) });
+    },
+    async hash(path, { progress, signal }) {
+      const job = `hash-${++searchSeq}`;
+      const channel = await makeChannel<number>();
+      channel.onmessage = progress;
+      const args = { path: os(path), job, onProgress: channel };
+      return await runCancellable(signal, () => run<boolean>('fs_search_cancel', { job }), () => run<string>('fs_hash', args));
     },
     // 一覧の「サイズ」の列用。巨大なフォルダ（ホーム・ドライブ全体など）で長く掛からないよう、調べる項目に上限を置く
     async folderSize(path) {

@@ -137,12 +137,12 @@ pub struct SmbSize {
 }
 
 #[tauri::command]
-pub async fn smbnet_size(conns: State<'_, Conns>, place: String, base: String, path: String) -> FsResult<SmbSize> {
-    let (size, files, dirs, partial) = with(&conns, &place, &base, |c| {
+pub async fn smbnet_size(conns: State<'_, Conns>, jobs: State<'_, Jobs>, place: String, base: String, path: String, job: Option<String>) -> FsResult<SmbSize> {
+    let work = with(&conns, &place, &base, |c| {
         let path = path.clone();
         async move { ops::size(&c, &path).await }
-    })
-    .await?;
+    });
+    let (size, files, dirs, partial) = run_job(&jobs, job.as_deref(), work).await?;
     Ok(SmbSize { size, files, dirs, partial })
 }
 

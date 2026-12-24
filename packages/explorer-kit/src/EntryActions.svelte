@@ -14,8 +14,12 @@
   let {
     explorer,
     entry,
+    entries,
     placement = 'overlay',
-  }: { explorer: Explorer; entry: Entry; placement?: 'overlay' | 'inline' } = $props();
+  }: { explorer: Explorer; entry: Entry; /** 選んだ項目の 1 つなら、その全部（プロパティはまとめて見る） */ entries?: Entry[]; placement?: 'overlay' | 'inline' } = $props();
+
+  /** 開いたときに見る項目（開いたあとに選びが変わっても、そのまま） */
+  let shown = $state.raw<Entry[] | undefined>(undefined);
 
   const name = $derived(entryLabel(entry));
   let open = $state(false);
@@ -23,6 +27,7 @@
 
   function openProperties() {
     open = false;
+    shown = entries;
     showProperties = true;
   }
 </script>
@@ -44,7 +49,7 @@
 </span>
 
 {#if showProperties}
-  <FileProperties {explorer} {entry} onclose={() => (showProperties = false)} />
+  <FileProperties {explorer} entry={shown?.[0] ?? entry} entries={shown} onclose={() => (showProperties = false)} />
 {/if}
 
 <style>

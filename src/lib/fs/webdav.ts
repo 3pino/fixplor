@@ -174,8 +174,10 @@ export function createDavFs(options: DavOptions): DavFs {
       await run<void>(`${proto}_remove`, { ...at, path, expectKind: kind });
       forget(path);
     },
-    async size(path) {
-      const s = await run<{ size: number; files: number; dirs: number; partial: boolean }>(`${proto}_size`, { ...at, path });
+    async size(path, signal) {
+      type Raw = { size: number; files: number; dirs: number; partial: boolean };
+      const job = signal ? newJob('size') : null;
+      const s = await runCancellable(signal, () => run<boolean>('dav_cancel', { job }), () => run<Raw>(`${proto}_size`, { ...at, path, ...(job ? { job } : {}) }));
       // 途中までの値を、全体の値として見せない
       if (s.partial) throw new FsError('too_large', 'フォルダが大きく、数えきれませんでした');
       return { size: s.size, files: s.files, dirs: s.dirs };

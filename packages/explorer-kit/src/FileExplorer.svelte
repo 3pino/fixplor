@@ -1638,7 +1638,8 @@
 
   /** item が真なら、選んでいる項目のメニュー（マウスの右クリック）。偽なら、空きスペースのメニュー */
   let ctx = $state<{ x: number; y: number; item?: boolean } | null>(null);
-  let propsEntry = $state<Entry | null>(null);
+  /** プロパティで見ている項目（複数を選んだら、その全部） */
+  let propsEntries = $state.raw<Entry[] | null>(null);
   let ctxTimer: ReturnType<typeof setTimeout> | undefined;
   let ctxFrom: { x: number; y: number } | null = null;
   /** 長押しでメニューを出した直後（指を離したときのタップで、出たメニューの幕を押して閉じないように） */
@@ -3899,7 +3900,12 @@
             {/if}
             <!-- 「…」（プロパティ）は、選択中も含めて常に見せる。PC は、右クリックのメニューにプロパティがあるので出さない -->
             {#if !explorerSelection.desktop}
-              <EntryActions {explorer} entry={e} placement={dirView.view === 'grid' ? 'overlay' : 'inline'} />
+              <EntryActions
+                {explorer}
+                entry={e}
+                entries={!e.trash && explorerSelection.has(e.path) && selectedEntries.length > 1 && !selectedEntries.some((x) => x.trash) ? selectedEntries : undefined}
+                placement={dirView.view === 'grid' ? 'overlay' : 'inline'}
+              />
             {/if}
           </li>
         {/each}
@@ -4101,8 +4107,8 @@
               <MenuItem icon={LinkIcon} onclick={() => runCtx(() => void makeShortcut(only))}>ショートカットを作成</MenuItem>
             {/if}
           {:else if id === 'properties'}
-            {#if only}
-              <MenuItem icon={Info} onclick={() => runCtx(() => (propsEntry = only))}>プロパティ</MenuItem>
+            {#if only || (selectedEntries.length > 1 && !selectedEntries.some((e) => e.trash))}
+              <MenuItem icon={Info} onclick={() => runCtx(() => (propsEntries = selectedEntries))}>プロパティ</MenuItem>
             {/if}
           {:else if id === 'app'}
             {#if only}
@@ -4173,8 +4179,8 @@
   </div>
 {/if}
 
-{#if propsEntry}
-  <FileProperties {explorer} entry={propsEntry} onclose={() => (propsEntry = null)} />
+{#if propsEntries}
+  <FileProperties {explorer} entry={propsEntries[0]} entries={propsEntries} onclose={() => (propsEntries = null)} />
 {/if}
 
 {#if mkdirOpen}
