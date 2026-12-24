@@ -4507,4 +4507,131 @@ describe('Android drag and drop', () => {
       explorer.api.copyLocalFile = origCopyLocal;
     }
   });
+
+  it('A2: locks destination folder at drop time even if user navigates before entries() resolves', async () => {
+    const origOs = explorer.host.platform.osName;
+    const origCopyLocal = explorer.api.copyLocalFile;
+    const copyLocalFile = vi.fn(async (_from: string, to: string, _overwrite: boolean) => ({ ...entry(to.split('/').pop()!), path: to }));
+    explorer.host.platform.osName = () => 'android';
+    explorer.api.copyLocalFile = copyLocalFile;
+    const el = await render();
+    await vi.waitFor(() => expect(osDrop.handler).not.toBeNull());
+    const dirRow = el.querySelector<HTMLElement>('[data-drop-dir="docs"]')!;
+    const origEfp = document.elementFromPoint;
+    document.elementFromPoint = () => dirRow;
+    let resolveEntries!: (v: { entries: any[]; skipped: string[] }) => void;
+    osDrop.readEntries.mockImplementationOnce(
+      () => new Promise((r) => { resolveEntries = r; }),
+    );
+    try {
+      void osDrop.handler!({ id: 12, position: { x: 10, y: 10 } });
+      await vi.waitFor(() => expect(osDrop.readEntries).toHaveBeenCalledWith(12));
+      // Navigate away before native staging finishes.
+      fileExplorer.dir = 'other';
+      flushSync();
+      resolveEntries({
+        entries: [{ rel: 'late.bin', dir: false, size: 10, nativePath: '/cache/dnd-inbox/12/0/late.bin', read: () => Promise.reject(new Error('nope')) }],
+        skipped: [],
+      });
+      await vi.waitFor(() => expect(osDrop.releaseId).toHaveBeenCalledWith(12));
+      expect(copyLocalFile).toHaveBeenCalledWith('/cache/dnd-inbox/12/0/late.bin', 'docs/late.bin', false);
+    } finally {
+      document.elementFromPoint = origEfp;
+      explorer.host.platform.osName = origOs;
+      explorer.api.copyLocalFile = origCopyLocal;
+    }
+  });
+
+  it('A3: releases Android drop sessions when position is null or outside explorer', async () => {
+    const origOs = explorer.host.platform.osName;
+    const origCopyLocal = explorer.api.copyLocalFile;
+    explorer.host.platform.osName = () => 'android';
+    explorer.api.copyLocalFile = vi.fn();
+    await render();
+    await vi.waitFor(() => expect(osDrop.handler).not.toBeNull());
+    const origEfp = document.elementFromPoint;
+    document.elementFromPoint = () => document.body;
+    try {
+      await osDrop.handler!({ id: 21, position: null });
+      expect(osDrop.releaseId).toHaveBeenCalledWith(21);
+
+      await osDrop.handler!({ id: 22, position: { x: 5, y: 5 } });
+      expect(osDrop.releaseId).toHaveBeenCalledWith(22);
+    } finally {
+      document.elementFromPoint = origEfp;
+      explorer.host.platform.osName = origOs;
+      explorer.api.copyLocalFile = origCopyLocal;
+    }
+  });
+
+  it('L8: keeps range selection when pressing a selected folder, and notifies when mixed selection drops folders', async () => {
+    const origOs = explorer.host.platform.osName;
+    const origDragOut = explorer.host.dragOut;
+    const origFilesOnly = explorer.host.dragOutFilesOnly;
+    const dragOut = vi.fn();
+    const toastSpy = vi.spyOn(explorer.host, 'toast');
+    explorer.host.platform.osName = () => 'android';
+    explorer.host.dragOut = dragOut;
+    explorer.host.dragOutFilesOnly = true;
+    const origEfp = document.elementFromPoint;
+    document.elementFromPoint = () => null;
+    vi.useFakeTimers();
+    try {
+      const el = await render();
+      explorerSelection.start('docs');
+      explorerSelection.start('a.txt');
+      flushSync();
+
+      // Long-pressing a selected folder does NOT arm Android drag-out.
+      const dirRow = el.querySelector<HTMLElement>('li.file-explorer-item[data-path="docs"]')!;
+      dirRow.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: 20, clientY: 20 }));
+      vi.advanceTimersByTime(LONG_PRESS_MS + 20);
+      dirRow.dispatchEvent(new MouseEvent('pointermove', { bubbles: true, clientX: 50, clientY: 20 }));
+      expect(dragOut).not.toHaveBeenCalled();
+      dirRow.dispatchEvent(new MouseEvent('pointerup', { bubbles: true, clientX: 50, clientY: 20 }));
+
+      // Long-pressing a selected file with a folder in the selection drags only files and notifies.
+      const fileRow = el.querySelector<HTMLElement>('li.file-explorer-item[data-path="a.txt"]')!;
+      fileRow.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: 20, clientY: 20 }));
+      vi.advanceTimersByTime(LONG_PRESS_MS + 20);
+      fileRow.dispatchEvent(new MouseEvent('pointermove', { bubbles: true, clientX: 50, clientY: 20 }));
+      expect(dragOut).toHaveBeenCalledTimes(1);
+      expect(dragOut.mock.calls[0][0].map((x: Entry) => x.path)).toEqual(['a.txt']);
+      expect(toastSpy).toHaveBeenCalledWith('フォルダを除き、ファイルのみ渡します');
+    } finally {
+      vi.useRealTimers();
+      document.elementFromPoint = origEfp;
+      toastSpy.mockRestore();
+      explorer.host.platform.osName = origOs;
+      explorer.host.dragOut = origDragOut;
+      explorer.host.dragOutFilesOnly = origFilesOnly;
+    }
+  });
+
+  it('L10: releases immediately and notifies when destination lacks copyLocalFile and putNative', async () => {
+    const origOs = explorer.host.platform.osName;
+    const origCopyLocal = explorer.api.copyLocalFile;
+    const origPutNative = explorer.api.putNative;
+    const toastSpy = vi.spyOn(explorer.host, 'toast');
+    explorer.host.platform.osName = () => 'android';
+    delete explorer.api.copyLocalFile;
+    delete explorer.api.putNative;
+    const el = await render();
+    await vi.waitFor(() => expect(osDrop.handler).not.toBeNull());
+    const body = el.querySelector<HTMLElement>('.file-explorer-body')!;
+    const origEfp = document.elementFromPoint;
+    document.elementFromPoint = () => body;
+    try {
+      await osDrop.handler!({ id: 33, position: { x: 10, y: 10 } });
+      expect(osDrop.readEntries).not.toHaveBeenCalled();
+      expect(osDrop.releaseId).toHaveBeenCalledWith(33);
+      expect(toastSpy).toHaveBeenCalledWith('この場所にはドロップできません', 'error');
+    } finally {
+      toastSpy.mockRestore();
+      document.elementFromPoint = origEfp;
+      explorer.host.platform.osName = origOs;
+      explorer.api.copyLocalFile = origCopyLocal;
+      explorer.api.putNative = origPutNative;
+    }
+  });
 });

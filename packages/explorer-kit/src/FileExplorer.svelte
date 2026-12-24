@@ -1481,19 +1481,49 @@
           if (ev.error) host.toast(`ドロップを受け取れませんでした: ${ev.error}`, 'error');
           return;
         }
+        const id = ev.id;
+        const releaseDrop = async () => {
+          await host.osDrop.release(id).catch((e) => { host.toast(`ドロップのリリースに失敗しました: ${host.errorText(e)}`, 'error'); });
+        };
         // position=null は fail closed（どこへの drop か分からない → 受けない）
         const pos = ev.position;
-        if (!pos) return;
+        if (!pos) {
+          // Android has a single view, so unused drop sessions must be released immediately.
+          if (androidOs) await releaseDrop();
+          return;
+        }
         // 最前面の要素がこの .file-explorer に属するか確認。前面のダイアログ等も拒否
         const target = document.elementFromPoint(pos.x, pos.y);
-        if (!target?.closest('.file-explorer')) return;
+        if (!target?.closest('.file-explorer')) {
+          if (androidOs) await releaseDrop();
+          return;
+        }
         // await 前に destDir・serverUrl をキャプチャ
         const dirEl = target.closest<HTMLElement>('[data-drop-dir]');
         const destDir = dirEl?.dataset.dropDir ?? fileExplorer.dir;
         const serverUrl = scopeSource.key();
-        const id = ev.id;
+        // L10: Fail fast before staging into cache when the destination cannot receive native files.
+        if (androidOs && !api.copyLocalFile && !api.putNative) {
+          host.toast('この場所にはドロップできません', 'error');
+          await releaseDrop();
+          return;
+        }
+        let cancelled = false;
+        const prepTask = androidOs
+          ? explorerTasks.start(`${dropName(destDir, labels.root)} へのドロップを準備中`, 0, () => {
+              cancelled = true;
+              void host.osDrop.release(id).catch(() => {});
+            })
+          : null;
+        const closePrep = () => {
+          if (!prepTask) return;
+          prepTask.done();
+          explorerTasks.dismiss(prepTask.id);
+        };
         try {
           const { entries, skipped } = await host.osDrop.entries(id);
+          closePrep();
+          if (cancelled) return;
           if (scopeSource.key() !== serverUrl) {
             host.toast(UPLOAD_SCOPE_CHANGED, 'error');
             return;
@@ -1501,10 +1531,11 @@
           if (skipped.length > 0) host.toast(`読み込めなかった項目があります（${skipped[0]}${skipped.length > 1 ? ' 他' : ''}）`, 'error');
           await uploadOsDropEntries(entries, destDir, serverUrl);
         } catch (err) {
-          host.toast(`ドロップを処理できませんでした: ${host.errorText(err)}`, 'error');
+          closePrep();
+          if (!cancelled) host.toast(`ドロップを処理できませんでした: ${host.errorText(err)}`, 'error');
         } finally {
           // release は必ず呼ぶ（他 view のIDは触らない: このハンドラで受けたIDのみ）
-          await host.osDrop.release(id).catch((e) => { host.toast(`ドロップのリリースに失敗しました: ${host.errorText(e)}`, 'error'); });
+          if (!cancelled) await releaseDrop();
         }
       }).then((u) => {
         if (destroyed) u();
@@ -2030,8 +2061,8 @@
       longPressed = true;
       pressFrom = null;
       vibrate(15);
-      // Android: long-pressing an already-selected item arms cross-app drag; moving starts it, lifting leaves selection intact.
-      if (androidDragOut && pressLog && explorerSelection.active && explorerSelection.has(path) && selectedEntries.some(dragOutAllowed)) {
+      // Android: long-pressing an already-selected file arms cross-app drag; folders keep range selection.
+      if (androidDragOut && pressLog && explorerSelection.active && explorerSelection.has(path) && dragOutAllowed(e)) {
         androidDragReady = { entry: e, x: ev.clientX, y: ev.clientY };
         logPress('armed Android drag');
         return;
@@ -2266,7 +2297,7 @@
       return;
     }
     if (touch) logPress(`contextmenu 長押し済み=${longPressed}`);
-    if (touch && !longPressed && androidDragOut && explorerSelection.active && explorerSelection.has(path) && selectedEntries.some(dragOutAllowed)) {
+    if (touch && !longPressed && androidDragOut && explorerSelection.active && explorerSelection.has(path) && dragOutAllowed(e)) {
       clearTimeout(pressTimer);
       pressFrom = null;
       longPressed = true;
@@ -2826,7 +2857,11 @@
 
   function dragOutItem(e: Entry, begin?: () => boolean): void {
     const entries = explorerSelection.active && explorerSelection.has(e.path) ? selectedEntries : [e];
-    host.dragOut?.(entries.filter(dragOutAllowed), begin);
+    const allowed = entries.filter(dragOutAllowed);
+    if (androidDragOut && allowed.length < entries.length && allowed.length > 0) {
+      host.toast('フォルダを除き、ファイルのみ渡します');
+    }
+    host.dragOut?.(allowed, begin);
   }
 
   function startItemDrag(ev: DragEvent, e: Entry): void {
@@ -3197,6 +3232,13 @@
     if (!fetchedEntries) return; // エラーは fetchDestEntries がトースト通知済み
     const destEntries = fetchedEntries;
 
+    // L10: Check native-file support before asking overwrite confirmations.
+    const hasNative = entries.some((e) => !e.dir && !!e.nativePath);
+    if (hasNative && !api.copyLocalFile && !api.putNative) {
+      host.toast('この場所にはドロップできません', 'error');
+      return;
+    }
+
     // 上書きを取り消した根のファイル（その 1 件だけ送らない。他は続ける）
     const declined = new Set<string>();
     const overwritten = new Set<string>();
@@ -3216,6 +3258,11 @@
           if (same.kind === 'dir') {
             host.toast(`「${e.rel}」と同じ名前のフォルダがあります。中止しました`, 'error');
             return;
+          }
+          if (e.nativePath && !api.copyLocalFile && api.putNative) {
+            host.toast(`この場所では上書きできません: ${e.rel}`, 'error');
+            declined.add(e.rel);
+            continue;
           }
           if (!(await host.confirm(overwriteConfirm(rules, childPath(destDir, same.name))))) {
             declined.add(e.rel);

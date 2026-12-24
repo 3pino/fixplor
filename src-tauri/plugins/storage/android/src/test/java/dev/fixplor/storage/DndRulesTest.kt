@@ -7,18 +7,39 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.io.IOException
 import java.nio.file.Files
 
 class DndRulesTest {
   @Test
-  fun ignoresLocalAndInternalDrags() {
+  fun ignoresLocalInternalAndTextOnlyDrags() {
     assertTrue(DndRules.shouldIgnoreDragStart(hasLocalState = true, mimeTypes = listOf("image/png")))
     assertTrue(DndRules.shouldIgnoreDragStart(false, listOf("application/x-explorer-kit-items")))
     assertTrue(DndRules.shouldIgnoreDragStart(false, listOf("APPLICATION/X-FIXPLOR-TAB")))
     assertTrue(DndRules.shouldIgnoreDragStart(false, listOf("application/x-fixplor-bookmark")))
+    assertTrue(DndRules.shouldIgnoreDragStart(false, listOf("text/plain")))
+    assertTrue(DndRules.shouldIgnoreDragStart(false, listOf("text/html", "TEXT/PLAIN")))
     assertFalse(DndRules.shouldIgnoreDragStart(false, listOf("image/png", "application/pdf")))
-    assertFalse(DndRules.shouldIgnoreDragStart(false, listOf("text/plain")))
+    assertFalse(DndRules.shouldIgnoreDragStart(false, listOf("text/plain", "image/png")))
     assertFalse(DndRules.shouldIgnoreDragStart(false, emptyList()))
+  }
+
+  @Test
+  fun dragEventGateReturnsFalseUntilEndedForIgnoredDrag() {
+    val gate = DndRules.DragEventGate()
+    assertFalse(gate.onStarted(ignored = true))
+    assertFalse(gate.shouldProcess(isEnded = false)) // ENTERED
+    assertFalse(gate.shouldProcess(isEnded = false)) // LOCATION
+    assertFalse(gate.shouldProcess(isEnded = false)) // DROP
+    assertFalse(gate.shouldProcess(isEnded = false)) // EXITED
+    assertFalse(gate.shouldProcess(isEnded = true))  // ENDED
+
+    assertTrue(gate.onStarted(ignored = false))
+    assertTrue(gate.shouldProcess(isEnded = false)) // ENTERED
+    assertTrue(gate.shouldProcess(isEnded = false)) // LOCATION
+    assertTrue(gate.shouldProcess(isEnded = false)) // DROP
+    assertTrue(gate.shouldProcess(isEnded = true))  // ENDED
+    assertFalse(gate.shouldProcess(isEnded = false))
   }
 
   @Test
@@ -55,6 +76,23 @@ class DndRulesTest {
   }
 
   @Test
+  fun deduplicatesFileNamesCaseInsensitivelyWithinByteLimit() {
+    val used = HashSet<String>()
+    assertEquals("a.txt", DndRules.uniqueFileName("a.txt", used))
+    assertEquals("a (2).txt", DndRules.uniqueFileName("a.txt", used))
+    assertEquals("A (3).txt", DndRules.uniqueFileName("A.txt", used))
+    assertEquals("readme", DndRules.uniqueFileName("readme", used))
+    assertEquals("readme (2)", DndRules.uniqueFileName("readme", used))
+
+    val longBase = "あ".repeat(84) + ".txt" // 252 + 4 -> sanitize truncates to <= 255
+    val first = DndRules.uniqueFileName(DndRules.sanitizeFileName(longBase), used)
+    val second = DndRules.uniqueFileName(DndRules.sanitizeFileName(longBase), used)
+    assertTrue(first != second)
+    assertTrue(second.endsWith(".txt"))
+    assertTrue(second.toByteArray(Charsets.UTF_8).size <= DndRules.MAX_NAME_BYTES)
+  }
+
+  @Test
   fun deduplicatesMimeTypesWithFallback() {
     assertArrayEquals(
       arrayOf("image/png", "application/pdf"),
@@ -71,12 +109,37 @@ class DndRulesTest {
   }
 
   @Test
-  fun streamsWithoutChangingBytes() {
+  fun streamsBoundedAndSupportsCancellation() {
     val src = ByteArray(200_000) { (it % 251).toByte() }
     val out = ByteArrayOutputStream()
-    val copied = DndRules.copyStream(ByteArrayInputStream(src), out, bufferSize = 4096)
+    val copied = DndRules.copyStreamBounded(ByteArrayInputStream(src), out, maxBytes = 200_000L, bufferSize = 4096)
     assertEquals(src.size.toLong(), copied)
     assertArrayEquals(src, out.toByteArray())
+
+    val limited = try {
+      DndRules.copyStreamBounded(ByteArrayInputStream(src), ByteArrayOutputStream(), maxBytes = 10_000L, bufferSize = 4096)
+      false
+    } catch (_: DndRules.DropLimitException) {
+      true
+    }
+    assertTrue(limited)
+
+    var reads = 0
+    val cancelled = try {
+      DndRules.copyStreamBounded(
+        ByteArrayInputStream(src),
+        ByteArrayOutputStream(),
+        isCancelled = { ++reads >= 3 },
+        bufferSize = 4096,
+      )
+      false
+    } catch (_: DndRules.DropCancelledException) {
+      true
+    }
+    assertTrue(cancelled)
+
+    assertTrue(DndRules.isNoSpaceError(IOException("write failed: ENOSPC (No space left on device)")))
+    assertFalse(DndRules.isNoSpaceError(IOException("permission denied")))
   }
 
   @Test

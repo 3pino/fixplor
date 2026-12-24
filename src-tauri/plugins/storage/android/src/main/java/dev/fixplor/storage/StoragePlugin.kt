@@ -32,11 +32,13 @@ import app.tauri.plugin.JSArray
 import app.tauri.plugin.JSObject
 import app.tauri.plugin.Plugin
 import java.io.File
+import java.io.InputStream
 import java.security.KeyStore
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicLong
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
+import kotlin.math.abs
 
 @InvokeArg
 class OpenFileArgs {
@@ -78,18 +80,28 @@ class StoragePlugin(private val activity: Activity) : Plugin(activity) {
     private const val SECRET_DIR = "secrets"
     private const val DND_DIR = "dnd-inbox"
     private const val MAX_DROP_SESSIONS = 4
+    private const val SESSION_TTL_MS = 60_000L
     private const val HOVER_MIN_DELTA_PX = 4f
     private val DRAG_OUT_MARKER = Any()
   }
 
   private data class DropItem(val rel: String, val size: Long, val stagedPath: String)
-  private data class DropSession(val dir: File, val items: List<DropItem>, val skipped: List<String>)
+  private class DropSession(val id: Long, val dir: File, val createdAtMs: Long) {
+    var done: Boolean = false
+    var cancelled: Boolean = false
+    var activeStream: InputStream? = null
+    var error: String? = null
+    var items: List<DropItem> = emptyList()
+    var skipped: List<String> = emptyList()
+    var waiter: Invoke? = null
+  }
 
   private var webView: WebView? = null
-  private val dndExecutor = Executors.newSingleThreadExecutor()
+  private val dndExecutor = Executors.newFixedThreadPool(MAX_DROP_SESSIONS)
+  private val cleanupExecutor = Executors.newSingleThreadExecutor()
   private val nextSessionId = AtomicLong(1L)
   private val dropSessions = LinkedHashMap<Long, DropSession>()
-  private var inFlightDrops = 0
+  private val dragGate = DndRules.DragEventGate()
   private var lastHoverX = Float.NaN
   private var lastHoverY = Float.NaN
 
@@ -97,20 +109,30 @@ class StoragePlugin(private val activity: Activity) : Plugin(activity) {
     this.webView = webView
     webView.post { installDropListener(webView) }
     val inbox = File(activity.cacheDir, DND_DIR)
-    dndExecutor.execute { DndRules.cleanupStaleDirs(inbox, maxAgeMs = 0L) }
+    cleanupExecutor.execute { DndRules.cleanupStaleDirs(inbox, maxAgeMs = 0L) }
   }
 
   @Suppress("OVERRIDE_DEPRECATION")
   override fun onDestroy() {
-    val dirs = synchronized(dropSessions) {
-      val list = dropSessions.values.map { it.dir }
+    val sessions = synchronized(dropSessions) {
+      val list = dropSessions.values.toList()
       dropSessions.clear()
+      for (s in list) s.cancelled = true
       list
     }
-    dndExecutor.execute {
-      for (dir in dirs) dir.deleteRecursively()
+    for (s in sessions) {
+      s.waiter?.reject("取り消しました")
+      s.waiter = null
+      val stream = s.activeStream
+      if (stream != null) {
+        Thread { runCatching { stream.close() } }.start()
+      }
+    }
+    cleanupExecutor.execute {
+      for (s in sessions) s.dir.deleteRecursively()
     }
     dndExecutor.shutdown()
+    cleanupExecutor.shutdown()
   }
 
   private fun installDropListener(target: WebView) {
@@ -124,31 +146,41 @@ class StoragePlugin(private val activity: Activity) : Plugin(activity) {
           } else {
             emptyList()
           }
-          !DndRules.shouldIgnoreDragStart(event.localState != null, mimes)
+          val ignored = DndRules.shouldIgnoreDragStart(event.localState != null, mimes)
+          dragGate.onStarted(ignored)
         }
         DragEvent.ACTION_DRAG_ENTERED -> {
-          lastHoverX = event.x
-          lastHoverY = event.y
-          emitHover("enter", DndRules.toCssPx(event.x, density), DndRules.toCssPx(event.y, density))
+          if (!dragGate.shouldProcess(isEnded = false)) return@setOnDragListener false
+          // ENTERED coordinates are undefined on Android; wait for ACTION_DRAG_LOCATION.
+          lastHoverX = Float.NaN
+          lastHoverY = Float.NaN
           true
         }
         DragEvent.ACTION_DRAG_LOCATION -> {
-          val dx = kotlin.math.abs(event.x - lastHoverX)
-          val dy = kotlin.math.abs(event.y - lastHoverY)
-          if (lastHoverX.isNaN() || dx >= HOVER_MIN_DELTA_PX || dy >= HOVER_MIN_DELTA_PX) {
+          if (!dragGate.shouldProcess(isEnded = false)) return@setOnDragListener false
+          if (lastHoverX.isNaN() || abs(event.x - lastHoverX) >= HOVER_MIN_DELTA_PX || abs(event.y - lastHoverY) >= HOVER_MIN_DELTA_PX) {
             lastHoverX = event.x
             lastHoverY = event.y
             emitHover("over", DndRules.toCssPx(event.x, density), DndRules.toCssPx(event.y, density))
           }
           true
         }
-        DragEvent.ACTION_DRAG_EXITED, DragEvent.ACTION_DRAG_ENDED -> {
+        DragEvent.ACTION_DRAG_EXITED -> {
+          if (!dragGate.shouldProcess(isEnded = false)) return@setOnDragListener false
+          lastHoverX = Float.NaN
+          lastHoverY = Float.NaN
+          emitHover("leave", null, null)
+          true
+        }
+        DragEvent.ACTION_DRAG_ENDED -> {
+          if (!dragGate.shouldProcess(isEnded = true)) return@setOnDragListener false
           lastHoverX = Float.NaN
           lastHoverY = Float.NaN
           emitHover("leave", null, null)
           true
         }
         DragEvent.ACTION_DROP -> {
+          if (!dragGate.shouldProcess(isEnded = false)) return@setOnDragListener false
           val cssX = DndRules.toCssPx(event.x, density)
           val cssY = DndRules.toCssPx(event.y, density)
           lastHoverX = Float.NaN
@@ -170,6 +202,39 @@ class StoragePlugin(private val activity: Activity) : Plugin(activity) {
     trigger("dnd-hover", payload)
   }
 
+  private fun resolveSession(invoke: Invoke, session: DropSession) {
+    val err = session.error
+    if (err != null) {
+      invoke.reject(err)
+      return
+    }
+    val entries = JSArray()
+    for (item in session.items) {
+      entries.put(
+        JSObject()
+          .put("rel", item.rel)
+          .put("size", item.size)
+          .put("stagedPath", item.stagedPath),
+      )
+    }
+    val skipped = JSArray()
+    for (s in session.skipped) skipped.put(s)
+    invoke.resolve(JSObject().put("entries", entries).put("skipped", skipped))
+  }
+
+  private fun evictExpiredSessionsLocked(nowMs: Long): List<File> {
+    val stale = ArrayList<File>()
+    val iter = dropSessions.entries.iterator()
+    while (iter.hasNext()) {
+      val s = iter.next().value
+      if (s.done && s.waiter == null && nowMs - s.createdAtMs >= SESSION_TTL_MS) {
+        stale.add(s.dir)
+        iter.remove()
+      }
+    }
+    return stale
+  }
+
   private fun handleDrop(event: DragEvent, cssX: Float, cssY: Float): Boolean {
     val clip = event.clipData ?: return false
     var sawUri = false
@@ -189,85 +254,178 @@ class StoragePlugin(private val activity: Activity) : Plugin(activity) {
       trigger("dnd-drop", JSObject().put("error", "この項目は受け取れません").put("x", cssX.toDouble()).put("y", cssY.toDouble()))
       return true
     }
-    val tooMany = synchronized(dropSessions) {
-      if (dropSessions.size + inFlightDrops >= MAX_DROP_SESSIONS) {
-        true
-      } else {
-        inFlightDrops++
-        false
-      }
-    }
-    if (tooMany) {
-      trigger("dnd-drop", JSObject().put("error", "ドロップが多すぎます。先に進行中の処理を終えてください").put("x", cssX.toDouble()).put("y", cssY.toDouble()))
+    if (accepted.size > DndRules.MAX_DROP_FILES) {
+      trigger(
+        "dnd-drop",
+        JSObject()
+          .put("error", "ファイルが多すぎます（${DndRules.MAX_DROP_FILES} 件まで）")
+          .put("x", cssX.toDouble())
+          .put("y", cssY.toDouble()),
+      )
       return true
     }
+    // L3: Reject when the sender did not grant temporary read permissions.
     val perms = try {
       activity.requestDragAndDropPermissions(event)
     } catch (_: Exception) {
-      synchronized(dropSessions) { inFlightDrops-- }
+      null
+    }
+    if (perms == null) {
       trigger("dnd-drop", JSObject().put("error", "この項目は受け取れません").put("x", cssX.toDouble()).put("y", cssY.toDouble()))
       return true
     }
-    val sessionId = nextSessionId.getAndIncrement()
+    val nowMs = System.currentTimeMillis()
+    val staleDirs: List<File>
+    val session: DropSession? = synchronized(dropSessions) {
+      staleDirs = evictExpiredSessionsLocked(nowMs)
+      if (dropSessions.size >= MAX_DROP_SESSIONS) {
+        null
+      } else {
+        val id = nextSessionId.getAndIncrement()
+        val dir = File(File(activity.cacheDir, DND_DIR), id.toString())
+        DropSession(id, dir, nowMs).also { dropSessions[id] = it }
+      }
+    }
+    if (staleDirs.isNotEmpty()) {
+      cleanupExecutor.execute { for (d in staleDirs) d.deleteRecursively() }
+    }
+    if (session == null) {
+      perms.release()
+      trigger("dnd-drop", JSObject().put("error", "ドロップが多すぎます。先に進行中の処理を終えてください").put("x", cssX.toDouble()).put("y", cssY.toDouble()))
+      return true
+    }
+
+    // A2: Emit drop immediately with coordinates so JS locks the destination before copying finishes.
+    trigger(
+      "dnd-drop",
+      JSObject()
+        .put("id", session.id)
+        .put("x", cssX.toDouble())
+        .put("y", cssY.toDouble()),
+    )
+
     dndExecutor.execute {
-      val sessionDir = File(File(activity.cacheDir, DND_DIR), sessionId.toString())
       val items = ArrayList<DropItem>()
+      val usedNames = HashSet<String>()
+      var totalCopied = 0L
+      var lastFailure = "この項目は受け取れません"
       try {
-        sessionDir.mkdirs()
+        session.dir.mkdirs()
         val resolver = activity.contentResolver
         for ((index, uri) in accepted.withIndex()) {
+          if (synchronized(dropSessions) { session.cancelled }) break
           val mime = try { resolver.getType(uri) } catch (_: Exception) { null }
           val fallbackExt = mime?.let { MimeTypeMap.getSingleton().getExtensionFromMimeType(it) }
           var rawName: String? = null
+          var declaredSize = -1L
           try {
-            resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+            resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { c ->
               if (c.moveToFirst()) {
                 val ni = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                val si = c.getColumnIndex(OpenableColumns.SIZE)
                 if (ni >= 0 && !c.isNull(ni)) rawName = c.getString(ni)
+                if (si >= 0 && !c.isNull(si)) declaredSize = c.getLong(si)
               }
             }
           } catch (_: Exception) {
             // Fall back to URI segment or MIME extension below.
           }
-          val safeName = DndRules.sanitizeFileName(rawName ?: uri.lastPathSegment, fallbackExt)
-          val itemDir = File(sessionDir, index.toString()).apply { mkdirs() }
+          val baseName = DndRules.sanitizeFileName(rawName ?: uri.lastPathSegment, fallbackExt)
+          val safeName = DndRules.uniqueFileName(baseName, usedNames)
+          val freeBytes = (session.dir.usableSpace - DndRules.MIN_FREE_SPACE_BYTES).coerceAtLeast(0L)
+          val remainingTotal = (DndRules.MAX_DROP_TOTAL_BYTES - totalCopied).coerceAtLeast(0L)
+          val allowedBytes = minOf(freeBytes, remainingTotal)
+          if (declaredSize > freeBytes) {
+            lastFailure = "空き容量が足りません"
+            skipped.add("$safeName（空き容量が足りません）")
+            continue
+          }
+          if (declaredSize > remainingTotal) {
+            lastFailure = "合計が大きすぎます"
+            skipped.add("$safeName（合計が大きすぎます）")
+            continue
+          }
+          val itemDir = File(session.dir, index.toString()).apply { mkdirs() }
           val outFile = File(itemDir, safeName)
           try {
             val size = resolver.openInputStream(uri)?.use { input ->
-              outFile.outputStream().buffered().use { output ->
-                DndRules.copyStream(input, output)
+              synchronized(dropSessions) {
+                if (session.cancelled) throw DndRules.DropCancelledException()
+                session.activeStream = input
+              }
+              try {
+                outFile.outputStream().buffered().use { output ->
+                  val limitMsg = if (freeBytes <= remainingTotal) "空き容量が足りません" else "合計が大きすぎます"
+                  DndRules.copyStreamBounded(
+                    input,
+                    output,
+                    maxBytes = allowedBytes,
+                    isCancelled = { synchronized(dropSessions) { session.cancelled } },
+                    limitMessage = limitMsg,
+                  )
+                }
+              } finally {
+                synchronized(dropSessions) { session.activeStream = null }
               }
             } ?: throw IllegalStateException("openInputStream returned null")
+            totalCopied += size
             items.add(DropItem(rel = safeName, size = size, stagedPath = outFile.absolutePath))
-          } catch (_: Exception) {
+          } catch (ex: DndRules.DropCancelledException) {
             outFile.delete()
             itemDir.delete()
-            skipped.add(safeName)
+            break
+          } catch (ex: DndRules.DropLimitException) {
+            outFile.delete()
+            itemDir.delete()
+            lastFailure = ex.message ?: "大きすぎます"
+            skipped.add("$safeName（$lastFailure）")
+          } catch (ex: Exception) {
+            outFile.delete()
+            itemDir.delete()
+            if (DndRules.isNoSpaceError(ex)) {
+              lastFailure = "空き容量が足りません"
+              skipped.add("$safeName（空き容量が足りません）")
+            } else {
+              skipped.add(safeName)
+            }
           }
         }
       } finally {
-        perms?.release()
+        perms.release()
       }
-      if (items.isEmpty()) {
-        synchronized(dropSessions) { inFlightDrops-- }
-        sessionDir.deleteRecursively()
-        activity.runOnUiThread {
-          trigger("dnd-drop", JSObject().put("error", "この項目は受け取れません").put("x", cssX.toDouble()).put("y", cssY.toDouble()))
-        }
-        return@execute
-      }
+
+      val waiterToFinish: Invoke?
+      val shouldDelete: Boolean
       synchronized(dropSessions) {
-        inFlightDrops--
-        dropSessions[sessionId] = DropSession(sessionDir, items, skipped)
+        if (session.cancelled) {
+          dropSessions.remove(session.id)
+          waiterToFinish = session.waiter
+          session.waiter = null
+          shouldDelete = true
+        } else if (items.isEmpty()) {
+          session.done = true
+          session.error = lastFailure
+          dropSessions.remove(session.id)
+          waiterToFinish = session.waiter
+          session.waiter = null
+          shouldDelete = true
+        } else {
+          session.done = true
+          session.items = items
+          session.skipped = skipped
+          waiterToFinish = session.waiter
+          session.waiter = null
+          shouldDelete = false
+        }
       }
-      activity.runOnUiThread {
-        trigger(
-          "dnd-drop",
-          JSObject()
-            .put("id", sessionId)
-            .put("x", cssX.toDouble())
-            .put("y", cssY.toDouble()),
-        )
+      if (shouldDelete) {
+        session.dir.deleteRecursively()
+        if (waiterToFinish != null) {
+          val msg = if (session.cancelled) "取り消しました" else lastFailure
+          activity.runOnUiThread { waiterToFinish.reject(msg) }
+        }
+      } else if (waiterToFinish != null) {
+        activity.runOnUiThread { resolveSession(waiterToFinish, session) }
       }
     }
     return true
@@ -275,38 +433,77 @@ class StoragePlugin(private val activity: Activity) : Plugin(activity) {
 
   /**
    * Return staged entries for an Android drop session (called from JS).
+   * Waits until native staging completes so JS can lock the destination at drop time.
    */
   @Command
   fun dndEntries(invoke: Invoke) {
     val args = invoke.parseArgs(DndSessionArgs::class.java)
-    val session = synchronized(dropSessions) { dropSessions[args.id] }
-    if (session == null) {
-      invoke.reject("このドロップは終わっています")
+    var oldWaiter: Invoke? = null
+    val ready: DropSession?
+    val rejectedMsg: String?
+    synchronized(dropSessions) {
+      val session = dropSessions[args.id]
+      when {
+        session == null -> {
+          ready = null
+          rejectedMsg = "このドロップは終わっています"
+        }
+        session.cancelled -> {
+          ready = null
+          rejectedMsg = "取り消しました"
+        }
+        session.done -> {
+          ready = session
+          rejectedMsg = null
+        }
+        else -> {
+          oldWaiter = session.waiter
+          session.waiter = invoke
+          ready = null
+          rejectedMsg = null
+        }
+      }
+    }
+    oldWaiter?.reject("取り消しました")
+    if (rejectedMsg != null) {
+      invoke.reject(rejectedMsg)
       return
     }
-    val entries = JSArray()
-    for (item in session.items) {
-      entries.put(
-        JSObject()
-          .put("rel", item.rel)
-          .put("size", item.size)
-          .put("stagedPath", item.stagedPath),
-      )
+    if (ready != null) {
+      resolveSession(invoke, ready)
     }
-    val skipped = JSArray()
-    for (s in session.skipped) skipped.put(s)
-    invoke.resolve(JSObject().put("entries", entries).put("skipped", skipped))
   }
 
   /**
-   * Release a drop session and delete its staged cache files.
+   * Release a drop session, cancelling in-flight staging and deleting cached files.
    */
   @Command
   fun dndRelease(invoke: Invoke) {
     val args = invoke.parseArgs(DndSessionArgs::class.java)
-    val session = synchronized(dropSessions) { dropSessions.remove(args.id) }
-    if (session != null) {
-      dndExecutor.execute { session.dir.deleteRecursively() }
+    val session: DropSession?
+    val waiter: Invoke?
+    val stream: InputStream?
+    val deleteNow: Boolean
+    synchronized(dropSessions) {
+      session = dropSessions.remove(args.id)
+      if (session != null) {
+        session.cancelled = true
+        waiter = session.waiter
+        session.waiter = null
+        stream = session.activeStream
+        deleteNow = session.done
+      } else {
+        waiter = null
+        stream = null
+        deleteNow = false
+      }
+    }
+    waiter?.reject("取り消しました")
+    if (stream != null) {
+      Thread { runCatching { stream.close() } }.start()
+    }
+    if (session != null && deleteNow) {
+      cleanupExecutor.execute { session.dir.deleteRecursively() }
     }
     invoke.resolve()
   }

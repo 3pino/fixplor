@@ -1,8 +1,10 @@
 package dev.fixplor.storage
 
 import java.io.File
+import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+import java.util.Locale
 
 /**
  * Pure validation and sanitization helpers for Android cross-app drag and drop.
@@ -10,6 +12,9 @@ import java.io.OutputStream
  */
 object DndRules {
   const val MAX_NAME_BYTES = 255
+  const val MAX_DROP_FILES = 100
+  const val MAX_DROP_TOTAL_BYTES = 4L * 1024 * 1024 * 1024
+  const val MIN_FREE_SPACE_BYTES = 64L * 1024 * 1024
   private const val DEFAULT_NAME = "file"
   private val SAFE_EXT = Regex("^[a-zA-Z0-9]{1,16}$")
 
@@ -20,13 +25,45 @@ object DndRules {
     "application/x-fixplor-tab",
   )
 
+  private val TEXT_ONLY_MIME_TYPES: Set<String> = setOf(
+    "text/plain",
+    "text/html",
+  )
+
+  class DropCancelledException : IOException("取り消しました")
+  class DropLimitException(message: String) : IOException(message)
+
   /**
-   * Ignore drags originating in this process (including our own outgoing drag)
-   * and drags carrying Fixplor's internal HTML5 drag MIME types.
+   * Remembers whether the current drag was accepted at ACTION_DRAG_STARTED.
+   * Once a drag is ignored, every subsequent event until ACTION_DRAG_ENDED returns false
+   * so WebView continues receiving internal and text drags untouched.
+   */
+  class DragEventGate {
+    private var accepted = false
+
+    fun onStarted(ignored: Boolean): Boolean {
+      accepted = !ignored
+      return accepted
+    }
+
+    fun shouldProcess(isEnded: Boolean): Boolean {
+      val allow = accepted
+      if (isEnded) accepted = false
+      return allow
+    }
+  }
+
+  /**
+   * Ignore drags originating in this process (including our own outgoing drag),
+   * drags carrying Fixplor's internal HTML5 drag MIME types, and text-only drags
+   * (so input fields and internal text drags remain handled by WebView).
    */
   fun shouldIgnoreDragStart(hasLocalState: Boolean, mimeTypes: List<String>): Boolean {
     if (hasLocalState) return true
-    return mimeTypes.any { it.lowercase() in INTERNAL_MIME_TYPES }
+    val lower = mimeTypes.map { it.trim().lowercase(Locale.ROOT) }.filter { it.isNotEmpty() }
+    if (lower.any { it in INTERNAL_MIME_TYPES }) return true
+    if (lower.isNotEmpty() && lower.all { it in TEXT_ONLY_MIME_TYPES }) return true
+    return false
   }
 
   /**
@@ -72,6 +109,28 @@ object DndRules {
     return truncateUtf8PreservingExt(valid, MAX_NAME_BYTES)
   }
 
+  /**
+   * Make [name] unique within [usedLower] (case-insensitive) by appending " (2)", " (3)", ...
+   * before the extension while staying within [MAX_NAME_BYTES] UTF-8 bytes.
+   */
+  fun uniqueFileName(name: String, usedLower: MutableSet<String>): String {
+    val firstKey = name.lowercase(Locale.ROOT)
+    if (usedLower.add(firstKey)) return name
+    val dot = name.lastIndexOf('.')
+    val hasExt = dot > 0 && dot < name.length - 1
+    val stem = if (hasExt) name.substring(0, dot) else name
+    val ext = if (hasExt) name.substring(dot) else ""
+    var n = 2
+    while (true) {
+      val suffix = " ($n)$ext"
+      val limit = (MAX_NAME_BYTES - suffix.toByteArray(Charsets.UTF_8).size).coerceAtLeast(1)
+      val candidate = truncateUtf8Bytes(stem, limit) + suffix
+      val key = candidate.lowercase(Locale.ROOT)
+      if (usedLower.add(key)) return candidate
+      n++
+    }
+  }
+
   private fun truncateUtf8PreservingExt(name: String, maxBytes: Int): String {
     if (name.toByteArray(Charsets.UTF_8).size <= maxBytes) return name
     val dot = name.lastIndexOf('.')
@@ -80,21 +139,25 @@ object DndRules {
     val useExt = if (extBytes < maxBytes - 1) ext else ""
     val stemLimit = maxBytes - useExt.toByteArray(Charsets.UTF_8).size
     val stemSource = if (useExt.isNotEmpty()) name.substring(0, dot) else name
+    val result = truncateUtf8Bytes(stemSource, stemLimit) + useExt
+    return if (result.isEmpty() || result == "." || result == "..") DEFAULT_NAME else result
+  }
+
+  private fun truncateUtf8Bytes(source: String, maxBytes: Int): String {
     val sb = StringBuilder()
     var used = 0
     var i = 0
-    while (i < stemSource.length) {
-      val cp = stemSource.codePointAt(i)
+    while (i < source.length) {
+      val cp = source.codePointAt(i)
       val charCount = Character.charCount(cp)
-      val chunk = stemSource.substring(i, i + charCount)
+      val chunk = source.substring(i, i + charCount)
       val len = chunk.toByteArray(Charsets.UTF_8).size
-      if (used + len > stemLimit) break
+      if (used + len > maxBytes) break
       sb.append(chunk)
       used += len
       i += charCount
     }
-    val result = sb.toString() + useExt
-    return if (result.isEmpty() || result == "." || result == "..") DEFAULT_NAME else result
+    return sb.toString()
   }
 
   fun mimeTypesFor(mimes: List<String>): Array<String> {
@@ -110,18 +173,39 @@ object DndRules {
     if (density > 0f && density.isFinite()) px / density else px
 
   /**
-   * Copy a stream in fixed-size chunks without buffering the whole file in memory.
+   * Copy a stream in fixed-size chunks without buffering the whole file in memory,
+   * enforcing [maxBytes] and cooperative cancellation.
    */
-  fun copyStream(input: InputStream, output: OutputStream, bufferSize: Int = 64 * 1024): Long {
+  fun copyStreamBounded(
+    input: InputStream,
+    output: OutputStream,
+    maxBytes: Long = MAX_DROP_TOTAL_BYTES,
+    isCancelled: () -> Boolean = { false },
+    limitMessage: String = "大きすぎます",
+    bufferSize: Int = 64 * 1024,
+  ): Long {
     val buf = ByteArray(bufferSize)
     var total = 0L
     while (true) {
+      if (isCancelled()) throw DropCancelledException()
       val n = input.read(buf)
       if (n < 0) break
-      output.write(buf, 0, n)
+      if (isCancelled()) throw DropCancelledException()
       total += n
+      if (total > maxBytes) throw DropLimitException(limitMessage)
+      output.write(buf, 0, n)
     }
     return total
+  }
+
+  fun isNoSpaceError(err: Throwable): Boolean {
+    var cur: Throwable? = err
+    while (cur != null) {
+      val msg = cur.message?.lowercase(Locale.ROOT) ?: ""
+      if (msg.contains("enospc") || msg.contains("no space left")) return true
+      cur = cur.cause
+    }
+    return false
   }
 
   /**
