@@ -195,26 +195,32 @@ function fileDrag(state: HostState, fs: OpenSource, os: string): ExplorerHost['d
     if (fe.code === 'aborted') return;
     state.toast(`ファイルを渡せませんでした: ${failureText(fe)}`, 'error');
   };
-  const start = (paths: string[], begin?: () => boolean, own?: { dragId: string }): Promise<void> => {
+  const start = (paths: string[], begin?: () => boolean, own?: { dragId: string; dragImage?: unknown }): Promise<void> => {
     if (!paths.length || paths.some((p) => !p) || (begin && !begin())) return Promise.resolve();
     const shadowStyle = os === 'android' ? readDragShadowStyle() : undefined;
     const args: Record<string, unknown> = {
       paths,
       ...(own?.dragId ? { dragId: own.dragId } : {}),
+      ...(own?.dragImage ? { dragImage: own.dragImage } : {}),
       ...(shadowStyle ? { shadowStyle } : {}),
     };
     return tauriCall<void>('fs_drag_out', args);
   };
   return (entries, begin, own) => {
     if (osPath) {
-      void start(entries.map((entry) => osPath(entry.path)), begin, own).catch(failure);
-      return;
+      return start(entries.map((entry) => osPath(entry.path)), begin, own).then(
+        () => true,
+        (e) => {
+          failure(e);
+          return false;
+        },
+      );
     }
-    if (!downloadFile || !entries.length || entries.some((entry) => entry.kind !== 'file')) return;
+    if (!downloadFile || !entries.length || entries.some((entry) => entry.kind !== 'file')) return false;
     if (os === 'android') {
       // Android network places start immediately with opaque DndContentProvider URIs;
       // actual downloads only run if another app calls openFile() on a binder thread.
-      if (begin && !begin()) return;
+      if (begin && !begin()) return true;
       pruneDeferredEntries();
       const now = Date.now();
       const keys: string[] = [];
@@ -231,11 +237,14 @@ function fileDrag(state: HostState, fs: OpenSource, os: string): ExplorerHost['d
         ...(own?.dragId ? { dragId: own.dragId } : {}),
         ...(shadowStyle ? { shadowStyle } : {}),
       };
-      void tauriCall<string[]>('fs_drag_out_deferred', args).catch((e) => {
-        for (const k of keys) deferredEntries.delete(k);
-        failure(e);
-      });
-      return;
+      return tauriCall<string[]>('fs_drag_out_deferred', args).then(
+        () => true,
+        (e) => {
+          for (const k of keys) deferredEntries.delete(k);
+          failure(e);
+          return false;
+        },
+      );
     }
     const key = JSON.stringify(entries.map(({ path, size, modified }) => [path, size, modified]));
     if (ready?.key === key && ready.expires > Date.now()) {
@@ -361,6 +370,16 @@ export function createHost(state: HostState, fs: OpenSource): ExplorerHost {
     osDrop: os === 'android' ? createAndroidOsDrop() : {
       listenNative: async () => () => {},
       listen: async () => () => {},
+      listenDragEnd: async (handler) => {
+        if (typeof window === 'undefined' || !('__TAURI_INTERNALS__' in window)) return () => {};
+        const { listen } = await import('@tauri-apps/api/event');
+        return listen<{ dragId?: string; accepted?: boolean }>('dnd-drag-ended', (ev) => {
+          handler({
+            dragId: typeof ev.payload?.dragId === 'string' ? ev.payload.dragId : '',
+            accepted: ev.payload?.accepted === true,
+          });
+        });
+      },
       entries: async () => ({ entries: [], skipped: [] }),
       release: async () => {},
       rootsOf: () => [],

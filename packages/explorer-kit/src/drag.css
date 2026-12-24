@@ -1,33 +1,74 @@
 /* ================================================================
    Drag visual design tokens and animation timing (single source of truth).
    Matches sample-fixplor-drag.html <style id="drag-design">.
-   Android DragShadowBuilder reads these variables via dragShadowStyle.ts.
+   Android DragShadowBuilder (via dragShadowStyle.ts) and PC drag card
+   (via dragCardImage.ts) both read these variables live.
    ================================================================ */
 :root {
-  --ghost-w: 240px;      /* カードの幅 */
-  --ghost-h: 46px;       /* カードの高さ */
-  --ghost-y: 0px;        /* 指からカードの中心までの縦のずれ（0 = 指の真下に重なる） */
-  --ghost-x-mouse: 18px; /* カーソルからカード左端までの横のずれ（PC） */
-  --ghost-y-mouse: 18px; /* カーソルからカード上端までの縦のずれ（PC） */
-  --hint-gap: 48px;      /* 指と「〜へ移動」の間（指の上） */
-  --hint-gap-mouse: 14px;/* カーソルと「〜へ移動」の間（PC） */
+  --ghost-w: 240px;            /* カードの幅 */
+  --ghost-h: 46px;             /* カードの高さ */
+  --ghost-y: 0px;              /* 指からカードの中心までの縦のずれ（0 = 指の真下に重なる） */
+  --ghost-x-mouse: 18px;       /* カーソルからカード左端までの横のずれ（PC） */
+  --ghost-y-mouse: 18px;       /* カーソルからカード上端までの縦のずれ（PC） */
+  --hint-gap: 48px;            /* 指と「〜へ移動」の間（指の上） */
+  --hint-gap-mouse: 14px;      /* カーソルと「〜へ移動」の間（PC） */
 
-  --grab-ms: 260ms;      /* つかむ: 選んだ行が指に集まって、カードになる */
-  --into-ms: 260ms;      /* フォルダに離す: カードがフォルダに吸い込まれる */
-  --back-ms: 300ms;      /* 余白に離す: カードがほどけて、元の行に戻る */
-  --stagger-ms: 25ms;    /* 複数のとき、1 件ごとにずらす時間 */
+  --ghost-border-w: 1px;       /* カードの枠線の太さ */
+  --ghost-stack-offset: 4px;   /* 複数のときの後ろの 1 枚のずらし量 */
+  --ghost-icon-box: 30px;      /* アイコンの箱の大きさ */
+  --ghost-icon-radius: 8px;    /* アイコンの箱の角の丸み */
+  --ghost-icon-size: 18px;     /* アイコンの大きさ */
+  --ghost-shadow-pad: 16px;    /* 影・拡大が切れないための余白 */
+  --ghost-shadow-spread: 5px;  /* 影の広がり */
+  --ghost-shadow-y: 4px;       /* 影の縦のずれ */
+  --ghost-shadow-color: rgb(0 0 0 / .28); /* 影の色（Android・PC OS 画像向け） */
+  --ghost-z: 100;              /* カードの重なり順 */
+  --ghost-drop-hint-z: 120;    /* 「〜へ移動」の重なり順（カードより上） */
+
+  --grab-ms: 260ms;            /* つかむ: 選んだ行が指に集まって、カードになる */
+  --into-ms: 260ms;            /* フォルダに離す: カードがフォルダに吸い込まれる */
+  --back-ms: 300ms;            /* 余白に離す: カードがほどけて、元の行に戻る */
+  --stagger-ms: 25ms;          /* 複数のとき、1 件ごとにずらす時間 */
+  --ghost-scale-start: 0.92;   /* つかむ始めのカードの拡大率 */
+  --ghost-scale-pop: 1.05;     /* つかむ途中のカードの最大拡大率 */
+  --ghost-grab-ratio: 1.25;    /* カードの出現時間（--grab-ms の倍率） */
+  --ghost-grab-start-stop: 0.45; /* カードが現れ始める位置（0〜1） */
+  --ghost-grab-pop-stop: 0.8;  /* カードが最大拡大率になる位置（0〜1） */
   --ease-grab: cubic-bezier(.3, 0, .1, 1);
   --ease-into: cubic-bezier(.5, 0, .8, .4);
   --ease-back: cubic-bezier(.2, .8, .2, 1);
 }
 
-/* 指・カーソルに付いて動く箱。left / top が指・カーソルの位置 */
-.ghost {
+/* 指・カーソルに付いて動く箱。left / top が指・カーソルの位置。
+   design-system の .btn.ghost に当たらないよう、body 直下の div に絞る */
+body > div.ghost {
   position: fixed;
-  z-index: 100;
+  z-index: var(--ghost-z);
   pointer-events: none;
   width: 0;
   height: 0;
+}
+
+body > div.ghost[hidden],
+.ghost-card[hidden] {
+  display: none;
+}
+
+/* PC の setDragImage に渡す画面外のカード（影と後ろの 1 枚が切れないよう余白を持つ） */
+body > div.ghost-image-wrap {
+  position: fixed;
+  left: -9999px;
+  top: -9999px;
+  padding: var(--ghost-shadow-pad);
+  pointer-events: none;
+  z-index: -1;
+}
+
+body > div.ghost-image-wrap > .ghost-card {
+  position: relative;
+  top: 0;
+  left: 0;
+  translate: 0 0;
 }
 
 .ghost-card {
@@ -41,7 +82,7 @@
   width: var(--ghost-w);
   height: var(--ghost-h);
   padding: 0 var(--space-6);
-  border: 1px solid var(--border);
+  border: var(--ghost-border-w) solid var(--border);
   border-radius: var(--radius-lg);
   background: var(--surface);
   box-shadow: var(--shadow);
@@ -52,11 +93,11 @@
 
 /* 複数のときの、後ろの 1 枚 */
 .ghost-card.ghost-many {
-  box-shadow: 4px 4px 0 -1px var(--surface-2), 4px 4px 0 0 var(--border), var(--shadow);
+  box-shadow: var(--ghost-stack-offset) var(--ghost-stack-offset) 0 calc(var(--ghost-border-w) * -1) var(--surface-2), var(--ghost-stack-offset) var(--ghost-stack-offset) 0 0 var(--border), var(--shadow);
 }
 
 /* PC のマウスドラッグでは、カーソル下のフォルダ名や落とし先を隠さない位置へずらす */
-.ghost.ghost-pointer .ghost-card {
+body > div.ghost.ghost-pointer .ghost-card {
   top: var(--ghost-y-mouse);
   left: var(--ghost-x-mouse);
   translate: 0 0;
@@ -66,11 +107,26 @@
   flex: none;
   display: grid;
   place-items: center;
-  width: 30px;
-  height: 30px;
-  border-radius: 8px;
+  width: var(--ghost-icon-box);
+  height: var(--ghost-icon-box);
+  border-radius: var(--ghost-icon-radius);
   background: var(--accent-soft);
   color: var(--accent);
+  overflow: hidden;
+}
+
+.ghost-icon svg {
+  width: var(--ghost-icon-size);
+  height: var(--ghost-icon-size);
+  display: block;
+}
+
+.ghost-icon img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: inherit;
+  display: block;
 }
 
 .ghost-label {
@@ -103,10 +159,10 @@
   list-style: none;
 }
 
-/* 指の上の一言（.drop-hint の見た目） */
+/* 指の上の一言（.drop-hint の見た目）。カードより前に出す */
 .drop-hint {
   position: fixed;
-  z-index: var(--z-menu, 50);
+  z-index: var(--ghost-drop-hint-z);
   padding: var(--space-1) var(--space-3);
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);

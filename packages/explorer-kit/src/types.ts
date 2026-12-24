@@ -309,8 +309,15 @@ export interface ExplorerHost {
   openViewer(item: ViewerItem, gallery: () => ViewerItem[]): void;
   /** デスクトップの「開く」でも、表示できるファイルを本体の拡大表示に渡す */
   openViewableOnDesktop?: boolean;
-  /** Prepare a native copy-only drag. Call begin just before handing off a held pointer. */
-  dragOut?: (entries: readonly Entry[], begin?: () => boolean, own?: { dragId: string }) => void;
+  /** Prepare a native copy-only drag. Call begin just before handing off a held pointer. Return false on start failure so row visuals reset. */
+  dragOut?: (
+    entries: readonly Entry[],
+    begin?: () => boolean,
+    own?: {
+      dragId: string;
+      dragImage?: { width: number; height: number; hotX: number; hotY: number; scale: number; rgbaBase64: string };
+    },
+  ) => void | boolean | Promise<boolean>;
   dragOutFilesOnly?: boolean;
   viewerKind(name: string, mime?: string | null): string | null;
   /** プレビュー（Space など）で開ける種類。省くと viewerKind を使う */

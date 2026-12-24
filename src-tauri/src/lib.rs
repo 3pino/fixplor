@@ -688,8 +688,9 @@ async fn fs_drag_out(
     paths: Vec<String>,
     drag_id: Option<String>,
     shadow_style: Option<serde_json::Value>,
+    drag_image: Option<drag_out::DragImageArg>,
 ) -> FsResult<()> {
-    let result = drag_out::start(window, paths, drag_id, shadow_style).await;
+    let result = drag_out::start(window, paths, drag_id, shadow_style, drag_image).await;
     trace("fs_drag_out", &result);
     result
 }

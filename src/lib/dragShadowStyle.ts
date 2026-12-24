@@ -19,7 +19,20 @@ export type DragShadowStylePayload = {
   padXDp?: number;
   gapDp?: number;
   textSizeDp?: number;
+  borderWidthDp?: number;
+  stackOffsetDp?: number;
+  iconTileSizeDp?: number;
+  iconTileRadiusDp?: number;
+  iconSizeDp?: number;
+  shadowPadDp?: number;
+  shadowSpreadDp?: number;
+  shadowOffsetYDp?: number;
   grabMs?: number;
+  animStartScale?: number;
+  animPopScale?: number;
+  animTotalRatio?: number;
+  animStartStop?: number;
+  animPopStop?: number;
 };
 
 function byteHex(n: number): string {
@@ -93,6 +106,13 @@ function parsePx(raw: string): number | undefined {
   return Number.isFinite(n) ? n : undefined;
 }
 
+function parseNum(raw: string): number | undefined {
+  const t = raw.trim();
+  if (!t) return undefined;
+  const n = Number(t);
+  return Number.isFinite(n) ? n : undefined;
+}
+
 function parseDurationMs(raw: string): number | undefined {
   const m = raw.trim().match(/^([\d.]+)(ms|s)$/i);
   if (!m) return undefined;
@@ -125,23 +145,40 @@ export function readDragShadowStyle(): DragShadowStylePayload | undefined {
   assignColor('textMuted', '--text-muted');
   assignColor('accent', '--accent');
   assignColor('accentSoft', '--accent-soft');
+  assignColor('shadow', '--ghost-shadow-color');
 
-  const widthDp = parsePx(css.getPropertyValue('--ghost-w'));
-  if (widthDp !== undefined) out.widthDp = widthDp;
-  const heightDp = parsePx(css.getPropertyValue('--ghost-h'));
-  if (heightDp !== undefined) out.heightDp = heightDp;
-  const offsetYDp = parsePx(css.getPropertyValue('--ghost-y'));
-  if (offsetYDp !== undefined) out.offsetYDp = offsetYDp;
-  const radius = parsePx(css.getPropertyValue('--radius-lg'));
-  if (radius !== undefined) out.radiusDp = radius;
-  const padX = parsePx(css.getPropertyValue('--space-6'));
-  if (padX !== undefined) out.padXDp = padX;
-  const gap = parsePx(css.getPropertyValue('--space-5'));
-  if (gap !== undefined) out.gapDp = gap;
-  const textSize = parsePx(css.getPropertyValue('--fs-base'));
-  if (textSize !== undefined) out.textSizeDp = textSize;
+  const assignPx = (key: keyof DragShadowStylePayload, token: string) => {
+    const n = parsePx(css.getPropertyValue(token));
+    if (n !== undefined) (out as Record<string, string | number>)[key] = n;
+  };
+  assignPx('widthDp', '--ghost-w');
+  assignPx('heightDp', '--ghost-h');
+  assignPx('offsetYDp', '--ghost-y');
+  assignPx('radiusDp', '--radius-lg');
+  assignPx('padXDp', '--space-6');
+  assignPx('gapDp', '--space-5');
+  assignPx('textSizeDp', '--fs-base');
+  assignPx('borderWidthDp', '--ghost-border-w');
+  assignPx('stackOffsetDp', '--ghost-stack-offset');
+  assignPx('iconTileSizeDp', '--ghost-icon-box');
+  assignPx('iconTileRadiusDp', '--ghost-icon-radius');
+  assignPx('iconSizeDp', '--ghost-icon-size');
+  assignPx('shadowPadDp', '--ghost-shadow-pad');
+  assignPx('shadowSpreadDp', '--ghost-shadow-spread');
+  assignPx('shadowOffsetYDp', '--ghost-shadow-y');
+
   const grabMs = parseDurationMs(css.getPropertyValue('--grab-ms'));
   if (grabMs !== undefined) out.grabMs = grabMs;
+
+  const assignNum = (key: keyof DragShadowStylePayload, token: string) => {
+    const n = parseNum(css.getPropertyValue(token));
+    if (n !== undefined) (out as Record<string, string | number>)[key] = n;
+  };
+  assignNum('animStartScale', '--ghost-scale-start');
+  assignNum('animPopScale', '--ghost-scale-pop');
+  assignNum('animTotalRatio', '--ghost-grab-ratio');
+  assignNum('animStartStop', '--ghost-grab-start-stop');
+  assignNum('animPopStop', '--ghost-grab-pop-stop');
 
   return Object.keys(out).length > 0 ? out : undefined;
 }

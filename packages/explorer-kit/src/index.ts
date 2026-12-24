@@ -35,4 +35,11 @@ export {
   type DragAnimMode,
   type DragDesignTokens,
   type DragGrabOptions,
+  type DragImageHandle,
 } from './dragAnim';
+export {
+  computeDragCardBitmapGeometry,
+  renderDragCardImage,
+  type DragCardImagePayload,
+  type RenderDragCardOptions,
+} from './dragCardImage';

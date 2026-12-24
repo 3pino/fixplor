@@ -3,9 +3,11 @@
  * Reads every visual metric, duration, and easing live from drag.css custom properties.
  * Handles:
  *  - grab (selected rows / attachments fly into the card; card pops in)
+ *  - prepareDragImage (offscreen real DOM card for HTML5 dataTransfer.setDragImage)
  *  - dropInto (card flies into target folder icon; icon bounces & row flashes)
  *  - dropBack (card dissolves; flyers return to original rects)
- *  - collapseRows (only after a successful move) & restoreRows (fail/confirm/cancel/copy)
+ *  - collapseRows (held collapsed until releaseCollapses() after listing reload)
+ *  - per-drag dimming tokens so an older transfer finishing never un-dims a newer drag
  *  - strict cleanup on cancel, external drop, resize, refresh, or unmount
  */
 
@@ -19,6 +21,19 @@ export type DragDesignTokens = {
   ghostYMouse: number;
   hintGap: number;
   hintGapMouse: number;
+  borderW: number;
+  stackOffset: number;
+  iconBox: number;
+  iconRadius: number;
+  iconSize: number;
+  shadowPad: number;
+  shadowSpread: number;
+  shadowY: number;
+  scaleStart: number;
+  scalePop: number;
+  grabRatio: number;
+  grabStartStop: number;
+  grabPopStop: number;
   grabMs: number;
   intoMs: number;
   backMs: number;
@@ -43,11 +58,17 @@ export type DragGrabOptions = {
   /** True when dragging multiple items (renders stacked back card). */
   many: boolean;
   /**
-   * When true (Android native DragShadowBuilder handles the visible card),
+   * When true (Android native DragShadowBuilder or PC setDragImage/OS drag handles the visible card),
    * WebView hides .ghost-card during grab/drag and only animates the .flyer clones
    * so there is never a double card.
    */
   nativeCard?: boolean;
+};
+
+export type DragImageHandle = {
+  element: HTMLElement;
+  offsetX: number;
+  offsetY: number;
 };
 
 export const MAX_DRAG_FLYERS = 6;
@@ -60,6 +81,19 @@ const DEFAULT_TOKENS: DragDesignTokens = {
   ghostYMouse: 18,
   hintGap: 48,
   hintGapMouse: 14,
+  borderW: 1,
+  stackOffset: 4,
+  iconBox: 30,
+  iconRadius: 8,
+  iconSize: 18,
+  shadowPad: 16,
+  shadowSpread: 5,
+  shadowY: 4,
+  scaleStart: 0.92,
+  scalePop: 1.05,
+  grabRatio: 1.25,
+  grabStartStop: 0.45,
+  grabPopStop: 0.8,
   grabMs: 260,
   intoMs: 260,
   backMs: 300,
@@ -95,6 +129,19 @@ export function readDragDesignTokens(): DragDesignTokens {
     ghostYMouse: parseNum(v('--ghost-y-mouse'), DEFAULT_TOKENS.ghostYMouse),
     hintGap: parseNum(v('--hint-gap'), DEFAULT_TOKENS.hintGap),
     hintGapMouse: parseNum(v('--hint-gap-mouse'), DEFAULT_TOKENS.hintGapMouse),
+    borderW: parseNum(v('--ghost-border-w'), DEFAULT_TOKENS.borderW),
+    stackOffset: parseNum(v('--ghost-stack-offset'), DEFAULT_TOKENS.stackOffset),
+    iconBox: parseNum(v('--ghost-icon-box'), DEFAULT_TOKENS.iconBox),
+    iconRadius: parseNum(v('--ghost-icon-radius'), DEFAULT_TOKENS.iconRadius),
+    iconSize: parseNum(v('--ghost-icon-size'), DEFAULT_TOKENS.iconSize),
+    shadowPad: parseNum(v('--ghost-shadow-pad'), DEFAULT_TOKENS.shadowPad),
+    shadowSpread: parseNum(v('--ghost-shadow-spread'), DEFAULT_TOKENS.shadowSpread),
+    shadowY: parseNum(v('--ghost-shadow-y'), DEFAULT_TOKENS.shadowY),
+    scaleStart: parseNum(v('--ghost-scale-start'), DEFAULT_TOKENS.scaleStart),
+    scalePop: parseNum(v('--ghost-scale-pop'), DEFAULT_TOKENS.scalePop),
+    grabRatio: parseNum(v('--ghost-grab-ratio'), DEFAULT_TOKENS.grabRatio),
+    grabStartStop: parseNum(v('--ghost-grab-start-stop'), DEFAULT_TOKENS.grabStartStop),
+    grabPopStop: parseNum(v('--ghost-grab-pop-stop'), DEFAULT_TOKENS.grabPopStop),
     grabMs: parseMs(v('--grab-ms'), DEFAULT_TOKENS.grabMs),
     intoMs: parseMs(v('--into-ms'), DEFAULT_TOKENS.intoMs),
     backMs: parseMs(v('--back-ms'), DEFAULT_TOKENS.backMs),
@@ -137,6 +184,8 @@ export function selectVisibleFlyerSources(
 }
 
 type SavedSource = { el: HTMLElement; rect: DOMRect };
+type DimmedGroup = { els: HTMLElement[]; cls: string };
+type CollapsedEntry = { el: HTMLElement; anim: Animation; prevOverflow: string; token: number | null };
 
 function runAnim(
   el: Element,
@@ -190,11 +239,17 @@ export class DragAnimator {
   private card: HTMLDivElement | null = null;
   private iconEl: HTMLSpanElement | null = null;
   private labelEl: HTMLSpanElement | null = null;
+  private imageWrap: HTMLDivElement | null = null;
+  private imageCard: HTMLDivElement | null = null;
+  private imageIconEl: HTMLSpanElement | null = null;
+  private imageLabelEl: HTMLSpanElement | null = null;
   private flyers: HTMLElement[] = [];
   private activeAnims: Animation[] = [];
   private savedSources: SavedSource[] = [];
-  private draggingEls: HTMLElement[] = [];
-  private collapsingAnims: { el: HTMLElement; anim: Animation; prevOverflow: string }[] = [];
+  private dragTokenSeq = 0;
+  private activeToken: number | null = null;
+  private dimmedByToken = new Map<number, DimmedGroup>();
+  private collapsingAnims: CollapsedEntry[] = [];
   private draggingClass = 'is-dragging';
   private at = { x: 0, y: 0 };
   private mode: DragAnimMode = 'touch';
@@ -228,6 +283,31 @@ export class DragAnimator {
     this.labelEl = label;
   }
 
+  private ensureImageDom(): void {
+    if (this.imageWrap?.isConnected || typeof document === 'undefined') return;
+    const wrap = document.createElement('div');
+    wrap.className = 'ghost-image-wrap';
+    wrap.setAttribute('aria-hidden', 'true');
+
+    const card = document.createElement('div');
+    card.className = 'ghost-card';
+
+    const icon = document.createElement('span');
+    icon.className = 'ghost-icon';
+
+    const label = document.createElement('span');
+    label.className = 'ghost-label';
+
+    card.append(icon, label);
+    wrap.append(card);
+    document.body.append(wrap);
+
+    this.imageWrap = wrap;
+    this.imageCard = card;
+    this.imageIconEl = icon;
+    this.imageLabelEl = label;
+  }
+
   private clearFlyers(): void {
     for (const f of this.flyers) f.remove();
     this.flyers = [];
@@ -247,21 +327,48 @@ export class DragAnimator {
     }
   }
 
-  private clearDraggingClasses(): void {
-    for (const el of this.draggingEls) {
-      el.classList.remove(this.draggingClass);
+  private isStillDimmedByOther(el: HTMLElement, cls: string, excludeToken: number): boolean {
+    for (const [tok, group] of this.dimmedByToken) {
+      if (tok === excludeToken || group.cls !== cls) continue;
+      if (group.els.includes(el)) return true;
     }
-    this.draggingEls = [];
+    return false;
   }
 
-  private cancelCollapses(): void {
+  private clearTokenDimming(token: number | null): void {
+    if (token === null) return;
+    const group = this.dimmedByToken.get(token);
+    if (!group) return;
+    this.dimmedByToken.delete(token);
+    for (const el of group.els) {
+      if (!this.isStillDimmedByOther(el, group.cls, token)) {
+        el.classList.remove(group.cls);
+      }
+    }
+  }
+
+  private clearAllDimming(): void {
+    for (const [, group] of this.dimmedByToken) {
+      for (const el of group.els) {
+        el.classList.remove(group.cls);
+      }
+    }
+    this.dimmedByToken.clear();
+  }
+
+  private cancelCollapses(token?: number): void {
+    const keep: CollapsedEntry[] = [];
     for (const c of this.collapsingAnims) {
+      if (token !== undefined && c.token !== token) {
+        keep.push(c);
+        continue;
+      }
       try {
         c.anim.cancel();
       } catch {}
       c.el.style.overflow = c.prevOverflow;
     }
-    this.collapsingAnims = [];
+    this.collapsingAnims = keep;
   }
 
   private positionGhost(x: number, y: number, tokens: DragDesignTokens): void {
@@ -320,6 +427,10 @@ export class DragAnimator {
     return this.active;
   }
 
+  get currentToken(): number | null {
+    return this.activeToken;
+  }
+
   get lastPosition(): { x: number; y: number } {
     return { ...this.at };
   }
@@ -328,17 +439,55 @@ export class DragAnimator {
     return this.flyers.length;
   }
 
-  /** Start dragging: animate visible source clones flying into the card. */
-  grab(opts: DragGrabOptions): void {
-    this.reset();
+  /**
+   * Populate an attached offscreen DOM card for HTML5 dataTransfer.setDragImage().
+   * Both Chromium and WebKitGTK render it inside and outside the window without
+   * breaking dragstart (unlike detached canvases) or doubling with an in-DOM card.
+   */
+  prepareDragImage(opts: {
+    iconHtml: string;
+    labelHtml: string;
+    many: boolean;
+    x: number;
+    y: number;
+  }): DragImageHandle | null {
+    if (typeof document === 'undefined') return null;
+    this.ensureImageDom();
+    if (!this.imageWrap || !this.imageCard || !this.imageIconEl || !this.imageLabelEl) return null;
+    const tokens = readDragDesignTokens();
+    this.imageCard.classList.toggle('ghost-many', opts.many);
+    this.imageIconEl.innerHTML = opts.iconHtml;
+    this.imageLabelEl.innerHTML = opts.labelHtml;
+    const off = computeCardOffset(opts.x, opts.y, 'mouse', tokens);
+    // Offset relative to the padded wrapper so shadow and stack back card are never clipped.
+    return {
+      element: this.imageWrap,
+      offsetX: tokens.shadowPad - off.left,
+      offsetY: tokens.shadowPad - off.top,
+    };
+  }
+
+  /** Start dragging: animate visible source clones flying into the card. Returns the drag token. */
+  grab(opts: DragGrabOptions): number {
+    // Only reset visuals & any previously active (non-detached) drag; preserve held dimmed rows
+    // belonging to an earlier transfer that is still awaiting completion.
+    this.seq++;
+    this.active = false;
+    this.hideGhostOnly();
+    this.clearTokenDimming(this.activeToken);
+    this.activeToken = null;
+    this.savedSources = [];
+
     this.ensureDom();
-    if (!this.ghost || !this.card || !this.iconEl || !this.labelEl) return;
+    if (!this.ghost || !this.card || !this.iconEl || !this.labelEl) return 0;
 
     const mySeq = ++this.seq;
+    const myToken = ++this.dragTokenSeq;
     const tokens = readDragDesignTokens();
     this.mode = opts.mode;
     this.nativeCard = !!opts.nativeCard;
     this.draggingClass = opts.draggingClass ?? 'is-dragging';
+    this.activeToken = myToken;
     this.active = true;
 
     this.card.classList.toggle('ghost-many', opts.many);
@@ -351,17 +500,20 @@ export class DragAnimator {
 
     this.positionGhost(opts.x, opts.y, tokens);
     this.ghost.hidden = false;
-    // On Android native drag, the OS DragShadowBuilder renders the card itself.
+    // When OS DragShadowBuilder or HTML5 setDragImage renders the card, hide WebView's card.
     this.card.hidden = this.nativeCard;
 
+    const dimmedEls: HTMLElement[] = [];
     for (const el of opts.sources) {
       el.classList.add(this.draggingClass);
-      this.draggingEls.push(el);
+      dimmedEls.push(el);
     }
+    this.dimmedByToken.set(myToken, { els: dimmedEls, cls: this.draggingClass });
 
     if (prefersReducedMotion()) {
       this.clearFlyers();
-      return;
+      if (this.nativeCard) this.ghost.hidden = true;
+      return myToken;
     }
 
     const built = this.buildFlyers(this.savedSources, tokens);
@@ -377,15 +529,19 @@ export class DragAnimator {
     }
 
     if (!this.nativeCard) {
+      const startScale = tokens.scaleStart;
+      const popScale = tokens.scalePop;
+      const startStop = Math.max(0.05, Math.min(0.9, tokens.grabStartStop));
+      const popStop = Math.max(startStop + 0.05, Math.min(0.98, tokens.grabPopStop));
       const cardAnim = runAnim(
         this.card,
         [
-          { opacity: 0, transform: 'scale(.92)' },
-          { opacity: 0, transform: 'scale(.92)', offset: 0.45 },
-          { opacity: 1, transform: 'scale(1.05)', offset: 0.8 },
+          { opacity: 0, transform: `scale(${startScale})` },
+          { opacity: 0, transform: `scale(${startScale})`, offset: startStop },
+          { opacity: 1, transform: `scale(${popScale})`, offset: popStop },
           { opacity: 1, transform: 'none' },
         ],
-        { duration: tokens.grabMs * 1.25 },
+        { duration: tokens.grabMs * Math.max(0.1, tokens.grabRatio) },
       );
       if (cardAnim) anims.push(cardAnim);
     }
@@ -397,6 +553,7 @@ export class DragAnimator {
       this.activeAnims = [];
       if (this.nativeCard && this.ghost) this.ghost.hidden = true;
     });
+    return myToken;
   }
 
   /** Follow the finger or cursor. */
@@ -412,7 +569,8 @@ export class DragAnimator {
   /**
    * Drop into a folder/target: suck the card into the target icon, bounce the icon,
    * and flash the folder row. Does NOT block the actual move/copy transfer.
-   * Original rows stay dimmed until collapseRows() (move success) or restoreRows() (fail/cancel/copy).
+   * When keepDimmed is true, original rows stay dimmed under their drag token until
+   * collapseRows(els, token) or restoreRows(token) is called.
    */
   async dropInto(
     targetEl: HTMLElement | null,
@@ -421,14 +579,17 @@ export class DragAnimator {
   ): Promise<void> {
     if (!this.active && !this.ghost) return;
     const mySeq = ++this.seq;
+    const dropToken = this.activeToken;
     this.cancelAnims();
     this.clearFlyers();
     this.ensureDom();
     const tokens = readDragDesignTokens();
     const dropPos = pos ?? this.at;
 
+    // Detach activeToken so a subsequent drag starting while transfer runs won't clear these rows.
+    this.activeToken = null;
     if (!opts?.keepDimmed) {
-      this.clearDraggingClasses();
+      this.clearTokenDimming(dropToken);
     }
 
     if (prefersReducedMotion() || !this.ghost || !this.card) {
@@ -437,7 +598,7 @@ export class DragAnimator {
       return;
     }
 
-    // Take over card rendering in WebView (on Android the OS shadow just vanished on ACTION_DROP).
+    // Take over card rendering in WebView as the OS drag image / shadow disappears on drop.
     this.nativeCard = false;
     this.positionGhost(dropPos.x, dropPos.y, tokens);
     this.ghost.hidden = false;
@@ -498,6 +659,7 @@ export class DragAnimator {
   async dropBack(pos?: { x: number; y: number } | null): Promise<void> {
     if (!this.active && !this.ghost) return;
     const mySeq = ++this.seq;
+    const dropToken = this.activeToken;
     this.cancelAnims();
     this.clearFlyers();
     this.ensureDom();
@@ -505,7 +667,12 @@ export class DragAnimator {
     const dropPos = pos ?? this.at;
 
     if (prefersReducedMotion() || !this.ghost || !this.card) {
-      this.reset();
+      this.active = false;
+      this.nativeCard = false;
+      this.hideGhostOnly();
+      this.clearTokenDimming(dropToken);
+      if (this.activeToken === dropToken) this.activeToken = null;
+      this.savedSources = [];
       return;
     }
 
@@ -542,16 +709,27 @@ export class DragAnimator {
     this.activeAnims = anims;
     await waitAnims(anims);
     if (this.seq !== mySeq) return;
-    this.reset();
+    this.active = false;
+    this.nativeCard = false;
+    this.hideGhostOnly();
+    this.clearTokenDimming(dropToken);
+    if (this.activeToken === dropToken) this.activeToken = null;
+    this.savedSources = [];
   }
 
   /**
    * Collapse original rows smoothly after a move succeeded.
-   * Rows whose move failed, needed confirmation, was cancelled, or was a copy
-   * should call restoreRows() instead.
+   * Rows stay collapsed (fill: 'both') until releaseCollapses() is called after
+   * the directory listing finishes reloading, preventing rows from popping back
+   * to full height on slow network / shared folders.
    */
-  async collapseRows(els: readonly HTMLElement[]): Promise<void> {
-    this.clearDraggingClasses();
+  async collapseRows(els: readonly HTMLElement[], token?: number | null): Promise<void> {
+    if (token !== undefined && token !== null) {
+      this.clearTokenDimming(token);
+    } else if (this.activeToken !== null) {
+      this.clearTokenDimming(this.activeToken);
+      this.activeToken = null;
+    }
     if (prefersReducedMotion()) return;
     const anims: (Animation | null)[] = [];
     for (const el of els) {
@@ -563,23 +741,38 @@ export class DragAnimator {
       const anim = runAnim(
         el,
         [{ height: `${h}px`, opacity: 0.4 }, { height: '0px', opacity: 0 }],
-        { duration: 220, easing: 'ease-out' },
+        { duration: 220, easing: 'ease-out', fill: 'both' },
       );
       if (anim) {
-        this.collapsingAnims.push({ el, anim, prevOverflow });
+        this.collapsingAnims.push({ el, anim, prevOverflow, token: token ?? null });
         anims.push(anim);
       } else {
         el.style.overflow = prevOverflow;
       }
     }
     await waitAnims(anims);
-    this.cancelCollapses();
   }
 
-  /** Restore dimmed/collapsing source rows immediately (fail, overwrite confirm, cancel, copy). */
-  restoreRows(): void {
+  /** Release collapsed rows once the directory listing has finished reloading. */
+  releaseCollapses(token?: number): void {
+    this.cancelCollapses(token);
+  }
+
+  /**
+   * Restore dimmed/collapsing source rows immediately (fail, overwrite confirm, cancel, copy).
+   * When a drag `token` is provided, only rows dimmed/collapsed by that drag are restored
+   * so a newer active drag stays dimmed.
+   */
+  restoreRows(token?: number | null): void {
+    if (token !== undefined && token !== null) {
+      this.cancelCollapses(token);
+      this.clearTokenDimming(token);
+      if (this.activeToken === token) this.activeToken = null;
+      return;
+    }
     this.cancelCollapses();
-    this.clearDraggingClasses();
+    this.clearTokenDimming(this.activeToken);
+    this.activeToken = null;
   }
 
   private hideGhostOnly(): void {
@@ -589,18 +782,19 @@ export class DragAnimator {
     if (this.card) this.card.hidden = false;
   }
 
-  /** Hard reset: remove all flyers, cancel all animations, restore rows, hide ghost. */
+  /** Hard reset: remove all flyers, cancel all animations, restore all rows, hide ghost. */
   reset(): void {
     this.seq++;
     this.active = false;
     this.nativeCard = false;
+    this.activeToken = null;
     this.hideGhostOnly();
     this.cancelCollapses();
-    this.clearDraggingClasses();
+    this.clearAllDimming();
     this.savedSources = [];
   }
 
-  /** Unmount DOM overlay completely (onDestroy). */
+  /** Unmount DOM overlays completely (onDestroy). */
   destroy(): void {
     this.reset();
     this.ghost?.remove();
@@ -608,5 +802,10 @@ export class DragAnimator {
     this.card = null;
     this.iconEl = null;
     this.labelEl = null;
+    this.imageWrap?.remove();
+    this.imageWrap = null;
+    this.imageCard = null;
+    this.imageIconEl = null;
+    this.imageLabelEl = null;
   }
 }

@@ -2756,7 +2756,11 @@ describe('ドラッグの印（EXPLORER_DRAG_TYPE）', () => {
     const native = dragEvent('dragstart', []);
     icon.dispatchEvent(native.ev);
     expect(native.ev.defaultPrevented).toBe(true);
-    expect(dragOut).toHaveBeenCalledWith([expect.objectContaining({ path: 'a.txt' })], undefined);
+    expect(dragOut).toHaveBeenCalledWith(
+      [expect.objectContaining({ path: 'a.txt' })],
+      undefined,
+      expect.objectContaining({ dragId: expect.any(String) }),
+    );
     expect(native.data[EXPLORER_DRAG_TYPE]).toBeUndefined();
   });
 

@@ -11,19 +11,139 @@ pub struct DeferredDragItem {
     pub size: i64,
 }
 
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DragImageArg {
+    pub width: u32,
+    pub height: u32,
+    pub hot_x: i32,
+    pub hot_y: i32,
+    pub scale: f64,
+    pub rgba_base64: String,
+}
+
+#[cfg(any(windows, target_os = "linux"))]
+struct DecodedDragImage {
+    width: u32,
+    height: u32,
+    hot_x: i32,
+    hot_y: i32,
+    scale: f64,
+    bgra: Vec<u8>,
+}
+
+#[cfg(any(windows, target_os = "linux"))]
+fn emit_drag_ended(window: &tauri::WebviewWindow, drag_id: Option<&str>, accepted: bool) {
+    use tauri::Emitter;
+    let Some(id) = drag_id else { return };
+    if id.is_empty() {
+        return;
+    }
+    let _ = window.emit(
+        "dnd-drag-ended",
+        serde_json::json!({ "dragId": id, "accepted": accepted }),
+    );
+}
+
+#[cfg(any(windows, target_os = "linux"))]
+fn decode_drag_image(arg: Option<DragImageArg>) -> Option<DecodedDragImage> {
+    let arg = arg?;
+    if arg.width == 0 || arg.height == 0 || arg.width > 1024 || arg.height > 512 {
+        return None;
+    }
+    let expected = (arg.width as usize).checked_mul(arg.height as usize)?.checked_mul(4)?;
+    let rgba = decode_base64(&arg.rgba_base64)?;
+    if rgba.len() != expected {
+        return None;
+    }
+    let scale = if arg.scale.is_finite() && arg.scale > 0.0 {
+        arg.scale.clamp(1.0, 4.0)
+    } else {
+        1.0
+    };
+    let hot_x = arg.hot_x.clamp(0, arg.width as i32);
+    let hot_y = arg.hot_y.clamp(0, arg.height as i32);
+    Some(DecodedDragImage {
+        width: arg.width,
+        height: arg.height,
+        hot_x,
+        hot_y,
+        scale,
+        bgra: rgba_to_premultiplied_bgra(&rgba),
+    })
+}
+
+/// Convert straight-alpha RGBA8 bytes into premultiplied BGRA8 (matches both Win32 BI_RGB DIB
+/// and Cairo ARgb32 on little-endian systems).
+#[cfg(any(windows, target_os = "linux", test))]
+fn rgba_to_premultiplied_bgra(rgba: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(rgba.len());
+    for px in rgba.chunks_exact(4) {
+        let a = u32::from(px[3]);
+        let r = (u32::from(px[0]) * a + 127) / 255;
+        let g = (u32::from(px[1]) * a + 127) / 255;
+        let b = (u32::from(px[2]) * a + 127) / 255;
+        out.push(b as u8);
+        out.push(g as u8);
+        out.push(r as u8);
+        out.push(a as u8);
+    }
+    out
+}
+
+#[cfg(any(windows, target_os = "linux", test))]
+fn decode_base64(input: &str) -> Option<Vec<u8>> {
+    fn val(b: u8) -> Option<u8> {
+        match b {
+            b'A'..=b'Z' => Some(b - b'A'),
+            b'a'..=b'z' => Some(b - b'a' + 26),
+            b'0'..=b'9' => Some(b - b'0' + 52),
+            b'+' => Some(62),
+            b'/' => Some(63),
+            _ => None,
+        }
+    }
+    let bytes: Vec<u8> = input
+        .bytes()
+        .filter(|b| !b.is_ascii_whitespace())
+        .collect();
+    if bytes.is_empty() || bytes.len() % 4 != 0 {
+        return None;
+    }
+    let mut out = Vec::with_capacity(bytes.len() / 4 * 3);
+    for chunk in bytes.chunks_exact(4) {
+        let a = val(chunk[0])?;
+        let b = val(chunk[1])?;
+        out.push((a << 2) | (b >> 4));
+        if chunk[2] != b'=' {
+            let c = val(chunk[2])?;
+            out.push((b << 4) | (c >> 2));
+            if chunk[3] != b'=' {
+                let d = val(chunk[3])?;
+                out.push((c << 6) | d);
+            }
+        } else if chunk[3] != b'=' {
+            return None;
+        }
+    }
+    Some(out)
+}
+
 #[cfg(any(windows, target_os = "linux"))]
 pub async fn start(
     window: tauri::WebviewWindow,
     paths: Vec<String>,
-    _drag_id: Option<String>,
+    drag_id: Option<String>,
     _shadow_style: Option<serde_json::Value>,
+    drag_image: Option<DragImageArg>,
 ) -> FsResult<()> {
     crate::clipboard::check(&paths)?;
+    let image = decode_drag_image(drag_image);
     let (tx, rx) = tokio::sync::oneshot::channel();
     let source = window.clone();
     window
         .run_on_main_thread(move || {
-            let _ = tx.send(start_on_main(&source, &paths));
+            let _ = tx.send(start_on_main(&source, &paths, drag_id, image));
         })
         .map_err(failed)?;
     rx.await.map_err(failed)?
@@ -35,6 +155,7 @@ pub async fn start(
     paths: Vec<String>,
     drag_id: Option<String>,
     shadow_style: Option<serde_json::Value>,
+    _drag_image: Option<DragImageArg>,
 ) -> FsResult<()> {
     if paths.is_empty() {
         return Err(FsError::new("invalid", "ドラッグするファイルがありません"));
@@ -64,6 +185,7 @@ pub async fn start(
     _paths: Vec<String>,
     _drag_id: Option<String>,
     _shadow_style: Option<serde_json::Value>,
+    _drag_image: Option<DragImageArg>,
 ) -> FsResult<()> {
     Err(FsError::new(
         "unsupported",
@@ -107,7 +229,12 @@ fn failed(e: impl std::fmt::Display) -> FsError {
 }
 
 #[cfg(windows)]
-fn start_on_main(window: &tauri::WebviewWindow, paths: &[String]) -> FsResult<()> {
+fn start_on_main(
+    window: &tauri::WebviewWindow,
+    paths: &[String],
+    drag_id: Option<String>,
+    image: Option<DecodedDragImage>,
+) -> FsResult<()> {
     use windows::core::{HSTRING, PCWSTR};
     use windows::Win32::System::Com::{CoTaskMemFree, IDataObject};
     use windows::Win32::System::Ole::{OleInitialize, OleUninitialize, DROPEFFECT_COPY};
@@ -152,6 +279,14 @@ fn start_on_main(window: &tauri::WebviewWindow, paths: &[String]) -> FsResult<()
             .BindToHandler(None, &BHID_DataObject)
             .map_err(failed)?;
         ensure_file_list(&data, paths)?;
+        if let Some(ref img) = image {
+            // Best-effort custom drag card; failure never blocks the drag itself.
+            if let Err(e) = attach_drag_image(&data, img) {
+                if trace {
+                    eprintln!("[fixplor] fs_drag_out: drag image skipped: {e}");
+                }
+            }
+        }
         // GetAsyncKeyState uses the physical button, unlike the WebView's pointer events.
         let primary = if GetSystemMetrics(SM_SWAPBUTTON) == 0 {
             VK_LBUTTON
@@ -162,12 +297,14 @@ fn start_on_main(window: &tauri::WebviewWindow, paths: &[String]) -> FsResult<()
             if trace {
                 eprintln!("[fixplor] fs_drag_out: button released before native drag");
             }
+            emit_drag_ended(window, drag_id.as_deref(), false);
             return Ok(());
         }
         if trace {
             eprintln!("[fixplor] fs_drag_out: starting Windows drag");
         }
         let effect = SHDoDragDrop(Some(hwnd), &data, None, DROPEFFECT_COPY).map_err(failed)?;
+        let accepted = effect.0 != 0;
         if trace {
             let outcome = if effect.0 & DROPEFFECT_COPY.0 != 0 {
                 "copied"
@@ -176,8 +313,110 @@ fn start_on_main(window: &tauri::WebviewWindow, paths: &[String]) -> FsResult<()
             };
             eprintln!("[fixplor] fs_drag_out: {outcome}");
         }
+        emit_drag_ended(window, drag_id.as_deref(), accepted);
         Ok(())
     }
+}
+
+/// Attach a premultiplied 32-bit top-down DIB drag card to `data` via IDragSourceHelper.
+/// Ownership rule: if InitializeFromBitmap succeeds, the helper owns `hbmp` and deletes it;
+/// if it fails (or any earlier step fails), we delete `hbmp` before returning.
+#[cfg(windows)]
+fn attach_drag_image(
+    data: &windows::Win32::System::Com::IDataObject,
+    img: &DecodedDragImage,
+) -> FsResult<()> {
+    use windows::core::IUnknown;
+    use windows::Win32::Foundation::{COLORREF, POINT, SIZE};
+    use windows::Win32::Graphics::Gdi::{
+        CreateDIBSection, DeleteObject, GetDC, ReleaseDC, BITMAPINFO, BITMAPINFOHEADER, BI_RGB,
+        DIB_RGB_COLORS, HDC,
+    };
+    use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER};
+    use windows::Win32::UI::Shell::{CLSID_DragDropHelper, IDragSourceHelper, SHDRAGIMAGE};
+
+    struct ScreenDc(HDC);
+    impl Drop for ScreenDc {
+        fn drop(&mut self) {
+            if !self.0.is_invalid() {
+                unsafe {
+                    let _ = ReleaseDC(None, self.0);
+                }
+            }
+        }
+    }
+
+    let expected = (img.width as usize)
+        .checked_mul(img.height as usize)
+        .and_then(|n| n.checked_mul(4))
+        .ok_or_else(|| failed("drag image dimensions overflow"))?;
+    if img.bgra.len() != expected {
+        return Err(failed("drag image size mismatch"));
+    }
+
+    let bmi = BITMAPINFO {
+        bmiHeader: BITMAPINFOHEADER {
+            biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+            biWidth: img.width as i32,
+            // Negative height creates a top-down DIB matching canvas row order.
+            biHeight: -(img.height as i32),
+            biPlanes: 1,
+            biBitCount: 32,
+            biCompression: BI_RGB.0,
+            biSizeImage: expected as u32,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+
+    unsafe {
+        let hdc = ScreenDc(GetDC(None));
+        let mut bits: *mut core::ffi::c_void = std::ptr::null_mut();
+        let hbmp = CreateDIBSection(
+            if hdc.0.is_invalid() { None } else { Some(hdc.0) },
+            &bmi,
+            DIB_RGB_COLORS,
+            &mut bits,
+            None,
+            0,
+        )
+        .map_err(failed)?;
+        if bits.is_null() {
+            let _ = DeleteObject(hbmp.into());
+            return Err(failed("CreateDIBSection returned null buffer"));
+        }
+        std::ptr::copy_nonoverlapping(img.bgra.as_ptr(), bits.cast::<u8>(), expected);
+
+        let helper: IDragSourceHelper = match CoCreateInstance::<Option<&IUnknown>, IDragSourceHelper>(
+            &CLSID_DragDropHelper,
+            None,
+            CLSCTX_INPROC_SERVER,
+        ) {
+            Ok(h) => h,
+            Err(e) => {
+                let _ = DeleteObject(hbmp.into());
+                return Err(failed(e));
+            }
+        };
+        let shdi = SHDRAGIMAGE {
+            sizeDragImage: SIZE {
+                cx: img.width as i32,
+                cy: img.height as i32,
+            },
+            ptOffset: POINT {
+                x: img.hot_x,
+                y: img.hot_y,
+            },
+            hbmpDragImage: hbmp,
+            crColorKey: COLORREF(0xFFFF_FFFF),
+        };
+        if let Err(e) = helper.InitializeFromBitmap(&shdi, data) {
+            // Helper does not take ownership on failure; caller must release the bitmap.
+            let _ = DeleteObject(hbmp.into());
+            return Err(failed(e));
+        }
+    }
+    Ok(())
 }
 
 #[cfg(windows)]
@@ -229,7 +468,44 @@ fn ensure_file_list(
 }
 
 #[cfg(target_os = "linux")]
-fn start_on_main(window: &tauri::WebviewWindow, paths: &[String]) -> FsResult<()> {
+fn set_gtk_drag_icon(drag: &gtk::gdk::DragContext, img: &DecodedDragImage) -> bool {
+    use gtk::cairo;
+    use gtk::prelude::DragContextExtManual;
+    let Ok(mut surface) = cairo::ImageSurface::create(
+        cairo::Format::ARgb32,
+        img.width as i32,
+        img.height as i32,
+    ) else {
+        return false;
+    };
+    let stride = surface.stride() as usize;
+    let row_bytes = (img.width as usize) * 4;
+    if stride < row_bytes {
+        return false;
+    }
+    {
+        let Ok(mut data) = surface.data() else {
+            return false;
+        };
+        for y in 0..(img.height as usize) {
+            let src = &img.bgra[y * row_bytes..(y + 1) * row_bytes];
+            let dst = &mut data[y * stride..y * stride + row_bytes];
+            dst.copy_from_slice(src);
+        }
+    }
+    surface.set_device_scale(img.scale, img.scale);
+    surface.set_device_offset(-(img.hot_x as f64), -(img.hot_y as f64));
+    drag.drag_set_icon_surface(&surface);
+    true
+}
+
+#[cfg(target_os = "linux")]
+fn start_on_main(
+    window: &tauri::WebviewWindow,
+    paths: &[String],
+    drag_id: Option<String>,
+    image: Option<DecodedDragImage>,
+) -> FsResult<()> {
     use gtk::gdk::{DragAction, ModifierType};
     use gtk::prelude::*;
     use gtk::{TargetEntry, TargetFlags, TargetList};
@@ -249,6 +525,7 @@ fn start_on_main(window: &tauri::WebviewWindow, paths: &[String]) -> FsResult<()
         .3
         .contains(ModifierType::BUTTON1_MASK)
     {
+        emit_drag_ended(window, drag_id.as_deref(), false);
         return Ok(());
     }
     let targets = TargetList::new(&[TargetEntry::new("text/uri-list", TargetFlags::empty(), 0)]);
@@ -265,15 +542,42 @@ fn start_on_main(window: &tauri::WebviewWindow, paths: &[String]) -> FsResult<()
         widget.disconnect(data);
         return Err(failed("could not start GTK drag"));
     };
-    drag.drag_set_icon_default();
+    let icon_set = image.as_ref().is_some_and(|img| set_gtk_drag_icon(&drag, img));
+    if !icon_set {
+        drag.drag_set_icon_default();
+    }
     let handlers = Rc::new(Cell::new(None));
     let end_handlers = Rc::clone(&handlers);
-    let end = widget.connect_drag_end(move |widget, _| {
+    let end_window = window.clone();
+    let end = widget.connect_drag_end(move |widget, ctx| {
         if let Some((data, end)) = end_handlers.take() {
             widget.disconnect(data);
             widget.disconnect(end);
         }
+        let accepted = ctx.selected_action() != DragAction::empty();
+        emit_drag_ended(&end_window, drag_id.as_deref(), accepted);
     });
     handlers.set(Some((data, end)));
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn decodes_base64_round_trip() {
+        assert_eq!(decode_base64("AQID"), Some(vec![1, 2, 3]));
+        assert_eq!(decode_base64("AQIDBA=="), Some(vec![1, 2, 3, 4]));
+        assert_eq!(decode_base64("AQIDBAU="), Some(vec![1, 2, 3, 4, 5]));
+        assert_eq!(decode_base64("bad!"), None);
+        assert_eq!(decode_base64("AQ="), None);
+        assert_eq!(decode_base64(""), None);
+    }
+
+    #[test]
+    fn converts_rgba_to_premultiplied_bgra() {
+        let out = rgba_to_premultiplied_bgra(&[255, 128, 0, 128, 10, 20, 30, 255, 255, 255, 255, 0]);
+        assert_eq!(out, vec![0, 64, 128, 128, 30, 20, 10, 255, 0, 0, 0, 0]);
+    }
 }

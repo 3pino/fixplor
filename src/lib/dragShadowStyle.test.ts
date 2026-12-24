@@ -27,7 +27,21 @@ describe('dragShadowStyle', () => {
     root.style.setProperty('--space-6', '12px');
     root.style.setProperty('--space-5', '10px');
     root.style.setProperty('--fs-base', '14px');
+    root.style.setProperty('--ghost-border-w', '1px');
+    root.style.setProperty('--ghost-stack-offset', '4px');
+    root.style.setProperty('--ghost-icon-box', '30px');
+    root.style.setProperty('--ghost-icon-radius', '8px');
+    root.style.setProperty('--ghost-icon-size', '18px');
+    root.style.setProperty('--ghost-shadow-pad', '16px');
+    root.style.setProperty('--ghost-shadow-spread', '5px');
+    root.style.setProperty('--ghost-shadow-y', '4px');
+    root.style.setProperty('--ghost-shadow-color', 'rgba(0, 0, 0, 0.28)');
     root.style.setProperty('--grab-ms', '260ms');
+    root.style.setProperty('--ghost-scale-start', '0.92');
+    root.style.setProperty('--ghost-scale-pop', '1.05');
+    root.style.setProperty('--ghost-grab-ratio', '1.25');
+    root.style.setProperty('--ghost-grab-start-stop', '0.45');
+    root.style.setProperty('--ghost-grab-pop-stop', '0.8');
     const style = readDragShadowStyle();
     expect(style).toMatchObject({
       bg: '#ECECE1',
@@ -35,6 +49,7 @@ describe('dragShadowStyle', () => {
       border: '#CCCBC0',
       text: '#1C1B13',
       accent: '#605700',
+      shadow: '#47000000',
       widthDp: 240,
       heightDp: 46,
       offsetYDp: 0,
@@ -42,7 +57,20 @@ describe('dragShadowStyle', () => {
       padXDp: 12,
       gapDp: 10,
       textSizeDp: 14,
+      borderWidthDp: 1,
+      stackOffsetDp: 4,
+      iconTileSizeDp: 30,
+      iconTileRadiusDp: 8,
+      iconSizeDp: 18,
+      shadowPadDp: 16,
+      shadowSpreadDp: 5,
+      shadowOffsetYDp: 4,
       grabMs: 260,
+      animStartScale: 0.92,
+      animPopScale: 1.05,
+      animTotalRatio: 1.25,
+      animStartStop: 0.45,
+      animPopStop: 0.8,
     });
   });
 });

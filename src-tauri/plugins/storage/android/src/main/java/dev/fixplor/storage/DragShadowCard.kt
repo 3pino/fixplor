@@ -149,10 +149,12 @@ internal class FileCardDragShadowBuilder(
   ) {
     val baseAlpha = (cardStyle.shadow ushr 24) and 0xFF
     val rgb = cardStyle.shadow and 0x00FFFFFF
+    val maxSpread = cardStyle.shadowSpreadDp
+    val maxOffsetY = cardStyle.shadowOffsetYDp
     val layers = arrayOf(
-      Triple(5f, 4f, 0.25f),
-      Triple(3f, 2.5f, 0.40f),
-      Triple(1.5f, 1f, 0.50f),
+      Triple(maxSpread, maxOffsetY, 0.25f),
+      Triple(maxSpread * 0.6f, maxOffsetY * 0.625f, 0.40f),
+      Triple(maxSpread * 0.3f, maxOffsetY * 0.25f, 0.50f),
     )
     for ((spreadDp, offsetYDp, weight) in layers) {
       val s = spreadDp * density

@@ -43,11 +43,16 @@ object DragShadowSpec {
     val borderWidthDp: Float = 1f,
     val stackOffsetDp: Float = 4f,
     val shadowPadDp: Float = 16f,
+    val shadowSpreadDp: Float = 5f,
+    val shadowOffsetYDp: Float = 4f,
     val grabMs: Long = 260L,
     val animStartScale: Float = 0.92f,
     val animPopScale: Float = 1.05f,
+    val animTotalRatio: Float = 1.25f,
+    val animStartStop: Float = 0.45f,
+    val animPopStop: Float = 0.80f,
   ) {
-    val animTotalDurationMs: Long get() = (grabMs * 1.25f).toLong().coerceAtLeast(0L)
+    val animTotalDurationMs: Long get() = (grabMs * animTotalRatio.coerceAtLeast(0.1f)).toLong().coerceAtLeast(0L)
   }
 
   data class Metrics(
@@ -166,9 +171,24 @@ object DragShadowSpec {
     padXDp: Float? = null,
     gapDp: Float? = null,
     textSizeDp: Float? = null,
+    borderWidthDp: Float? = null,
+    stackOffsetDp: Float? = null,
+    iconTileSizeDp: Float? = null,
+    iconTileRadiusDp: Float? = null,
+    iconSizeDp: Float? = null,
+    shadowPadDp: Float? = null,
+    shadowSpreadDp: Float? = null,
+    shadowOffsetYDp: Float? = null,
     grabMs: Long? = null,
+    animStartScale: Float? = null,
+    animPopScale: Float? = null,
+    animTotalRatio: Float? = null,
+    animStartStop: Float? = null,
+    animPopStop: Float? = null,
   ): Style {
     val base = defaultStyle(dark)
+    val startStop = animStartStop?.takeIf { it.isFinite() && it in 0.05f..0.90f } ?: base.animStartStop
+    val popStop = animPopStop?.takeIf { it.isFinite() && it in (startStop + 0.05f)..0.98f } ?: base.animPopStop.coerceAtLeast(startStop + 0.05f).coerceAtMost(0.98f)
     return base.copy(
       bg = parseHexColor(bg) ?: base.bg,
       surface2 = parseHexColor(surface2) ?: base.surface2,
@@ -185,7 +205,20 @@ object DragShadowSpec {
       padXDp = padXDp?.takeIf { it.isFinite() && it in 4f..32f } ?: base.padXDp,
       gapDp = gapDp?.takeIf { it.isFinite() && it in 2f..24f } ?: base.gapDp,
       textSizeDp = textSizeDp?.takeIf { it.isFinite() && it in 10f..24f } ?: base.textSizeDp,
+      borderWidthDp = borderWidthDp?.takeIf { it.isFinite() && it in 0f..6f } ?: base.borderWidthDp,
+      stackOffsetDp = stackOffsetDp?.takeIf { it.isFinite() && it in 0f..16f } ?: base.stackOffsetDp,
+      iconTileSizeDp = iconTileSizeDp?.takeIf { it.isFinite() && it in 16f..48f } ?: base.iconTileSizeDp,
+      iconTileRadiusDp = iconTileRadiusDp?.takeIf { it.isFinite() && it in 0f..24f } ?: base.iconTileRadiusDp,
+      iconSizeDp = iconSizeDp?.takeIf { it.isFinite() && it in 10f..36f } ?: base.iconSizeDp,
+      shadowPadDp = shadowPadDp?.takeIf { it.isFinite() && it in 0f..48f } ?: base.shadowPadDp,
+      shadowSpreadDp = shadowSpreadDp?.takeIf { it.isFinite() && it in 0f..24f } ?: base.shadowSpreadDp,
+      shadowOffsetYDp = shadowOffsetYDp?.takeIf { it.isFinite() && it in 0f..24f } ?: base.shadowOffsetYDp,
       grabMs = grabMs?.takeIf { it in 0L..1000L } ?: base.grabMs,
+      animStartScale = animStartScale?.takeIf { it.isFinite() && it in 0.5f..1.5f } ?: base.animStartScale,
+      animPopScale = animPopScale?.takeIf { it.isFinite() && it in 0.8f..1.5f } ?: base.animPopScale,
+      animTotalRatio = animTotalRatio?.takeIf { it.isFinite() && it in 0.1f..3f } ?: base.animTotalRatio,
+      animStartStop = startStop,
+      animPopStop = popStop,
     )
   }
 
@@ -280,17 +313,19 @@ object DragShadowSpec {
    */
   fun animFrame(rawProgress: Float, style: Style): AnimFrame {
     val t = rawProgress.coerceIn(0f, 1f)
+    val startStop = style.animStartStop.coerceIn(0.05f, 0.90f)
+    val popStop = style.animPopStop.coerceIn(startStop + 0.05f, 0.98f)
     return when {
-      t < 0.45f -> AnimFrame(scale = style.animStartScale, alpha = 0f)
-      t < 0.80f -> {
-        val u = (t - 0.45f) / 0.35f
+      t < startStop -> AnimFrame(scale = style.animStartScale, alpha = 0f)
+      t < popStop -> {
+        val u = (t - startStop) / (popStop - startStop)
         AnimFrame(
           scale = style.animStartScale + (style.animPopScale - style.animStartScale) * u,
           alpha = u.coerceIn(0f, 1f),
         )
       }
       else -> {
-        val u = (t - 0.80f) / 0.20f
+        val u = (t - popStop) / (1f - popStop)
         AnimFrame(
           scale = style.animPopScale + (1f - style.animPopScale) * u,
           alpha = 1f,

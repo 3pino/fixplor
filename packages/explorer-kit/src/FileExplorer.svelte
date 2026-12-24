@@ -53,6 +53,7 @@
   import { dropHint, dropName } from './stores/dropHint.svelte';
   import { claimOwnDrag, getOwnDrag, registerOwnDrag } from './ownDrag';
   import { DragAnimator } from './dragAnim';
+  import { renderDragCardImage } from './dragCardImage';
   import './drag.css';
   import Menu from '@3pino/ui-kit-web/Menu.svelte';
   import MenuItem from '@3pino/ui-kit-web/MenuItem.svelte';
@@ -305,8 +306,10 @@
   $effect(() => {
     void fileExplorer.dir;
     untrack(() => {
+      clearPendingCollapses();
       dragAnim.reset();
       suppressItemAnimPaths.clear();
+      pcOsDrag = null;
       androidDragReady = null;
       androidDragActive = false;
       androidDragPaths = new Set();
@@ -317,6 +320,14 @@
       // 横にスクロールしていたところは、フォルダを移ったら左端へ戻す
       if (bodyEl) bodyEl.scrollLeft = 0;
     });
+  });
+
+  // M7: Keep collapsed rows collapsed until the directory listing reload finishes.
+  $effect(() => {
+    const l = listing;
+    if (l?.kind === 'ok' && !l.stale && pendingCollapses.length > 0) {
+      untrack(() => flushPendingCollapses(true));
+    }
   });
 
   // 戻る・上の階層へ上がったとき、いたフォルダを、一覧で選んで（フォーカスして）見えるようにする
@@ -1449,9 +1460,15 @@
     let unlistenOsDropFn: (() => void) | undefined;
     let unlistenOwnDropFn: (() => void) | undefined;
     let unlistenDragEndFn: (() => void) | undefined;
-    const onViewportReset = () => {
+    const onViewportReset = (ev?: Event) => {
+      // L1: Do not tear down an active PC drag card on transient blur/resize events.
+      if ((ev?.type === 'blur' || ev?.type === 'resize') && (dragItems !== null || pcOsDrag !== null)) {
+        stopDragAutoScroll();
+        return;
+      }
       if (dragAnim.isActive) dragAnim.reset();
       stopDragAutoScroll();
+      pcOsDrag = null;
       androidDragReady = null;
       androidDragActive = false;
       androidDragPaths = new Set();
@@ -1464,6 +1481,23 @@
     window.addEventListener('blur', onViewportReset);
     document.addEventListener('visibilitychange', onVisibilityReset);
     const androidOs = host.platform.osName() === 'android';
+    const desktopOs = host.platform.osName() === 'windows' || host.platform.osName() === 'linux';
+    if (desktopOs && host.osDrop.listenDragEnd) {
+      host.osDrop.listenDragEnd((ev) => {
+        const cur = pcOsDrag;
+        if (!cur || (ev.dragId && ev.dragId !== cur.dragId)) return;
+        pcOsDrag = null;
+        if (cur.dropHandled) return;
+        if (!ev.accepted && cur.inWindow) {
+          void dragAnim.dropBack(cur.lastPos);
+        } else {
+          dragAnim.reset();
+        }
+      }).then((u) => {
+        if (destroyed) u();
+        else unlistenDragEndFn = u;
+      }).catch(() => {});
+    }
     if (host.platform.isLinuxDesktop() || androidOs) {
       host.osDrop.listenNative((ev) => {
         if (ev.type === 'enter' || ev.type === 'over') {
@@ -1579,12 +1613,13 @@
             return;
           }
           const targetEl = dirEl?.closest<HTMLElement>('.file-explorer-item, .file-explorer-crumb') ?? dirEl ?? null;
+          const dragToken = dragAnim.currentToken;
           void dragAnim.dropInto(targetEl, pos, { keepDimmed: samePlace });
           if (samePlace) {
-            await performInternalTransfer('move', own.items, destDir, true, true);
+            await performInternalTransfer('move', own.items, destDir, true, true, dragToken);
             return;
           }
-          dragAnim.restoreRows();
+          dragAnim.restoreRows(dragToken);
           const why = writeBlock(destDir);
           if (why) {
             host.toast(why, 'error');
@@ -3006,10 +3041,34 @@
   let ownDropTakenDragId: string | null = null;
   let pcDragPos: { x: number; y: number } = { x: 0, y: 0 };
   let pcDragDropHandled = false;
+  let pcOsDrag: { dragId: string; lastPos: { x: number; y: number }; inWindow: boolean; dropHandled: boolean; token: number } | null = null;
   let dragAutoScrollRaf = 0;
-  let blankDragImage: HTMLCanvasElement | null = null;
+  let pendingCollapses: { paths: string[]; token: number | null; animDone: boolean; timer: ReturnType<typeof setTimeout> }[] = [];
+  function clearPendingCollapses(): void {
+    for (const c of pendingCollapses) {
+      clearTimeout(c.timer);
+      for (const p of c.paths) suppressItemAnimPaths.delete(p);
+    }
+    pendingCollapses = [];
+  }
+  function flushPendingCollapses(listingReady: boolean): void {
+    const keep: typeof pendingCollapses = [];
+    for (const c of pendingCollapses) {
+      if (listingReady && c.animDone) {
+        clearTimeout(c.timer);
+        if (c.token !== null) dragAnim.releaseCollapses(c.token);
+        else dragAnim.releaseCollapses();
+        for (const p of c.paths) suppressItemAnimPaths.delete(p);
+      } else {
+        keep.push(c);
+      }
+    }
+    pendingCollapses = keep;
+  }
   const escapeHtml = (s: string): string =>
     s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const cardLabelText = (items: readonly { name: string; kind: string }[]): string =>
+    items.length > 1 ? `${items.length}件のファイル` : items[0]?.name ?? '';
   const cardLabelHtml = (items: readonly { name: string; kind: string }[]): string => {
     if (items.length > 1) return `${items.length}件のファイル`;
     const first = items[0];
@@ -3032,19 +3091,33 @@
     for (const el of nodes) if (el.dataset.path && wanted.has(el.dataset.path)) out.push(el);
     return out;
   };
+  const safeCardImgSrc = (src: string): boolean => {
+    const s = src.trim().toLowerCase();
+    return s.startsWith('http://') || s.startsWith('https://') || s.startsWith('asset://') || s.startsWith('data:image/') || s.startsWith('blob:') || s.startsWith('/');
+  };
+  // L8: Copy thumbnail / image icon <img> as well as <svg> icons into the drag card.
   const cardIconHtml = (firstEl: HTMLElement | undefined): string => {
-    const svg = firstEl?.querySelector('.file-explorer-icon svg, .file-explorer-thumb svg');
-    if (svg) return svg.outerHTML;
+    const icon = firstEl?.querySelector('.file-explorer-icon, .file-explorer-thumb');
+    if (icon) {
+      const img = icon.querySelector('img');
+      const src = img?.getAttribute('src');
+      if (src && safeCardImgSrc(src)) {
+        const clone = document.createElement('img');
+        clone.src = src;
+        clone.alt = '';
+        return clone.outerHTML;
+      }
+      const svg = icon.querySelector('svg');
+      if (svg) return svg.outerHTML;
+    }
     return '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/></svg>';
   };
-  const getBlankDragImage = (): HTMLCanvasElement => {
-    if (!blankDragImage && typeof document !== 'undefined') {
-      const c = document.createElement('canvas');
-      c.width = 1;
-      c.height = 1;
-      blankDragImage = c;
-    }
-    return blankDragImage!;
+  const MAX_AUTO_SCROLL_STEP = 12;
+  const needsCustomDragAutoScroll = (): boolean => {
+    if (host.platform.isLinuxDesktop()) return true;
+    if (typeof navigator === 'undefined') return false;
+    const ua = navigator.userAgent;
+    return /AppleWebKit\//.test(ua) && !/Chrome\/|Chromium\/|Edg\//.test(ua);
   };
   function stopDragAutoScroll(): void {
     if (dragAutoScrollRaf) {
@@ -3052,16 +3125,21 @@
       dragAutoScrollRaf = 0;
     }
   }
-  function updateDragAutoScroll(y: number): void {
+  function autoScrollDelta(x: number, y: number, r: DOMRect): number {
+    // M4: Only scroll while cursor is strictly inside the list box (both x and y).
+    if (x < r.left || x > r.right || y < r.top || y > r.bottom) return 0;
+    const edge = 44;
+    if (y < r.top + edge) return -Math.min(MAX_AUTO_SCROLL_STEP, Math.max(2, Math.round((r.top + edge - y) * 0.25)));
+    if (y > r.bottom - edge) return Math.min(MAX_AUTO_SCROLL_STEP, Math.max(2, Math.round((y - (r.bottom - edge)) * 0.25)));
+    return 0;
+  }
+  function updateDragAutoScroll(x: number, y: number): void {
     const el = bodyEl;
-    if (!el || !dragItems) {
+    if (!el || !dragItems || !needsCustomDragAutoScroll()) {
       stopDragAutoScroll();
       return;
     }
-    const r = el.getBoundingClientRect();
-    const edge = 44;
-    const delta = y < r.top + edge ? -Math.max(2, Math.round((r.top + edge - y) * 0.25)) : y > r.bottom - edge ? Math.max(2, Math.round((y - (r.bottom - edge)) * 0.25)) : 0;
-    if (delta === 0) {
+    if (autoScrollDelta(x, y, el.getBoundingClientRect()) === 0) {
       stopDragAutoScroll();
       return;
     }
@@ -3071,8 +3149,7 @@
         dragAutoScrollRaf = 0;
         return;
       }
-      const nr = bodyEl.getBoundingClientRect();
-      const d = pcDragPos.y < nr.top + edge ? -Math.max(2, Math.round((nr.top + edge - pcDragPos.y) * 0.25)) : pcDragPos.y > nr.bottom - edge ? Math.max(2, Math.round((pcDragPos.y - (nr.bottom - edge)) * 0.25)) : 0;
+      const d = autoScrollDelta(pcDragPos.x, pcDragPos.y, bodyEl.getBoundingClientRect());
       if (d === 0) {
         dragAutoScrollRaf = 0;
         return;
@@ -3149,10 +3226,10 @@
       if (dragOutPress !== press || !press.source.isConnected) return false;
       clearDragOut();
       return true;
-    });
+    }, { x: ev.clientX, y: ev.clientY });
   }
 
-  function dragOutItem(e: Entry, begin?: () => boolean): void {
+  function dragOutItem(e: Entry, begin?: () => boolean, startPos?: { x: number; y: number }): void {
     const entries = explorerSelection.active && explorerSelection.has(e.path) ? selectedEntries : [e];
     const allowed = entries.filter(dragOutAllowed);
     if (androidDragOut && allowed.length < entries.length && allowed.length > 0) {
@@ -3162,7 +3239,7 @@
       androidDragPaths = new Set(allowed.map((x) => x.path));
       ownDropTakenDragId = null;
       const sourceEls = rowElsForPaths(allowed.map((x) => x.path));
-      dragAnim.grab({
+      const dragToken = dragAnim.grab({
         x: lastAndroidDragPos.x,
         y: lastAndroidDragPos.y,
         mode: 'touch',
@@ -3180,7 +3257,64 @@
         items: allowed.map(transferItemOf),
         source: { api, urls: explorer.urls, index: dirIndex, trash: explorer.caps.trash },
       });
-      host.dragOut?.(allowed, begin, { dragId });
+      const resetOnFail = () => {
+        // M6: Restore row visuals immediately when startDragAndDrop fails or is rejected.
+        androidDragReady = null;
+        androidDragActive = false;
+        androidDragPaths = new Set();
+        ownDropTakenDragId = null;
+        dragAnim.restoreRows(dragToken);
+      };
+      try {
+        const res = host.dragOut?.(allowed, begin, { dragId });
+        if (res === false) resetOnFail();
+        else if (res && typeof (res as Promise<boolean>).then === 'function') {
+          void (res as Promise<boolean>).then((ok) => {
+            if (ok === false) resetOnFail();
+          }, resetOnFail);
+        }
+      } catch {
+        resetOnFail();
+      }
+      return;
+    }
+    const desktopOs = host.platform.osName() === 'windows' || host.platform.osName() === 'linux';
+    if (desktopOs && allowed.length > 0) {
+      const sourceEls = rowElsForPaths(allowed.map((x) => x.path));
+      const pos = startPos ?? pcDragPos;
+      const dragId = `pc-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+      const dragImage = renderDragCardImage({
+        sourceEl: sourceEls[0],
+        label: cardLabelText(allowed),
+        many: allowed.length > 1,
+      });
+      const dragToken = dragAnim.grab({
+        x: pos.x,
+        y: pos.y,
+        mode: 'mouse',
+        sources: sourceEls,
+        draggingClass: 'is-dragging',
+        iconHtml: cardIconHtml(sourceEls[0]),
+        labelHtml: cardLabelHtml(allowed),
+        many: allowed.length > 1,
+        nativeCard: true,
+      });
+      pcOsDrag = { dragId, lastPos: { ...pos }, inWindow: true, dropHandled: false, token: dragToken };
+      const resetDesktop = () => {
+        if (pcOsDrag?.dragId === dragId) pcOsDrag = null;
+        dragAnim.restoreRows(dragToken);
+      };
+      try {
+        const res = host.dragOut?.(allowed, begin, { dragId, dragImage });
+        if (res === false) resetDesktop();
+        else if (res && typeof (res as Promise<boolean>).then === 'function') {
+          void (res as Promise<boolean>).then((ok) => {
+            if (ok === false) resetDesktop();
+          }, resetDesktop);
+        }
+      } catch {
+        resetDesktop();
+      }
       return;
     }
     host.dragOut?.(allowed, begin);
@@ -3203,7 +3337,7 @@
       ev.preventDefault();
       if (!dragOutOnPointer) {
         pressEnd('dragstart');
-        dragOutItem(e);
+        dragOutItem(e, undefined, { x: ev.clientX, y: ev.clientY });
       }
       return;
     }
@@ -3218,21 +3352,35 @@
     ev.dataTransfer!.setData(EXPLORER_DRAG_TYPE, items.map((i) => i.path).join('|'));
     // フォルダが含まれるときだけ印を付ける（ドロップ先が、落とす前にフォルダかを見分けられる）
     if (items.some((i) => i.kind === 'dir')) ev.dataTransfer!.setData(EXPLORER_DRAG_DIR_TYPE, '1');
-    // Hide the browser's default translucent drag snapshot so only the shared card is shown.
-    if (typeof ev.dataTransfer.setDragImage === 'function') {
-      ev.dataTransfer.setDragImage(getBlankDragImage(), 0, 0);
-    }
     const sourceEls = rowElsForPaths(items.map((i) => i.path));
+    const iconHtml = cardIconHtml(sourceEls[0]);
+    const labelHtml = cardLabelHtml(items.map((i) => ({ name: baseName(i.path), kind: i.kind })));
+    // M1: Pass an attached offscreen DOM card to setDragImage so both Chromium and WebKitGTK
+    // keep the single card visible inside and outside the window without breaking dragstart.
+    let useNativeCard = false;
+    if (typeof ev.dataTransfer.setDragImage === 'function') {
+      const handle = dragAnim.prepareDragImage({
+        iconHtml,
+        labelHtml,
+        many: items.length > 1,
+        x: ev.clientX,
+        y: ev.clientY,
+      });
+      if (handle) {
+        ev.dataTransfer.setDragImage(handle.element, handle.offsetX, handle.offsetY);
+        useNativeCard = true;
+      }
+    }
     dragAnim.grab({
       x: ev.clientX,
       y: ev.clientY,
       mode: 'mouse',
       sources: sourceEls,
       draggingClass: 'is-dragging',
-      iconHtml: cardIconHtml(sourceEls[0]),
-      labelHtml: cardLabelHtml(items.map((i) => ({ name: baseName(i.path), kind: i.kind }))),
+      iconHtml,
+      labelHtml,
       many: items.length > 1,
-      nativeCard: false,
+      nativeCard: useNativeCard,
     });
   }
 
@@ -3286,12 +3434,18 @@
       stopDragAutoScroll();
       const op: TransferOp = dropHint.copyOnDrop(ev) ? 'copy' : 'move';
       const targetEl = (ev.currentTarget as HTMLElement | null) ?? rowElForPath(folderPath);
+      const dragToken = dragAnim.currentToken;
       void dragAnim.dropInto(targetEl, { x: ev.clientX, y: ev.clientY }, { keepDimmed: op === 'move' });
-      await performInternalTransfer(op, items, folderPath, true, op === 'move');
+      await performInternalTransfer(op, items, folderPath, true, op === 'move', dragToken);
       return;
     }
 
     if (isExternalFileDrag(ev)) {
+      if (pcOsDrag) {
+        pcOsDrag.dropHandled = true;
+        const targetEl = (ev.currentTarget as HTMLElement | null) ?? rowElForPath(folderPath);
+        void dragAnim.dropInto(targetEl, { x: ev.clientX, y: ev.clientY }, { keepDimmed: false });
+      }
       await bodyExternalDrop(ev, folderPath);
     }
   }
@@ -3328,12 +3482,18 @@
       stopDragAutoScroll();
       const op: TransferOp = dropHint.copyOnDrop(ev) ? 'copy' : 'move';
       const targetEl = (ev.currentTarget as HTMLElement | null) ?? null;
+      const dragToken = dragAnim.currentToken;
       void dragAnim.dropInto(targetEl, { x: ev.clientX, y: ev.clientY }, { keepDimmed: op === 'move' });
-      await performInternalTransfer(op, items, dirPath, true, op === 'move');
+      await performInternalTransfer(op, items, dirPath, true, op === 'move', dragToken);
       return;
     }
 
     if (isExternalFileDrag(ev)) {
+      if (pcOsDrag) {
+        pcOsDrag.dropHandled = true;
+        const targetEl = (ev.currentTarget as HTMLElement | null) ?? null;
+        void dragAnim.dropInto(targetEl, { x: ev.clientX, y: ev.clientY }, { keepDimmed: false });
+      }
       await bodyExternalDrop(ev, dirPath);
     }
   }
@@ -3344,8 +3504,9 @@
       if (!items) return;
       pcDragDropHandled = true;
       stopDragAutoScroll();
+      const dragToken = dragAnim.currentToken;
       void dragAnim.dropInto(null, pcDragPos, { keepDimmed: op === 'move' });
-      await performInternalTransfer(op, items, destDir, true, op === 'move');
+      await performInternalTransfer(op, items, destDir, true, op === 'move', dragToken);
     };
     return () => {
       explorer.dropDragged = null;
@@ -3358,46 +3519,46 @@
     return !item.trash && item.kind === 'dir' && (destDir === item.path || destDir.startsWith(item.path + '/'));
   }
 
-  async function performInternalTransfer(op: TransferOp, items: TransferItem[], destDir: string, selectLanded = false, animateRows = false): Promise<void> {
+  async function performInternalTransfer(op: TransferOp, items: TransferItem[], destDir: string, selectLanded = false, animateRows = false, dragToken: number | null = null): Promise<void> {
     const moving = items.filter((item) => !isNoopDrop(item, destDir));
     if (moving.length === 0) {
-      if (animateRows) dragAnim.restoreRows();
+      if (animateRows) dragAnim.restoreRows(dragToken);
       return;
     }
-    await transferInScope(op, moving, destDir, selectLanded, animateRows);
+    await transferInScope(op, moving, destDir, selectLanded, animateRows, dragToken);
   }
 
   /**
    * 移動・コピーを 1 回で行う（貼り付け・ドラッグ）。宛先の一覧は未読なら取り直す。
    * 上書きの確認や応答を待つあいだに置き場所が変わったら、新しい置き場所へは何も送らない（残りは移さず、そのことを表示する）。
    */
-  async function transferInScope(op: TransferOp, items: TransferItem[], destDir: string, selectLanded = false, animateRows = false): Promise<void> {
+  async function transferInScope(op: TransferOp, items: TransferItem[], destDir: string, selectLanded = false, animateRows = false, dragToken: number | null = null): Promise<void> {
     const why = writeBlock(destDir);
     if (why) {
-      if (animateRows) dragAnim.restoreRows();
+      if (animateRows) dragAnim.restoreRows(dragToken);
       host.toast(why, 'error');
       return;
     }
     const scope = beginScope();
     const fetched = await fetchDestEntries(destDir);
     if (!scope.alive()) {
-      if (animateRows) dragAnim.restoreRows();
+      if (animateRows) dragAnim.restoreRows(dragToken);
       host.toast(SERVER_CHANGED, 'error');
       return;
     }
     if (!fetched) {
-      if (animateRows) dragAnim.restoreRows();
+      if (animateRows) dragAnim.restoreRows(dragToken);
       return; // エラーは fetchDestEntries がトーストで通知済み
     }
     const release = explorerHistory.hold();
     try {
-      await transferTo(op, items, destDir, scope, fetched, selectLanded, animateRows);
+      await transferTo(op, items, destDir, scope, fetched, selectLanded, animateRows, dragToken);
     } finally {
       release();
     }
   }
 
-  async function transferTo(op: TransferOp, items: TransferItem[], destDir: string, scope: Scope, fetched: ReadonlyMap<string, Entry>, selectLanded = false, animateRows = false): Promise<void> {
+  async function transferTo(op: TransferOp, items: TransferItem[], destDir: string, scope: Scope, fetched: ReadonlyMap<string, Entry>, selectLanded = false, animateRows = false, dragToken: number | null = null): Promise<void> {
     const verb = op === 'move' ? '移動' : 'コピー';
     const ctl = new AbortController();
     const task = explorerTasks.start(`${dropName(destDir, labels.root)} へ ${items.length}項目を${verb}`, items.length, () => ctl.abort());
@@ -3411,7 +3572,7 @@
       destEntries: new Map(fetched),
       confirm: (c) => {
         confirmShown = true;
-        if (animateRows) dragAnim.restoreRows();
+        if (animateRows) dragAnim.restoreRows(dragToken);
         return host.confirm(c);
       },
       api: scopedTransfer(scope),
@@ -3426,11 +3587,23 @@
       if (op === 'move' && scope.alive() && !confirmShown && !result.aborted && result.failed.length === 0 && result.applied.length > 0) {
         const movedPaths = result.applied.map((a) => a.from);
         for (const p of movedPaths) suppressItemAnimPaths.add(p);
-        void dragAnim.collapseRows(rowElsForPaths(movedPaths)).finally(() => {
-          for (const p of movedPaths) suppressItemAnimPaths.delete(p);
+        const entry = {
+          paths: movedPaths,
+          token: dragToken,
+          animDone: false,
+          timer: setTimeout(() => {
+            entry.animDone = true;
+            flushPendingCollapses(true);
+          }, 5000),
+        };
+        pendingCollapses.push(entry);
+        void dragAnim.collapseRows(rowElsForPaths(movedPaths), dragToken).finally(() => {
+          entry.animDone = true;
+          const l = listing;
+          flushPendingCollapses(l?.kind === 'ok' && !l.stale);
         });
       } else {
-        dragAnim.restoreRows();
+        dragAnim.restoreRows(dragToken);
       }
     }
     if (!scope.alive()) {
@@ -3610,6 +3783,10 @@
     if (roots.length === 0) return;
     ev.preventDefault();
     ev.stopPropagation();
+    if (pcOsDrag && !pcOsDrag.dropHandled) {
+      pcOsDrag.dropHandled = true;
+      void dragAnim.dropInto(null, { x: ev.clientX, y: ev.clientY }, { keepDimmed: false });
+    }
     // destDir と serverUrl は await 前にキャプチャ（ユーザーが await 中にフォルダ/置き場所を変えても意図した先へ）
     const destDir = overrideDir ?? fileExplorer.dir;
     const serverUrl = scopeSource.key();
@@ -3876,11 +4053,21 @@
   onpointercancel={(ev) => { if (dragOutPress?.pointer === ev.pointerId) clearDragOut(); }}
   onlostpointercapture={(ev) => { if (dragOutPress?.pointer === ev.pointerId) clearDragOut(); }}
   ondragovercapture={(ev) => {
-    if (!dragItems || !dragAnim.isActive) return;
+    if ((!dragItems && !pcOsDrag) || !dragAnim.isActive) return;
     if (ev.clientX !== 0 || ev.clientY !== 0) {
       pcDragPos = { x: ev.clientX, y: ev.clientY };
+      if (pcOsDrag) {
+        pcOsDrag.lastPos = { x: ev.clientX, y: ev.clientY };
+        pcOsDrag.inWindow = true;
+      }
       dragAnim.move(ev.clientX, ev.clientY);
-      updateDragAutoScroll(ev.clientY);
+      updateDragAutoScroll(ev.clientX, ev.clientY);
+    }
+  }}
+  ondragleavecapture={(ev) => {
+    if (ev.relatedTarget === null) {
+      stopDragAutoScroll();
+      if (pcOsDrag) pcOsDrag.inWindow = false;
     }
   }}
   onblur={clearDragOut}
