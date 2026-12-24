@@ -3778,7 +3778,12 @@
             {/if}
             <!-- 「…」（プロパティ）は、選択中も含めて常に見せる。PC は、右クリックのメニューにプロパティがあるので出さない -->
             {#if !explorerSelection.desktop}
-              <EntryActions {explorer} entry={e} placement={dirView.view === 'grid' ? 'overlay' : 'inline'} />
+              <EntryActions
+                {explorer}
+                entry={e}
+                entries={!e.trash && explorerSelection.has(e.path) && selectedEntries.length > 1 && !selectedEntries.some((x) => x.trash) ? selectedEntries : undefined}
+                placement={dirView.view === 'grid' ? 'overlay' : 'inline'}
+              />
             {/if}
           </li>
         {/each}

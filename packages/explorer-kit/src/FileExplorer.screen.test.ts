@@ -319,6 +319,16 @@ describe('項目の操作と貼り付け（コピー・切り取り・移動）'
     expect(itemMenuLabels(el, 'a.txt')).toEqual(['プロパティ']);
   });
 
+  it('選んでいる項目の「…」のプロパティは、選んだ分をまとめて出す（タッチの画面）', async () => {
+    const el = await render();
+    explorerSelection.replace(['a.txt', 'pic.png']);
+    flushSync();
+    itemMenuLabels(el, 'a.txt');
+    document.querySelector<HTMLElement>('.explorer-entry-menu-item')!.click();
+    flushSync();
+    expect(document.querySelector('.file-properties')?.textContent).toContain('2 項目');
+  });
+
   it('貼り付けは上端の行の中、削除の左。何も無ければ押せない（≡ には出さない）', async () => {
     const el = await render();
     const labels = [...el.querySelectorAll('.file-explorer-bar button')].map((b) => b.getAttribute('aria-label')).filter((l) => ['コピー', '切り取り', '貼り付け', '削除'].includes(l ?? ''));
