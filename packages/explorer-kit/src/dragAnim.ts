@@ -534,7 +534,7 @@ export class DragAnimator {
   private cardPad = 0;
   private seq = 0;
   /** 戻る動きのあいだ、手前に出している行（動きの後に、指定を元へ戻す） */
-  private lifted: { el: HTMLElement; position: string; zIndex: string; pointerEvents: string }[] = [];
+  private lifted: { el: HTMLElement; position: string; zIndex: string }[] = [];
 
   private applyCardLayout(cardEl: HTMLElement, iconEl: HTMLElement, layout: DragCardLayout): void {
     const cssTextSize = layout.textZoom > 0 ? layout.textSize / layout.textZoom : layout.textSize;
@@ -630,7 +630,6 @@ export class DragAnimator {
     for (const l of this.lifted) {
       l.el.style.position = l.position;
       l.el.style.zIndex = l.zIndex;
-      l.el.style.pointerEvents = l.pointerEvents;
     }
     this.lifted = [];
   }
@@ -648,11 +647,9 @@ export class DragAnimator {
       { duration: tokens.backMs, delay, easing: tokens.easeBack, fill: 'backwards' },
     );
     if (!anim) return null;
-    this.lifted.push({ el, position: el.style.position, zIndex: el.style.zIndex, pointerEvents: el.style.pointerEvents });
+    this.lifted.push({ el, position: el.style.position, zIndex: el.style.zIndex });
     if (getComputedStyle(el).position === 'static') el.style.position = 'relative';
     el.style.zIndex = '3';
-    // 動いている行は押せないようにする（離した直後に同じ場所を押して、戻る途中の行を選ばないように）
-    el.style.pointerEvents = 'none';
     return anim;
   }
 

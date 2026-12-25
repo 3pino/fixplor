@@ -383,12 +383,11 @@ describe('DragAnimator', () => {
       expect(back.frames[0].offset).toBe(0);
       expect(back.options.fill).toBe('backwards');
       expect(row.style.zIndex).toBe('3');
-      // 戻る途中の行は押せない
-      expect(row.style.pointerEvents).toBe('none');
+      // 戻る途中の行も押せる。押せなくすると、タップや長押しが後ろの余白に抜けて、選択がすべて解除される
+      expect(row.style.pointerEvents).toBe('');
       finish();
       await done;
       expect(row.style.zIndex).toBe('');
-      expect(row.style.pointerEvents).toBe('');
       expect(row.style.position).toBe('');
       expect(row.style.getPropertyValue('--entry-color')).toBe('red');
     } finally {
