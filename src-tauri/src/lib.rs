@@ -834,6 +834,9 @@ pub fn run() {
     builder
         .with_updater()
         .with_window_state()
+        // Windows: a quick click on the tab bar (the title bar) must not stop later window drags. Workaround for
+        // tauri-apps/tao#1470; remove once a tao with tauri-apps/tao#1472 is used
+        .with_window_drag_fix()
         .invoke_handler(tauri::generate_handler![
             // 開発者ツール（Ctrl+Shift+I。リリースのビルドでも開く。デスクトップだけ）
             tauri_kit::commands::open_devtools,
