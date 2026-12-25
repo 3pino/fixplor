@@ -32,6 +32,7 @@
   import { restoreAndTrackWindow } from './lib/windowState';
   import { uiTrace } from './lib/uiTrace';
   import { detachedStart, exitApp, hasWindowControls, onLaunchFolders, openDevtools, openTabInNewWindow, quitWindow } from './lib/windowControls';
+  import { startDevCli } from './lib/devCli';
   import { showUpdateBadge, UPDATE_BADGE_LABEL } from '@3pino/app-kit-web/updater';
   import { updater } from './lib/stores/updater.svelte';
   import { startAppShell } from '@3pino/app-kit-web/shell';
@@ -551,6 +552,22 @@
       await checkAllFiles();
     }
   }
+
+  // 開発者 CLI の応答を始める（デスクトップのメインのウィンドウのみ）
+  onMount(() => {
+    let active = true;
+    let stop: (() => void) | undefined;
+    void startDevCli()
+      .then((unlisten) => {
+        if (active) stop = unlisten;
+        else unlisten();
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+      stop?.();
+    };
+  });
 
   onMount(() => {
     void initConfigPersistence();

@@ -171,7 +171,7 @@ fn default_app(path: &Path, meta: &Metadata) -> Option<String> {
     if meta.is_dir() {
         return None;
     }
-    let (kind, _) = gio::content_type_guess(Some(path), &[]);
+    let (kind, _) = gio::content_type_guess(Some(path), &[][..]);
     gio::AppInfo::default_for_type(&kind, false).map(|a| a.display_name().to_string())
 }
 

@@ -43,6 +43,12 @@ Windows・Linux では「設定」→「操作」→「ログイン時に起動�
 
 Disnans には、共有フォルダを閲覧・操作する Fixplor がコアプラグインとして同梱されています。「設定」→「ナビゲーションバー」で追加するか、コマンドパレットから開けます。単体の Fixplor と異なり、タブやローカル・ネットワークの場所の追加はありません。
 
+## 開発者 CLI
+
+Windows・Linux では、起動中の Fixplor を、Pinohub の[開発者 CLI](https://github.com/3pino/pinohub/blob/main/docs/dev-cli.md)（`3pino-works dev fixplor`）で撮影し、画面の内容の取得とコードの実行ができます。対象はメインのウィンドウです。
+
+> Fixplor の起動中は、同じデバイスであなたが動かす他のプログラムも、Fixplor を操作して内容を取得できます。
+
 ## 開発
 
 [CONTRIBUTING.md](CONTRIBUTING.md) を参照してください。

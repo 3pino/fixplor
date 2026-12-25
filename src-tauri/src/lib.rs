@@ -756,7 +756,9 @@ pub fn run() {
     let builder = builder
         .with_single_instance_args(desktop::second_launch)
         .manage(desktop::LaunchFolders::default())
-        .plugin(tauri_plugin_autostart::Builder::new().args([desktop::HIDDEN_ARG]).build());
+        .plugin(tauri_plugin_autostart::Builder::new().args([desktop::HIDDEN_ARG]).build())
+        // 開発者 CLI（`3pino-works dev fixplor`）。ウィンドウは開かない
+        .plugin(tauri_plugin_dev::init("fixplor"));
     let builder = builder
         .setup(|app| {
             use tauri::Manager;
@@ -832,6 +834,9 @@ pub fn run() {
     builder
         .with_updater()
         .with_window_state()
+        // Windows: a quick click on the tab bar (the title bar) must not stop later window drags. Workaround for
+        // tauri-apps/tao#1470; remove once a tao with tauri-apps/tao#1472 is used
+        .with_window_drag_fix()
         .invoke_handler(tauri::generate_handler![
             // 開発者ツール（Ctrl+Shift+I。リリースのビルドでも開く。デスクトップだけ）
             tauri_kit::commands::open_devtools,
