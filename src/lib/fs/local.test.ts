@@ -244,6 +244,87 @@ describe('このデバイスの置き場所（Windows）', () => {
   });
 });
 
+describe('WSL paths (Windows)', () => {
+  const places = [{ kind: 'home', path: 'C:\\Users\\me', name: '' }, { kind: 'volume', path: 'C:\\', name: 'C:' }, { kind: 'volume', path: '\\\\wsl$\\Ubuntu\\', name: 'WSL: Ubuntu' }, { kind: 'volume', path: '\\\\wsl$\\Ubuntu-22.04\\', name: 'WSL: Ubuntu-22.04' }];
+  const windows = async (answers: Record<string, unknown> = {}) => createLocalFs({ call: fake({ fs_places: places, ...answers }, 'C:\\Users\\me').call });
+  const repos = '\\\\wsl$\\Ubuntu/home/sanpino/repos';
+
+  it('the path field opens `\\\\wsl.localhost`, `\\\\wsl$` and `/` forms as one screen path', async () => {
+    const fs = await windows();
+    const open = (text: string, cwd = 'C:/Users/me') => fs.api.resolveInputPath!(text, cwd);
+    for (const text of ['\\\\wsl.localhost\\Ubuntu\\home\\sanpino\\repos', '\\\\wsl$\\Ubuntu\\home\\sanpino\\repos\\', '//wsl.localhost/Ubuntu/home/sanpino/repos', '//wsl$/Ubuntu/home/sanpino/repos/', ' \\\\wsl.localhost/Ubuntu\\home/sanpino\\repos ']) {
+      expect(open(text), text).toBe(repos);
+    }
+    expect(open('\\\\wsl.localhost\\Ubuntu-22.04\\')).toBe('\\\\wsl$\\Ubuntu-22.04');
+    expect(open('\\\\wsl.localhost\\Ubuntu\\home\\me\\My Documents\\メモ')).toBe('\\\\wsl$\\Ubuntu/home/me/My Documents/メモ');
+  });
+
+  it('inside a distribution, `/…` is a Linux path in it; other input works as before', async () => {
+    const fs = await windows();
+    const open = (text: string, cwd: string) => fs.api.resolveInputPath!(text, cwd);
+    expect(open('/home/sanpino/repos', '\\\\wsl$\\Ubuntu/etc')).toBe(repos);
+    expect(open('..', repos)).toBe('\\\\wsl$\\Ubuntu/home/sanpino');
+    expect(open('./src', repos)).toBe(`${repos}/src`);
+    expect(open('~', repos)).toBe('C:/Users/me');
+    expect(open('/', repos)).toBe('\\\\wsl$\\Ubuntu');
+    expect(open('C:\\Windows', repos)).toBe('C:/Windows');
+    expect(open('/C:/Windows', repos)).toBe('C:/Windows');
+    expect(open('\\\\nas\\share\\a', repos)).toBe('\\\\nas\\share/a');
+    // Enter on the unchanged text stays, also for a folder saved in the `\\wsl.localhost` form
+    const saved = '\\\\wsl.localhost\\Ubuntu/home';
+    expect(open(fs.api.displayPath!(saved)!, saved)).toBe(saved);
+  });
+
+  it('the top lists distributions by their `\\\\wsl.localhost` name', async () => {
+    const fs = await windows();
+    expect((await fs.api.list('')).map((e) => [e.name, e.label])).toEqual([
+      ['C:', undefined],
+      ['\\\\wsl$\\Ubuntu', '\\\\wsl.localhost\\Ubuntu'],
+      ['\\\\wsl$\\Ubuntu-22.04', '\\\\wsl.localhost\\Ubuntu-22.04'],
+    ]);
+  });
+
+  it('shows the full path, and passes the `\\\\wsl$` path to Windows', async () => {
+    const fs = await windows();
+    expect(fs.shownPath(repos)).toBe('\\\\wsl.localhost\\Ubuntu\\home\\sanpino\\repos');
+    expect(fs.api.displayPath!(repos)).toBe(fs.shownPath(repos));
+    expect(fs.osPath(repos)).toBe('\\\\wsl$\\Ubuntu\\home\\sanpino\\repos');
+    expect(fs.shownPath('C:/Users/me')).toBe('C:\\Users\\me');
+    expect(fs.api.displayPath!('C:/Users/me')).toBeNull();
+    expect(fs.shownPath('')).toBe('');
+  });
+
+  it('writes OS messages, link targets and launch folders in the same way', async () => {
+    const fs = await createLocalFs({
+      call: async <T>(cmd: string, args?: Record<string, unknown> | Uint8Array): Promise<T> => {
+        if (cmd === 'fs_start_dir') return 'C:\\Users\\me' as T;
+        if (cmd === 'fs_list') throw { code: 'denied', message: '\\\\wsl$\\Ubuntu\\root: access denied' };
+        if (cmd === 'fs_props') return ((args as { path: string }).path === 'C:\\Users\\me\\repos.lnk' ? { linkTarget: '\\\\wsl$\\Ubuntu\\home\\sanpino\\repos' } : { linkTarget: '/home/sanpino/repos' }) as T;
+        if (cmd === 'fs_launch_dirs') return ['\\\\wsl.localhost\\Ubuntu\\home'] as T;
+        return (cmd === 'fs_places' ? places : null) as T;
+      },
+    });
+    await expect(fs.api.list('\\\\wsl$\\Ubuntu/root')).rejects.toMatchObject({ code: 'denied', message: '\\\\wsl.localhost\\Ubuntu\\root: access denied' });
+    expect((await fs.api.properties!('\\\\wsl$\\Ubuntu/home/me/link')).linkTarget).toBe('\\\\wsl.localhost\\Ubuntu\\home\\sanpino\\repos');
+    // A shortcut outside WSL that points into it
+    expect((await fs.api.properties!('C:/Users/me/repos.lnk')).linkTarget).toBe('\\\\wsl.localhost\\Ubuntu\\home\\sanpino\\repos');
+    expect(await fs.takeLaunchDirs()).toEqual(['\\\\wsl$\\Ubuntu/home']);
+  });
+
+  it('Jump opens a typed WSL path and completes its last name', async () => {
+    const fs = await windows();
+    expect(fs.typedJump('\\\\wsl.localhost\\Ubuntu\\home\\sanpino\\rep')).toEqual({ paths: ['\\\\wsl$\\Ubuntu/home/sanpino/rep'], complete: { parent: '\\\\wsl$\\Ubuntu/home/sanpino', prefix: 'rep' } });
+    expect(fs.typedJump('//wsl$/Ubuntu/home/sanpino/repos/')).toEqual({ paths: [repos] });
+    // A distribution is completed from the drive list
+    expect(fs.typedJump('\\\\wsl.localhost\\Ubu')).toEqual({ paths: ['\\\\wsl$\\Ubu'], complete: { parent: '', prefix: '\\\\wsl$\\ubu' } });
+    // Without a distribution, and for other text, Jump searches as before
+    for (const text of ['\\\\wsl.localhost\\', 'wsl.localhost ubuntu', '\\\\nas\\share\\a', 'repos']) expect(fs.typedJump(text), text).toBeNull();
+    const linux = await createLocalFs({ call: fake({}).call });
+    expect(linux.typedJump('//wsl$/Ubuntu/home')).toBeNull();
+    expect(linux.api.displayPath).toBeUndefined();
+  });
+});
+
 describe('WSL の中は、ゴミ箱へ移せない（確認のうえ完全に削除する）', () => {
   it('Windows の \\\\wsl$\\…・\\\\wsl.localhost\\… だけ。ふつうのドライブ・Linux では移せる', async () => {
     const win = await createLocalFs({ call: fake({ fs_places: [{ kind: 'home', path: 'C:\\Users\\me', name: '' }] }, 'C:\\Users\\me').call });

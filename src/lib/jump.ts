@@ -1,6 +1,8 @@
 // 「ジャンプ」の探索の型と、結果の合わせ方。照合・点数・並べ方は Rust（src-tauri/src/fs/jump.rs）にあり、ここには点数の式は無い。
 // 画面は、Rust が付けた (段, 点数) を比べて、いくつかの答え（候補・ローカルとネットワークのインデックス）を 1 つの並びに合わせるだけ。
 
+import { withWslDollar } from './fs/mapping';
+
 /** 基準点の種類（強さは Rust が決める） */
 export type JumpAnchorKind = 'here' | 'git' | 'bookmark' | 'home' | 'root';
 /** 基準点: 置き場所の中のフォルダ（`/` 区切り・先頭の `/` なし。置き場所の根は空） */
@@ -44,9 +46,9 @@ export function jumpQuery(raw: string): string[] {
   return text.replace(/^\/+|\/+$/g, '').trim().toLowerCase().split(/\s+/).filter(Boolean);
 }
 
-/** 全部の語が、画面に出す名前かパスに含まれるか。 */
+/** Whether every word is in the shown name or path. A WSL path is found by `\\wsl.localhost` and by `\\wsl$` */
 export function matchesJumpEntry(entry: { label: string; title?: string }, words: readonly string[], normalizePath = true): boolean {
-  const text = `${entry.label}\n${normalizePath ? entry.title?.replaceAll('\\', '/') ?? '' : entry.title ?? ''}`.toLowerCase();
+  const text = withWslDollar(`${entry.label}\n${normalizePath ? entry.title?.replaceAll('\\', '/') ?? '' : entry.title ?? ''}`.toLowerCase());
   return words.every((word) => text.includes(word));
 }
 

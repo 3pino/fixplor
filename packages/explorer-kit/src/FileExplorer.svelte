@@ -50,7 +50,7 @@
   import { isKnownBinary } from './textVerdict';
   import { watchDirSlide } from './slideAnim.svelte';
   import { needsLoad } from './types';
-  import { dropHint, dropName } from './stores/dropHint.svelte';
+  import { dropHint, dropName as dropNameIn } from './stores/dropHint.svelte';
   import { claimOwnDrag, getOwnDrag, registerOwnDrag } from './ownDrag';
   import { DragAnimator, measureElementDragMetrics, type DragCardMetrics } from './dragAnim';
   import { attachTouchDragCard, renderDragCardImage } from './dragCardImage';
@@ -130,7 +130,13 @@
   // 一覧は dirIndex の写し。files.changed で捨てられたら、ここで読み直す。
   const listing = $derived(fileExplorer.state);
   const crumbs = $derived(breadcrumbs(fileExplorer.dir).map((c) => ({ ...c, name: crumbName(c.path, c.name) })));
+  /** How the place writes a path, when it has its own way (Windows WSL) */
+  const shownPath = (path: string): string | null => api.displayPath?.(path) ?? null;
+  /** A folder's or item's name in hints, drag cards, the paste preview and messages */
+  const dropName = (dir: string, root: string): string => dropNameIn(dir, root, shownPath);
   function crumbName(path: string, seg: string): string {
+    // The first segment can be a whole `\\host\share`
+    if (path === seg) return shownPath(path) ?? seg;
     if (!trashDir || parentOf(path) !== trashDir) return seg;
     const top = dirIndex.state(trashDir);
     const x = top?.kind === 'ok' ? top.entries.get(seg) : undefined;
@@ -685,7 +691,7 @@
   let pathInput: HTMLInputElement | undefined = $state();
   let pathBusy = false;
   function startPathEdit(): void {
-    pathText = pathToText(fileExplorer.dir);
+    pathText = shownPath(fileExplorer.dir) ?? pathToText(fileExplorer.dir);
     pathEditing = true;
     void tick().then(() => {
       pathInput?.focus();
@@ -884,7 +890,7 @@
 
   const thisPlace = (): PlaceRef => ({ api, trash: explorer.caps.trash });
   /** Names a folder of this place in a confirmation */
-  const whereText = (dir: string): string => api.nativePath?.(dir) || (dir === '' ? labels.root : `${labels.root}/${dir}`);
+  const whereText = (dir: string): string => shownPath(dir) || api.nativePath?.(dir) || (dir === '' ? labels.root : `${labels.root}/${dir}`);
 
   /** Records an item that was just created in this place */
   async function recordCreated(path: string, kind: 'file' | 'dir', again = true): Promise<void> {
@@ -1027,7 +1033,8 @@
     const dir = fileExplorer.dir;
     const rel = dir === '' ? e.path : e.path.startsWith(dir + '/') ? e.path.slice(dir.length + 1) : e.path;
     const p = parentOf(rel);
-    return p === '' || p === rel ? 'このフォルダ' : p;
+    if (p === '' || p === rel) return 'このフォルダ';
+    return shownPath(dir) === null ? p : p.replaceAll('/', '\\');
   }
   function activateHit(e: Entry): void {
     if (e.kind === 'dir') {
@@ -1397,7 +1404,7 @@
   function bufferPreview(): PastePreview {
     const f = foreignPaste;
     const items = f ? f.items : explorerBuffer.items;
-    return { kind: 'items', op: f ? f.op : (explorerBuffer.mode ?? 'copy'), names: items.slice(0, PREVIEW_NAMES).map((i) => baseName(i.path)), total: items.length };
+    return { kind: 'items', op: f ? f.op : (explorerBuffer.mode ?? 'copy'), names: items.slice(0, PREVIEW_NAMES).map((i) => dropName(i.path, labels.root)), total: items.length };
   }
   async function loadPastePreview(): Promise<PastePreview> {
     if (await bufferIsPasteSource()) return bufferPreview();
@@ -2102,7 +2109,7 @@
       host.toast(SERVER_CHANGED, 'error');
       return;
     }
-    const placeName = fileExplorer.dir === '' ? labels.root : baseName(fileExplorer.dir);
+    const placeName = dropName(fileExplorer.dir, labels.root);
     const task = explorerTasks.start(`${placeName} から ${items.length}項目を削除`, items.length);
     const failed: string[] = [];
     const succeeded: { id: string; path: string }[] = [];
@@ -2132,7 +2139,7 @@
         const res = await api.removeMany(items.map((i) => i.path));
         for (let idx = 0; idx < items.length; idx++) {
           const p = items[idx].path;
-          if (res[idx]?.error) failed.push(`${baseName(p)}: ${res[idx].error}`);
+          if (res[idx]?.error) failed.push(`${dropName(p, labels.root)}: ${res[idx].error}`);
           else {
             succeeded.push({ id: '', path: p });
             if (scope.alive()) dirIndex.invalidate(p);
@@ -2159,9 +2166,9 @@
           }
           if (scope.alive()) dirIndex.invalidate(i.path);
         } catch (err) {
-          failed.push(`${baseName(i.path)}: ${host.errorText(err)}`);
+          failed.push(`${dropName(i.path, labels.root)}: ${host.errorText(err)}`);
         }
-        task.progress(idx + 1, items.length, baseName(i.path));
+        task.progress(idx + 1, items.length, dropName(i.path, labels.root));
       }
     }
     release();
@@ -2754,7 +2761,11 @@
       const only = entries[0];
       return only.kind === 'dir' ? only.name : splitExt(only.name)[0] || only.name;
     }
-    return fileExplorer.dir === '' ? 'archive' : baseName(fileExplorer.dir);
+    if (fileExplorer.dir === '') return 'archive';
+    const name = baseName(fileExplorer.dir);
+    // The top of a WSL distribution is `\\wsl$\<name>`, which cannot be a file name
+    const top = !fileExplorer.dir.includes('/') && shownPath(fileExplorer.dir) !== null;
+    return top ? name.slice(name.lastIndexOf('\\') + 1) : name;
   }
 
   function openCompressModal(): void {
@@ -2951,10 +2962,12 @@
   let renameError = $state<string | null>(null);
   let renameBusy = $state(false);
 
-  /** 名前を変えられない理由（ゴミ箱の中の項目・特別なフォルダ・書けない場所）。変えられるなら null */
+  /** 名前を変えられない理由（ゴミ箱の中の項目・表示名を持つ項目・特別なフォルダ・書けない場所）。変えられるなら null */
   function renameBlock(e: Entry): string | null {
     const place = trashPlace(e);
     if (place !== 'normal') return 'ゴミ箱の中の項目は名前を変えられません';
+    // An entry with a shown name of its own (a WSL distribution) has no name to edit
+    if (e.label) return 'この項目は名前を変えられません';
     const a = renameAllowed(rules, e.path);
     if (!a.ok) return a.message;
     return writeBlock(parentOf(e.path));
@@ -3375,6 +3388,7 @@
   function dragOutItem(e: Entry, begin?: () => boolean, startPos?: { x: number; y: number }): void {
     const entries = explorerSelection.active && explorerSelection.has(e.path) ? selectedEntries : [e];
     const allowed = entries.filter(dragOutAllowed);
+    const cards = allowed.map(displayEntry);
     if (androidDragOut && allowed.length > 0) {
       const pos = startPos ?? lastAndroidDragPos;
       lastAndroidDragPos = { ...pos };
@@ -3389,7 +3403,7 @@
       const iconHtml = cardIconHtml(sourceEls[0]);
       const cardMetrics = attachTouchDragCard(measureExplorerCardMetrics(sourceEls[0], true), {
         iconHtml,
-        label: cardLabelText(allowed),
+        label: cardLabelText(cards),
         many: allowed.length > 1,
         x: pos.x,
         sourceEl: sourceEls[0],
@@ -3401,7 +3415,7 @@
         sources: sourceEls,
         draggingClass: 'is-dragging',
         iconHtml,
-        labelHtml: cardLabelHtml(allowed),
+        labelHtml: cardLabelHtml(cards),
         many: allowed.length > 1,
         metrics: cardMetrics,
         nativeCard: true,
@@ -3443,7 +3457,7 @@
       const dragId = `pc-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
       const dragImage = renderDragCardImage({
         sourceEl: sourceEls[0],
-        label: cardLabelText(allowed),
+        label: cardLabelText(cards),
         many: allowed.length > 1,
         metrics: cardMetrics,
       });
@@ -3462,7 +3476,7 @@
           sources: sourceEls,
           draggingClass: 'is-dragging',
           iconHtml: cardIconHtml(sourceEls[0]),
-          labelHtml: cardLabelHtml(allowed),
+          labelHtml: cardLabelHtml(cards),
           many: allowed.length > 1,
           metrics: cardMetrics,
           // N2: Only hide WebView's card if an OS drag bitmap was actually built.
@@ -3526,7 +3540,7 @@
     const sourceEls = rowElsForPaths(items.map((i) => i.path));
     const cardMetrics = measureExplorerCardMetrics(sourceEls[0]);
     const iconHtml = cardIconHtml(sourceEls[0]);
-    const labelHtml = cardLabelHtml(items.map((i) => ({ name: baseName(i.path), kind: i.kind })));
+    const labelHtml = cardLabelHtml(items.map((i) => ({ name: dropName(i.path, labels.root), kind: i.kind })));
     // M1: Pass an attached offscreen DOM card to setDragImage so both Chromium and WebKitGTK
     // keep the single card visible inside and outside the window without breaking dragstart.
     let useNativeCard = false;
@@ -4970,7 +4984,7 @@
       {#if st?.kind === 'ok'}
         {@const dirs = sortEntries([...st.entries.values()].filter((x) => x.kind === 'dir'))}
         {#each dirs as d (d.path)}
-          <MenuItem icon={Folder} onclick={() => { crumbMenu = null; fileExplorer.open(d.path); }}>{d.name}{#if d.path === here}<Check size={14} />{/if}</MenuItem>
+          <MenuItem icon={Folder} onclick={() => { crumbMenu = null; fileExplorer.open(d.path); }}>{d.label ?? d.name}{#if d.path === here}<Check size={14} />{/if}</MenuItem>
         {:else}
           <p class="file-explorer-menu-head muted">フォルダはありません</p>
         {/each}

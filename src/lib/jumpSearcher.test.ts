@@ -2,9 +2,22 @@ import { describe, expect, it } from 'vitest';
 import type { NavEntry } from '../components/PlacesNav.svelte';
 import type { SearchAnswer } from '../components/BookmarkSearch.svelte';
 import { createJumpSearcher, indexNote, type JumpDeps } from './jumpSearcher';
-import { byRank, mergeRanked, type JumpFound, type JumpRequest, type JumpResult } from './jump';
+import { byRank, jumpQuery, matchesJumpEntry, mergeRanked, type JumpFound, type JumpRequest, type JumpResult } from './jump';
 
 const entry = (key: string, label = key): NavEntry => ({ key, label, current: false, open: () => {}, openTab: () => {} });
+
+describe('jump search in WSL', () => {
+  it('finds a shown WSL path by `\\\\wsl.localhost`, `\\\\wsl$` and `/` input', () => {
+    const repos = { label: 'repos', title: '\\\\wsl.localhost\\Ubuntu\\home\\sanpino\\repos' };
+    for (const text of ['\\\\wsl.localhost\\Ubuntu\\home', '\\\\wsl$\\Ubuntu\\home', '//wsl$/ubuntu/home', 'wsl.loc repos', 'sanpino/repos']) {
+      expect(matchesJumpEntry(repos, jumpQuery(text)), text).toBe(true);
+    }
+    expect(matchesJumpEntry(repos, jumpQuery('\\\\wsl$\\Debian'))).toBe(false);
+    // bookmark search keeps `\\` in the path
+    expect(matchesJumpEntry(repos, ['\\\\wsl$\\ubuntu'], false)).toBe(true);
+    expect(matchesJumpEntry({ label: 'a', title: 'C:\\a' }, jumpQuery('wsl$'))).toBe(false);
+  });
+});
 const flush = async (): Promise<void> => {
   for (let i = 0; i < 5; i++) await Promise.resolve();
 };

@@ -69,7 +69,7 @@
     ev.stopPropagation();
     ev.dataTransfer!.dropEffect = ev.ctrlKey ? 'copy' : 'move';
     dropTarget = dest;
-    dropHint.showMove(ev, dropName(dest, explorer.labels.root));
+    dropHint.showMove(ev, dropName(dest, explorer.labels.root, (p) => explorer.api.displayPath?.(p) ?? null));
   }
   function dragLeave(dest: string): void {
     if (dropTarget === dest) dropTarget = null;
@@ -107,7 +107,7 @@
         ondragleave={() => isDir && dragLeave(e.path)}
         ondrop={(ev) => (e.path === current ? ev.stopPropagation() : isDir && drop(ev, e.path))}
       >
-        <button type="button" class="mini-row" class:mini-drop={dropTarget === e.path} class:mini-current={e.path === current} aria-current={e.path === current ? 'true' : undefined} title={e.name} onclick={() => onpress(e)}>
+        <button type="button" class="mini-row" class:mini-drop={dropTarget === e.path} class:mini-current={e.path === current} aria-current={e.path === current ? 'true' : undefined} title={e.label ?? e.name} onclick={() => onpress(e)}>
           <span class="mini-icon"><EntryGlyph {look} kind={glyphKind(e)} size={16} /></span>
           <span class="mini-name">{entryLabel(e)}</span>
         </button>

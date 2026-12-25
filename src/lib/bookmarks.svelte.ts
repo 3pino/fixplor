@@ -1,3 +1,4 @@
+import { savedDir } from './fs/mapping';
 import { read, write } from './settings.svelte';
 
 // ブックマーク（左の欄の上の節）。置き場所（このデバイス・ネットワークの場所・SD カード）と、その中のフォルダを登録する。各デバイスに保存する。
@@ -21,8 +22,9 @@ export function parseBookmarks(raw: string | null): Bookmark[] {
   for (const x of v) {
     const b = x as Partial<Bookmark> | null;
     if (!b || typeof b.id !== 'string' || typeof b.place !== 'string' || typeof b.dir !== 'string' || typeof b.name !== 'string' || b.name === '') continue;
-    if (out.some((o) => o.id === b.id || (o.place === b.place && o.dir === b.dir))) continue;
-    out.push({ id: b.id, place: b.place, dir: b.dir, name: b.name });
+    const dir = savedDir(b.place, b.dir);
+    if (out.some((o) => o.id === b.id || (o.place === b.place && o.dir === dir))) continue;
+    out.push({ id: b.id, place: b.place, dir, name: b.name });
   }
   return out;
 }

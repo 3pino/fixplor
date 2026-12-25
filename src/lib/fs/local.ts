@@ -1,8 +1,8 @@
 import { convertFileSrc } from '@tauri-apps/api/core';
 import { isAndroid } from '@3pino/app-kit-web/core/platform';
 import { PDF_THUMB_MAX_BYTES } from '@3pino/viewer-kit-web/viewers/pdfThumb';
-import { basicNameError, isImageName, isPdfName, resolveTypedPath, textToPath, type Entry, type EntryProps, type EntryUrls, type ExplorerApi, type Rules } from '@3pino/explorer-kit';
-import { fromOs, isWindowsPath, toOs } from './mapping';
+import { baseName, basicNameError, isImageName, isPdfName, parentOf, resolveTypedPath, textToPath, type Entry, type EntryProps, type EntryUrls, type ExplorerApi, type Rules } from '@3pino/explorer-kit';
+import { fromOs, isWindowsPath, toOs, wslInText, wslPath, wslRoot, wslText } from './mapping';
 
 /** Android: 画面のいちばん上は内部ストレージ（ここの下だけを見せる。SD カードは別の置き場所として開く） */
 export const ANDROID_ROOT = '/storage/emulated/0';
@@ -64,7 +64,8 @@ export type LocalFs = {
   windows: boolean;
   /** Windows の `%APPDATA%` などで始まる入力を解いたパス。その他は null */
   variablePath(text: string): string | null;
-  variableJump(text: string): VariableJump | null;
+  /** Windows: a jump input that names a folder by itself (`%APPDATA%\…`, `\\wsl.localhost\…`). Null for search words */
+  typedJump(text: string): TypedJump | null;
   start: string;
   places(): Promise<FsPlace[]>;
   /** Android: 差した SD カード（/storage/<uuid>。path は OS のパス・name は表示名）。無ければ空 */
@@ -92,8 +93,10 @@ export type LocalFs = {
   dirIndexStatus(): Promise<{ building: boolean; count: number } | null>;
   /** Windows の NTFS 索引サービス（Windows 以外は null） */
   ntfsService: NtfsService | null;
-  /** 画面のパス → OS の絶対パス（場所の欄に出す）。Windows のいちばん上は空文字 */
+  /** Screen path → absolute OS path, for operations and other apps. Empty for the top of Windows (the drive list) */
   osPath(path: string): string;
+  /** The path to show and to copy: `osPath`, but a WSL path is `\\wsl.localhost\…` */
+  shownPath(path: string): string;
   fromOsPath(abs: string): string;
   isMissing(e: unknown): boolean;
   /** 置き場所の決まり（ゴミ箱の有無・戻す）。trash が偽の置き場所（Android の SD カードなど）は「完全に削除」だけ */
@@ -122,9 +125,21 @@ export function windowsVariablePath(text: string, vars: Readonly<Record<string, 
   return textToPath(`${vars[name]}${match[2] ?? ''}`, true);
 }
 
-type VariableJump = { paths: string[]; complete?: { parent: string; prefix: string } };
+type TypedJump = { paths: string[]; complete?: { parent: string; prefix: string } };
 
-export function windowsVariableJump(raw: string, vars: Readonly<Record<string, string>>): VariableJump | null {
+/** A WSL path typed into the jump box (`\\wsl.localhost\Ubuntu\…`, `\\wsl$\…`, or with `/`), with completion of the last name */
+export function windowsWslJump(raw: string): TypedJump | null {
+  const text = raw.trim();
+  // Without a distribution name there is no folder to open: these words are searched like any others
+  if (!/^[\\/]{2}(?:wsl\$|wsl\.localhost)[\\/]+[^\\/]/i.test(text)) return null;
+  const path = wslPath(textToPath(text, true));
+  // A trailing separator, `.` or `..` names the folder itself. Otherwise the last name can be completed
+  // (a distribution is completed from the drive list, where its name is the whole `\\wsl$\<distro>`)
+  if (/[\\/]\.{0,2}$/.test(text)) return { paths: [path] };
+  return { paths: [path], complete: { parent: parentOf(path), prefix: baseName(path).toLowerCase() } };
+}
+
+export function windowsVariableJump(raw: string, vars: Readonly<Record<string, string>>): TypedJump | null {
   const text = raw.trim();
   const exact = windowsVariablePath(text, vars);
   if (exact !== null) {
@@ -157,12 +172,30 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
     return new Channel<T>();
   };
   let searchSeq = 0;
-  const run = runner(call);
+  const rust = runner(call);
+  // A failed command names OS paths: WSL ones are written as the screen shows them
+  const run: Call = async <T>(cmd: string, args?: Record<string, unknown> | Uint8Array, headers?: Record<string, string>): Promise<T> => {
+    try {
+      return await rust<T>(cmd, args, headers);
+    } catch (e) {
+      const { code, message } = toFsError(e);
+      throw new FsError(code, wslInText(message));
+    }
+  };
   const startOs = await run<string>('fs_start_dir');
   const android = isAndroid();
   const windows = !android && isWindowsPath(startOs);
   const vars = windows ? ((await run<Record<string, string> | null>('fs_path_variables').catch(() => null)) ?? {}) : {};
   const variablePath = (text: string): string | null => windowsVariablePath(text, vars);
+  /** Windows path field. WSL can be typed as `\\wsl$`, `\\wsl.localhost` or with `/`; inside a distribution, `/home/…` is in that distribution */
+  const typedPath = (text: string, cwd: string): string => {
+    const trimmed = text.trim();
+    // Enter on the text as shown stays in the folder (a saved `\\wsl.localhost` folder keeps its path)
+    if (trimmed === wslText(cwd)) return cwd;
+    const root = wslRoot(cwd);
+    if (root && /^[\\/](?![\\/]|[A-Za-z]:)/.test(trimmed)) return [root, textToPath(trimmed)].filter((s) => s !== '').join('/');
+    return wslPath(variablePath(text) ?? resolveTypedPath(text, cwd, fromOs(startOs), true));
+  };
   const base = options.volume ?? ANDROID_ROOT;
   /** ゴミ箱があるのは内部ストレージだけ。SD カードは削除＝完全に消す（隠れたゴミ箱を作らない） */
   const internal = android && base === ANDROID_ROOT;
@@ -302,7 +335,7 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
   const many = async (cmd: string, pairs: readonly { from: string; to: string; overwrite?: boolean }[], signal: AbortSignal | undefined): Promise<{ entry?: Entry; error?: string; code?: string }[]> => {
     if (pairs.length === 0) return [];
     const res = await stoppable<BatchRaw[]>(cmd, { pairs: pairs.map((p) => ({ from: os(p.from), to: os(p.to), overwrite: p.overwrite === true })) }, signal);
-    return res.map((r) => (r.entry ? { entry: entry(r.entry) } : { error: r.error, ...(r.code ? { code: r.code } : {}) }));
+    return res.map((r) => (r.entry ? { entry: entry(r.entry) } : { error: r.error && wslInText(r.error), ...(r.code ? { code: r.code } : {}) }));
   };
   const writeFile = async (path: string, body: Blob | ArrayBuffer | string, createOnly: boolean): Promise<Entry> => {
     const bytes = typeof body === 'string' ? new TextEncoder().encode(body) : new Uint8Array(body instanceof Blob ? await body.arrayBuffer() : body);
@@ -352,7 +385,10 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
         await refreshDrives();
         const drives = (await places()).filter((p) => p.kind === 'volume').map((p) => p.path);
         const shares = (options.networkRoots?.() ?? []).map(fromOs).filter((s) => !drives.includes(s));
-        return [...drives, ...shares].map((path) => ({ name: path, path, kind: 'dir' as const, size: 0, modified: 0, mime: null }));
+        return [...drives, ...shares].map((path) => {
+          const label = wslText(path);
+          return { name: path, path, kind: 'dir' as const, size: 0, modified: 0, mime: null, ...(label ? { label } : {}) };
+        });
       }
       const all = await run<FsEntry[]>('fs_list', { path: abs });
       const shown = (showHidden() ? all : all.filter((e) => !e.hidden)).map(entry);
@@ -399,10 +435,11 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
     },
     async removeMany(paths) {
       if (paths.length === 0) return [];
-      return await run<{ error?: string }[]>('fs_remove_many', { paths: paths.map(os) });
+      const res = await run<{ error?: string }[]>('fs_remove_many', { paths: paths.map(os) });
+      return res.map((r) => (r.error ? { ...r, error: wslInText(r.error) } : r));
     },
     home: () => (android ? '' : fromOs(startOs)),
-    ...(windows ? { resolveInputPath: (text: string, cwd: string) => variablePath(text) ?? resolveTypedPath(text, cwd, fromOs(startOs), true) } : {}),
+    ...(windows ? { resolveInputPath: typedPath, displayPath: wslText } : {}),
     // アプリを選択して開く（Android は無い）
     ...(android
       ? {}
@@ -421,7 +458,8 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
     linkTarget: async (path) => {
       if (android) return null;
       const target = await run<string | null>('fs_link_dir', { path: os(path) });
-      return target ? relOf(target) : null;
+      const dir = target ? relOf(target) : null;
+      return dir === null ? null : wslPath(dir);
     },
     // Windows のネットワーク共有（\\ホスト\共有。SMB・WSL を含む）・ゴミ箱の無いドライブ（ネットワークドライブ・USB メモリ）と、Linux の GVFS（gio mount した共有）は OS のゴミ箱に入らず、そのまま消える
     trashable: (path) => {
@@ -464,7 +502,14 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
       return { size: s.size, files: s.files, dirs: s.dirs };
     },
     async properties(path) {
-      return await run<EntryProps>('fs_props', { path: os(path) });
+      const props = await run<EntryProps>('fs_props', { path: os(path) });
+      const target = props.linkTarget;
+      if (!target) return props;
+      // A link in WSL can name a Linux path: give it as the full path in the same distribution.
+      // A shortcut anywhere can point into WSL
+      const root = wslRoot(path);
+      const shown = wslText(root && /^[\\/](?![\\/])/.test(target) ? `${root}${target}` : target);
+      return shown ? { ...props, linkTarget: shown } : props;
     },
     async hash(path, { progress, signal }) {
       const job = `hash-${++searchSeq}`;
@@ -564,7 +609,7 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
     sources,
     windows,
     variablePath,
-    variableJump: (text) => windows ? windowsVariableJump(text, vars) : null,
+    typedJump: (text) => (windows ? (windowsVariableJump(text, vars) ?? windowsWslJump(text)) : null),
     rankNameSearch: (words, items, anchors) => run<string[]>('fs_rank_name_search', { words, items, anchors }),
     start: android ? '' : fromOs(startOs),
     places,
@@ -572,7 +617,7 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
     takeLaunchDirs: async () => {
       if (android) return [];
       const dirs = await run<string[]>('fs_launch_dirs').catch(() => []);
-      return dirs.map(relOf).filter((dir) => dir !== null);
+      return dirs.map(relOf).filter((dir) => dir !== null).map(wslPath);
     },
     disnansServer: async () => {
       // pinohub が持つサーバー（Android も PC も同じ）。無ければ、PC は前の disnans のアプリの保存先
@@ -611,6 +656,7 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
     dirIndexStatus: async () => (android ? null : run<{ building: boolean; count: number }>('fs_dir_index_status')),
     ntfsService: windows ? { status: () => run('fs_ntfs_service_status'), run: (action) => run('fs_ntfs_service_run', { action }) } : null,
     osPath: (path) => toOsPath(path) ?? '',
+    shownPath: (path) => (windows ? wslText(path) : null) ?? toOsPath(path) ?? '',
     fromOsPath: (abs) => relOf(abs) ?? abs,
     isMissing: (e) => e instanceof FsError && (e.code === 'not_found' || e.code === 'not_dir'),
     // OS のゴミ箱（デスクトップ。元に戻せる）。Android の SD カードは、隠れたゴミ箱を作らないため、ゴミ箱は無い扱い

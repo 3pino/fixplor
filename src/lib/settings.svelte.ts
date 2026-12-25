@@ -1,5 +1,6 @@
 import { getItem, setItem } from '@3pino/app-kit-web/core/storage';
 import { DEFAULT_DIR_VIEW, parseMenuLayouts, parseView, type ColumnWidths, type MenuLayouts, type SortKey, type ViewMode } from '@3pino/explorer-kit';
+import { wslPath } from './fs/mapping';
 import { defaultRules, parseRules, withAddedDefaults, type AppearanceRule } from './rules';
 import { parseViews, type ViewSettings } from './views';
 
@@ -77,11 +78,23 @@ export function parseFoldersFirst(raw: string | null): Partial<Record<SortKey, b
   return out;
 }
 
+/** Folder views that an earlier version saved under `\\wsl.localhost\…` move to the `\\wsl$\…` key. The later, more recent, entry wins */
+function savedDirViews(raw: unknown): unknown {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return raw;
+  const out = new Map<string, unknown>();
+  for (const [dir, view] of Object.entries(raw)) {
+    const key = wslPath(dir);
+    out.delete(key);
+    out.set(key, view);
+  }
+  return Object.fromEntries(out);
+}
+
 class Settings {
   #foldersFirst = $state.raw<Partial<Record<SortKey, boolean>>>(parseFoldersFirst(read(KEYS.foldersFirst)));
   #showHidden = $state(read(KEYS.showHidden) === '1');
   /** フォルダごとの表示（形は共有の部品が確認する。壊れた値は既定になる） */
-  #dirs = $state.raw<unknown>(parse(read(KEYS.dirs)));
+  #dirs = $state.raw<unknown>(savedDirViews(parse(read(KEYS.dirs))));
   #defaultView = $state<ViewMode>(parseDefaultView(read(KEYS.defaultView)));
 
   #columns = $state.raw<ColumnWidths>(parseColumns(read(KEYS.columns)));
@@ -170,7 +183,7 @@ class Settings {
   reload(): void {
     this.#foldersFirst = parseFoldersFirst(read(KEYS.foldersFirst));
     this.#showHidden = read(KEYS.showHidden) === '1';
-    this.#dirs = parse(read(KEYS.dirs));
+    this.#dirs = savedDirViews(parse(read(KEYS.dirs)));
     this.#defaultView = parseDefaultView(read(KEYS.defaultView));
     this.#columns = parseColumns(read(KEYS.columns));
     this.#menus = parseMenuLayouts(read(KEYS.menus));

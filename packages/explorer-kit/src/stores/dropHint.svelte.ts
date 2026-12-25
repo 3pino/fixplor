@@ -89,9 +89,9 @@ export function clampTouchHintPos(
   return { left, top };
 }
 
-/** 落とし先のフォルダの名前（いちばん上は root の名前） */
-export function dropName(path: string, root: string): string {
+/** A folder's name in hints and messages (the top is `root`). `shown` writes a one-segment path such as `\\host\share` as the place shows it */
+export function dropName(path: string, root: string, shown?: (path: string) => string | null): string {
   if (path === '') return root;
   const i = path.lastIndexOf('/');
-  return i < 0 ? path : path.slice(i + 1);
+  return i < 0 ? (shown?.(path) ?? path) : path.slice(i + 1);
 }
