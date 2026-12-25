@@ -25,7 +25,7 @@ function childOf(parent: string, path: string): boolean {
   return name !== '' && !name.startsWith('.') && !/[/\\\0\r\n]/.test(name);
 }
 
-/** 置き場所ごとのメモリ内インデックス。入力はこの写しを読むだけで、巡回は別に始める。 */
+/** 置き場所ごとのメモリ内インデックス。入力はこのインデックスを読むだけで、巡回は別に始める。 */
 export function createNetworkJumpIndex(
   list: (target: NetworkJumpTarget, dir: string) => Promise<NetworkJumpListing>,
   changed: () => void,

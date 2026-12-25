@@ -127,7 +127,7 @@
 
   // 置き場所の中身を見るパネル（閲覧だけ。書き込み・削除はしない）。
   // フォルダは中へ、画像は拡大表示、他のファイルはリンクで開く・保存する（明示的に押したときだけ）。
-  // 一覧は dirIndex の写し。files.changed で捨てられたら、ここで読み直す。
+  // 一覧は dirIndex のキャッシュ。files.changed で捨てられたら、ここで読み直す。
   const listing = $derived(fileExplorer.state);
   const crumbs = $derived(breadcrumbs(fileExplorer.dir).map((c) => ({ ...c, name: crumbName(c.path, c.name) })));
   /** How the place writes a path, when it has its own way (Windows WSL) */
@@ -196,7 +196,7 @@
   }
 
   // 仮想のゴミ箱（rules.trashDir の中）を開いたときだけ、その判定に要る直下の一覧（と .trash の一覧）を読む。他のフォルダでは読まない
-  // 読み直しの状態は読んでいる（無効化されて無くなったら読み直し、その結果で判定と表示を直す）。読むだけの ensure は追わない
+  // 再読み込みの状態は読んでいる（無効化されて無くなったら読み直して、その結果で判定と表示を直す）。読むだけの ensure は追わない
   $effect(() => {
     const dir = fileExplorer.dir;
     if (!trashDir || (dir !== trashDir && !dir.startsWith(trashDir + '/'))) return;
@@ -340,7 +340,7 @@
   let revealPath: string | null = null;
   /** フォルダを移った直後で、まだ、選ぶ項目を決めていない（一覧が読み終わったら、選ぶ） */
   let revealNeeded = false;
-  /** こちらで選んだ（元いた）フォルダ。選びが変わったら、忘れる */
+  /** こちらで選んだ（元いた）フォルダ。選択が変わったら、忘れる */
   let revealedPath = $state<string | null>(null);
   $effect(() => {
     if (revealedPath !== null && !(explorerSelection.count === 1 && explorerSelection.has(revealedPath))) revealedPath = null;
@@ -421,7 +421,7 @@
     el.querySelector<HTMLElement>('.file-explorer-row')?.focus({ preventScroll: true });
   }
 
-  // 選んでいる間の「戻る」（Android の戻る・Alt+←）は、選びを外す（フォルダやパネルは戻らない）。
+  // 選んでいる間の「戻る」（Android の戻る・Alt+←）は、選択を解除する（フォルダやパネルは戻らない）。
   // PC の 0 件（操作だけ続いている）では登録しない（戻るを奪わない）
   // 戻った・上へ上がったときに、いたフォルダをこちらで選んだだけのとき（revealedPath）は、「戻る」を奪わない（ここで止めると、さらに戻れない）
   $effect(() => {
@@ -556,7 +556,7 @@
         if (!folderSizes.has(e.path)) folderSizes.set(e.path, 'loading');
         todo.push(e);
       }
-      // 数えるのは、少しずつ並べて（SIZE_PARALLEL 個まで同時に）行う。1 つずつだと、小さなフォルダの待ちが積み重なる
+      // 数えるのは、少しずつ並べて（SIZE_PARALLEL 個まで同時に）行う。1 つずつだと、小さなフォルダの待ち時間が積み重なる
       let next = 0;
       const worker = async (): Promise<void> => {
         while (next < todo.length) {
@@ -737,7 +737,7 @@
     untrack(() => (pathEditing = false));
   });
 
-  /** Esc: 選んでいる項目があれば、選びを外す（入力中・名前の書き換え中・ダイアログやメニューが開いているときは、そちらの Esc） */
+  /** Esc: 選んでいる項目があれば、選択を解除する（入力中・名前の書き換え中・ダイアログやメニューが開いているときは、そちらの Esc） */
   function escapeKey(ev: KeyboardEvent): void {
     if (ev.defaultPrevented || !matchesHotkey(ev, keysOf('clearSelection'))) return;
     if (explorerSelection.count === 0 || renamingPath !== null) return;
@@ -1085,7 +1085,7 @@
 
   // ---- 送る・移す・消す・戻すの範囲（置き場所） ----
   // 操作を始めたときの置き場所を一時記憶する。確認や応答を待つあいだに置き場所が変わったら、新しい置き場所へは書かない。
-  // 変わったあとは、新しい置き場所の一覧の写し・選択には触らない（前の置き場所の結果は、その分だけ扱う）。
+  // 変わったあとは、新しい置き場所の一覧のキャッシュ・選択には触らない（前の置き場所の結果は、その分だけ扱う）。
 
   const scopeName = labels.scope ?? '置き場所';
   const SERVER_CHANGED = `${scopeName}が変わったため、ここで止めました`;
@@ -1148,7 +1148,7 @@
     };
   }
 
-  /** 送る 1 回分（複数件）の宛先。一覧は最初に 1 回だけ取る。成功したものは写しに足して、後続の同名の確認に使う */
+  /** 送る 1 回分（複数件）の宛先。一覧は最初に 1 回だけ取る。成功したものはその一覧に追加して、後続の同名の確認に使う */
   type Batch = { dir: string; scope: Scope; entries: Map<string, Entry> };
 
   /** 宛先の一覧を用意する（未読なら取り直す）。範囲は今の置き場所。取れない・置き場所が変わったら null */
@@ -1237,7 +1237,7 @@
       explorerHistory.pushBarrier(`${plan.kind === 'overwrite' ? '上書き' : '取り込み'}: ${baseName(plan.path)}`);
       dropUpload(row.key);
       if (!scope.alive()) {
-        // 送ったのは前の置き場所。新しい置き場所の一覧の写しには触らない
+        // 送ったのは前の置き場所。新しい置き場所の一覧のキャッシュには触らない
         host.toast(SERVER_CHANGED, 'error');
         return null;
       }
@@ -1439,7 +1439,7 @@
   onMount(() => {
     // 戻るの履歴は、パネルを開いたところから数える
     if (!props.keepHistory) fileExplorer.forgetHistory();
-    // 置き場所が変わったら、進んでいる選びの操作の印を外す（古い操作の終わりは、新しい操作の印に触らない）
+    // 置き場所が変わったら、進行中の選択項目への操作の印を外す（古い操作の終わりは、新しい操作の印に触らない）
     const unsubServer = scopeSource.onChange(() => {
       action = null;
     });
@@ -1987,8 +1987,8 @@
 
   /**
    * ゴミ箱の項目を、1 件ずつ元へ戻す・完全に削除する（選んだものを押した時点の置き場所で）。
-   * 各項目の前と応答のあとに置き場所が変わっていないか確認する。変わったら以後は送らず、新しい置き場所の選びや一覧には触らない。
-   * 成功したものだけ一覧から外す（選びも外す）。失敗したものは選んだまま残す。
+   * 各項目の前と応答のあとに置き場所が変わっていないか確認する。変わったら以後は送らず、新しい置き場所の選択や一覧には触らない。
+   * 成功したものだけ一覧から外す（選択も解除する）。失敗したものは選んだまま残す。
    */
   async function wholeBatch(
     targets: { id: string; alias: string; label: string }[],
@@ -2035,7 +2035,7 @@
   /**
    * 選んだ項目への操作（削除・元へ戻す・完全削除。確認の途中も含む）は、同時に 1 つだけ。
    * 進んでいるあいだの押しは何もしない（確認を重ねて出さない・二重に送らない）。終わったら、自分の分だけ外す（token）。
-   * 置き場所が変わると外す（古い操作は、終わっても新しい操作の状態に触らず、新しい置き場所の選びにも触らない）。
+   * 置き場所が変わると外す（古い操作は、終わっても新しい操作の状態に触らず、新しい置き場所の選択にも触らない）。
    */
   let action = $state<{ token: number } | null>(null);
   let actionSeq = 0;
@@ -2259,7 +2259,7 @@
   // ---- 行の操作: 長押しで選択モードに入る。選択モードの中では、行を押すと開かずに選び直す ----
 
   let pressTimer: ReturnType<typeof setTimeout> | undefined;
-  // 画面を閉じたあとに、長押し・名前の書き換え・メニューの待ちが動いて、選びを変えないようにする
+  // 画面を閉じたあとに、長押し・名前の書き換え・メニューのタイマーが動いて、選択を変えないようにする
   onDestroy(() => {
     props.oncursor?.(null);
     clearTimeout(pressTimer);
@@ -2321,7 +2321,7 @@
   }
 
   // ---- ドラッグでの複数選択 ----
-  //  - マウス: 空きスペース、または選んでいない項目から、四角く囲む（Ctrl・Shift を押していれば、いまの選びに足す）。選んでいる項目は、ドラッグで移す
+  //  - マウス: 空きスペース、または選んでいない項目から、四角く囲む（Ctrl・Shift を押していれば、いまの選択に追加する）。選んでいる項目は、ドラッグで移す
   //  - タッチ: 長押しで選んだ項目から、指をなぞった範囲まで
   /** 直前の押しがタッチ・ペンか（そのあいだ、項目はドラッグ（HTML5）にしない） */
   let touchPointer = $state(false);
@@ -2334,7 +2334,7 @@
   let band = $state<{ x1: number; y1: number; x2: number; y2: number } | null>(null);
   /** 囲みの始点。x・y は押した画面の座標、ax・ay は一覧の中の座標（スクロールしても、囲みの始点は同じ項目の上に残る） */
   let bandFrom: { x: number; y: number; ax: number; ay: number; base: string[]; pointerId: number } | null = null;
-  /** 囲みを終えた直後のクリック（空きスペースを押した扱いで、選びを外さない） */
+  /** 囲みを終えた直後のクリック（空きスペースを押した扱いで、選択を解除しない） */
   let bandJustEnded = false;
   let bodyEl: HTMLDivElement | undefined = $state();
   let scrollTimer: ReturnType<typeof setInterval> | undefined;
@@ -2414,7 +2414,7 @@
     bandSync();
   }
 
-  /** 囲みの始点を、いまのスクロールの位置に合わせて置き直し、選びを計算し直す（画面がスクロールするとき、四角も一緒に動く） */
+  /** 囲みの始点を、いまのスクロールの位置に合わせて置き直し、選択を計算し直す（画面がスクロールするとき、四角も一緒に動く） */
   function bandSync(): void {
     if (!band || !bandFrom || !bodyEl) return;
     const r = bodyEl.getBoundingClientRect();
@@ -2422,7 +2422,7 @@
     selectBand();
   }
 
-  /** 四角の表示。一覧の外にははみ出さない（選びの計算は、はみ出したままの四角で行う） */
+  /** 四角の表示。一覧の外にははみ出さない（選択の計算は、はみ出したままの四角で行う） */
   const bandBox = $derived.by(() => {
     if (!band) return null;
     let left = Math.min(band.x1, band.x2);
@@ -2644,7 +2644,7 @@
     if (el && document.activeElement !== el) el.focus({ preventScroll: true });
   }
 
-  /** 名前の文字を押してから、書き換えに入るまでの待ち（ダブルクリックで開くのと見分ける。この間に 2 回目を押すと、開く） */
+  /** 名前の文字を押してから、書き換えに入るまでの待ち時間（ダブルクリックで開くのと見分ける。この間に 2 回目を押すと、開く） */
   let renameTimer: ReturnType<typeof setTimeout> | undefined;
 
   /** 行を押したとき（選択モードの中では選び直す。長押しの直後は何もしない。名前の文字を押したら書き換える） */
@@ -2662,11 +2662,11 @@
     clearTimeout(renameTimer);
     if (explorerSelection.active) {
       ev.preventDefault();
-      // PC: 押した項目が、カーソル（フォーカス）になる。選びを外したときも、カーソルは、その項目に残る（フォーカスは、いつも 1 つ）
+      // PC: 押した項目が、カーソル（フォーカス）になる。選択を解除したときも、カーソルは、その項目に残る（フォーカスは、いつも 1 つ）
       if (explorerSelection.desktop) focusRow(e.path, ev.currentTarget instanceof HTMLElement ? ev.currentTarget : null);
       // PC: ダブルクリックの 2 回目の押しでは選び直さない（開くのは dblclick）
       if (explorerSelection.desktop && ev.detail >= 2) return;
-      // PC: 名前の文字を押すと、選びは変えずに、名前を書き換える（ダブルクリック（開く）と見分けるため、DOUBLE_CLICK_MS だけ待つ）。
+      // PC: 名前の文字を押すと、選択は変えずに、名前を書き換える（ダブルクリック（開く）と見分けるため、DOUBLE_CLICK_MS だけ待つ）。
       // 文字以外の押しは、選ぶ・外す（Ctrl・Shift を押しながらなら、名前の上でも選ぶ・外す）
       if (
         explorerSelection.desktop &&
@@ -2678,7 +2678,7 @@
         renameTimer = setTimeout(() => startRename(e), DOUBLE_CLICK_MS);
         return;
       }
-      // PC: Shift を押しながらなら、起点から押した項目までの範囲を選ぶ（Ctrl も押していれば、いまの選びに足す。起点は変えない）。起点が無いときは、一覧の先頭から
+      // PC: Shift を押しながらなら、起点から押した項目までの範囲を選ぶ（Ctrl も押していれば、いまの選択に追加する。起点は変えない）。起点が無いときは、一覧の先頭から
       if (explorerSelection.desktop && ev.shiftKey) {
         const paths = shownEntries.map((x) => x.path);
         // 起点がこの一覧に無い（フォルダを移った・消えた）ときも、選んでいる最後の項目、無ければ一覧の先頭から
@@ -2691,7 +2691,7 @@
           return;
         }
       }
-      // PC: Ctrl を押しながらなら、選びに足す・外す。押さないなら、その項目だけを選ぶ（選んでいる唯一の項目を押したときは、外す）
+      // PC: Ctrl を押しながらなら、選択に追加する・外す。押さないなら、その項目だけを選ぶ（選んでいる唯一の項目を押したときは、外す）
       rangeAnchor = e.path;
       const only = explorerSelection.count === 1 && explorerSelection.has(e.path);
       if (explorerSelection.desktop && !(ev.ctrlKey || ev.shiftKey) && !only) explorerSelection.replace([e.path]);
@@ -3828,7 +3828,7 @@
     }
   }
 
-  /** コピーしてできた項目を、一覧に現れたら、名前の書き換えに入る（一覧の読み直しを待つ） */
+  /** コピーしてできた項目を、一覧に現れたら、名前の書き換えに入る（一覧の再読み込みを待つ） */
   let pendingRename = $state<string | null>(null);
   $effect(() => {
     const path = pendingRename;
@@ -4549,7 +4549,7 @@
       <p class="file-explorer-status muted">このフォルダは見つかりません。</p>
       <div class="file-explorer-retry"><Button onclick={() => fileExplorer.open('')}>{#snippet children()}{labels.root}へ戻る{/snippet}</Button></div>
     {:else if listing.kind === 'error' && props.bannerExplainsError}
-      <!-- 案内（認証・証明書・権限）が原因と直し方を出している。同じ失敗を 2 度出さない -->
+      <!-- 案内（認証・証明書・権限）が原因と対処方法を出している。同じ失敗を 2 度出さない -->
     {:else if listing.kind === 'error'}
       <p class="file-explorer-status file-explorer-error" role="alert">読み込めませんでした: {listing.message}</p>
       <div class="file-explorer-retry"><Button onclick={() => fileExplorer.reload()}>{#snippet children()}再読み込み{/snippet}</Button></div>

@@ -10,7 +10,7 @@ export const file = (path: string, size = 1): Entry => ({
 });
 export const dir = (path: string): Entry => ({ ...file(path, 0), kind: 'dir' });
 
-/** 特別なフォルダの無い、ふつうの置き場所の決まり */
+/** 特別なフォルダの無い、ふつうの置き場所のルール */
 export const PLAIN_RULES: Rules = { specialDir: null, nameError: (_dir, name) => basicNameError(name) };
 
 export function fakeApi(initial: Entry[]): ExplorerApi & { tree: Map<string, Entry> } {

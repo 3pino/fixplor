@@ -1,5 +1,5 @@
-// 書き込みの決まり（名前・確認の文・同名の扱い）。見た目は持たない。
-// 置き場所ごとの違い（特別なフォルダ・名前の決まり・文）は Rules で受け取る。
+// 書き込みの仕様（名前・確認の文・同名の扱い）。見た目は持たない。
+// 置き場所ごとの違い（特別なフォルダ・名前の規則・文）は Rules で受け取る。
 
 import type { Entry, RuleTexts, Rules } from './types';
 import { baseName, childPath, parentOf } from './path';
@@ -20,16 +20,16 @@ export function explorerDragItems(): readonly { path: string; kind: 'file' | 'di
   return draggingItems;
 }
 
-/** ダブルクリックとみなす間隔（ms）。名前の文字を押してから、書き換えに入るまでの待ちにも使う */
+/** ダブルクリックとみなす間隔（ms）。名前の文字を押してから、書き換えに入るまでの待ち時間にも使う */
 export const DOUBLE_CLICK_MS = 300;
 
-/** 特別なフォルダそのものか、その中か（特別なフォルダの決まりが掛かる）。特別なフォルダが無い置き場所では、いつも false */
+/** 特別なフォルダそのものか、その中か（特別なフォルダの制約が掛かる）。特別なフォルダが無い置き場所では、いつも false */
 export function inSpecialDir(rules: Rules, path: string): boolean {
   const dir = rules.specialDir;
   return dir !== null && (path === dir || path.startsWith(dir + '/'));
 }
 
-/** どの置き場所でも使えない名前（空・`.`・`..`・区切り・制御文字）。置き場所の決まり（Rules.nameError）の土台に使う */
+/** どの置き場所でも使えない名前（空・`.`・`..`・区切り・制御文字）。置き場所の名前の規則（Rules.nameError）の土台に使う */
 export function basicNameError(name: string): string | null {
   if (name.trim() === '') return '名前を入力してください';
   if (name === '.' || name === '..') return 'この名前は使えません';

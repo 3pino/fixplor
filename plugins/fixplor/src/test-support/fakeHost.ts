@@ -1,4 +1,4 @@
-// 試験用の、本体の偽物（グローバルの `disnans`・`this.files`・`disnans.ui`）。メモリの中の共有フォルダで、サーバーと同じ決まりで動く:
+// 試験用の、本体の偽物（グローバルの `disnans`・`this.files`・`disnans.ui`）。メモリの中の共有フォルダで、サーバーと同じ仕様で動く:
 // 同名の作成は exists、親が無ければ parent_missing、move・copy は overwrite が真のときだけファイルを置き換える、ゴミ箱は id で戻す。
 import type { HostFiles, HostGlobal, HostUi, HostView, LightboxItem, NavItemOptions, SharedEntry, SharedTrash } from '../sdk';
 
@@ -206,7 +206,7 @@ export function fakeFiles(initial: Record<string, 'dir' | string> = {}): FakeFil
 export type FakeUi = HostUi & {
   toasts: { text: string; kind?: string; action?: { label: string; run: () => void } }[];
   confirms: { title: string; body?: string; okLabel?: string; danger?: boolean }[];
-  /** 次の confirm の答え */
+  /** 次の confirm の戻り値 */
   answer: boolean;
   backs: (() => void)[];
   /** 拡大表示の呼び出し。gallery は読んだときに並びを作る（本体も、必要になってから読む） */

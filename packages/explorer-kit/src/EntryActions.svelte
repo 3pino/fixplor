@@ -18,7 +18,7 @@
     placement = 'overlay',
   }: { explorer: Explorer; entry: Entry; /** 選んだ項目の 1 つなら、その全部（プロパティはまとめて見る） */ entries?: Entry[]; placement?: 'overlay' | 'inline' } = $props();
 
-  /** 開いたときに見る項目（開いたあとに選びが変わっても、そのまま） */
+  /** 開いたときに見る項目（開いたあとに選択が変わっても、そのまま） */
   let shown = $state.raw<Entry[] | undefined>(undefined);
 
   const name = $derived(entryLabel(entry));

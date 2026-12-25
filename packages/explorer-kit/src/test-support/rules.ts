@@ -1,7 +1,7 @@
 import * as kit from '../index';
 import type { Entry, Rules } from '../types';
 
-// 試験用: 特別なフォルダ（special）を持つ置き場所の決まりと、
+// 試験用: 特別なフォルダ（special）を持つ置き場所のルールと、
 // それを渡して呼ぶ短い書き方。
 
 export const RULES: Rules = {

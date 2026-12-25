@@ -7,7 +7,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
-// 書き込みの決まり（どの操作も同じ）:
+// 書き込みの仕様（どの操作も同じ）:
 // - 黙って上書きしない。同名があれば `exists`。`overwrite` が真のときだけ、ファイルをファイルで置き換える
 //   （フォルダは置き換えない・混ぜない）。
 // - コピーは、宛先のフォルダの中の一時の名前へ書き終えてから、本当の名前へ付け替える

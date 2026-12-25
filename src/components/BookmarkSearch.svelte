@@ -1,8 +1,8 @@
 <script lang="ts" module>
   export type TypedSearch = { hits: NavEntry[]; complete?: () => Promise<NavEntry[]> };
-  /** 探索が出した答え。hits は、いまの並びの全部（前の答えを置き換える）。done が偽の間は、まだ続きがある */
+  /** 探索が出した結果。hits は、いまの並びの全部（前の結果を置き換える）。done が偽の間は、まだ続きがある */
   export type SearchAnswer = { hits: NavEntry[]; note?: string; done?: boolean };
-  /** 打つたびに呼ばれる非同期の探索。答えが出るたびに publish を呼ぶ。返す関数は、次の入力・閉じたときに呼ばれる中止 */
+  /** 打つたびに呼ばれる非同期の探索。結果が出るたびに publish を呼ぶ。返す関数は、次の入力・閉じたときに呼ばれる中止 */
   export type Searcher = (query: { words: string[]; entries: NavEntry[]; dirsOnly: boolean }, publish: (answer: SearchAnswer) => void) => () => void;
 </script>
 
@@ -17,7 +17,7 @@
   import { jumpQuery, matchesJumpEntry } from '../lib/jump';
 
   // ブックマークから検索（ブックマークとドライブ）と、フォルダへジャンプ（よく使う順の履歴を含む）の共通の画面: 名前や場所を打って絞り込む。↑↓で選ぶ。Esc で閉じる。
-  // 候補の並びは、渡された順。ジャンプは `search`（非同期。並べるのは Rust）が、答えが出るたびに並びを丸ごと置き換える。
+  // 候補の並びは、渡された順。ジャンプは `search`（非同期。並べるのは Rust）が、結果が出るたびに並びを丸ごと置き換える。
   // 開き方は、設定のホットキー（開く・新しいタブで開く・新しいタブで開いて移る・新しいウィンドウで開く）のとおり。下に、そのキーを小さく出す。
   let {
     entries,
@@ -110,8 +110,8 @@
     };
   });
 
-  // 探索の答え（`search` があるとき）。入力のたびに、前の探索を止めて、新しく始める。古い答えは捨てる。
-  // 答えが来るまでは、前の答えのうち、いまの入力にも合うものだけを出す（前の入力にしか合わない項目は、Enter で開けない）
+  // 探索の結果（`search` があるとき）。入力のたびに、前の探索を止めて、新しく始める。古い結果は捨てる。
+  // 結果が来るまでは、前の結果のうち、いまの入力にも合うものだけを出す（前の入力にしか合わない項目は、Enter で開けない）
   let shown = $state.raw<NavEntry[]>([]);
   let note = $state('');
   let settled = $state(false);
@@ -142,7 +142,7 @@
   });
   const hits = $derived<NavEntry[]>(typed ? typedHits : search ? shown.filter((e) => matches(e, parsed) && (!available || available(e))) : matched.slice(0, MAX_HITS));
 
-  // 選び方: 先頭のままなら、答えが変わっても先頭に付く。↑↓・マウスで選んだら、答えが変わっても同じ候補（同じキー）を選び続ける（消えたら先頭へ）
+  // 選び方: 先頭のままなら、結果が変わっても先頭に付く。↑↓・マウスで選んだら、結果が変わっても同じ候補（同じキー）を選び続ける（消えたら先頭へ）
   let pinned: string | null = null;
   /** こちらで index を変えた（利用者が選んだのではない）ことを、次の index の変化で見分ける目印 */
   let setByCode = false;

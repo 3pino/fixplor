@@ -2,7 +2,7 @@ import { parentOf } from '../path';
 import type { DirIndexLike, DirState } from '../types';
 
 /**
- * いま開いているフォルダ。中身は一覧の写し（DirIndexLike。変わったら読み直される）から引く。
+ * いま開いているフォルダ。中身は一覧のキャッシュ（DirIndexLike。変わったら読み直される）から引く。
  * 画面を開き直しても、最後に見ていたフォルダに戻る。
  */
 export class ExplorerNav {
@@ -62,7 +62,7 @@ export class ExplorerNav {
     return this.index.state(this.dir);
   }
 
-  /** 再読み込みを頼まれた回数（フォルダのサイズの写しを捨てる合図に使う） */
+  /** 再読み込みを頼まれた回数（フォルダのサイズのキャッシュを捨てる合図に使う） */
   reloads = $state(0);
 
   /**

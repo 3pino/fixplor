@@ -33,7 +33,7 @@
   type Hash = { kind: 'running'; done: number } | { kind: 'ok'; value: string } | null;
   let hash = $state.raw<Hash>(null);
 
-  /** いま見ている項目の仕事。項目を替える・閉じると中止して、遅れて届いた答えは捨てる */
+  /** いま見ている項目の仕事。項目を替える・閉じると中止して、遅れて届いた結果は捨てる */
   let job = new AbortController();
   let hashJob: AbortController | null = null;
 

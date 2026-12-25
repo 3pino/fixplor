@@ -4,7 +4,7 @@ import { SvelteSet } from 'svelte/reactivity';
  * 一覧の複数選択。
  * - タッチ（Android など）: 長押し・メニューで選択モードに入る。0 件になると選択モードを終える。
  * - PC（Windows・Linux の Tauri。desktop）: 選択の操作は常に効いている（行を押すと選ぶ・外す）。0 件でも終わらない。
- *   0 件のときは通常の一覧（印・件数の表示なし）。選び・フォルダ移動・空きスペースで選びは外れるが、操作は残る。
+ *   0 件のときは通常の一覧（印・件数の表示なし）。項目の選択・フォルダ移動・空きスペースを押すことで選択は解除されるが、操作は残る。
  * 中身はパス（項目の種類は一覧から引く）。
  */
 export class ExplorerSelection {
@@ -57,7 +57,7 @@ export class ExplorerSelection {
     for (const p of paths) this.set.add(p);
   }
 
-  /** 選びを、与えた項目だけに置き換える（ドラッグでの範囲選択）。1 件以上なら選択モードに入る */
+  /** 選択を、与えた項目だけに置き換える（ドラッグでの範囲選択）。1 件以上なら選択モードに入る */
   replace(paths: Iterable<string>): void {
     this.set.clear();
     for (const p of paths) this.set.add(p);

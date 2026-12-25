@@ -284,7 +284,7 @@ fn ask_service(index: &DirIndex, req: &Request, q: &Query, cancel: &AtomicBool) 
     }
 }
 
-/// サービスの答えのうち、出してよいもの。条件はサービスも見ているが、送りきれなかった語や除外もあるので、もう一度見る
+/// サービスの応答のうち、出してよいもの。条件はサービスも見ているが、送りきれなかった語や除外もあるので、もう一度見る
 fn service_hits(answer: Answer, dirs_only: bool, q: &Query, ignore: &Ignore, exclude: &HashSet<String>) -> Vec<ServiceHit> {
     let ready = answer.drives.ready;
     let allowed = |hit: &ServiceHit| {
@@ -294,7 +294,7 @@ fn service_hits(answer: Answer, dirs_only: bool, q: &Query, ignore: &Ignore, exc
     answer.hits.into_iter().filter(allowed).collect()
 }
 
-/// サービスの答えを合わせたときの、インデックスの様子。まだどちらでも探せないドライブがあれば、作っている途中
+/// サービスの応答を合わせたときの、インデックスの様子。まだどちらでも探せないドライブがあれば、作っている途中
 fn state_with_service(state: IndexState, roots: &[PathBuf], answer: &Answer, indexed: impl Fn(&Path) -> bool) -> IndexState {
     let complete = |root: &PathBuf| root.to_str().and_then(path_drive_bit).is_some_and(|bit| answer.complete & bit != 0);
     let mut rest = roots.iter().filter(|r| !complete(r)).peekable();
@@ -557,7 +557,7 @@ mod tests {
     }
 
     #[test]
-    fn サービスの答えは_条件に合うものだけ使う() {
+    fn サービスの応答は_条件に合うものだけ使う() {
         let hit = |path: &str, file| ServiceHit { path: path.into(), file };
         let answer = Answer { drives: Drives { ready: 1 << 2, ..Default::default() }, complete: 1 << 2, hits: vec![hit(r"C:\docs\report", false), hit(r"C:\docs\report.txt", true), hit(r"C:\docs\other.txt", true), hit(r"C:\seen\report", false), hit(r"D:\report", false)] };
         let exclude = HashSet::from([normal(r"C:\seen\report")]);

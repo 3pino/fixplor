@@ -540,7 +540,7 @@ fn fs_search_cancel(searches: tauri::State<'_, Searches>, job: String) -> bool {
 }
 
 /// 「フォルダへジャンプ」の候補（履歴・ブックマーク・ドライブ）とインデックスをまとめて探し、照合・並べ替えまでして上位を返す。
-/// `job` で `fs_search_cancel` から止められる（止めたときは、インデックスの結果を含めずに返る。画面は古い答えを捨てる）
+/// `job` で `fs_search_cancel` から止められる（止めたときは、インデックスの結果を含めずに返る。画面は古い結果を捨てる）
 #[tauri::command]
 async fn fs_jump_search(searches: tauri::State<'_, Searches>, index: tauri::State<'_, std::sync::Arc<fs::dirindex::DirIndex>>, job: String, req: fs::jump::Request) -> FsResult<fs::jump::Response> {
     let mut req = req;

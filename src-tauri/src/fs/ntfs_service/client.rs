@@ -1,4 +1,4 @@
-//! サービスとの通信。すべての待ちに期限があり、`cancel` が立ったらすぐにやめる。
+//! サービスとの通信。すべての待機に期限があり、`cancel` が立ったらすぐにやめる。
 
 use super::{protocol, Answer, Drives, Query, Reply};
 use std::sync::atomic::{AtomicBool, Ordering};

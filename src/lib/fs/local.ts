@@ -73,7 +73,7 @@ export type LocalFs = {
   open(path: string): Promise<void>;
   /**
    * フォルダへジャンプ: 候補（履歴・ブックマーク・ドライブ）とこのデバイスのフォルダのインデックスを、Rust がまとめて照合・並べ替える（上位 `limit` 件）。
-   * `job` で `cancelJob` から止められる（止めた答えは、画面が捨てる）。見つけたフォルダは画面のパスで返す。Android はインデックスが無い（候補だけ）
+   * `job` で `cancelJob` から止められる（止めた結果は、画面が捨てる）。見つけたフォルダは画面のパスで返す。Android はインデックスが無い（候補だけ）
    */
   jumpSearch(req: JumpRequest, job: string): Promise<JumpResult>;
   rankNameSearch(words: string[], items: JumpItem[], anchors: JumpAnchor[]): Promise<string[]>;
@@ -99,7 +99,7 @@ export type LocalFs = {
   shownPath(path: string): string;
   fromOsPath(abs: string): string;
   isMissing(e: unknown): boolean;
-  /** 置き場所の決まり（ゴミ箱の有無・戻す）。trash が偽の置き場所（Android の SD カードなど）は「完全に削除」だけ */
+  /** 置き場所の仕様（ゴミ箱の有無・戻す）。trash が偽の置き場所（Android の SD カードなど）は「完全に削除」だけ */
   caps: { restore: boolean; trash: boolean };
 };
 
