@@ -4,21 +4,84 @@ import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 import android.content.res.Configuration
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Point
 import android.graphics.RectF
+import android.os.Build
 import android.provider.Settings
 import android.text.TextPaint
+import android.util.Base64
 import android.view.View
 import android.view.animation.LinearInterpolator
 import kotlin.math.roundToInt
 
+/** A card image rendered by the WebView, and where it goes in physical pixels. */
+internal class CardImage(val bitmap: Bitmap, val placement: DragShadowSpec.ImagePlacement)
+
+private const val MAX_CARD_PNG_CHARS = 4_000_000
+
+/** Decode the card image sent by JS. Null when it is missing or unusable; the caller then draws the card itself. */
+internal fun decodeCardImage(view: View, arg: DragShadowStyleArg?): CardImage? {
+  if (arg == null) return null
+  val png = arg.cardPng?.takeIf { it.isNotEmpty() && it.length <= MAX_CARD_PNG_CHARS } ?: return null
+  return try {
+    val bytes = Base64.decode(png, Base64.DEFAULT)
+    val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
+    DragShadowSpec.placeCardImage(
+      imageWidth = bitmap.width,
+      imageHeight = bitmap.height,
+      imageScale = arg.cardScale,
+      viewWidthPx = view.width,
+      viewportWidthCss = arg.viewportWidthCss,
+      hotXCss = arg.cardHotXCss,
+      hotYCss = arg.cardHotYCss,
+    )?.let { CardImage(bitmap, it) }
+  } catch (_: Exception) {
+    null
+  }
+}
+
 /**
- * Custom Android DragShadowBuilder rendering a themed file card centered at the finger
- * (--ghost-w: 240dp, --ghost-h: 46dp, --ghost-y: 0dp by default from drag.css).
- * Visual values are passed from JS (dragShadowStyle.ts) so drag.css stays the single source of truth.
+ * Numbers for the diagnostic log, to find on a real device why a card would not match the list row.
+ * Fixed names and integers only (ratios are x1000, CSS px sizes of text and icons x100).
+ */
+internal fun shadowDiagnostics(
+  view: View,
+  arg: DragShadowStyleArg?,
+  shadow: View.DragShadowBuilder,
+  usedImage: Boolean,
+): Map<String, Int> {
+  val size = Point()
+  shadow.onProvideShadowMetrics(size, Point())
+  fun scaled(value: Float?, factor: Int): Int = value?.takeIf { it.isFinite() && it > 0f }?.let { (it * factor).roundToInt() } ?: 0
+  return linkedMapOf(
+    "sdk" to Build.VERSION.SDK_INT,
+    "density" to scaled(view.resources.displayMetrics.density, 1000),
+    "font-scale" to scaled(view.resources.configuration.fontScale, 1000),
+    "view-width" to view.width,
+    "viewport-width" to scaled(arg?.viewportWidthCss, 100),
+    "dpr" to scaled(arg?.devicePixelRatio, 1000),
+    "text-zoom" to scaled(arg?.textZoom, 1000),
+    "row-text" to scaled(arg?.rowTextSizeCss, 100),
+    "row-text-ratio" to scaled(arg?.rowTextRatio, 1000),
+    "row-icon" to scaled(arg?.rowIconSizeCss, 100),
+    "card-width" to scaled(arg?.cardWidthCss, 1),
+    "card-height" to scaled(arg?.cardHeightCss, 1),
+    "shadow-width" to size.x,
+    "shadow-height" to size.y,
+    "image" to (if (usedImage) 1 else 0),
+  )
+}
+
+/**
+ * Custom Android DragShadowBuilder showing a file card centered at the finger.
+ * Normally the card is the image the WebView rendered ([image]); the same image is shown in the
+ * WebView after the drop, so size and look do not change. Without an image, the card is drawn here
+ * from the values passed by JS (dragShadowStyle.ts), so drag.css stays the single source of truth.
  * Delays fade-in while WebView row flyers converge, then pops in via updateDragShadow unless
  * OS animator duration scale is disabled.
  */
@@ -29,7 +92,9 @@ internal class FileCardDragShadowBuilder(
   private val count: Int,
   private val cardStyle: DragShadowSpec.Style,
   private val animationsEnabled: Boolean,
+  private val image: CardImage? = null,
 ) : View.DragShadowBuilder(host) {
+  private val imagePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
   private val density = host.resources.displayMetrics.density.takeIf { it > 0f && it.isFinite() } ?: 1f
   private val screenWidthDp = host.resources.displayMetrics.widthPixels / density
   private val textPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -83,6 +148,12 @@ internal class FileCardDragShadowBuilder(
   private var progress: Float = if (animationsEnabled && cardStyle.animTotalDurationMs > 0L) 0f else 1f
 
   override fun onProvideShadowMetrics(outShadowSize: Point, outShadowTouchPoint: Point) {
+    val placement = image?.placement
+    if (placement != null) {
+      outShadowSize.set(placement.widthPx, placement.heightPx)
+      outShadowTouchPoint.set(placement.touchXPx, placement.touchYPx)
+      return
+    }
     outShadowSize.set(shadowWidthPx, shadowHeightPx)
     outShadowTouchPoint.set(touchXPx, touchYPx)
   }
@@ -90,6 +161,10 @@ internal class FileCardDragShadowBuilder(
   override fun onDrawShadow(canvas: Canvas) {
     val frame = DragShadowSpec.animFrame(progress, cardStyle)
     if (frame.alpha <= 0.001f) return
+    if (image != null) {
+      drawImage(canvas, image, frame)
+      return
+    }
 
     val left = metrics.cardLeftDp * density
     val top = metrics.cardTopDp * density
@@ -137,6 +212,16 @@ internal class FileCardDragShadowBuilder(
 
     if (layerSave >= 0) canvas.restoreToCount(layerSave)
     canvas.restoreToCount(cardSave)
+  }
+
+  private fun drawImage(canvas: Canvas, image: CardImage, frame: DragShadowSpec.AnimFrame) {
+    val placement = image.placement
+    val save = canvas.save()
+    canvas.scale(frame.scale, frame.scale, placement.touchXPx.toFloat(), placement.touchYPx.toFloat())
+    imagePaint.alpha = (frame.alpha * 255f).roundToInt().coerceIn(0, 255)
+    val target = RectF(0f, 0f, placement.widthPx.toFloat(), placement.heightPx.toFloat())
+    canvas.drawBitmap(image.bitmap, null, target, imagePaint)
+    canvas.restoreToCount(save)
   }
 
   private fun drawSoftShadow(

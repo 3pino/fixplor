@@ -80,6 +80,19 @@ class DragShadowStyleArg {
   var animTotalRatio: Float? = null
   var animStartStop: Float? = null
   var animPopStop: Float? = null
+  var cardPng: String? = null
+  var cardScale: Float? = null
+  var viewportWidthCss: Float? = null
+  var cardHotXCss: Float? = null
+  var cardHotYCss: Float? = null
+  var cardGrabXDp: Float? = null
+  var cardWidthCss: Float? = null
+  var cardHeightCss: Float? = null
+  var rowTextSizeCss: Float? = null
+  var rowTextRatio: Float? = null
+  var rowIconSizeCss: Float? = null
+  var textZoom: Float? = null
+  var devicePixelRatio: Float? = null
 }
 
 @InvokeArg
@@ -666,6 +679,7 @@ class StoragePlugin(private val activity: Activity) : Plugin(activity) {
           cancelActiveShadowAnimation()
           val view = webView ?: activity.window.decorView
           val shadowStyle = resolveShadowStyle(view, styleArg)
+          val image = decodeCardImage(view, styleArg)
           val shadow = FileCardDragShadowBuilder(
             host = view,
             rawLabel = label,
@@ -673,12 +687,14 @@ class StoragePlugin(private val activity: Activity) : Plugin(activity) {
             count = uris.size,
             cardStyle = shadowStyle,
             animationsEnabled = FileCardDragShadowBuilder.areAnimationsEnabled(view),
+            image = image,
           )
           val flags = View.DRAG_FLAG_GLOBAL or View.DRAG_FLAG_GLOBAL_URI_READ or View.DRAG_FLAG_OPAQUE
           val token = DndRules.OwnDragToken(args.dragId ?: "", currentDisplayRotation(view))
           val started = view.startDragAndDrop(clipData, shadow, token, flags)
           if (started) {
             activeShadowCancel = shadow.startEntranceAnimation(view)
+            emitShadowMetrics(view, styleArg, shadow, image != null)
             invoke.resolve()
           } else {
             invoke.reject("ドラッグを開始できませんでした")
@@ -739,6 +755,7 @@ class StoragePlugin(private val activity: Activity) : Plugin(activity) {
           val view = webView ?: activity.window.decorView
           val tokenObj = DndRules.OwnDragToken(args.dragId ?: "", currentDisplayRotation(view))
           val shadowStyle = resolveShadowStyle(view, styleArg)
+          val image = decodeCardImage(view, styleArg)
           val shadow = FileCardDragShadowBuilder(
             host = view,
             rawLabel = label,
@@ -746,11 +763,13 @@ class StoragePlugin(private val activity: Activity) : Plugin(activity) {
             count = uris.size,
             cardStyle = shadowStyle,
             animationsEnabled = FileCardDragShadowBuilder.areAnimationsEnabled(view),
+            image = image,
           )
           val flags = View.DRAG_FLAG_GLOBAL or View.DRAG_FLAG_GLOBAL_URI_READ or View.DRAG_FLAG_OPAQUE
           val started = view.startDragAndDrop(clipData, shadow, tokenObj, flags)
           if (started) {
             activeShadowCancel = shadow.startEntranceAnimation(view)
+            emitShadowMetrics(view, styleArg, shadow, image != null)
             val arr = JSArray()
             for (t in tokens) arr.put(t)
             invoke.resolve(JSObject().put("tokens", arr))
@@ -800,6 +819,15 @@ class StoragePlugin(private val activity: Activity) : Plugin(activity) {
     }
   }
 
+  /** The WebView records these numbers in the diagnostic log. A failure here must not fail the drag. */
+  private fun emitShadowMetrics(view: View, arg: DragShadowStyleArg?, shadow: View.DragShadowBuilder, usedImage: Boolean) {
+    runCatching {
+      val payload = JSObject()
+      for ((name, value) in shadowDiagnostics(view, arg, shadow, usedImage)) payload.put(name, value)
+      trigger("dnd-shadow-metrics", payload)
+    }
+  }
+
   private fun resolveShadowStyle(view: View, arg: DragShadowStyleArg?): DragShadowSpec.Style =
     DragShadowSpec.resolveStyle(
       dark = FileCardDragShadowBuilder.isDarkTheme(view),
@@ -832,6 +860,7 @@ class StoragePlugin(private val activity: Activity) : Plugin(activity) {
       animTotalRatio = arg?.animTotalRatio,
       animStartStop = arg?.animStartStop,
       animPopStop = arg?.animPopStop,
+      grabXDp = arg?.cardGrabXDp,
     )
 
   private val legacyPermissions = arrayOf(android.Manifest.permission.READ_EXTERNAL_STORAGE, android.Manifest.permission.WRITE_EXTERNAL_STORAGE)

@@ -53,7 +53,7 @@
   import { dropHint, dropName } from './stores/dropHint.svelte';
   import { claimOwnDrag, getOwnDrag, registerOwnDrag } from './ownDrag';
   import { DragAnimator, measureElementDragMetrics, type DragCardMetrics } from './dragAnim';
-  import { renderDragCardImage } from './dragCardImage';
+  import { attachTouchDragCard, renderDragCardImage } from './dragCardImage';
   import './drag.css';
   import Menu from '@3pino/ui-kit-web/Menu.svelte';
   import MenuItem from '@3pino/ui-kit-web/MenuItem.svelte';
@@ -3111,13 +3111,27 @@
   // Shared DragAnimator renders the card + grab/into/back animations on both Android and PC.
   const dragAnim = new DragAnimator();
   let lastListRowMetrics: DragCardMetrics | null = null;
+  /** アイコン表示で、種類のアイコンの大きさ（テンプレートの glyph に渡す値。サムネイルの項目にも、カードではこの大きさを使う） */
+  const GRID_GLYPH_SIZE = 64;
+  /**
+   * カードの文字は、どの表示でも一覧の行の大きさにする。
+   * タッチ（Android）のアイコン表示は、アイコンだけ、画面のタイルに出ている大きさを使う。
+   */
+  function measureExplorerCardMetrics(sourceEl?: HTMLElement, touch = false): DragCardMetrics | undefined {
+    const m = measureListRowMetrics(sourceEl);
+    if (!m || !touch || dirView.view !== 'grid') return m;
+    const tile = sourceEl?.querySelector('.file-explorer-row') ?? bodyEl?.querySelector('.file-explorer-view-grid .file-explorer-row');
+    const r = tile?.querySelector('.file-explorer-thumb svg')?.getBoundingClientRect();
+    const iconSize = r ? Math.max(r.width, r.height) : 0;
+    return { ...m, iconSize: iconSize > 0 ? iconSize : GRID_GLYPH_SIZE };
+  }
 
   /**
    * Measure the actual rendered list-row text and icon dimensions (never hardcoded).
    * In grid view, probes a list-view copy preserving Svelte scope classes so card text
    * and icon stay the same size as the list row rather than the smaller grid caption.
    */
-  function measureExplorerCardMetrics(sourceEl?: HTMLElement): DragCardMetrics | undefined {
+  function measureListRowMetrics(sourceEl?: HTMLElement): DragCardMetrics | undefined {
     if (typeof document === 'undefined') return undefined;
     if (dirView.view !== 'grid') {
       const row =
@@ -3373,14 +3387,21 @@
       androidDragMixedToastPending = allowed.length < entries.length;
       ownDropTakenDragId = null;
       const sourceEls = rowElsForPaths(allowed.map((x) => x.path));
-      const cardMetrics = measureExplorerCardMetrics(sourceEls[0]);
+      const iconHtml = cardIconHtml(sourceEls[0]);
+      const cardMetrics = attachTouchDragCard(measureExplorerCardMetrics(sourceEls[0], true), {
+        iconHtml,
+        label: cardLabelText(allowed),
+        many: allowed.length > 1,
+        x: pos.x,
+        sourceEl: sourceEls[0],
+      });
       const dragToken = dragAnim.grab({
         x: pos.x,
         y: pos.y,
         mode: 'touch',
         sources: sourceEls,
         draggingClass: 'is-dragging',
-        iconHtml: cardIconHtml(sourceEls[0]),
+        iconHtml,
         labelHtml: cardLabelHtml(allowed),
         many: allowed.length > 1,
         metrics: cardMetrics,

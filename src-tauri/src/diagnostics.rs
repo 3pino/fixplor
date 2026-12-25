@@ -71,6 +71,22 @@ fn ui_event(event: &str) -> Option<&'static str> {
         "settings-close" => "settings-close",
         "settings-closed" => "settings-closed",
         "settings-frame" => "settings-frame",
+        // Android のドラッグのカードの大きさ（src/lib/androidDrop.ts の SHADOW_METRICS）
+        "drag-sdk" => "drag-sdk",
+        "drag-density" => "drag-density",
+        "drag-font-scale" => "drag-font-scale",
+        "drag-view-width" => "drag-view-width",
+        "drag-viewport-width" => "drag-viewport-width",
+        "drag-dpr" => "drag-dpr",
+        "drag-text-zoom" => "drag-text-zoom",
+        "drag-row-text" => "drag-row-text",
+        "drag-row-text-ratio" => "drag-row-text-ratio",
+        "drag-row-icon" => "drag-row-icon",
+        "drag-card-width" => "drag-card-width",
+        "drag-card-height" => "drag-card-height",
+        "drag-shadow-width" => "drag-shadow-width",
+        "drag-shadow-height" => "drag-shadow-height",
+        "drag-image" => "drag-image",
         _ => return None,
     })
 }

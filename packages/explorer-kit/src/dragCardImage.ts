@@ -3,10 +3,15 @@
  * from drag.css and @3pino/design-system at the current devicePixelRatio.
  * Passed to desktop native drag APIs (Windows IDragSourceHelper / GTK drag_set_icon_surface)
  * so OS drags display the exact same crisp card at 100%, 125%, 150%, 200% scaling.
+ * Android のタッチのドラッグも同じ描き方で画像にして、OS の影とアプリの中のカードの両方に使う（attachTouchDragCard）。
  */
 import {
   computeCardLayout,
+  computeTouchGrabX,
   readDragDesignTokens,
+  visibleViewportWidth,
+  type DragCardImage,
+  type DragCardLayout,
   type DragCardMetrics,
   type DragDesignTokens,
 } from './dragAnim';
@@ -279,6 +284,261 @@ function isImageReadable(img: HTMLImageElement): boolean {
   }
 }
 
+/** `name` の要素（自分か、中の最初のもの） */
+function selfOrChild<T extends Element>(root: Element | null | undefined, name: string): T | null {
+  if (!root) return null;
+  return (root.matches(name) ? root : root.querySelector(name)) as T | null;
+}
+
+/** 読めない画像（他のオリジンのサムネイル）の代わりに描く、画像のアイコン（lucide の image） */
+function drawImageIcon(ctx: CanvasRenderingContext2D, cx: number, cy: number, size: number, color: string): void {
+  const s = size / 24;
+  ctx.save();
+  ctx.translate(cx - size / 2, cy - size / 2);
+  ctx.scale(s, s);
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 2;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  roundRectPath(ctx, 3, 3, 18, 18, 2);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(9, 9, 2, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(21, 15);
+  ctx.lineTo(17.9, 11.9);
+  ctx.quadraticCurveTo(16.5, 10.5, 15.1, 11.9);
+  ctx.lineTo(6, 21);
+  ctx.stroke();
+  ctx.restore();
+}
+
+type PaintCard = {
+  layout: DragCardLayout;
+  tokens: DragDesignTokens;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  many: boolean;
+  label: string;
+  iconRoot: Element | null | undefined;
+  /** 画像を読めないときに、ファイルのアイコンではなく画像のアイコンを描く */
+  imageFallback?: boolean;
+  /** canvas の影は拡大の影響を受けないので、拡大率を渡す */
+  shadowScale: number;
+};
+
+/** カード 1 枚を描く（座標は CSS px。拡大は呼ぶ側が ctx に設定する） */
+function paintCard(ctx: CanvasRenderingContext2D, p: PaintCard): void {
+  const { layout, tokens, x: cardX, y: cardY, w, h } = p;
+  const root = document.documentElement;
+  const css = getComputedStyle(root);
+  const bg = cssColor(css, root, '--surface', '#191911');
+  const surface2 = cssColor(css, root, '--surface-2', '#25241c');
+  const border = cssColor(css, root, '--border', '#34332b');
+  const text = cssColor(css, root, '--text', '#e9e9dd');
+  const accent = cssColor(css, root, '--accent', '#b9ae40');
+  const accentSoft = cssColor(css, root, '--accent-soft', 'rgba(185,174,64,0.14)');
+  const shadowColor = cssColor(css, root, '--ghost-shadow-color', 'rgba(0,0,0,0.28)');
+  const radius = parsePx(css.getPropertyValue('--radius-lg'), 14);
+  const padX = layout.padX;
+  const gap = layout.gap;
+  const fontSize = layout.textSize;
+  const bodyFont = document.body ? getComputedStyle(document.body).fontFamily : '';
+  const fontFamily = layout.fontFamily || bodyFont || css.fontFamily || 'system-ui, sans-serif';
+  const fontWeight = layout.fontWeight ? `${layout.fontWeight} ` : '';
+
+  const { borderW, stackOffset, shadowSpread, shadowY } = tokens;
+  const { iconBox, iconRadius, iconSize } = layout;
+
+  // Soft drop shadow matching drag.css
+  ctx.save();
+  ctx.shadowColor = shadowColor;
+  ctx.shadowBlur = Math.max(0, shadowSpread * 2.5) * p.shadowScale;
+  ctx.shadowOffsetX = 0;
+  ctx.shadowOffsetY = shadowY * p.shadowScale;
+  roundRectPath(ctx, cardX, cardY, w, h, radius);
+  ctx.fillStyle = bg;
+  ctx.fill();
+  ctx.restore();
+
+  // Stacked back card for multiple items
+  if (p.many && stackOffset > 0) {
+    roundRectPath(ctx, cardX + stackOffset, cardY + stackOffset, w, h, radius);
+    ctx.fillStyle = surface2;
+    ctx.fill();
+    ctx.strokeStyle = border;
+    ctx.lineWidth = borderW;
+    ctx.stroke();
+  }
+
+  // Main card
+  roundRectPath(ctx, cardX, cardY, w, h, radius);
+  ctx.fillStyle = bg;
+  ctx.fill();
+  ctx.strokeStyle = border;
+  ctx.lineWidth = borderW;
+  ctx.stroke();
+
+  // Icon tile
+  const tileX = cardX + padX;
+  const tileY = cardY + (h - iconBox) / 2;
+  roundRectPath(ctx, tileX, tileY, iconBox, iconBox, iconRadius);
+  ctx.fillStyle = accentSoft;
+  ctx.fill();
+
+  const cx = tileX + iconBox / 2;
+  const cy = tileY + iconBox / 2;
+  let iconDrawn = false;
+  const img = selfOrChild<HTMLImageElement>(p.iconRoot, 'img');
+  if (img && img.complete && img.naturalWidth > 0 && img.naturalHeight > 0 && isImageReadable(img)) {
+    try {
+      ctx.save();
+      roundRectPath(ctx, tileX, tileY, iconBox, iconBox, iconRadius);
+      ctx.clip();
+      const cover = Math.max(iconBox / img.naturalWidth, iconBox / img.naturalHeight);
+      const dw = img.naturalWidth * cover;
+      const dh = img.naturalHeight * cover;
+      ctx.drawImage(img, cx - dw / 2, cy - dh / 2, dw, dh);
+      ctx.restore();
+      iconDrawn = true;
+    } catch {
+      // Fallback below if drawing unexpectedly fails.
+      iconDrawn = false;
+    }
+  }
+  if (!iconDrawn) {
+    const svg = selfOrChild<SVGElement>(p.iconRoot, 'svg');
+    if (svg) iconDrawn = drawSvgPrimitives(ctx, svg, cx, cy, iconSize, accent);
+  }
+  if (!iconDrawn) {
+    if (img && p.imageFallback) drawImageIcon(ctx, cx, cy, iconSize, accent);
+    else drawDefaultFileIcon(ctx, cx, cy, iconSize, accent);
+  }
+
+  // Label
+  ctx.fillStyle = text;
+  ctx.font = `${fontWeight}${fontSize}px ${fontFamily}`;
+  ctx.textBaseline = 'middle';
+  const textX = tileX + iconBox + gap;
+  const maxTextW = Math.max(16, cardX + w - padX - textX);
+  const label = middleTruncate(p.label, maxTextW, (s) => ctx.measureText(s).width);
+  ctx.fillText(label, textX, cardY + h / 2);
+}
+
+/**
+ * タッチのカードの画像の置き方（CSS px）。カードは画像の中央で、影・後ろの 1 枚・出現の拡大が切れない余白を四方に取る。
+ * 指の位置（hotX）は、カードの左端から `grabX` のところ
+ */
+export function computeTouchCardGeometry(
+  tokens: DragDesignTokens,
+  cardWidth: number,
+  cardHeight: number,
+  scale: number,
+  grabX = cardWidth / 2,
+): { pixelWidth: number; pixelHeight: number; width: number; height: number; cardX: number; cardY: number; hotX: number; hotY: number } {
+  const pop = Math.max(1, tokens.scalePop, tokens.scaleStart) - 1;
+  const base = Math.max(0, tokens.shadowPad) + Math.max(0, tokens.stackOffset);
+  const pixelWidth = Math.ceil((cardWidth + 2 * (base + (cardWidth * pop) / 2)) * scale);
+  const pixelHeight = Math.ceil((cardHeight + 2 * (base + (cardHeight * pop) / 2)) * scale);
+  const width = pixelWidth / scale;
+  const height = pixelHeight / scale;
+  return {
+    pixelWidth,
+    pixelHeight,
+    width,
+    height,
+    cardX: (width - cardWidth) / 2,
+    cardY: (height - cardHeight) / 2,
+    hotX: (width - cardWidth) / 2 + grabX,
+    hotY: height / 2 - tokens.ghostY,
+  };
+}
+
+type TouchCardContent = {
+  iconHtml: string;
+  label: string;
+  many: boolean;
+  /** 長押しした位置の x（CSS px。clientX）。指からカードの左端までの距離を決める */
+  x: number;
+  /** つかんだ行。読み込み済みのサムネイルは、ここから描く */
+  sourceEl?: HTMLElement | null;
+};
+
+function renderTouchCard(tokens: DragDesignTokens, layout: DragCardLayout, grabX: number, opts: TouchCardContent): DragCardImage | undefined {
+  try {
+    const dpr = window.devicePixelRatio || 1;
+    const zoom = window.visualViewport?.scale || 1;
+    const scale = Math.min(4, Math.max(1, dpr * zoom));
+    const g = computeTouchCardGeometry(tokens, layout.width, layout.height, scale, grabX);
+    if (g.pixelWidth > 4096 || g.pixelHeight > 2048) return undefined;
+
+    const canvas = document.createElement('canvas');
+    canvas.width = g.pixelWidth;
+    canvas.height = g.pixelHeight;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return undefined;
+    ctx.scale(scale, scale);
+    const holder = document.createElement('span');
+    holder.innerHTML = opts.iconHtml;
+    paintCard(ctx, {
+      layout,
+      tokens,
+      x: g.cardX,
+      y: g.cardY,
+      w: layout.width,
+      h: layout.height,
+      many: opts.many,
+      label: opts.label,
+      iconRoot: opts.sourceEl?.querySelector('.file-explorer-icon, .file-explorer-thumb') ?? holder,
+      imageFallback: true,
+      shadowScale: scale,
+    });
+    const png = canvas.toDataURL('image/png').split(',')[1];
+    if (!png) return undefined;
+    return {
+      canvas,
+      png,
+      scale,
+      viewportWidth: visibleViewportWidth() || g.width,
+      width: g.width,
+      height: g.height,
+      hotX: g.hotX,
+      hotY: g.hotY,
+      cardWidth: layout.width,
+      cardHeight: layout.height,
+    };
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Android のタッチのドラッグ用に、行の実測値へカードの大きさ・位置・画像を足す。返した値を、`DragAnimator.grab` と `dragOut` の両方に渡す。
+ * 画像を作れないときは大きさと位置だけを足し、OS の側が同じ幅と位置でカードを描く。
+ */
+export function attachTouchDragCard(
+  metrics: DragCardMetrics | undefined,
+  opts: TouchCardContent,
+): DragCardMetrics | undefined {
+  if (!metrics || typeof document === 'undefined') return metrics;
+  try {
+    const tokens = readDragDesignTokens();
+    // 行に実際に出ている大きさが computed と違うときは、実際の方で描く（計測の端数は無視する）
+    const ratio = metrics.textRatio;
+    const fix = ratio !== undefined && Math.abs(ratio - 1) > 0.03 && ratio > 0.5 && ratio < 3 ? ratio : 1;
+    const layout = computeCardLayout(tokens, { ...metrics, textSize: metrics.textSize * fix }, 'touch');
+    const grabX = computeTouchGrabX(opts.x, layout.width, tokens);
+    const card = { width: layout.width, height: layout.height, grabX };
+    const image = renderTouchCard(tokens, layout, grabX, opts);
+    return image ? { ...metrics, card, image } : { ...metrics, card };
+  } catch {
+    return metrics;
+  }
+}
+
 /**
  * Render the drag card synchronously into a base64 RGBA bitmap for native desktop drags.
  * Returns undefined when canvas/DOM is unavailable or rendering fails (caller proceeds with OS drag).
@@ -288,8 +548,6 @@ export function renderDragCardImage(opts: RenderDragCardOptions): DragCardImageP
   try {
     const tokens = readDragDesignTokens();
     const layout = computeCardLayout(tokens, opts.metrics);
-    const root = document.documentElement;
-    const css = getComputedStyle(root);
     const scale = opts.scale ?? (typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1);
     const safeScale = Math.min(3, Math.max(1, Number.isFinite(scale) && scale > 0 ? scale : 1));
     // Cap only card width (never text/icon size) if a huge scale would exceed backend 1024x512 limit.
@@ -307,100 +565,18 @@ export function renderDragCardImage(opts: RenderDragCardOptions): DragCardImageP
     if (!ctx) return undefined;
     ctx.scale(g.scale, g.scale);
 
-    const bg = cssColor(css, root, '--surface', '#191911');
-    const surface2 = cssColor(css, root, '--surface-2', '#25241c');
-    const border = cssColor(css, root, '--border', '#34332b');
-    const text = cssColor(css, root, '--text', '#e9e9dd');
-    const accent = cssColor(css, root, '--accent', '#b9ae40');
-    const accentSoft = cssColor(css, root, '--accent-soft', 'rgba(185,174,64,0.14)');
-    const shadowColor = cssColor(css, root, '--ghost-shadow-color', 'rgba(0,0,0,0.28)');
-    const radius = parsePx(css.getPropertyValue('--radius-lg'), 14);
-    const padX = layout.padX;
-    const gap = layout.gap;
-    const fontSize = layout.textSize;
-    const bodyFont = document.body ? getComputedStyle(document.body).fontFamily : '';
-    const fontFamily = layout.fontFamily || bodyFont || css.fontFamily || 'system-ui, sans-serif';
-    const fontWeight = layout.fontWeight ? `${layout.fontWeight} ` : '';
-
-    const { cardX, cardY } = g;
-    const w = effectiveW;
-    const h = effectiveH;
-    const { borderW, stackOffset, shadowSpread, shadowY } = tokens;
-    const { iconBox, iconRadius, iconSize } = layout;
-
-    // Soft drop shadow matching drag.css
-    ctx.save();
-    ctx.shadowColor = shadowColor;
-    ctx.shadowBlur = Math.max(0, shadowSpread * 2.5);
-    ctx.shadowOffsetX = 0;
-    ctx.shadowOffsetY = shadowY;
-    roundRectPath(ctx, cardX, cardY, w, h, radius);
-    ctx.fillStyle = bg;
-    ctx.fill();
-    ctx.restore();
-
-    // Stacked back card for multiple items
-    if (opts.many && stackOffset > 0) {
-      roundRectPath(ctx, cardX + stackOffset, cardY + stackOffset, w, h, radius);
-      ctx.fillStyle = surface2;
-      ctx.fill();
-      ctx.strokeStyle = border;
-      ctx.lineWidth = borderW;
-      ctx.stroke();
-    }
-
-    // Main card
-    roundRectPath(ctx, cardX, cardY, w, h, radius);
-    ctx.fillStyle = bg;
-    ctx.fill();
-    ctx.strokeStyle = border;
-    ctx.lineWidth = borderW;
-    ctx.stroke();
-
-    // Icon tile
-    const tileX = cardX + padX;
-    const tileY = cardY + (h - iconBox) / 2;
-    roundRectPath(ctx, tileX, tileY, iconBox, iconBox, iconRadius);
-    ctx.fillStyle = accentSoft;
-    ctx.fill();
-
-    const cx = tileX + iconBox / 2;
-    const cy = tileY + iconBox / 2;
-    let iconDrawn = false;
-    const iconRoot = opts.sourceEl?.querySelector('.file-explorer-icon, .file-explorer-thumb');
-    const img = iconRoot?.querySelector('img');
-    if (img && img.complete && img.naturalWidth > 0 && img.naturalHeight > 0 && isImageReadable(img)) {
-      try {
-        ctx.save();
-        roundRectPath(ctx, tileX, tileY, iconBox, iconBox, iconRadius);
-        ctx.clip();
-        const cover = Math.max(iconBox / img.naturalWidth, iconBox / img.naturalHeight);
-        const dw = img.naturalWidth * cover;
-        const dh = img.naturalHeight * cover;
-        ctx.drawImage(img, cx - dw / 2, cy - dh / 2, dw, dh);
-        ctx.restore();
-        iconDrawn = true;
-      } catch {
-        // Fallback below if drawing unexpectedly fails.
-        iconDrawn = false;
-      }
-    }
-    if (!iconDrawn) {
-      const svg = iconRoot?.querySelector('svg');
-      if (svg) iconDrawn = drawSvgPrimitives(ctx, svg, cx, cy, iconSize, accent);
-    }
-    if (!iconDrawn) {
-      drawDefaultFileIcon(ctx, cx, cy, iconSize, accent);
-    }
-
-    // Label
-    ctx.fillStyle = text;
-    ctx.font = `${fontWeight}${fontSize}px ${fontFamily}`;
-    ctx.textBaseline = 'middle';
-    const textX = tileX + iconBox + gap;
-    const maxTextW = Math.max(16, cardX + w - padX - textX);
-    const label = middleTruncate(opts.label, maxTextW, (s) => ctx.measureText(s).width);
-    ctx.fillText(label, textX, cardY + h / 2);
+    paintCard(ctx, {
+      layout,
+      tokens,
+      x: g.cardX,
+      y: g.cardY,
+      w: effectiveW,
+      h: effectiveH,
+      many: opts.many,
+      label: opts.label,
+      iconRoot: opts.sourceEl?.querySelector('.file-explorer-icon, .file-explorer-thumb'),
+      shadowScale: 1,
+    });
 
     const data = ctx.getImageData(0, 0, g.width, g.height).data;
     return {

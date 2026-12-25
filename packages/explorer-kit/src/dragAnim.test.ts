@@ -9,7 +9,7 @@ import {
   readDragDesignTokens,
   selectVisibleFlyerSources,
 } from './dragAnim';
-import { computeDragCardBitmapGeometry } from './dragCardImage';
+import { attachTouchDragCard, computeDragCardBitmapGeometry, computeTouchCardGeometry } from './dragCardImage';
 
 function mockRect(el: HTMLElement, r: Partial<DOMRect>): void {
   Object.defineProperty(el, 'getBoundingClientRect', {
@@ -358,6 +358,111 @@ describe('DragAnimator', () => {
     }
   });
 
+  it('returns the real rows themselves, with no end keyframe, so the last frame is the row', async () => {
+    const row = document.createElement('li');
+    row.setAttribute('style', '--entry-color: red;');
+    document.body.append(row);
+    mockRect(row, { left: 8, top: 40, width: 540, height: 36 });
+    const calls: { el: Element; frames: Keyframe[]; options: KeyframeAnimationOptions; flyers: number; dimmed: boolean }[] = [];
+    let finish = () => {};
+    const finished = new Promise<void>((r) => (finish = r));
+    const origAnimate = Element.prototype.animate;
+    Element.prototype.animate = function (this: Element, frames: Keyframe[], options: KeyframeAnimationOptions) {
+      calls.push({ el: this, frames, options, flyers: document.querySelectorAll('.flyer').length, dimmed: row.classList.contains('is-dragging') });
+      return { finished, cancel: vi.fn() } as unknown as Animation;
+    } as unknown as typeof Element.prototype.animate;
+    try {
+      animator.grab({ x: 150, y: 120, mode: 'touch', sources: [row], iconHtml: '<svg></svg>', labelHtml: 'a.txt', many: false, nativeCard: true });
+      calls.length = 0;
+      const done = animator.dropBack({ x: 150, y: 120 });
+      const back = calls.find((c) => c.el === row)!;
+      // 写し（flyer）を出さず、薄い表示も先にやめる
+      expect(back.flyers).toBe(0);
+      expect(back.dimmed).toBe(false);
+      expect(back.frames).toHaveLength(1);
+      expect(back.frames[0].offset).toBe(0);
+      expect(back.options.fill).toBe('backwards');
+      expect(row.style.zIndex).toBe('3');
+      // 戻る途中の行も押せる。押せなくすると、タップや長押しが後ろの余白に抜けて、選択がすべて解除される
+      expect(row.style.pointerEvents).toBe('');
+      finish();
+      await done;
+      expect(row.style.zIndex).toBe('');
+      expect(row.style.position).toBe('');
+      expect(row.style.getPropertyValue('--entry-color')).toBe('red');
+    } finally {
+      Element.prototype.animate = origAnimate;
+    }
+  });
+
+  it('makes the touch card wide, and keeps the picture of the card around the finger', () => {
+    const tokens = readDragDesignTokens();
+    const origInnerWidth = window.innerWidth;
+    try {
+      for (const [viewport, width] of [[360, 288], [412, 330], [800, 360]]) {
+        Object.defineProperty(window, 'innerWidth', { configurable: true, value: viewport });
+        expect(computeCardLayout(tokens, { textSize: 14, iconSize: 18 }, 'touch').width).toBe(width);
+        // アイコン表示の大きいアイコンは、大きさを保ったまま、幅は変えない
+        const grid = computeCardLayout(tokens, { textSize: 14, iconSize: 64 }, 'touch');
+        expect(grid).toMatchObject({ width, iconSize: 64 });
+        expect(grid.height).toBeGreaterThanOrEqual(64 + 16);
+      }
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: origInnerWidth });
+    }
+    for (const scale of [1.5, 2.625, 2.75, 3.5]) {
+      const g = computeTouchCardGeometry(tokens, 314, 46, scale);
+      expect(Number.isInteger(g.pixelWidth)).toBe(true);
+      expect(g.width * scale).toBeCloseTo(g.pixelWidth, 6);
+      expect(g.cardX + 314 / 2).toBeCloseTo(g.hotX, 6);
+      expect(g.cardY + 46 / 2).toBeCloseTo(g.hotY + tokens.ghostY, 6);
+      // 影と、出現の拡大（1.05）が切れない
+      expect(g.cardX).toBeGreaterThanOrEqual(tokens.shadowPad + (314 * (tokens.scalePop - 1)) / 2);
+    }
+  });
+
+  it('keeps the icon of the touch card on the screen wherever the finger is (portrait and landscape)', () => {
+    const tokens = readDragDesignTokens();
+    const origInnerWidth = window.innerWidth;
+    const row = document.createElement('div');
+    document.body.append(row);
+    // jsdom には canvas が無い（画像を作れないときと同じ）
+    const noCanvas = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    try {
+      for (const viewport of [393, 851]) {
+        Object.defineProperty(window, 'innerWidth', { configurable: true, value: viewport });
+        for (const x of [8, viewport / 2, viewport - 8]) {
+          for (const iconSize of [18, 64]) {
+            const metrics = attachTouchDragCard({ textSize: 14, iconSize }, { iconHtml: '<svg></svg>', label: 'a.txt', many: false, x })!;
+            const { width, height, grabX } = metrics.card!;
+            expect(metrics.image).toBeUndefined();
+            expect(grabX).toBe(Math.min(width / 2, Math.max(24, x - 8)));
+            animator.grab({ x, y: 120, mode: 'touch', sources: [row], iconHtml: '<svg></svg>', labelHtml: 'a.txt', many: false, metrics });
+            const card = document.querySelector<HTMLElement>('body > div.ghost > .ghost-card')!;
+            const left = x + parseFloat(card.style.left);
+            expect(left).toBeCloseTo(x - grabX, 6);
+            const layout = computeCardLayout(tokens, metrics, 'touch');
+            const glyph = left + layout.padX + (layout.iconBox - iconSize) / 2;
+            expect(glyph).toBeGreaterThanOrEqual(0);
+            expect(glyph + iconSize).toBeLessThanOrEqual(viewport);
+
+            // OS の影とアプリの中のカードは、指から左端までが同じ
+            const g = computeTouchCardGeometry(tokens, width, height, 2.75, grabX);
+            expect(g.hotX - g.cardX).toBeCloseTo(grabX, 6);
+            const image = { canvas: document.createElement('canvas'), png: 'x', scale: 2.75, viewportWidth: viewport, width: g.width, height: g.height, hotX: g.hotX, hotY: g.hotY, cardWidth: width, cardHeight: height };
+            animator.grab({ x, y: 120, mode: 'touch', sources: [row], iconHtml: '<svg></svg>', labelHtml: 'a.txt', many: false, metrics: { ...metrics, image } });
+            const imageCard = document.querySelector<HTMLElement>('body > div.ghost > .ghost-card')!;
+            expect(x + parseFloat(imageCard.style.left) + g.cardX).toBeCloseTo(x - grabX, 6);
+            expect(imageCard.style.translate).toBe('0 -50%');
+          }
+        }
+      }
+    } finally {
+      noCanvas.mockRestore();
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: origInnerWidth });
+    }
+  });
+
   it('computes non-negative cursor hotspots for OS drag bitmaps across DPI scales', () => {
     const tokens = readDragDesignTokens();
     for (const s of [1, 1.25, 1.5, 2]) {
@@ -482,7 +587,11 @@ describe('DragAnimator', () => {
         // After WebView applies TextZoom to the written px value, it matches the row visually.
         expect(writtenCssFontSize * zoom).toBeCloseTo(rowVisual, 3);
         expect(parseFloat(card.style.getPropertyValue('--ghost-font-size')) * zoom).toBeCloseTo(rowVisual, 3);
-        expect(parseFloat(card.style.width)).toBeCloseTo(layout.width, 2);
+        // タッチのカードは画面の幅に合わせて広く、これも 85% を超えない
+        const touchWidth = computeCardLayout(tokens, measured, 'touch').width;
+        expect(touchWidth).toBeGreaterThanOrEqual(layout.width);
+        expect(touchWidth).toBeLessThanOrEqual(412 * 0.85 + 0.01);
+        expect(parseFloat(card.style.width)).toBeCloseTo(touchWidth, 2);
       }
     } finally {
       window.getComputedStyle = origGetComputed;

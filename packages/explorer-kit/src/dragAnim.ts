@@ -5,7 +5,7 @@
  *  - grab (selected rows / attachments fly into the card; card pops in)
  *  - prepareDragImage (offscreen real DOM card for HTML5 dataTransfer.setDragImage)
  *  - dropInto (card flies into target folder icon; icon bounces & row flashes)
- *  - dropBack (card dissolves; flyers return to original rects)
+ *  - dropBack (card dissolves; the original rows themselves slide back, so the last frame is the real row)
  *  - collapseRows (held collapsed until releaseCollapses() after listing reload)
  *  - per-drag dimming tokens so an older transfer finishing never un-dims a newer drag
  *  - strict cleanup on cancel, external drop, resize, refresh, or unmount
@@ -17,6 +17,12 @@ export type DragDesignTokens = {
   ghostW: number;
   ghostH: number;
   ghostY: number;
+  /** タッチのカードの幅（画面の幅に対する割合）と、その上限（px） */
+  ghostTouchRatio: number;
+  ghostTouchMax: number;
+  /** タッチの、指からカードの左端までの距離を決める値（`computeTouchGrabX`） */
+  ghostTouchEdge: number;
+  ghostTouchGrabMin: number;
   ghostXMouse: number;
   ghostYMouse: number;
   hintGap: number;
@@ -56,6 +62,35 @@ export type DragCardMetrics = {
   fontWeight?: string;
   /** Measured WebView TextZoom factor so DOM cards divide font-size before WebView re-scales it. */
   textZoom?: number;
+  /** 行に実際に出ている文字の幅を、textSize で描いた幅で割った値（1 が普通。違うときは、画像のカードの文字をこの倍率で描く） */
+  textRatio?: number;
+  /**
+   * タッチのドラッグのカードの大きさと、指からカードの左端までの距離（CSS px）。`attachTouchDragCard` が決め、
+   * OS の影（画像を作れないときの代わりも）とアプリの中のカードが同じ値を使う
+   */
+  card?: { width: number; height: number; grabX: number };
+  /** タッチのドラッグで、OS の影とアプリの中のカードの両方に使う画像（dragCardImage.ts が作る） */
+  image?: DragCardImage;
+};
+
+/** タッチのドラッグのカードの画像。長さの単位は CSS px */
+export type DragCardImage = {
+  canvas: HTMLCanvasElement;
+  /** canvas の PNG（base64。`data:` の接頭辞は無い） */
+  png: string;
+  /** 1 CSS px あたりの画像の画素数 */
+  scale: number;
+  /** 画像を作ったときの、見えている画面の幅 */
+  viewportWidth: number;
+  /** 画像全体の大きさ（影の余白を含む） */
+  width: number;
+  height: number;
+  /** 画像の中の、指の位置 */
+  hotX: number;
+  hotY: number;
+  /** 画像の中のカードの大きさ */
+  cardWidth: number;
+  cardHeight: number;
 };
 
 export type DragCardLayout = {
@@ -70,6 +105,8 @@ export type DragCardLayout = {
   gap: number;
   fontFamily?: string;
   fontWeight?: string;
+  /** タッチの、指からカードの左端までの距離。無ければ中央 */
+  grabX?: number;
 };
 
 export type DragGrabOptions = {
@@ -108,6 +145,10 @@ const DEFAULT_TOKENS: DragDesignTokens = {
   ghostW: 240,
   ghostH: 46,
   ghostY: 0,
+  ghostTouchRatio: 0.8,
+  ghostTouchMax: 360,
+  ghostTouchEdge: 8,
+  ghostTouchGrabMin: 24,
   ghostXMouse: 18,
   ghostYMouse: 18,
   hintGap: 48,
@@ -158,6 +199,10 @@ export function readDragDesignTokens(): DragDesignTokens {
     ghostW: parseNum(v('--ghost-w'), DEFAULT_TOKENS.ghostW),
     ghostH: parseNum(v('--ghost-h'), DEFAULT_TOKENS.ghostH),
     ghostY: parseNum(v('--ghost-y'), DEFAULT_TOKENS.ghostY),
+    ghostTouchRatio: parseNum(v('--ghost-w-touch-ratio'), DEFAULT_TOKENS.ghostTouchRatio),
+    ghostTouchMax: parseNum(v('--ghost-w-touch-max'), DEFAULT_TOKENS.ghostTouchMax),
+    ghostTouchEdge: parseNum(v('--ghost-touch-edge'), DEFAULT_TOKENS.ghostTouchEdge),
+    ghostTouchGrabMin: parseNum(v('--ghost-touch-grab-min'), DEFAULT_TOKENS.ghostTouchGrabMin),
     ghostXMouse: parseNum(v('--ghost-x-mouse'), DEFAULT_TOKENS.ghostXMouse),
     ghostYMouse: parseNum(v('--ghost-y-mouse'), DEFAULT_TOKENS.ghostYMouse),
     hintGap: parseNum(v('--hint-gap'), DEFAULT_TOKENS.hintGap),
@@ -225,6 +270,29 @@ function measureBaseTextSize(textZoom: number): number {
   }
 }
 
+const TEXT_SAMPLE = 'Aa0123456789あいうえお漢字';
+
+/**
+ * 要素の中に実際に出る文字の幅と、computed の大きさで canvas に描く幅の比。
+ * WebView が computed の値に出ない拡大をかけていても、画像のカードの文字を行と同じ大きさにできる。測れないときは undefined
+ */
+function measureTextRatio(el: Element, cs: CSSStyleDeclaration): number | undefined {
+  const probe = document.createElement('span');
+  probe.setAttribute('aria-hidden', 'true');
+  probe.style.cssText = 'position:absolute;visibility:hidden;white-space:nowrap;pointer-events:none;';
+  probe.textContent = TEXT_SAMPLE;
+  el.appendChild(probe);
+  const domWidth = probe.offsetWidth;
+  probe.remove();
+  if (!domWidth) return undefined;
+  const ctx = document.createElement('canvas').getContext('2d');
+  if (!ctx) return undefined;
+  ctx.font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+  if (cs.letterSpacing && cs.letterSpacing !== 'normal') ctx.letterSpacing = cs.letterSpacing;
+  const drawn = ctx.measureText(TEXT_SAMPLE).width;
+  return drawn > 0 ? domWidth / drawn : undefined;
+}
+
 /**
  * Measure actual rendered text and icon dimensions from a list row element.
  * Adapts to font size settings, CSS overrides, display density, and zoom without hardcoded values.
@@ -242,12 +310,14 @@ export function measureElementDragMetrics(
   let textSize = fallbackText;
   let fontFamily: string | undefined;
   let fontWeight: string | undefined;
+  let textRatio: number | undefined;
   if (textEl) {
     const cs = getComputedStyle(textEl);
     const parsed = parseNum(cs.fontSize, NaN);
     if (Number.isFinite(parsed) && parsed > 0) textSize = parsed;
     if (cs.fontFamily) fontFamily = cs.fontFamily;
     if (cs.fontWeight) fontWeight = cs.fontWeight;
+    textRatio = measureTextRatio(textEl, cs);
   } else if (document.body) {
     const cs = getComputedStyle(document.body);
     if (cs.fontFamily) fontFamily = cs.fontFamily;
@@ -270,17 +340,27 @@ export function measureElementDragMetrics(
   const out: DragCardMetrics = { textSize, iconSize, textZoom };
   if (fontFamily) out.fontFamily = fontFamily;
   if (fontWeight) out.fontWeight = fontWeight;
+  if (textRatio !== undefined) out.textRatio = textRatio;
   return out;
+}
+
+/** いま見えている画面の幅（CSS px）。ピンチで拡大しているときは、見えている範囲の幅。分からなければ 0 */
+export function visibleViewportWidth(): number {
+  if (typeof window === 'undefined') return 0;
+  const w = window.visualViewport?.width || window.innerWidth;
+  return Number.isFinite(w) && w > 0 ? w : 0;
 }
 
 /**
  * Compute card width, height, icon tile, and typography from live CSS tokens and measured row metrics.
  * Text and icon sizes match the row verbatim (never shrunk); card height and width grow to fit,
  * with width capped at 85% of the viewport to match Kotlin's DragShadowSpec.maxScreenRatio.
+ * タッチのカードは、ドラッグ中と分かるように、画面の幅に対して広くする（`--ghost-w-touch-ratio`。上限は `--ghost-w-touch-max`）。
  */
 export function computeCardLayout(
   tokens: DragDesignTokens,
   metrics?: DragCardMetrics,
+  mode: DragAnimMode = 'mouse',
 ): DragCardLayout {
   const baseTextSize =
     typeof document !== 'undefined' && typeof getComputedStyle === 'function'
@@ -300,16 +380,20 @@ export function computeCardLayout(
       : tokens.iconSize;
   const iconBox = Math.max(tokens.iconBox, Math.round(iconSize + 12));
   const height = Math.max(tokens.ghostH, Math.ceil(Math.max(iconBox, textSize * 1.4) + 16));
-  const scaleRatio = Math.max(
-    1,
-    textSize / Math.max(1, baseTextSize),
-    iconSize / Math.max(1, tokens.iconSize),
-  );
-  const rawWidth = Math.round(tokens.ghostW * scaleRatio);
-  const vw =
-    typeof window !== 'undefined' && Number.isFinite(window.innerWidth) && window.innerWidth > 0
-      ? window.innerWidth
-      : 0;
+  const vw = visibleViewportWidth();
+  let rawWidth: number;
+  if (mode === 'touch') {
+    // アイコン表示の大きいアイコンで幅が伸びないよう、文字の大きさだけで広げる
+    rawWidth = Math.round(tokens.ghostW * Math.max(1, textSize / Math.max(1, baseTextSize)));
+    if (vw > 0) rawWidth = Math.max(rawWidth, Math.min(Math.round(vw * tokens.ghostTouchRatio), tokens.ghostTouchMax));
+  } else {
+    const scaleRatio = Math.max(
+      1,
+      textSize / Math.max(1, baseTextSize),
+      iconSize / Math.max(1, tokens.iconSize),
+    );
+    rawWidth = Math.round(tokens.ghostW * scaleRatio);
+  }
   const width = vw > 0 ? Math.min(rawWidth, Math.max(1, vw * 0.85)) : rawWidth;
   const layout: DragCardLayout = {
     width,
@@ -388,6 +472,18 @@ async function waitAnims(anims: readonly (Animation | null)[]): Promise<void> {
 }
 
 /**
+ * タッチのカードの、指から左端までの距離（CSS px）。長押しした x で決め、左の方を押してもアイコンと名前が画面の外に出ないようにする。
+ * 左端に近いほど短く（下限は `--ghost-touch-grab-min`）、中央から右ではカードの中央に指を置く。
+ */
+export function computeTouchGrabX(x: number, cardWidth: number, tokens: DragDesignTokens): number {
+  const center = cardWidth / 2;
+  if (!Number.isFinite(x)) return center;
+  // ピンチで拡大しているときは、見えている範囲の左端から測る
+  const viewLeft = typeof window !== 'undefined' ? (window.visualViewport?.offsetLeft ?? 0) : 0;
+  return Math.min(center, Math.max(tokens.ghostTouchGrabMin, x - viewLeft - tokens.ghostTouchEdge));
+}
+
+/**
  * Compute card offset relative to cursor/finger position in CSS px.
  * In mouse mode, flips if the card would overflow the right or bottom viewport edge.
  */
@@ -398,12 +494,12 @@ export function computeCardOffset(
   tokens: DragDesignTokens,
   vw = typeof window !== 'undefined' ? window.innerWidth : 1024,
   vh = typeof window !== 'undefined' ? window.innerHeight : 768,
-  cardSize?: { width: number; height: number },
+  cardSize?: { width: number; height: number; grabX?: number },
 ): { left: number; top: number } {
   const w = cardSize?.width ?? tokens.ghostW;
   const h = cardSize?.height ?? tokens.ghostH;
   if (mode === 'touch') {
-    return { left: -w / 2, top: tokens.ghostY - h / 2 };
+    return { left: -(cardSize?.grabX ?? w / 2), top: tokens.ghostY - h / 2 };
   }
   let left = tokens.ghostXMouse;
   let top = tokens.ghostYMouse;
@@ -434,7 +530,11 @@ export class DragAnimator {
   private nativeCard = false;
   private active = false;
   private cardLayout: DragCardLayout | null = null;
+  /** 画像のカードの、左右の影の余白（要素の左端は、カードの左端よりこの分だけ左） */
+  private cardPad = 0;
   private seq = 0;
+  /** 戻る動きのあいだ、手前に出している行（動きの後に、指定を元へ戻す） */
+  private lifted: { el: HTMLElement; position: string; zIndex: string }[] = [];
 
   private applyCardLayout(cardEl: HTMLElement, iconEl: HTMLElement, layout: DragCardLayout): void {
     const cssTextSize = layout.textZoom > 0 ? layout.textSize / layout.textZoom : layout.textSize;
@@ -447,6 +547,16 @@ export class DragAnimator {
     iconEl.style.width = `${layout.iconBox}px`;
     iconEl.style.height = `${layout.iconBox}px`;
     iconEl.style.setProperty('--ghost-icon-size', `${layout.iconSize}px`);
+  }
+
+  /** 画像があれば、カードの中身を OS の影と同じ画像にする（無ければ、DOM のカードに戻す） */
+  private applyCardImage(cardEl: HTMLElement, image: DragCardImage | undefined): void {
+    for (const old of cardEl.querySelectorAll(':scope > canvas')) old.remove();
+    cardEl.classList.toggle('ghost-card-image', !!image);
+    if (!image) return;
+    cardEl.style.width = `${image.width}px`;
+    cardEl.style.height = `${image.height}px`;
+    cardEl.append(image.canvas);
   }
 
   private ensureDom(): void {
@@ -517,6 +627,30 @@ export class DragAnimator {
         for (const a of this.card.getAnimations?.() ?? []) a.cancel();
       } catch {}
     }
+    for (const l of this.lifted) {
+      l.el.style.position = l.position;
+      l.el.style.zIndex = l.zIndex;
+    }
+    this.lifted = [];
+  }
+
+  /**
+   * 元の行そのものを、アイコンがカードのアイコンに重なる位置から、元の位置へ戻す。写しは使わない。
+   * 終わりのキーフレームは書かないので、最後のコマは、そのときの行の見た目そのものになる
+   */
+  private returnRow(el: HTMLElement, from: { x: number; y: number }, tokens: DragDesignTokens, delay: number): Animation | null {
+    const mark = el.querySelector('.file-explorer-icon, .file-explorer-thumb, svg') ?? el;
+    const r = mark.getBoundingClientRect();
+    const anim = runAnim(
+      el,
+      [{ transform: `translate(${from.x - (r.left + r.width / 2)}px, ${from.y - (r.top + r.height / 2)}px)`, opacity: 0, offset: 0 }],
+      { duration: tokens.backMs, delay, easing: tokens.easeBack, fill: 'backwards' },
+    );
+    if (!anim) return null;
+    this.lifted.push({ el, position: el.style.position, zIndex: el.style.zIndex });
+    if (getComputedStyle(el).position === 'static') el.style.position = 'relative';
+    el.style.zIndex = '3';
+    return anim;
   }
 
   private isStillDimmedByOther(el: HTMLElement, cls: string, excludeToken: number): boolean {
@@ -574,9 +708,11 @@ export class DragAnimator {
       this.card.style.top = `${off.top}px`;
       this.card.style.translate = '0 0';
     } else {
-      this.card.style.left = '';
+      // 指がカードの左端から grabX のところに来るように置く（縦は CSS のまま中央）
+      const grab = this.cardLayout?.grabX;
+      this.card.style.left = grab === undefined ? '' : `${-(grab + this.cardPad)}px`;
       this.card.style.top = '';
-      this.card.style.translate = '';
+      this.card.style.translate = grab === undefined ? '' : '0 -50%';
     }
   }
 
@@ -680,7 +816,15 @@ export class DragAnimator {
     const mySeq = ++this.seq;
     const myToken = ++this.dragTokenSeq;
     const tokens = readDragDesignTokens();
-    const layout = computeCardLayout(tokens, opts.metrics);
+    const layout = computeCardLayout(tokens, opts.metrics, opts.mode);
+    const card = opts.mode === 'touch' ? opts.metrics?.card : undefined;
+    const image = opts.mode === 'touch' ? opts.metrics?.image : undefined;
+    if (card) {
+      layout.width = card.width;
+      layout.height = card.height;
+    }
+    if (opts.mode === 'touch') layout.grabX = card?.grabX ?? computeTouchGrabX(opts.x, layout.width, tokens);
+    this.cardPad = image ? (image.width - image.cardWidth) / 2 : 0;
     this.cardLayout = layout;
     this.mode = opts.mode;
     this.nativeCard = !!opts.nativeCard;
@@ -693,6 +837,7 @@ export class DragAnimator {
     this.ghost.classList.toggle('ghost-pointer', opts.mode === 'mouse');
     this.iconEl.innerHTML = opts.iconHtml;
     this.labelEl.innerHTML = opts.labelHtml;
+    this.applyCardImage(this.card, image);
 
     const visible = selectVisibleFlyerSources(opts.sources, MAX_DRAG_FLYERS);
     this.savedSources = visible.map((el) => ({ el, rect: el.getBoundingClientRect() }));
@@ -853,8 +998,8 @@ export class DragAnimator {
   }
 
   /**
-   * Drop on blank space / no-op / cancel / Escape: dissolve the card and fly
-   * clones back to their original row / attachment rects.
+   * Drop on blank space / no-op / cancel / Escape: dissolve the card and slide
+   * the original rows / attachment back from the card to their own places.
    */
   async dropBack(pos?: { x: number; y: number } | null): Promise<void> {
     if (!this.active && !this.ghost) return;
@@ -866,21 +1011,18 @@ export class DragAnimator {
     const tokens = readDragDesignTokens();
     const dropPos = pos ?? this.at;
 
+    // 動かすのは行そのものなので、薄い表示は先にやめる
+    this.clearTokenDimming(dropToken);
+    if (this.activeToken === dropToken) this.activeToken = null;
+    const targets = this.savedSources.map((s) => s.el).filter((el) => el.isConnected);
+    this.savedSources = [];
+
     if (prefersReducedMotion() || !this.ghost || !this.card) {
       this.active = false;
       this.nativeCard = false;
       this.hideGhostOnly();
-      this.clearTokenDimming(dropToken);
-      if (this.activeToken === dropToken) this.activeToken = null;
-      this.savedSources = [];
       return;
     }
-
-    // Refresh target rects if rows are still mounted in the DOM.
-    const liveSources: SavedSource[] = this.savedSources
-      .filter((s) => s.el.isConnected)
-      .map((s) => ({ el: s.el, rect: s.el.getBoundingClientRect() }));
-    const targets = liveSources.length > 0 ? liveSources : this.savedSources;
 
     this.nativeCard = false;
     this.positionGhost(dropPos.x, dropPos.y, tokens);
@@ -895,14 +1037,11 @@ export class DragAnimator {
     );
     if (cardAnim) anims.push(cardAnim);
 
-    const built = this.buildFlyers(targets, tokens);
-    for (let i = 0; i < built.length; i++) {
-      const f = built[i];
-      const a = runAnim(
-        f.el,
-        [{ ...f.card, opacity: 0 }, { opacity: 1, offset: 0.2 }, { ...f.row, opacity: 1 }],
-        { duration: tokens.backMs, delay: i * tokens.staggerMs, easing: tokens.easeBack },
-      );
+    const layout = this.cardLayout ?? computeCardLayout(tokens, undefined, this.mode);
+    const off = computeCardOffset(dropPos.x, dropPos.y, this.mode, tokens, undefined, undefined, layout);
+    const from = { x: dropPos.x + off.left + layout.padX + layout.iconBox / 2, y: dropPos.y + off.top + layout.height / 2 };
+    for (let i = 0; i < targets.length; i++) {
+      const a = this.returnRow(targets[i], from, tokens, i * tokens.staggerMs);
       if (a) anims.push(a);
     }
 
@@ -912,9 +1051,6 @@ export class DragAnimator {
     this.active = false;
     this.nativeCard = false;
     this.hideGhostOnly();
-    this.clearTokenDimming(dropToken);
-    if (this.activeToken === dropToken) this.activeToken = null;
-    this.savedSources = [];
   }
 
   /**

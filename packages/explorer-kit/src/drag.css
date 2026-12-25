@@ -8,6 +8,10 @@
   --ghost-w: 240px;            /* カードの幅 */
   --ghost-h: 46px;             /* カードの高さ */
   --ghost-y: 0px;              /* 指からカードの中心までの縦のずれ（0 = 指の真下に重なる） */
+  --ghost-w-touch-ratio: .8;   /* タッチのカードの幅（画面の幅に対する割合） */
+  --ghost-w-touch-max: 360px;  /* タッチのカードの幅の上限（タブレット） */
+  --ghost-touch-edge: 8px;     /* タッチ: 指からカードの左端までは「指の x − この値」（下の下限と、カードの幅の半分の間） */
+  --ghost-touch-grab-min: 24px; /* タッチ: 指からカードの左端までの距離の下限 */
   --ghost-x-mouse: 18px;       /* カーソルからカード左端までの横のずれ（PC） */
   --ghost-y-mouse: 18px;       /* カーソルからカード上端までの縦のずれ（PC） */
   --hint-gap: 48px;            /* 指と「〜へ移動」の間（指の上） */
@@ -103,6 +107,24 @@ body > div.ghost-image-wrap > .ghost-card {
 /* 複数のときの、後ろの 1 枚 */
 .ghost-card.ghost-many {
   box-shadow: var(--ghost-stack-offset) var(--ghost-stack-offset) 0 calc(var(--ghost-border-w) * -1) var(--surface-2), var(--ghost-stack-offset) var(--ghost-stack-offset) 0 0 var(--border), var(--shadow);
+}
+
+/* タッチ: OS のドラッグの影と同じ画像をそのまま出す（受け渡しで大きさと位置が変わらない） */
+.ghost-card.ghost-card-image {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+.ghost-card.ghost-card-image > .ghost-icon,
+.ghost-card.ghost-card-image > .ghost-label {
+  display: none;
+}
+.ghost-card.ghost-card-image > canvas {
+  flex: none;
+  width: 100%;
+  height: 100%;
 }
 
 /* PC のマウスドラッグでは、カーソル下のフォルダ名や落とし先を隠さない位置へずらす */

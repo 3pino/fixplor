@@ -1,7 +1,8 @@
 import { isTauri } from '@3pino/app-kit-web/core/platform';
 import { invoke } from '@tauri-apps/api/core';
+import type { ShadowMetricName } from './androidDrop';
 
-export type UiEvent = 'startup' | 'script-error' | 'unhandled-rejection' | 'settings-close' | 'settings-closed' | 'settings-frame';
+export type UiEvent = 'startup' | 'script-error' | 'unhandled-rejection' | 'settings-close' | 'settings-closed' | 'settings-frame' | `drag-${ShadowMetricName}`;
 
 let pending = Promise.resolve();
 
