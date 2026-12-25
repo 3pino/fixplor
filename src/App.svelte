@@ -11,7 +11,7 @@
   import TabBar from './components/TabBar.svelte';
   import IconButton from '@3pino/ui-kit-web/IconButton.svelte';
   import MenuItem from '@3pino/ui-kit-web/MenuItem.svelte';
-  import { baseName, createExplorer, parentOf, ExplorerBuffer, type ExplorerHotkeyId, type ForeignPaste, type Entry, type EntryStyle, type Explorer, type FolderSizeCache, type ExplorerApi, type EntryUrls, type Rules } from '@3pino/explorer-kit';
+  import { baseName, createExplorer, parentOf, ExplorerBuffer, VIEW_LABELS, VIEW_MODES, type ExplorerHotkeyId, type ForeignPaste, type Entry, type EntryStyle, type Explorer, type FolderSizeCache, type ExplorerApi, type EntryUrls, type Rules } from '@3pino/explorer-kit';
   import Toasts from '@3pino/app-kit-web/shell/Toasts.svelte';
   import ConfirmDialog from '@3pino/app-kit-web/shell/ConfirmDialog.svelte';
   import { hotkeys } from './lib/hotkeys.svelte';
@@ -265,6 +265,7 @@
       host: createHost(host, parts),
       isMissing: parts.isMissing,
       viewStore,
+      defaultView: () => settings.defaultView,
       foldersFirst: (key) => settings.foldersFirst(key),
       foreign: () => foreignFor(id),
       ...extra,
@@ -1775,6 +1776,13 @@
         if (appIds.has(c.id)) runCommand(c.id);
         else explorerView?.runCommand?.(c.id as ExplorerHotkeyId);
       },
+    })),
+    ...VIEW_MODES.map((v) => ({
+      id: `config.defaultView.${v}`,
+      name: `既定の表示: ${VIEW_LABELS[v]}`,
+      group: '表示',
+      keys: [],
+      run: () => { settings.defaultView = v; },
     })),
     {
       id: 'config.open',
