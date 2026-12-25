@@ -76,6 +76,8 @@ rustix = { version = "1", features = ["fs"] }
 # トレイに残り、ログイン時にウィンドウを出さずに起動する
 tauri = { version = "2", features = ["tray-icon"] }
 tauri-plugin-autostart = "2"
+# 開発者 CLI（`3pino-works dev fixplor`: screenshot・dom・eval）の要求を受け付ける。同じデバイスの同じ利用者だけが接続できる
+tauri-plugin-dev = { git = "https://github.com/3pino/tauri-kit", tag = "v0.12.2" }
 # このデバイスのフォルダ変更通知（inotify / ReadDirectoryChangesW）
 notify = "8.2"
 # ウィンドウが無くても、ディスクのインデックスの除外設定を読む

@@ -756,7 +756,9 @@ pub fn run() {
     let builder = builder
         .with_single_instance_args(desktop::second_launch)
         .manage(desktop::LaunchFolders::default())
-        .plugin(tauri_plugin_autostart::Builder::new().args([desktop::HIDDEN_ARG]).build());
+        .plugin(tauri_plugin_autostart::Builder::new().args([desktop::HIDDEN_ARG]).build())
+        // 開発者 CLI（`3pino-works dev fixplor`）。ウィンドウは開かない
+        .plugin(tauri_plugin_dev::init("fixplor"));
     let builder = builder
         .setup(|app| {
             use tauri::Manager;

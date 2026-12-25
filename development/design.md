@@ -227,6 +227,15 @@ explorer-kit（共有の部品）          packages/explorer-kit（このリポ�
 - **MSI の照合**: Fixplor は利用者ごとの場所にあり、同梱の MSI も利用者の権限で書き換えられる。ビルド時に MSI の SHA-256 をアプリに埋め込み（`build.rs`）、書き込みと削除を共有しないで開いて照合し、`msiexec` が終わるまで、MSI と途中のフォルダを開いたままにする（`installer.rs`）。`msiexec` を管理者として起動すると、確認の画面に発行元が Microsoft と出るので、ふつうに起動し、Windows インストーラーに確認を出させる（署名が無いので、発行元は「不明」）。
 - **残る危険**: アプリ本体も利用者の権限で書き換えられるので、書き換えられたアプリは照合も省ける。共有の PC で、信頼できない人のアカウントの Fixplor から、管理者がインストールを許可しないこと。
 
+## 開発者 CLI（Windows・Linux）
+
+`3pino-works dev fixplor screenshot|dom|eval` で使う。本体は tauri-kit の `tauri-plugin-dev`（同じデバイスの同じ利用者のみが接続できる）、画面側は `@3pino/app-kit-web/dev`（`src/lib/devCli.ts`）。
+
+- 対象はメインのウィンドウ（`main`）のみ。`win-…` のウィンドウは対象外で、権限（`capabilities/dev.json`）も与えない。メインが無ければ「ウィンドウが開いていません」。
+- `dev mobile` は対応していない。
+- `dom` はパスワードとトークンらしい値を伏せる。`eval` と `screenshot` は伏せない。`eval` は、保存した接続先の認証情報も読める。
+- Android のビルドには入らない。
+
 ## 現在の制約
 
 - ほかのアプリからのファイルのドロップには対応していない。
