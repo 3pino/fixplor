@@ -6,6 +6,7 @@ import { ExplorerSelection } from './stores/selection.svelte';
 import { ExplorerView } from './stores/view.svelte';
 import type { SortKey } from './listing';
 import type { ForeignPaste } from './crossPlace';
+import type { ViewMode } from './dirs';
 import type { DirIndexLike, Entry, EntryUrls, ExplorerApi, ExplorerHost, Rules, ScopeSource, ViewStore } from './types';
 
 /** できること（無い操作は出さない） */
@@ -74,6 +75,8 @@ export type ExplorerOptions = {
   rules: Rules;
   host: ExplorerHost;
   viewStore: ViewStore;
+  /** The view of a folder where none was chosen (the host's setting; details when left out). May read reactive state: the list follows it */
+  defaultView?: () => ViewMode;
   caps?: Partial<ExplorerCaps>;
   labels: ExplorerLabels;
   /** 置き場所が変わるもの（接続先を切り替えられるサーバーなど）だけ渡す。省くと、変わらない置き場所 */
@@ -114,7 +117,7 @@ export function createExplorer(options: ExplorerOptions): Explorer {
   const nav = new ExplorerNav(index);
   const buffer = options.buffer ?? new ExplorerBuffer();
   const selection = new ExplorerSelection();
-  const view = new ExplorerView(options.viewStore);
+  const view = new ExplorerView(options.viewStore, options.defaultView);
   const search = new ExplorerSearch(options.api, (e) => options.host.errorText(e), options.searchDelayMs);
   const scope = options.scope ?? FIXED_SCOPE;
   const folderSizeCache: FolderSizeCache = options.folderSizeCache ?? new Map();

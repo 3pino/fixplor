@@ -10,6 +10,7 @@ const SYNCED_KEYS = new Set<string>([
   'fixplor.showHidden',
   'fixplor.foldersFirst',
   'fixplor.dirs',
+  'fixplor.defaultView',
   'fixplor.columns',
   'fixplor.menus',
   'fixplor.rules',
@@ -26,6 +27,7 @@ export type SettingsDocument = {
   showHidden: boolean;
   foldersFirst: Record<string, boolean>;
   haptics: boolean;
+  defaultView: typeof settings.defaultView;
   views: typeof settings.views;
   columns: typeof settings.columns;
   menus: typeof settings.menus;
@@ -54,6 +56,7 @@ export function exportConfigDocument(): SettingsDocument {
     showHidden: settings.showHidden,
     foldersFirst: readJsonOr<Record<string, boolean>>('fixplor.foldersFirst', {}),
     haptics: settings.haptics,
+    defaultView: settings.defaultView,
     views: settings.views,
     columns: settings.columns,
     menus: settings.menus,
@@ -76,6 +79,7 @@ export function applyConfigDocument(doc: unknown): void {
     if (typeof d.foldersFirst === 'object' && d.foldersFirst !== null && !Array.isArray(d.foldersFirst)) {
       write('fixplor.foldersFirst', JSON.stringify(d.foldersFirst));
     }
+    if (typeof d.defaultView === 'string') write('fixplor.defaultView', d.defaultView);
     if (typeof d.views === 'object' && d.views !== null && !Array.isArray(d.views)) {
       write('fixplor.views', JSON.stringify(d.views));
     }

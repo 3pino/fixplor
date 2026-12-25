@@ -41,4 +41,30 @@ describe('JSONC パーサーと設定ファイル同期', () => {
     expect(settings.showHidden).toBe(true);
     expect(hotkeys.keys('tab.new')).toEqual(['Ctrl+Shift+T']);
   });
+
+  it('writes the default view with its comment, reads a hand-written one, and takes an unknown one as details', () => {
+    const text = formatSettingsJsonc(exportConfigDocument());
+    expect(text).toContain('// 表示の指定が無いフォルダの表示（"details": 詳細、"grid": アイコン）');
+    expect(text).toContain('"defaultView": "details"');
+
+    applyConfigDocument(parseJsonc('{ "defaultView": "grid", }'));
+    expect(settings.defaultView).toBe('grid');
+    expect(exportConfigDocument().defaultView).toBe('grid');
+
+    applyConfigDocument({ defaultView: 'hologram' });
+    expect(settings.defaultView).toBe('details');
+    expect(exportConfigDocument().defaultView).toBe('details');
+
+    // a value that is not a string, or a file without the key, leaves the current one
+    settings.defaultView = 'grid';
+    applyConfigDocument({ defaultView: 1 });
+    applyConfigDocument({ showHidden: false });
+    expect(settings.defaultView).toBe('grid');
+  });
+
+  it('keeps the views chosen per folder when a file sets the default', () => {
+    settings.dirs = { docs: { view: 'details', sortKey: 'name', sortOrder: 'asc' } };
+    applyConfigDocument({ defaultView: 'grid' });
+    expect(settings.dirs).toEqual({ docs: { view: 'details', sortKey: 'name', sortOrder: 'asc' } });
+  });
 });

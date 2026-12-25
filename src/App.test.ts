@@ -360,6 +360,73 @@ describe('検索（このデバイス）', () => {
   });
 });
 
+describe('default view', () => {
+  beforeEach(() => (settings.defaultView = 'details'));
+  afterEach(() => (settings.defaultView = 'details'));
+
+  const shownView = (): string | undefined => target.querySelector('.file-explorer-list')?.className.match(/file-explorer-view-(\w+)/)?.[1];
+  const openDocs = async (): Promise<void> => {
+    row('docs').querySelector<HTMLElement>('.file-explorer-row')!.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    await settle();
+  };
+  const up = async (): Promise<void> => {
+    button('上のフォルダへ').click();
+    await settle();
+  };
+
+  it('applies the setting to folders with no chosen view and keeps a view chosen in the menu', async () => {
+    app = mount(App, { target });
+    await settle();
+    expect(shownView()).toBe('details');
+
+    target.querySelector<HTMLElement>('.about-row')!.click();
+    await settle();
+    const select = target.querySelector<HTMLSelectElement>('.settings-default-view select')!;
+    expect([...select.options].map((o) => o.textContent)).toEqual(['詳細', 'アイコン']);
+    expect(select.value).toBe('details');
+    select.value = 'grid';
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+    await settle();
+    expect(localStorage.getItem('fixplor.defaultView')).toBe('grid');
+
+    target.querySelector<HTMLElement>('.tabs .tab .tab-main')!.click();
+    await settle();
+    expect(shownView()).toBe('grid');
+
+    await openDocs();
+    expect(shownView()).toBe('grid');
+    // the list's menu button, not the 「メニュー」 row of the settings screen
+    target.querySelector<HTMLButtonElement>('.file-explorer button[aria-label="メニュー"]')!.click();
+    await settle();
+    [...document.querySelectorAll<HTMLButtonElement>('.file-explorer-menu .menu-item')].find((b) => b.textContent?.trim() === '詳細')!.click();
+    await settle();
+    expect(shownView()).toBe('details');
+    await up();
+    expect(shownView()).toBe('grid');
+
+    settings.defaultView = 'details';
+    await settle();
+    expect(shownView()).toBe('details');
+    settings.defaultView = 'grid';
+    await settle();
+    await openDocs();
+    expect(shownView()).toBe('details');
+  });
+
+  it('can also be changed from the command palette', async () => {
+    app = mount(App, { target });
+    await settle();
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'P', ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true }));
+    await settle();
+    const names = [...document.querySelectorAll<HTMLElement>('.command-palette-name')];
+    expect(names.map((n) => n.textContent).filter((n) => n?.startsWith('既定の表示'))).toEqual(['既定の表示: 詳細', '既定の表示: アイコン']);
+    names.find((n) => n.textContent === '既定の表示: アイコン')!.closest('button')!.click();
+    await settle();
+    expect(settings.defaultView).toBe('grid');
+    expect(shownView()).toBe('grid');
+  });
+});
+
 /** Android の狭い画面: 右へのスワイプで場所の欄を出し、左へのスワイプ・外側・戻るで閉じる。デスクトップは、どんなに狭くても、いつも見える */
 describe('場所の欄（Android の狭い画面のドロワー）', () => {
   const platform = (android: boolean): void => {

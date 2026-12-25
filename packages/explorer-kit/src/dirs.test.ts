@@ -6,6 +6,9 @@ import {
   EXPLORER_DIRS_MAX_BYTES,
   inheritedDirView,
   parseDirViewMap,
+  parseView,
+  VIEW_LABELS,
+  VIEW_MODES,
   withDirView,
   type DirView,
   type DirViewMap,
@@ -25,6 +28,17 @@ describe('parseDirViewMap（保存された値を読む）', () => {
     });
     expect(Object.keys(map)).toEqual(['c', 'd']);
     expect(map.c).toEqual({ view: 'details', sortKey: 'size', sortOrder: 'desc' });
+  });
+
+  it('keeps an entry without a view (sort only) and drops one whose view is unknown or null', () => {
+    const map = parseDirViewMap({
+      a: { sortKey: 'size', sortOrder: 'desc' },
+      b: { view: 'hologram', sortKey: 'size', sortOrder: 'desc' },
+      c: { view: null, sortKey: 'size', sortOrder: 'desc' },
+      d: { sortKey: 'size' },
+    });
+    expect(map).toEqual({ a: { sortKey: 'size', sortOrder: 'desc' } });
+    expect(map.a).not.toHaveProperty('view');
   });
 
   it('オブジェクトでない値（配列・null・文字列）は空', () => {
@@ -81,6 +95,38 @@ describe('inheritedDirView（決めていないフォルダは、上のフォル
     expect(inheritedDirView({}, 'x/y', parentOf)).toEqual(DEFAULT_DIR_VIEW);
     // 名前が前方一致するだけのフォルダには効かない
     expect(inheritedDirView({ docs: GRID }, 'docsx', parentOf)).toEqual(DEFAULT_DIR_VIEW);
+  });
+});
+
+describe('default view (folders where no view was chosen)', () => {
+  it('is the one passed in when no view was chosen anywhere (details when left out)', () => {
+    expect(inheritedDirView({}, 'x/y', parentOf).view).toBe('details');
+    expect(inheritedDirView({}, 'x/y', parentOf, 'grid')).toEqual({ ...DEFAULT_DIR_VIEW, view: 'grid' });
+  });
+
+  it('prefers the view chosen in the folder, then one chosen above, then the default; the order comes from the nearest entry', () => {
+    const map: DirViewMap = {
+      docs: { view: 'details', sortKey: 'size', sortOrder: 'desc' },
+      'docs/a/b': { view: 'grid', sortKey: 'name', sortOrder: 'asc' },
+      'docs/a': { sortKey: 'modified', sortOrder: 'desc' },
+      pics: { sortKey: 'kind', sortOrder: 'asc' },
+    };
+    expect(inheritedDirView(map, 'docs/a/b', parentOf, 'grid')).toEqual({ view: 'grid', sortKey: 'name', sortOrder: 'asc' });
+    // only an order of its own: the view is the one chosen at docs, above
+    expect(inheritedDirView(map, 'docs/a', parentOf, 'grid')).toEqual({ view: 'details', sortKey: 'modified', sortOrder: 'desc' });
+    // no chosen view above either: the default
+    expect(inheritedDirView(map, 'pics/x', parentOf, 'grid')).toEqual({ view: 'grid', sortKey: 'kind', sortOrder: 'asc' });
+  });
+
+  it('treats a folder named like an object member (constructor) as one with nothing stored', () => {
+    expect(inheritedDirView({}, 'constructor', parentOf, 'grid')).toEqual({ ...DEFAULT_DIR_VIEW, view: 'grid' });
+  });
+
+  it('has a name for every view type and reads no unknown value', () => {
+    expect(VIEW_MODES).toEqual(['details', 'grid']);
+    expect(VIEW_MODES.map((v) => VIEW_LABELS[v])).toEqual(['詳細', 'アイコン']);
+    expect(VIEW_MODES.map((v) => parseView(v))).toEqual(['details', 'grid']);
+    for (const v of ['hologram', '', null, undefined, 1]) expect(parseView(v)).toBeNull();
   });
 });
 

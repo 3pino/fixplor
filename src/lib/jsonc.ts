@@ -92,6 +92,7 @@ const SECTION_COMMENTS: Record<string, string> = {
   showHidden: '隠しファイル・フォルダを表示するか',
   foldersFirst: '並び替えキーごとにフォルダを先に並べるか',
   haptics: 'Android で長押しメニュー時に振動するか',
+  defaultView: '表示の指定が無いフォルダの表示（"details": 詳細、"grid": アイコン）',
   views: '表示するペイン（bookmarks / parents / preview）と Android スワイプ画面',
   columns: '詳細表示の列幅（px）',
   menus: 'ツールバー・右クリックメニューのレイアウト設定',
