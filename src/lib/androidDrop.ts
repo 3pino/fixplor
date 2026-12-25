@@ -2,7 +2,7 @@ import { addPluginListener, invoke } from '@tauri-apps/api/core';
 import type { DragEndEvent, ExplorerHost, NativeDropEvent, OsDropEntry, OsDropEvent, OwnDropEvent } from '@3pino/explorer-kit';
 
 type AndroidHoverPayload = { type?: string; x?: number; y?: number; own?: boolean; dragId?: string };
-type AndroidOwnDropPayload = { dragId?: string; x?: number; y?: number; moved?: boolean };
+type AndroidOwnDropPayload = { dragId?: string; x?: number; y?: number; moved?: boolean; rotated?: boolean };
 type AndroidDragEndPayload = { dragId?: string; accepted?: boolean };
 type AndroidDropPayload = { id?: number; error?: string; x?: number; y?: number };
 type AndroidEntryPayload = { rel: string; size: number; stagedPath: string };
@@ -53,6 +53,7 @@ export function createAndroidOsDrop(): ExplorerHost['osDrop'] {
         if (typeof p?.dragId !== 'string' || !p.dragId) return;
         const ev: OwnDropEvent = { dragId: p.dragId, position: positionOf(p) };
         if (typeof p.moved === 'boolean') ev.moved = p.moved;
+        if (typeof p.rotated === 'boolean') ev.rotated = p.rotated;
         handler(ev);
       });
       return () => {

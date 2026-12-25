@@ -31,6 +31,7 @@ export {
   computeCardLayout,
   computeCardOffset,
   measureElementDragMetrics,
+  measureTextZoomFactor,
   prefersReducedMotion,
   readDragDesignTokens,
   selectVisibleFlyerSources,

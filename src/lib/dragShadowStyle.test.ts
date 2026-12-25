@@ -80,5 +80,12 @@ describe('dragShadowStyle', () => {
     expect(scaled?.iconTileSizeDp).toBeGreaterThanOrEqual(36);
     expect(scaled?.heightDp).toBeGreaterThanOrEqual(52);
     expect(scaled?.widthDp).toBeGreaterThan(240);
+
+    // OS card receives exact visual text size across TextZoom multipliers 0.85, 1, 1.3, 2.0.
+    for (const zoom of [0.85, 1, 1.3, 2]) {
+      const s = readDragShadowStyle({ textSize: 14 * zoom, iconSize: 18 })!;
+      expect(s.textSizeDp).toBeCloseTo(14 * zoom, 3);
+      expect(s.iconSizeDp).toBe(18);
+    }
   });
 });

@@ -1539,6 +1539,7 @@
               lastAndroidDragPos = ev.position;
               if (androidDragStartPos && Math.hypot(ev.position.x - androidDragStartPos.x, ev.position.y - androidDragStartPos.y) >= ANDROID_DRAG_DISTANCE) {
                 androidDragMoved = true;
+                flushMixedSelectionToast();
               }
               dragAnim.move(ev.position.x, ev.position.y);
             }
@@ -1583,13 +1584,15 @@
           dragTarget = null;
           dropHint.hide();
           const pos = ev.position;
+          const rotated = ev.rotated === true;
           const moved =
-            ev.moved === true ||
-            androidDragMoved ||
-            (pos !== null &&
-              androidDragStartPos !== null &&
-              Math.hypot(pos.x - androidDragStartPos.x, pos.y - androidDragStartPos.y) >= ANDROID_DRAG_DISTANCE) ||
-            (ev.moved === undefined && androidDragStartPos === null);
+            !rotated &&
+            (ev.moved === true ||
+              androidDragMoved ||
+              (pos !== null &&
+                androidDragStartPos !== null &&
+                Math.hypot(pos.x - androidDragStartPos.x, pos.y - androidDragStartPos.y) >= ANDROID_DRAG_DISTANCE) ||
+              (ev.moved === undefined && androidDragStartPos === null));
           clearAndroidDragState();
           ownDropTakenDragId = ev.dragId;
           if (!pos) {
@@ -2319,6 +2322,7 @@
   let touchDrag = $state.raw<{ anchor: string; base: string[]; x: number; y: number } | null>(null);
   /** 指がいま画面に触れているか（Android WebView が長押し contextmenu 時に pointercancel を送っても、指は残っている） */
   let activeTouchDown = false;
+  let activeTouchId: number | null = null;
   let sawTouchEvent = false;
   let touchSeq = 0;
   let band = $state<{ x1: number; y1: number; x2: number; y2: number } | null>(null);
@@ -2462,24 +2466,49 @@
   $effect(() => {
     const el = bodyEl;
     if (!el) return;
+    const findTouchById = (list: TouchList | undefined, id: number | null): Touch | null => {
+      if (!list || id === null) return null;
+      for (let i = 0; i < list.length; i++) {
+        const item = list[i];
+        if (item && item.identifier === id) return item;
+      }
+      return null;
+    };
     const onTouchStart = (ev: TouchEvent): void => {
       sawTouchEvent = true;
       const count = ev.touches?.length ?? 1;
-      activeTouchDown = count === 1;
-      touchSeq++;
-      const t = ev.touches?.[0];
-      if (t) lastTouchPos = { x: t.clientX, y: t.clientY };
-      if (count > 1) {
-        pressEnd('2nd finger');
-        if (androidDragActive && !androidDragOsStarted) {
-          const pos = lastAndroidDragPos;
+      if (count === 1) {
+        // Recover cleanly if a previous OS drag ended without emitting dnd-own-drop / dnd-drag-ended.
+        if (androidDragActive) {
           clearAndroidDragState();
-          void dragAnim.dropBack(pos);
+          dragAnim.reset();
+        }
+        const t = ev.touches?.[0];
+        activeTouchId = typeof t?.identifier === 'number' ? t.identifier : null;
+        activeTouchDown = true;
+        touchSeq++;
+        if (t) lastTouchPos = { x: t.clientX, y: t.clientY };
+        return;
+      }
+      if (count > 1) {
+        touchSeq++;
+        if (activeTouchDown) {
+          // A 2nd finger arrived during an active press: cancel unstarted press / drag.
+          activeTouchDown = false;
+          pressEnd('2nd finger');
+          if (androidDragActive && !androidDragOsStarted) {
+            const pos = lastAndroidDragPos;
+            clearAndroidDragState();
+            void dragAnim.dropBack(pos);
+          }
+        } else if (ev.changedTouches?.length === 1 && typeof ev.changedTouches[0]?.identifier === 'number') {
+          activeTouchId = ev.changedTouches[0].identifier;
         }
       }
     };
     const onTouchMove = (ev: TouchEvent): void => {
-      const t = ev.touches?.[0];
+      const t = activeTouchId !== null ? findTouchById(ev.touches, activeTouchId) : ev.touches?.[0];
+      if (activeTouchId !== null && !t) return;
       if (t) lastTouchPos = { x: t.clientX, y: t.clientY };
       if (androidDragActive) {
         if (ev.cancelable) ev.preventDefault();
@@ -2488,6 +2517,7 @@
           lastAndroidDragPos = { x: t.clientX, y: t.clientY };
           if (androidDragStartPos && Math.hypot(t.clientX - androidDragStartPos.x, t.clientY - androidDragStartPos.y) >= ANDROID_DRAG_DISTANCE) {
             androidDragMoved = true;
+            flushMixedSelectionToast();
           }
           dragAnim.move(t.clientX, t.clientY);
         }
@@ -2499,7 +2529,12 @@
       if (t) touchDragMoveAt(t.clientX, t.clientY);
     };
     const onTouchFinish = (ev: TouchEvent): void => {
-      if ((ev.touches?.length ?? 0) > 0) return;
+      if (activeTouchId !== null && ev.changedTouches?.length) {
+        if (!findTouchById(ev.changedTouches, activeTouchId)) return;
+      } else if ((ev.touches?.length ?? 0) > 0) {
+        return;
+      }
+      activeTouchId = null;
       activeTouchDown = false;
       touchDragEnd();
       if (ev.type === 'touchend' && androidDragActive && !androidDragOsStarted) {
@@ -2528,6 +2563,7 @@
       lastAndroidDragPos = { x: ev.clientX, y: ev.clientY };
       if (androidDragStartPos && Math.hypot(ev.clientX - androidDragStartPos.x, ev.clientY - androidDragStartPos.y) >= ANDROID_DRAG_DISTANCE) {
         androidDragMoved = true;
+        flushMixedSelectionToast();
       }
       dragAnim.move(ev.clientX, ev.clientY);
       return;
@@ -3256,7 +3292,14 @@
   let androidDragStartPos: { x: number; y: number } | null = null;
   let androidDragMoved = false;
   let androidDragOsStarted = false;
+  let androidDragMixedToastPending = false;
   let lastTouchPos: { x: number; y: number } | null = null;
+
+  function flushMixedSelectionToast(): void {
+    if (!androidDragMixedToastPending) return;
+    androidDragMixedToastPending = false;
+    host.toast('フォルダを除き、ファイルのみ渡します');
+  }
 
   function clearAndroidDragState(): void {
     androidDragActive = false;
@@ -3265,6 +3308,7 @@
     androidDragStartPos = null;
     androidDragMoved = false;
     androidDragOsStarted = false;
+    androidDragMixedToastPending = false;
   }
 
   const isAndroidDragging = (path: string): boolean =>
@@ -3316,9 +3360,6 @@
   function dragOutItem(e: Entry, begin?: () => boolean, startPos?: { x: number; y: number }): void {
     const entries = explorerSelection.active && explorerSelection.has(e.path) ? selectedEntries : [e];
     const allowed = entries.filter(dragOutAllowed);
-    if (androidDragOut && allowed.length < entries.length && allowed.length > 0) {
-      host.toast('フォルダを除き、ファイルのみ渡します');
-    }
     if (androidDragOut && allowed.length > 0) {
       const pos = startPos ?? lastAndroidDragPos;
       lastAndroidDragPos = { ...pos };
@@ -3327,6 +3368,7 @@
       androidDragStartPos = { ...pos };
       androidDragMoved = false;
       androidDragOsStarted = false;
+      androidDragMixedToastPending = allowed.length < entries.length;
       ownDropTakenDragId = null;
       const sourceEls = rowElsForPaths(allowed.map((x) => x.path));
       const cardMetrics = measureExplorerCardMetrics(sourceEls[0]);

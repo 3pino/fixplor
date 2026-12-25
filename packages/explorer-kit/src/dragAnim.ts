@@ -46,7 +46,7 @@ export type DragDesignTokens = {
 };
 
 export type DragCardMetrics = {
-  /** Actual rendered font size of the list row label in CSS px. */
+  /** Actual rendered font size of the list row label in CSS px (includes WebView TextZoom). */
   textSize: number;
   /** Actual rendered icon size of the list row icon in CSS px. */
   iconSize: number;
@@ -54,12 +54,15 @@ export type DragCardMetrics = {
   fontFamily?: string;
   /** Optional computed font weight from the list row. */
   fontWeight?: string;
+  /** Measured WebView TextZoom factor so DOM cards divide font-size before WebView re-scales it. */
+  textZoom?: number;
 };
 
 export type DragCardLayout = {
   width: number;
   height: number;
   textSize: number;
+  textZoom: number;
   iconSize: number;
   iconBox: number;
   iconRadius: number;
@@ -185,6 +188,44 @@ export function readDragDesignTokens(): DragDesignTokens {
 }
 
 /**
+ * Measure Android WebView's active TextZoom multiplier.
+ * WebView applies TextZoom to computed font sizes and again when px sizes are written
+ * back to DOM styles, so in-app cards must divide by this factor to avoid double scaling.
+ */
+export function measureTextZoomFactor(): number {
+  if (typeof document === 'undefined' || typeof getComputedStyle !== 'function' || !document.body) return 1;
+  const probe = document.createElement('span');
+  probe.setAttribute('aria-hidden', 'true');
+  probe.style.cssText = 'position:fixed;left:-9999px;top:-9999px;visibility:hidden;pointer-events:none;font-size:100px;line-height:1;';
+  document.body.appendChild(probe);
+  try {
+    const measured = parseNum(getComputedStyle(probe).fontSize, 100);
+    if (!Number.isFinite(measured) || measured <= 0) return 1;
+    const ratio = measured / 100;
+    return ratio >= 0.25 && ratio <= 4 ? ratio : 1;
+  } finally {
+    probe.remove();
+  }
+}
+
+function measureBaseTextSize(textZoom: number): number {
+  if (typeof document === 'undefined' || typeof getComputedStyle !== 'function') return 14 * textZoom;
+  const rawBase = parseNum(getComputedStyle(document.documentElement).getPropertyValue('--fs-base'), 14);
+  if (!document.body) return rawBase * textZoom;
+  const probe = document.createElement('span');
+  probe.setAttribute('aria-hidden', 'true');
+  probe.style.cssText = 'position:fixed;left:-9999px;top:-9999px;visibility:hidden;pointer-events:none;font-size:var(--fs-base);';
+  document.body.appendChild(probe);
+  try {
+    const measured = parseNum(getComputedStyle(probe).fontSize, NaN);
+    if (Number.isFinite(measured) && measured > 0) return measured;
+    return rawBase * textZoom;
+  } finally {
+    probe.remove();
+  }
+}
+
+/**
  * Measure actual rendered text and icon dimensions from a list row element.
  * Adapts to font size settings, CSS overrides, display density, and zoom without hardcoded values.
  */
@@ -194,7 +235,8 @@ export function measureElementDragMetrics(
 ): DragCardMetrics | undefined {
   if (typeof document === 'undefined' || typeof getComputedStyle !== 'function') return undefined;
   const rootCss = getComputedStyle(document.documentElement);
-  const fallbackText = parseNum(rootCss.getPropertyValue('--fs-base'), 14);
+  const textZoom = measureTextZoomFactor();
+  const fallbackText = measureBaseTextSize(textZoom);
   const fallbackIcon = parseNum(rootCss.getPropertyValue('--ghost-icon-size'), DEFAULT_TOKENS.iconSize);
 
   let textSize = fallbackText;
@@ -225,7 +267,7 @@ export function measureElementDragMetrics(
     }
   }
 
-  const out: DragCardMetrics = { textSize, iconSize };
+  const out: DragCardMetrics = { textSize, iconSize, textZoom };
   if (fontFamily) out.fontFamily = fontFamily;
   if (fontWeight) out.fontWeight = fontWeight;
   return out;
@@ -233,7 +275,8 @@ export function measureElementDragMetrics(
 
 /**
  * Compute card width, height, icon tile, and typography from live CSS tokens and measured row metrics.
- * Text and icon sizes match the row verbatim (never shrunk); card height and width grow to fit.
+ * Text and icon sizes match the row verbatim (never shrunk); card height and width grow to fit,
+ * with width capped at 85% of the viewport to match Kotlin's DragShadowSpec.maxScreenRatio.
  */
 export function computeCardLayout(
   tokens: DragDesignTokens,
@@ -243,10 +286,14 @@ export function computeCardLayout(
     typeof document !== 'undefined' && typeof getComputedStyle === 'function'
       ? parseNum(getComputedStyle(document.documentElement).getPropertyValue('--fs-base'), 14)
       : 14;
+  const textZoom =
+    metrics?.textZoom !== undefined && Number.isFinite(metrics.textZoom) && metrics.textZoom > 0
+      ? metrics.textZoom
+      : measureTextZoomFactor();
   const textSize =
     metrics && Number.isFinite(metrics.textSize) && metrics.textSize > 0
       ? metrics.textSize
-      : baseTextSize;
+      : baseTextSize * textZoom;
   const iconSize =
     metrics && Number.isFinite(metrics.iconSize) && metrics.iconSize > 0
       ? metrics.iconSize
@@ -258,11 +305,17 @@ export function computeCardLayout(
     textSize / Math.max(1, baseTextSize),
     iconSize / Math.max(1, tokens.iconSize),
   );
-  const width = Math.round(tokens.ghostW * scaleRatio);
+  const rawWidth = Math.round(tokens.ghostW * scaleRatio);
+  const vw =
+    typeof window !== 'undefined' && Number.isFinite(window.innerWidth) && window.innerWidth > 0
+      ? window.innerWidth
+      : 0;
+  const width = vw > 0 ? Math.min(rawWidth, Math.max(1, vw * 0.85)) : rawWidth;
   const layout: DragCardLayout = {
     width,
     height,
     textSize,
+    textZoom,
     iconSize,
     iconBox,
     iconRadius: tokens.iconRadius,
@@ -384,10 +437,11 @@ export class DragAnimator {
   private seq = 0;
 
   private applyCardLayout(cardEl: HTMLElement, iconEl: HTMLElement, layout: DragCardLayout): void {
+    const cssTextSize = layout.textZoom > 0 ? layout.textSize / layout.textZoom : layout.textSize;
     cardEl.style.width = `${layout.width}px`;
     cardEl.style.height = `${layout.height}px`;
-    cardEl.style.fontSize = `${layout.textSize}px`;
-    cardEl.style.setProperty('--ghost-font-size', `${layout.textSize}px`);
+    cardEl.style.fontSize = `${cssTextSize}px`;
+    cardEl.style.setProperty('--ghost-font-size', `${cssTextSize}px`);
     cardEl.style.fontFamily = layout.fontFamily ?? '';
     cardEl.style.fontWeight = layout.fontWeight ?? '';
     iconEl.style.width = `${layout.iconBox}px`;

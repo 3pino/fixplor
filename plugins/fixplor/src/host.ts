@@ -33,6 +33,7 @@ export function createHost(disnans: Pick<HostGlobal, 'ui'>, opts: { platform: Ho
             return dragOutFn.call(opts.files, items, { ...(own ? { dragId: own.dragId } : {}), ...(begin ? { begin } : {}), ...(own?.cardMetrics ? { cardMetrics: own.cardMetrics } : {}) }).then(
               () => true,
               (e) => {
+                if (begin && !begin()) return false;
                 ui.toast(`ファイルを渡せませんでした: ${errorText(e)}`, 'error');
                 return false;
               },

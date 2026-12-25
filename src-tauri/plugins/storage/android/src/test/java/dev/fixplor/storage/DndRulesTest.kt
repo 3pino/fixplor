@@ -234,5 +234,30 @@ class DndRulesTest {
     movedBack.recordPosition(115f, 200f)
     movedBack.recordPosition(100f, 200f)
     assertTrue(movedBack.moved)
+    assertFalse(movedBack.rotated)
+
+    // Rotation during drag never counts as moved, even when screen coordinates jump or moved earlier.
+    val rotatedJump = DndRules.OwnDragToken("own-rot", initialRotation = 0)
+    rotatedJump.recordPosition(100f, 200f)
+    rotatedJump.recordRotation(1)
+    rotatedJump.recordPosition(350f, 120f)
+    assertTrue(rotatedJump.rotated)
+    assertFalse(rotatedJump.moved)
+
+    val movedThenRotated = DndRules.OwnDragToken("own-move-rot", initialRotation = 0)
+    movedThenRotated.recordPosition(100f, 200f)
+    movedThenRotated.recordPosition(160f, 200f)
+    assertTrue(movedThenRotated.moved)
+    movedThenRotated.recordRotation(2)
+    assertTrue(movedThenRotated.rotated)
+    assertFalse(movedThenRotated.moved)
+
+    val sameRot = DndRules.OwnDragToken("own-same-rot")
+    sameRot.recordRotation(0)
+    sameRot.recordRotation(0)
+    sameRot.recordPosition(100f, 200f)
+    sameRot.recordPosition(120f, 200f)
+    assertFalse(sameRot.rotated)
+    assertTrue(sameRot.moved)
   }
 }

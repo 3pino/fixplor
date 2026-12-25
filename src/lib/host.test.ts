@@ -255,3 +255,52 @@ describe('拡大表示（写真・PDF）', () => {
     expect([s.canBack, s.back(), s.shell.lightbox, s.canBack]).toEqual([true, true, null, false]);
   });
 });
+
+describe('Android dragOut 失敗時の通知抑制', () => {
+  it('指が先に離れた後に fs_drag_out / fs_drag_out_deferred が失敗したらトーストを出さない', async () => {
+    const osSpy = vi.spyOn(platform, 'osName').mockReturnValue('android');
+    const mockInvoke = vi.mocked(invoke);
+    mockInvoke.mockReset();
+    const sample: Entry = {
+      name: 'a.txt',
+      path: 'a.txt',
+      kind: 'file',
+      size: 10,
+      modified: 1,
+      mime: 'text/plain',
+    };
+    try {
+      // Local fs_drag_out fails after finger lifted (begin becomes false).
+      let rejectLocal!: (err: unknown) => void;
+      mockInvoke.mockImplementationOnce(() => new Promise((_res, rej) => { rejectLocal = rej; }));
+      const s1 = new HostState();
+      const host1 = createHost(s1, { open: vi.fn(), sources: createSources(), osPath: (p) => `/storage/${p}` });
+      let down = true;
+      const p1 = host1.dragOut!([sample], () => down, { dragId: 'd1' });
+      down = false;
+      rejectLocal(new Error('startDragAndDrop returned false'));
+      expect(await p1).toBe(false);
+      expect(s1.shell.toasts).toEqual([]);
+
+      // Still down when failing -> toast IS shown.
+      mockInvoke.mockRejectedValueOnce(new Error('boom'));
+      const p2 = host1.dragOut!([sample], () => true, { dragId: 'd2' });
+      expect(await p2).toBe(false);
+      expect(s1.shell.toasts).toHaveLength(1);
+
+      // Deferred network fs_drag_out_deferred fails after finger lifted -> no toast.
+      let rejectDeferred!: (err: unknown) => void;
+      mockInvoke.mockImplementationOnce(() => new Promise((_res, rej) => { rejectDeferred = rej; }));
+      const s2 = new HostState();
+      const host2 = createHost(s2, { open: vi.fn(), sources: createSources(), downloadFile: vi.fn() });
+      let down2 = true;
+      const p3 = host2.dragOut!([sample], () => down2, { dragId: 'd3' });
+      down2 = false;
+      rejectDeferred(new Error('startDragAndDrop returned false'));
+      expect(await p3).toBe(false);
+      expect(s2.shell.toasts).toEqual([]);
+    } finally {
+      osSpy.mockRestore();
+    }
+  });
+});

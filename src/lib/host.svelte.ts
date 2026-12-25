@@ -209,6 +209,7 @@ function fileDrag(state: HostState, fs: OpenSource, os: string): ExplorerHost['d
   return (entries, begin, own) => {
     if (osPath) {
       return start(entries.map((entry) => osPath(entry.path)), begin, own).catch((e) => {
+        if (os === 'android' && begin && !begin()) return false;
         failure(e);
         return false;
       });
@@ -238,6 +239,7 @@ function fileDrag(state: HostState, fs: OpenSource, os: string): ExplorerHost['d
         () => true,
         (e) => {
           for (const k of keys) deferredEntries.delete(k);
+          if (begin && !begin()) return false;
           failure(e);
           return false;
         },

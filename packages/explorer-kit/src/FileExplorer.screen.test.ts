@@ -4499,13 +4499,25 @@ describe('Android drag and drop', () => {
       expect(explorerSelection.paths().sort()).toEqual(['a.txt', 'pic.png']);
       expect(document.querySelector<HTMLElement>('body > div.ghost')?.hidden).toBe(true);
 
+      // Rotating while holding (rotated: true) never triggers a move even if coordinates changed.
+      row.dispatchEvent(touchEv('touchstart', [touch]));
+      row.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: 20, clientY: 20 }));
+      vi.advanceTimersByTime(LONG_PRESS_MS + 20);
+      flushSync();
+      const rotDragId = (dragOut.mock.calls[1][2] as { dragId: string }).dragId;
+      await osDrop.ownDropHandler!({ dragId: rotDragId, position: { x: 200, y: 200 }, moved: true, rotated: true });
+      await vi.waitFor(() => expect(row.classList.contains('is-dragging')).toBe(false));
+      expect(h.move).not.toHaveBeenCalled();
+      dragOut.mockClear();
+      dragOut.mockResolvedValue(true);
+
       // Failed drag start restores row visuals immediately and hides ghost.
       dragOut.mockResolvedValueOnce(false);
       row.dispatchEvent(touchEv('touchstart', [touch]));
       row.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: 20, clientY: 20 }));
       vi.advanceTimersByTime(LONG_PRESS_MS + 20);
       flushSync();
-      expect(dragOut).toHaveBeenCalledTimes(2);
+      expect(dragOut).toHaveBeenCalledTimes(1);
       await vi.waitFor(() => expect(row.classList.contains('is-dragging')).toBe(false));
       expect(document.querySelector<HTMLElement>('body > div.ghost')?.hidden).toBe(true);
 
@@ -4582,11 +4594,77 @@ describe('Android drag and drop', () => {
       row.dispatchEvent(touchEv('touchstart', [t1, t2]));
       await vi.waitFor(() => expect(row.classList.contains('is-dragging')).toBe(false));
       expect(document.querySelector<HTMLElement>('body > div.ghost')?.hidden).toBe(true);
+
+      // No end notification ever arrives -> fresh 1-finger touchstart clears stale drag state.
+      const rootEl = el.querySelector<HTMLElement>('.file-explorer')!;
+      row.dispatchEvent(touchEv('touchstart', [t1]));
+      row.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: 20, clientY: 20 }));
+      vi.advanceTimersByTime(LONG_PRESS_MS + 20);
+      flushSync();
+      expect(row.classList.contains('is-dragging')).toBe(true);
+      expect(rootEl.hasAttribute('data-touch-dragging')).toBe(true);
+      row.dispatchEvent(touchEv('touchstart', [t1]));
+      flushSync();
+      expect(row.classList.contains('is-dragging')).toBe(false);
+      expect(rootEl.hasAttribute('data-touch-dragging')).toBe(false);
+      expect(document.querySelector<HTMLElement>('body > div.ghost')?.hidden).toBe(true);
     } finally {
       vi.useRealTimers();
       explorer.host.platform.osName = origOs;
       explorer.host.dragOut = origDragOut;
       explorer.host.dragOutFilesOnly = origFilesOnly;
+    }
+  });
+
+  it('tracks pressing finger identifier so another finger resting or lifting does not stick touchDrag', async () => {
+    const origOs = explorer.host.platform.osName;
+    explorer.host.platform.osName = () => 'android';
+    vi.useFakeTimers();
+    try {
+      const el = await render();
+      const rootEl = el.querySelector<HTMLElement>('.file-explorer')!;
+      const row = el.querySelector<HTMLElement>('li.file-explorer-item[data-path="a.txt"]')!;
+      const t1 = { identifier: 1, clientX: 20, clientY: 20 } as Touch;
+      const t2 = { identifier: 2, clientX: 120, clientY: 20 } as Touch;
+      const makeTouchEv = (type: string, touches: Touch[], changedTouches: Touch[]) => {
+        const ev = new Event(type, { bubbles: true, cancelable: true });
+        Object.defineProperty(ev, 'touches', { value: touches });
+        Object.defineProperty(ev, 'changedTouches', { value: changedTouches });
+        return ev;
+      };
+
+      // Long-press enters range selection (touchDrag active).
+      row.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: 20, clientY: 20 }));
+      row.dispatchEvent(makeTouchEv('touchstart', [t1], [t1]));
+      vi.advanceTimersByTime(LONG_PRESS_MS + 20);
+      flushSync();
+      expect(rootEl.hasAttribute('data-touch-dragging')).toBe(true);
+
+      // Lifting finger 2 first while finger 1 is still down must NOT end touchDrag.
+      row.dispatchEvent(makeTouchEv('touchend', [t1], [t2]));
+      flushSync();
+      expect(rootEl.hasAttribute('data-touch-dragging')).toBe(true);
+
+      // Lifting finger 1 while finger 2 remains outside the list MUST end touchDrag.
+      row.dispatchEvent(makeTouchEv('touchend', [t2], [t1]));
+      flushSync();
+      expect(rootEl.hasAttribute('data-touch-dragging')).toBe(false);
+
+      // Resting finger outside list before touching row does not cancel long-press via '2nd finger'.
+      const picRow = el.querySelector<HTMLElement>('li.file-explorer-item[data-path="pic.png"]')!;
+      explorerSelection.clear();
+      flushSync();
+      picRow.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: 20, clientY: 60 }));
+      picRow.dispatchEvent(makeTouchEv('touchstart', [t2, t1], [t1]));
+      vi.advanceTimersByTime(LONG_PRESS_MS + 20);
+      flushSync();
+      expect(explorerSelection.has('pic.png')).toBe(true);
+      picRow.dispatchEvent(makeTouchEv('touchend', [t2], [t1]));
+      flushSync();
+      expect(rootEl.hasAttribute('data-touch-dragging')).toBe(false);
+    } finally {
+      vi.useRealTimers();
+      explorer.host.platform.osName = origOs;
     }
   });
 
@@ -4725,14 +4803,17 @@ describe('Android drag and drop', () => {
       expect(dragOut).not.toHaveBeenCalled();
       dirRow.dispatchEvent(new MouseEvent('pointerup', { bubbles: true, clientX: 50, clientY: 20 }));
 
-      // Long-pressing a selected file with a folder in the selection immediately drags only files and notifies.
+      // Long-pressing a selected file with a folder in the selection immediately drags only files,
+      // and waits until the finger actually moves before showing the mixed-selection toast.
       const fileRow = el.querySelector<HTMLElement>('li.file-explorer-item[data-path="a.txt"]')!;
       fileRow.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: 20, clientY: 20 }));
       vi.advanceTimersByTime(LONG_PRESS_MS + 20);
       expect(dragOut).toHaveBeenCalledTimes(1);
       expect(dragOut.mock.calls[0][0].map((x: Entry) => x.path)).toEqual(['a.txt']);
-      expect(toastSpy).toHaveBeenCalledWith('フォルダを除き、ファイルのみ渡します');
+      expect(toastSpy).not.toHaveBeenCalledWith('フォルダを除き、ファイルのみ渡します');
       expect(fileRow.classList.contains('is-dragging')).toBe(true);
+      fileRow.dispatchEvent(new MouseEvent('pointermove', { bubbles: true, clientX: 40, clientY: 20 }));
+      expect(toastSpy).toHaveBeenCalledWith('フォルダを除き、ファイルのみ渡します');
     } finally {
       vi.useRealTimers();
       document.elementFromPoint = origEfp;

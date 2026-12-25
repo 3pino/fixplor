@@ -233,6 +233,7 @@ class StoragePlugin(private val activity: Activity) : Plugin(activity) {
           val cssX = DndRules.toCssPx(event.x, density)
           val cssY = DndRules.toCssPx(event.y, density)
           val own = if (decision == DndRules.DragDecision.OWN_DRAG) activeOwnDrag else null
+          own?.recordRotation(currentDisplayRotation(view))
           own?.recordPosition(cssX, cssY)
           if (lastHoverX.isNaN() || abs(event.x - lastHoverX) >= HOVER_MIN_DELTA_PX || abs(event.y - lastHoverY) >= HOVER_MIN_DELTA_PX) {
             lastHoverX = event.x
@@ -277,6 +278,7 @@ class StoragePlugin(private val activity: Activity) : Plugin(activity) {
           lastHoverY = Float.NaN
           if (decision == DndRules.DragDecision.OWN_DRAG) {
             val own = (event.localState as? DndRules.OwnDragToken) ?: activeOwnDrag
+            own?.recordRotation(currentDisplayRotation(view))
             own?.recordPosition(cssX, cssY)
             emitHover("leave", null, null, own)
             if (own != null && own.tryClaim()) {
@@ -286,7 +288,8 @@ class StoragePlugin(private val activity: Activity) : Plugin(activity) {
                   .put("dragId", own.dragId)
                   .put("x", cssX.toDouble())
                   .put("y", cssY.toDouble())
-                  .put("moved", own.moved),
+                  .put("moved", own.moved)
+                  .put("rotated", own.rotated),
               )
             }
             return@setOnDragListener true
@@ -672,7 +675,7 @@ class StoragePlugin(private val activity: Activity) : Plugin(activity) {
             animationsEnabled = FileCardDragShadowBuilder.areAnimationsEnabled(view),
           )
           val flags = View.DRAG_FLAG_GLOBAL or View.DRAG_FLAG_GLOBAL_URI_READ or View.DRAG_FLAG_OPAQUE
-          val token = DndRules.OwnDragToken(args.dragId ?: "")
+          val token = DndRules.OwnDragToken(args.dragId ?: "", currentDisplayRotation(view))
           val started = view.startDragAndDrop(clipData, shadow, token, flags)
           if (started) {
             activeShadowCancel = shadow.startEntranceAnimation(view)
@@ -729,12 +732,12 @@ class StoragePlugin(private val activity: Activity) : Plugin(activity) {
       val desc = ClipDescription(label, DndRules.outgoingMimeTypesFor(mimes))
       val clipData = ClipData(desc, ClipData.Item(uris[0]))
       for (i in 1 until uris.size) clipData.addItem(ClipData.Item(uris[i]))
-      val tokenObj = DndRules.OwnDragToken(args.dragId ?: "")
       val styleArg = args.shadowStyle
       activity.runOnUiThread {
         try {
           cancelActiveShadowAnimation()
           val view = webView ?: activity.window.decorView
+          val tokenObj = DndRules.OwnDragToken(args.dragId ?: "", currentDisplayRotation(view))
           val shadowStyle = resolveShadowStyle(view, styleArg)
           val shadow = FileCardDragShadowBuilder(
             host = view,
@@ -781,6 +784,13 @@ class StoragePlugin(private val activity: Activity) : Plugin(activity) {
     val ok = DndContentProvider.registry.provide(args.token, file, rootCanonical, args.error)
     invoke.resolve(JSObject().put("ok", ok))
   }
+
+  private fun currentDisplayRotation(view: View): Int? =
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+      activity.display?.rotation ?: view.display?.rotation
+    } else {
+      view.display?.rotation
+    }
 
   private fun cancelActiveShadowAnimation() {
     val cancel = activeShadowCancel
