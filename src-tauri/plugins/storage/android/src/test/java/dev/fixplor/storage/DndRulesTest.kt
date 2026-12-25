@@ -236,13 +236,18 @@ class DndRulesTest {
     assertTrue(movedBack.moved)
     assertFalse(movedBack.rotated)
 
-    // Rotation during drag never counts as moved, even when screen coordinates jump or moved earlier.
+    // Rotation resets origin and moved so the jump never counts as moved,
+    // while moving past the threshold after rotation DOES count as moved.
     val rotatedJump = DndRules.OwnDragToken("own-rot", initialRotation = 0)
     rotatedJump.recordPosition(100f, 200f)
     rotatedJump.recordRotation(1)
     rotatedJump.recordPosition(350f, 120f)
     assertTrue(rotatedJump.rotated)
     assertFalse(rotatedJump.moved)
+    rotatedJump.recordPosition(355f, 122f)
+    assertFalse(rotatedJump.moved)
+    rotatedJump.recordPosition(380f, 120f)
+    assertTrue(rotatedJump.moved)
 
     val movedThenRotated = DndRules.OwnDragToken("own-move-rot", initialRotation = 0)
     movedThenRotated.recordPosition(100f, 200f)
@@ -251,6 +256,10 @@ class DndRulesTest {
     movedThenRotated.recordRotation(2)
     assertTrue(movedThenRotated.rotated)
     assertFalse(movedThenRotated.moved)
+    movedThenRotated.recordPosition(160f, 200f)
+    assertFalse(movedThenRotated.moved)
+    movedThenRotated.recordPosition(190f, 200f)
+    assertTrue(movedThenRotated.moved)
 
     val sameRot = DndRules.OwnDragToken("own-same-rot")
     sameRot.recordRotation(0)
