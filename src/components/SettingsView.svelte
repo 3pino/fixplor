@@ -10,6 +10,7 @@
   import IconButton from '@3pino/ui-kit-web/IconButton.svelte';
   import PanelBar from '@3pino/ui-kit-web/PanelBar.svelte';
   import Section from '@3pino/ui-kit-web/Section.svelte';
+  import Select from '@3pino/ui-kit-web/Select.svelte';
   import SettingRow from '@3pino/ui-kit-web/SettingRow.svelte';
   import { watchSubSlide } from '@3pino/ui-kit-web/slide.svelte';
   import type { Updater } from '@3pino/app-kit-web/updater';
@@ -66,6 +67,7 @@
   const depOs = isDesktopWindowsOrLinuxTauri() ? desktopOs(osName()) : null;
   /** Android は、ビューを「出す・出さない」ではなく、右スワイプで引き出す画面を選ぶ */
   const android = isAndroid();
+  const SWIPE_VIEW_OPTIONS = VIEWS.filter((x) => x.drawer).map((v) => ({ value: v.id, label: v.label }));
   const setViewShown = (id: string, on: boolean): void => {
     const hidden = settings.views.hidden.filter((x) => x !== id);
     settings.views = { ...settings.views, hidden: on ? hidden : [...hidden, id] };
@@ -149,9 +151,7 @@
           {#if android}
             <SettingRow name="右スワイプで表示する画面" class="settings-swipe-view">
               {#snippet control()}
-                <select class="select" aria-label="右スワイプで表示する画面" value={settings.views.swipe} onchange={(ev) => (settings.views = { ...settings.views, swipe: ev.currentTarget.value })}>
-                  {#each VIEWS.filter((x) => x.drawer) as v (v.id)}<option value={v.id}>{v.label}</option>{/each}
-                </select>
+                <Select label="右スワイプで表示する画面" value={settings.views.swipe} options={SWIPE_VIEW_OPTIONS} onchange={(v) => (settings.views = { ...settings.views, swipe: v })} />
               {/snippet}
             </SettingRow>
           {:else}

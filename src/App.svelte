@@ -70,6 +70,7 @@
   // Alt+← と開発者ツールのキーは、設定で変えられる（hotkeys.ts。土台は扱わない）
   startAppShell({
     nav: { depth: () => host.shell.backDepth(0), back: () => host.back() },
+    backLayer: (close) => host.shell.addPluginBack(close),
     depthKey: 'fixplorDepth',
     backNav: 'always',
     backKey: 'none',
@@ -1571,8 +1572,10 @@
     height: 100%;
     background: var(--bg);
     color: var(--text);
-    /* 画面の上端（Android のステータスバー）の安全域は、ここ（いちばん上）で 1 回だけ取る */
+    /* 画面の上端・左右（Android のステータスバー・パンチホール・横の 3 ボタン）の安全域は、ここで 1 回だけ取る */
     padding-top: env(safe-area-inset-top);
+    padding-left: env(safe-area-inset-left, 0px);
+    padding-right: env(safe-area-inset-right, 0px);
     box-sizing: border-box;
   }
   /* 共有の部品の上端のバーは、単独で使うときのために、自分で安全域を取る。ここでは外枠が取っているので、足さない */
@@ -1714,11 +1717,11 @@
       pointer-events: auto;
     }
   }
-  /* Android: 画面の角が丸いと、下端の行（件数）が角に隠れる。下の安全域と、左右に角の分の余白を取る */
+  /* Android: 画面の角が丸いと、下端の行（件数）が角に隠れる。下の安全域と、左右に角の分の余白を取る（左右の安全域は .app が取っている） */
   .app-android :global(.file-explorer-footer) {
     padding-bottom: max(env(safe-area-inset-bottom), var(--space-3));
-    padding-left: max(env(safe-area-inset-left), 1.75rem);
-    padding-right: max(env(safe-area-inset-right), 1.75rem);
+    padding-left: 1.75rem;
+    padding-right: 1.75rem;
   }
   @media (max-width: 767px) and (prefers-reduced-motion: reduce) {
     .app-android .places,
