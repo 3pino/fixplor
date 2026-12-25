@@ -198,7 +198,15 @@ pub async fn serve_limited(conns: &Conns, method: &str, uri_path: &str, range: O
         Ok(r) => r,
         Err(e) => return plain(status_of(&e), &e.message),
     };
-    let status = res.status().as_u16();
+    let mut status = res.status().as_u16();
+    // A server that ignores Range sends the whole file, and large files must not be taken whole (the video thumbnails
+    // of the icon view read only the start and the index). A range from the start is cut out of the answer as a 206;
+    // one from further on is refused without reading the body
+    let cut = match range.and_then(closed_range).filter(|_| method == "GET" && status == 200) {
+        Some((0, end)) => Some(end.saturating_add(1)),
+        Some(_) => return plain(502, "サーバーが、一部の読み取りに対応していません"),
+        None => None,
+    };
     let pass = |name: &'static str| res.headers().get(name).and_then(|v| v.to_str().ok()).map(str::to_string);
     let mut headers = vec![("Content-Type", pass("content-type").unwrap_or_else(|| "application/octet-stream".into()))];
     for (name, key) in [("Content-Range", "content-range"), ("Accept-Ranges", "accept-ranges"), ("ETag", "etag"), ("Last-Modified", "last-modified")] {
@@ -215,17 +223,19 @@ pub async fn serve_limited(conns: &Conns, method: &str, uri_path: &str, range: O
         }
         return ProxyResponse { status, headers: cors(headers), body: vec![] };
     }
-    if res.content_length().is_some_and(|n| n > max) {
+    if cut.unwrap_or_else(|| res.content_length().unwrap_or(0)) > max {
         return plain(413, "大きすぎて、表示できません");
     }
+    let total = res.content_length();
     let mut body = Vec::new();
-    loop {
+    while cut.is_none_or(|n| (body.len() as u64) < n) {
         match res.chunk().await {
             Ok(Some(c)) => {
+                let c = &c[..c.len().min(cut.map_or(usize::MAX, |n| (n - body.len() as u64) as usize))];
                 if body.len() as u64 + c.len() as u64 > max {
                     return plain(413, "大きすぎて、表示できません");
                 }
-                body.extend_from_slice(&c);
+                body.extend_from_slice(c);
             }
             Ok(None) => break,
             Err(e) => {
@@ -234,5 +244,16 @@ pub async fn serve_limited(conns: &Conns, method: &str, uri_path: &str, range: O
             }
         }
     }
+    if cut.is_some() {
+        status = 206;
+        let total = total.map_or_else(|| "*".to_string(), |n| n.to_string());
+        headers.push(("Content-Range", format!("bytes 0-{}/{total}", body.len().saturating_sub(1))));
+    }
     ProxyResponse { status, headers: cors(headers), body }
+}
+
+/// `bytes=a-b` (a range with both ends)
+fn closed_range(range: &str) -> Option<(u64, u64)> {
+    let (a, b) = range.strip_prefix("bytes=")?.split_once('-')?;
+    Some((a.parse().ok()?, b.parse().ok()?))
 }

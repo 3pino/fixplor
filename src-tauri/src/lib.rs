@@ -745,6 +745,12 @@ fn exit_app(app: tauri::AppHandle) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // The icon view draws a frame of each video on a canvas. With WebKitGTK's GL video sink, a frame decoded by the
+    // GPU comes out blank or broken there, so that sink is not used. Set first, before threads and WebView processes
+    #[cfg(target_os = "linux")]
+    if std::env::var_os("WEBKIT_GST_DISABLE_GL_SINK").is_none() {
+        std::env::set_var("WEBKIT_GST_DISABLE_GL_SINK", "1");
+    }
     // 状態（資格情報・証明書の固定・一時の送信）は setup で作る（保存先を、OS の設定フォルダから取るため）
     // 前の起動で受け取った一時のファイルのうち、古いものを消す（開いている最中のものは、消さない長さ）
     std::thread::spawn(|| {
