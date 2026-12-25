@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest';
-import { crossTransfer, type CrossSource } from './crossPlace';
+import { crossTransfer, verifyDigests, type CrossSource } from './crossPlace';
 import type { DirIndexLike, Entry, ExplorerApi } from './types';
 
 const file = (path: string): Entry => ({ name: path.split('/').pop()!, path, kind: 'file', size: `src:${path}`.length, modified: 1, mime: null });
@@ -50,6 +50,35 @@ function dest(existing: Entry[] = []): { urls: CrossSource['urls']; api: SpyApi;
 }
 
 const read = async (url: string): Promise<Blob> => new Blob([url]);
+
+describe('照合の読み取り', () => {
+  it('reads a large file whole when the WebDAV relay says that the server cannot read a part', async () => {
+    const size = 65 * 1024 * 1024;
+    const chunk = 4 * 1024 * 1024;
+    const bytes = new Uint8Array(size).fill(3);
+    const sent: Uint8Array[] = [];
+    for (let pos = 0; pos < size; pos += chunk) sent.push(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes.subarray(pos, pos + chunk))));
+    // What proxy.rs answers for a server that ignores Range, with and without a length from the server
+    for (const total of [String(size), '*']) {
+      const asked: (string | null)[] = [];
+      vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
+        const range = new Headers(init.headers).get('Range');
+        asked.push(range);
+        if (!range) return new Response(bytes, { status: 200 });
+        const [, from, to] = /^bytes=(\d+)-(\d+)$/.exec(range)!;
+        if (from !== '0') return new Response('no part', { status: 501 });
+        return new Response(bytes.subarray(0, Number(to) + 1), { status: 206, headers: { 'Content-Range': `bytes 0-${to}/${total}` } });
+      });
+      try {
+        expect(await verifyDigests('fixdav://localhost/big', size, sent)).toBe(true);
+        expect(asked.at(-1)).toBeNull();
+        expect(asked).toHaveLength(total === '*' ? 2 : 3);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    }
+  }, 30_000);
+});
 
 describe('置き場所をまたぐ貼り付け', () => {
   it('ファイルは中身を読んで送る。フォルダは作ってから、隠しファイルも含めて中身を運ぶ', async () => {

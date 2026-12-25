@@ -145,11 +145,13 @@ async function readPart(url: string, start: number, end: number, total?: number)
   let seenTotal = total;
   while (pos < end) {
     const res = await fetch(url, { cache: 'no-store', headers: { Range: `bytes=${pos}-${end - 1}` } });
-    if (res.status === 200 && pos === start) {
+    const cr = res.headers.get('Content-Range');
+    // Answers of a place that cannot read a part: the whole file (200), and from the WebDAV relay (proxy.rs) for a
+    // server that ignores Range, 501 for a part after the start and an unknown length (`/*`) for the start
+    if ((res.status === 200 && pos === start) || res.status === 501 || (res.status === 206 && cr?.endsWith('/*'))) {
       res.body?.cancel?.().catch(() => {});
       throw new RangeUnsupportedError('範囲を確認できないため元を残しました');
     }
-    const cr = res.headers.get('Content-Range');
     const m = cr ? CR_RE.exec(cr) : null;
     if (res.status !== 206 || !m) throw new Error('範囲を確認できないため元を残しました');
     const rs = Number(m[1]);

@@ -201,10 +201,11 @@ pub async fn serve_limited(conns: &Conns, method: &str, uri_path: &str, range: O
     let mut status = res.status().as_u16();
     // A server that ignores Range sends the whole file, and large files must not be taken whole (the video thumbnails
     // of the icon view read only the start and the index). A range from the start is cut out of the answer as a 206;
-    // one from further on is refused without reading the body
+    // one from further on is refused without reading the body, with a status of its own, so that a caller that needs
+    // every part reads the whole file instead (crossPlace.ts)
     let cut = match range.and_then(closed_range).filter(|_| method == "GET" && status == 200) {
         Some((0, end)) => Some(end.saturating_add(1)),
-        Some(_) => return plain(502, "サーバーが、一部の読み取りに対応していません"),
+        Some(_) => return plain(501, "サーバーが、一部の読み取りに対応していません"),
         None => None,
     };
     let pass = |name: &'static str| res.headers().get(name).and_then(|v| v.to_str().ok()).map(str::to_string);

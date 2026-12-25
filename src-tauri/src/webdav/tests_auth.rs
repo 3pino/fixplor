@@ -353,7 +353,7 @@ async fn the_proxy_does_not_take_a_whole_file_from_a_server_that_ignores_range()
     assert_eq!((r.status, r.body.as_slice()), (206, &b"0123"[..]));
     assert_eq!(hv(&r, "content-range"), Some("bytes 0-3/10"));
     assert_eq!(serve(&conns, "GET", &p, Some("bytes=0-99")).await.body.len(), 10);
-    assert_eq!(serve(&conns, "GET", &p, Some("bytes=4-7")).await.status, 502);
+    assert_eq!(serve(&conns, "GET", &p, Some("bytes=4-7")).await.status, 501);
     // A range without an end is passed on as before
     let r = serve(&conns, "GET", &p, Some("bytes=0-")).await;
     assert_eq!((r.status, r.body.len()), (200, 10));
