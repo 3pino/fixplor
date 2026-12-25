@@ -1,6 +1,7 @@
 package dev.fixplor.storage
 
 import java.util.Locale
+import kotlin.math.roundToInt
 
 /**
  * Pure JVM specification and helpers for the Android drag shadow card.
@@ -69,6 +70,14 @@ object DragShadowSpec {
   data class AnimFrame(
     val scale: Float,
     val alpha: Float,
+  )
+
+  /** Where a card image rendered by the WebView goes, in physical pixels. */
+  data class ImagePlacement(
+    val widthPx: Int,
+    val heightPx: Int,
+    val touchXPx: Int,
+    val touchYPx: Int,
   )
 
   /** Fallback colors matching @3pino/design-system tokens.css (--hue: 104). */
@@ -207,9 +216,10 @@ object DragShadowSpec {
       textSizeDp = textSizeDp?.takeIf { it.isFinite() && it in 8f..48f } ?: base.textSizeDp,
       borderWidthDp = borderWidthDp?.takeIf { it.isFinite() && it in 0f..6f } ?: base.borderWidthDp,
       stackOffsetDp = stackOffsetDp?.takeIf { it.isFinite() && it in 0f..16f } ?: base.stackOffsetDp,
-      iconTileSizeDp = iconTileSizeDp?.takeIf { it.isFinite() && it in 16f..72f } ?: base.iconTileSizeDp,
+      // The icon view shows 64dp icons: the card drawn here must not fall back to the small default for them.
+      iconTileSizeDp = iconTileSizeDp?.takeIf { it.isFinite() && it in 16f..120f } ?: base.iconTileSizeDp,
       iconTileRadiusDp = iconTileRadiusDp?.takeIf { it.isFinite() && it in 0f..24f } ?: base.iconTileRadiusDp,
-      iconSizeDp = iconSizeDp?.takeIf { it.isFinite() && it in 8f..48f } ?: base.iconSizeDp,
+      iconSizeDp = iconSizeDp?.takeIf { it.isFinite() && it in 8f..96f } ?: base.iconSizeDp,
       shadowPadDp = shadowPadDp?.takeIf { it.isFinite() && it in 0f..48f } ?: base.shadowPadDp,
       shadowSpreadDp = shadowSpreadDp?.takeIf { it.isFinite() && it in 0f..24f } ?: base.shadowSpreadDp,
       shadowOffsetYDp = shadowOffsetYDp?.takeIf { it.isFinite() && it in 0f..24f } ?: base.shadowOffsetYDp,
@@ -220,6 +230,37 @@ object DragShadowSpec {
       animStartStop = startStop,
       animPopStop = popStop,
     )
+  }
+
+  /**
+   * Size the card image so that 1 CSS px of it covers as many physical pixels as 1 CSS px of the WebView.
+   * The ratio is measured (WebView width in pixels / visible viewport width in CSS px), so the card
+   * matches the list row without assuming anything about density or font settings.
+   * [imageScale] is the number of image pixels per CSS px. Returns null for unusable input.
+   */
+  fun placeCardImage(
+    imageWidth: Int,
+    imageHeight: Int,
+    imageScale: Float?,
+    viewWidthPx: Int,
+    viewportWidthCss: Float?,
+    hotXCss: Float?,
+    hotYCss: Float?,
+  ): ImagePlacement? {
+    if (imageWidth <= 0 || imageHeight <= 0) return null
+    val scale = imageScale?.takeIf { it.isFinite() && it > 0f } ?: return null
+    val viewport = viewportWidthCss?.takeIf { it.isFinite() && it > 0f }
+    val measured = if (viewport != null && viewWidthPx > 0) viewWidthPx / viewport else scale
+    // A ratio far from the one the image was drawn with means the inputs do not describe the same view.
+    var factor = measured / scale
+    if (factor < 0.25f || factor > 4f) factor = 1f
+    // Rounding of the viewport width must not resample the image.
+    if (factor > 0.99f && factor < 1.01f) factor = 1f
+    val width = (imageWidth * factor).roundToInt().coerceAtLeast(1)
+    val height = (imageHeight * factor).roundToInt().coerceAtLeast(1)
+    val touchX = hotXCss?.takeIf { it.isFinite() }?.let { (it * scale * factor).roundToInt() } ?: (width / 2)
+    val touchY = hotYCss?.takeIf { it.isFinite() }?.let { (it * scale * factor).roundToInt() } ?: (height / 2)
+    return ImagePlacement(width, height, touchX.coerceIn(0, width), touchY.coerceIn(0, height))
   }
 
   /**

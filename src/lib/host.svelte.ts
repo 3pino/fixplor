@@ -12,7 +12,7 @@ import { tauriCall, toFsError } from './fs/call';
 import type { Sources } from './fs/sources';
 import { FsError } from './fs/types';
 import { canWriteFiles, fileClipboard, peekClipboard } from './osClipboard';
-import { createAndroidOsDrop } from './androidDrop';
+import { createAndroidOsDrop, recordShadowMetrics } from './androidDrop';
 import { readDragShadowStyle } from './dragShadowStyle';
 
 // 共有の部品（エクスプローラー）へ貸す、本体の機能: 通知・確認・「戻る」・ファイルを開く・クリップボード・このデバイスの種類。
@@ -316,6 +316,7 @@ export function createHost(state: HostState, fs: OpenSource): ExplorerHost {
   const os = osName();
   const nativeFiles = !!osPath && canWriteFiles(os);
   const androidFileDrag = !!osPath && os === 'android';
+  if (os === 'android') void recordShadowMetrics();
   const networkFileDrag = (os === 'windows' || os === 'android') && !osPath && !!fs.downloadFile;
   /** 拡大表示の「保存」は、既定のアプリで開く（表示の URL ではなく、項目のパスで） */
   const forViewer = (item: ViewerItem): LightboxItem => {

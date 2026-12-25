@@ -43,6 +43,39 @@ class DragShadowSpecTest {
   }
 
   @Test
+  fun placeCardImageKeepsImagePixelsWhenTheViewMatches() {
+    // 393.090909 CSS px wide view of 1081 px drawn at 2.75 image px per CSS px.
+    val placed = DragShadowSpec.placeCardImage(1000, 250, 2.75f, 1081, 393.09f, 181.8f, 45.45f)!!
+    assertEquals(1000, placed.widthPx)
+    assertEquals(250, placed.heightPx)
+    assertEquals(500, placed.touchXPx)
+    assertEquals(125, placed.touchYPx)
+  }
+
+  @Test
+  fun placeCardImageFollowsTheMeasuredRatioNotTheOneItWasDrawnWith() {
+    // Drawn at 2 image px per CSS px, but the WebView actually uses 3: the card grows by 1.5.
+    val placed = DragShadowSpec.placeCardImage(600, 120, 2f, 1080, 360f, 150f, 30f)!!
+    assertEquals(900, placed.widthPx)
+    assertEquals(180, placed.heightPx)
+    assertEquals(450, placed.touchXPx)
+    assertEquals(90, placed.touchYPx)
+  }
+
+  @Test
+  fun placeCardImageFallsBackToImagePixelsAndRejectsUnusableInput() {
+    val noViewport = DragShadowSpec.placeCardImage(600, 120, 2f, 1080, null, null, null)!!
+    assertEquals(600, noViewport.widthPx)
+    assertEquals(300, noViewport.touchXPx)
+    assertEquals(60, noViewport.touchYPx)
+    val absurd = DragShadowSpec.placeCardImage(600, 120, 2f, 1080, 10f, null, null)!!
+    assertEquals(600, absurd.widthPx)
+    assertNull(DragShadowSpec.placeCardImage(600, 120, null, 1080, 360f, null, null))
+    assertNull(DragShadowSpec.placeCardImage(600, 120, 0f, 1080, 360f, null, null))
+    assertNull(DragShadowSpec.placeCardImage(0, 120, 2f, 1080, 360f, null, null))
+  }
+
+  @Test
   fun middleTruncatePreservesExtension() {
     val result = DragShadowSpec.middleTruncatePreservingExt(
       text = "very_long_quarterly_financial_report_2026_final.pdf",

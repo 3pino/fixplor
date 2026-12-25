@@ -53,7 +53,7 @@
   import { dropHint, dropName } from './stores/dropHint.svelte';
   import { claimOwnDrag, getOwnDrag, registerOwnDrag } from './ownDrag';
   import { DragAnimator, measureElementDragMetrics, type DragCardMetrics } from './dragAnim';
-  import { renderDragCardImage } from './dragCardImage';
+  import { attachTouchDragCard, renderDragCardImage } from './dragCardImage';
   import './drag.css';
   import Menu from '@3pino/ui-kit-web/Menu.svelte';
   import MenuItem from '@3pino/ui-kit-web/MenuItem.svelte';
@@ -3117,8 +3117,17 @@
    * In grid view, probes a list-view copy preserving Svelte scope classes so card text
    * and icon stay the same size as the list row rather than the smaller grid caption.
    */
-  function measureExplorerCardMetrics(sourceEl?: HTMLElement): DragCardMetrics | undefined {
+  /** アイコン表示で、種類のアイコンの大きさ（テンプレートの glyph に渡す値。サムネイルの項目にも、カードではこの大きさを使う） */
+  const GRID_GLYPH_SIZE = 64;
+  /** タッチ（Android）のカードは、アイコン表示でも、画面に出ている大きさを使う */
+  function measureExplorerCardMetrics(sourceEl?: HTMLElement, touch = false): DragCardMetrics | undefined {
     if (typeof document === 'undefined') return undefined;
+    if (touch && dirView.view === 'grid') {
+      const tile = sourceEl?.querySelector('.file-explorer-row') ?? bodyEl?.querySelector('.file-explorer-view-grid .file-explorer-row') ?? null;
+      const iconEl = tile?.querySelector('.file-explorer-thumb svg') ?? null;
+      const m = measureElementDragMetrics(tile?.querySelector('.file-explorer-name') ?? tile, iconEl);
+      return m && !iconEl ? { ...m, iconSize: GRID_GLYPH_SIZE } : m;
+    }
     if (dirView.view !== 'grid') {
       const row =
         sourceEl?.querySelector('.file-explorer-row') ??
@@ -3373,14 +3382,20 @@
       androidDragMixedToastPending = allowed.length < entries.length;
       ownDropTakenDragId = null;
       const sourceEls = rowElsForPaths(allowed.map((x) => x.path));
-      const cardMetrics = measureExplorerCardMetrics(sourceEls[0]);
+      const iconHtml = cardIconHtml(sourceEls[0]);
+      const cardMetrics = attachTouchDragCard(measureExplorerCardMetrics(sourceEls[0], true), {
+        iconHtml,
+        label: cardLabelText(allowed),
+        many: allowed.length > 1,
+        sourceEl: sourceEls[0],
+      });
       const dragToken = dragAnim.grab({
         x: pos.x,
         y: pos.y,
         mode: 'touch',
         sources: sourceEls,
         draggingClass: 'is-dragging',
-        iconHtml: cardIconHtml(sourceEls[0]),
+        iconHtml,
         labelHtml: cardLabelHtml(allowed),
         many: allowed.length > 1,
         metrics: cardMetrics,

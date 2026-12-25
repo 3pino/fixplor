@@ -87,5 +87,25 @@ describe('dragShadowStyle', () => {
       expect(s.textSizeDp).toBeCloseTo(14 * zoom, 3);
       expect(s.iconSizeDp).toBe(18);
     }
+
+    // カードの画像は、大きさを決める値と一緒にそのまま渡す（canvas は送らない）
+    const image = { png: 'iVBOR', scale: 2.75, viewportWidth: 393, width: 369, height: 88, hotX: 184.5, hotY: 44, cardWidth: 314, cardHeight: 46, canvas: {} };
+    const withImage = readDragShadowStyle({ textSize: 14, iconSize: 18, textZoom: 1, textRatio: 1, image })!;
+    expect(withImage).toMatchObject({
+      cardPng: 'iVBOR',
+      cardScale: 2.75,
+      viewportWidthCss: 393,
+      cardHotXCss: 184.5,
+      cardHotYCss: 44,
+      cardWidthCss: 314,
+      cardHeightCss: 46,
+      widthDp: 314,
+      heightDp: 46,
+      rowTextSizeCss: 14,
+      rowTextRatio: 1,
+      rowIconSizeCss: 18,
+      textZoom: 1,
+    });
+    expect(JSON.stringify(withImage)).not.toContain('canvas');
   });
 });

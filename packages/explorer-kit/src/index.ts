@@ -35,7 +35,9 @@ export {
   prefersReducedMotion,
   readDragDesignTokens,
   selectVisibleFlyerSources,
+  visibleViewportWidth,
   type DragAnimMode,
+  type DragCardImage,
   type DragCardLayout,
   type DragCardMetrics,
   type DragDesignTokens,
@@ -43,7 +45,9 @@ export {
   type DragImageHandle,
 } from './dragAnim';
 export {
+  attachTouchDragCard,
   computeDragCardBitmapGeometry,
+  computeTouchCardGeometry,
   renderDragCardImage,
   type DragCardImagePayload,
   type RenderDragCardOptions,

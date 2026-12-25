@@ -1,5 +1,8 @@
 import { addPluginListener, invoke } from '@tauri-apps/api/core';
 import type { DragEndEvent, ExplorerHost, NativeDropEvent, OsDropEntry, OsDropEvent, OwnDropEvent } from '@3pino/explorer-kit';
+import { uiTrace } from './uiTrace';
+
+export type ShadowMetricName = (typeof SHADOW_METRICS)[number];
 
 type AndroidHoverPayload = { type?: string; x?: number; y?: number; own?: boolean; dragId?: string };
 type AndroidOwnDropPayload = { dragId?: string; x?: number; y?: number; moved?: boolean; rotated?: boolean };
@@ -8,6 +11,35 @@ type AndroidDropPayload = { id?: number; error?: string; x?: number; y?: number 
 type AndroidEntryPayload = { rel: string; size: number; stagedPath: string };
 
 const PLUGIN = 'fixplor-storage';
+
+/** ドラッグのカードの大きさを調べる数値の名前（DragShadowCard.kt の shadowDiagnostics と同じ） */
+const SHADOW_METRICS = [
+  'sdk', 'density', 'font-scale', 'view-width', 'viewport-width', 'dpr', 'text-zoom', 'row-text', 'row-text-ratio', 'row-icon',
+  'card-width', 'card-height', 'shadow-width', 'shadow-height', 'image',
+] as const;
+let shadowMetricsListening = false;
+let lastShadowMetrics = '';
+
+/** ドラッグのたびに Android が返す数値を、診断ログに書く（前と同じ値なら書かない） */
+export async function recordShadowMetrics(): Promise<void> {
+  if (shadowMetricsListening) return;
+  shadowMetricsListening = true;
+  try {
+    await addPluginListener<Record<string, unknown>>(PLUGIN, 'dnd-shadow-metrics', (p) => {
+      const values = SHADOW_METRICS.map((name) => {
+        const v = p?.[name];
+        return typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 0xffff_ffff ? v : 0;
+      });
+      const key = values.join(',');
+      if (key === lastShadowMetrics) return;
+      lastShadowMetrics = key;
+      SHADOW_METRICS.forEach((name, i) => uiTrace(`drag-${name}`, values[i]));
+    });
+  } catch {
+    // 記録できなくても、ドラッグは使える
+    shadowMetricsListening = false;
+  }
+}
 
 /**
  * Bridge Android native drag-and-drop events from StoragePlugin into ExplorerHost['osDrop'].

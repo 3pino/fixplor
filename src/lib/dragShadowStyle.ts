@@ -33,6 +33,20 @@ export type DragShadowStylePayload = {
   animTotalRatio?: number;
   animStartStop?: number;
   animPopStop?: number;
+  /** カードの画像（PNG の base64）と、1 CSS px あたりの画素数・画像を作ったときの画面の幅・指の位置（CSS px） */
+  cardPng?: string;
+  cardScale?: number;
+  viewportWidthCss?: number;
+  cardHotXCss?: number;
+  cardHotYCss?: number;
+  /** 以下は診断ログに出す数値（大きさの原因を実機で調べる） */
+  cardWidthCss?: number;
+  cardHeightCss?: number;
+  rowTextSizeCss?: number;
+  rowTextRatio?: number;
+  rowIconSizeCss?: number;
+  textZoom?: number;
+  devicePixelRatio?: number;
 };
 
 function byteHex(n: number): string {
@@ -131,6 +145,17 @@ export type DragCardMetricsInput = {
   iconSize: number;
   fontFamily?: string;
   fontWeight?: string;
+  textZoom?: number;
+  textRatio?: number;
+  image?: {
+    png: string;
+    scale: number;
+    viewportWidth: number;
+    hotX: number;
+    hotY: number;
+    cardWidth: number;
+    cardHeight: number;
+  };
 };
 
 /**
@@ -138,6 +163,7 @@ export type DragCardMetricsInput = {
  * for Android's custom drag shadow card.
  * When `metrics` is supplied, text/icon sizes come directly from the rendered list row
  * (scaled by visualViewport.scale if pinch-zoomed) and card width/height grow to fit.
+ * `metrics.image` があれば、その画像を渡す（Android は画像をそのまま影に描く。他の寸法は、画像を使えないときの代わり）。
  * Returns undefined outside a DOM environment so Kotlin falls back to matching defaults.
  */
 export function readDragShadowStyle(metrics?: DragCardMetricsInput): DragShadowStylePayload | undefined {
@@ -221,6 +247,24 @@ export function readDragShadowStyle(metrics?: DragCardMetricsInput): DragShadowS
     if (out.gapDp !== undefined) out.gapDp *= vpScale;
     if (out.radiusDp !== undefined) out.radiusDp *= vpScale;
     if (out.borderWidthDp !== undefined) out.borderWidthDp *= vpScale;
+
+    const image = metrics.image;
+    if (image) {
+      out.cardPng = image.png;
+      out.cardScale = image.scale;
+      out.viewportWidthCss = image.viewportWidth;
+      out.cardHotXCss = image.hotX;
+      out.cardHotYCss = image.hotY;
+      out.cardWidthCss = image.cardWidth;
+      out.cardHeightCss = image.cardHeight;
+      out.widthDp = image.cardWidth * vpScale;
+      out.heightDp = image.cardHeight * vpScale;
+    }
+    out.rowTextSizeCss = textSize;
+    out.rowIconSizeCss = iconSize;
+    if (metrics.textRatio !== undefined) out.rowTextRatio = metrics.textRatio;
+    if (metrics.textZoom !== undefined) out.textZoom = metrics.textZoom;
+    if (typeof window !== 'undefined' && window.devicePixelRatio > 0) out.devicePixelRatio = window.devicePixelRatio;
   }
 
   return Object.keys(out).length > 0 ? out : undefined;
