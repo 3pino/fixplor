@@ -4,6 +4,7 @@
   import Modal from '@3pino/ui-kit-web/Modal.svelte';
   import Button from '@3pino/ui-kit-web/Button.svelte';
   import IconButton from '@3pino/ui-kit-web/IconButton.svelte';
+  import Select from '@3pino/ui-kit-web/Select.svelte';
   import TextInput from '@3pino/ui-kit-web/TextInput.svelte';
   import { formatFingerprint } from '../lib/fs/pins';
   import { checkUrl, type DavPlace } from '../lib/places.svelte';
@@ -43,6 +44,7 @@
   const SCHEMES = ['https://', 'http://', 'sftp://', 'ftp://', 'ftps://', 'smb://'];
   /** 選択肢の補足（頭だけでは何のことか分からないもの） */
   const SCHEME_NOTE: Record<string, string> = { 'https://': 'WebDAV', 'http://': 'WebDAV', 'sftp://': 'SFTP', 'ftp://': 'FTP', 'ftps://': 'FTPS', 'smb://': 'SMB' };
+  const SCHEME_OPTIONS = SCHEMES.map((s) => ({ value: s, label: `${s} (${SCHEME_NOTE[s]})` }));
   const SCHEME_AT_START = /^[a-z][a-z0-9+.-]*:\/\//i;
 
   /** URL を、プロトコルと、そのあとに分ける（知らないプロトコルは分けない） */
@@ -108,9 +110,7 @@
   <form class="place-form" onsubmit={submit}>
     <label class="field-label" for="place-url">URL</label>
     <div class="place-row">
-      <select id="place-scheme" class="select place-scheme" aria-label="プロトコル" bind:value={scheme}>
-        {#each SCHEMES as s (s)}<option value={s}>{s} ({SCHEME_NOTE[s]})</option>{/each}
-      </select>
+      <Select id="place-scheme" class="place-scheme" label="プロトコル" value={scheme} options={SCHEME_OPTIONS} onchange={(v) => (scheme = v)} />
       <TextInput id="place-url" class="place-rest" bind:value={rest} placeholder={scheme === 'smb://' ? 'host/' : 'host/path/'} inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false" required />
     </div>
     {#if plainFtp}
@@ -174,7 +174,7 @@
   .place-row-top {
     align-items: flex-start;
   }
-  .place-scheme {
+  .place-row :global(.place-scheme) {
     flex: none;
     width: auto;
   }

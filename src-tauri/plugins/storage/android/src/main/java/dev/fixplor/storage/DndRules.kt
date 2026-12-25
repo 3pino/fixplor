@@ -87,13 +87,13 @@ object DndRules {
     @Volatile var rotated = false
       private set
     @Volatile private var rawMoved = false
-    val moved: Boolean get() = rawMoved && !rotated
+    val moved: Boolean get() = rawMoved
 
     fun tryClaim(): Boolean = claimed.compareAndSet(false, true)
 
     /**
      * Track display rotation changes so rotating while holding a long-press drag
-     * is never misinterpreted as moving to a new drop target.
+     * resets the origin and moved state instead of misinterpreting the jump as a move.
      */
     fun recordRotation(rotation: Int?) {
       if (rotation == null) return
@@ -103,7 +103,10 @@ object DndRules {
         return
       }
       if (rotation != initial) {
+        startRotation = rotation
         rotated = true
+        hasOrigin = false
+        rawMoved = false
       }
     }
 
@@ -112,7 +115,6 @@ object DndRules {
      * Catches drag-away-and-back gestures so lift-without-moving stays distinct from a drop.
      */
     fun recordPosition(x: Float, y: Float, threshold: Float = DRAG_MOVE_THRESHOLD_CSS_PX) {
-      if (rotated) return
       if (!x.isFinite() || !y.isFinite()) return
       if (!hasOrigin) {
         originX = x

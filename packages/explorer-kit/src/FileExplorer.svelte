@@ -1586,13 +1586,13 @@
           const pos = ev.position;
           const rotated = ev.rotated === true;
           const moved =
-            !rotated &&
-            (ev.moved === true ||
-              androidDragMoved ||
-              (pos !== null &&
-                androidDragStartPos !== null &&
-                Math.hypot(pos.x - androidDragStartPos.x, pos.y - androidDragStartPos.y) >= ANDROID_DRAG_DISTANCE) ||
-              (ev.moved === undefined && androidDragStartPos === null));
+            ev.moved === true ||
+            (!rotated &&
+              (androidDragMoved ||
+                (pos !== null &&
+                  androidDragStartPos !== null &&
+                  Math.hypot(pos.x - androidDragStartPos.x, pos.y - androidDragStartPos.y) >= ANDROID_DRAG_DISTANCE) ||
+                (ev.moved === undefined && androidDragStartPos === null)));
           clearAndroidDragState();
           ownDropTakenDragId = ev.dragId;
           if (!pos) {
@@ -2501,8 +2501,10 @@
             clearAndroidDragState();
             void dragAnim.dropBack(pos);
           }
-        } else if (ev.changedTouches?.length === 1 && typeof ev.changedTouches[0]?.identifier === 'number') {
+        } else if (activeTouchId === null && ev.changedTouches?.length === 1 && typeof ev.changedTouches[0]?.identifier === 'number') {
           activeTouchId = ev.changedTouches[0].identifier;
+          activeTouchDown = true;
+          lastTouchPos = { x: ev.changedTouches[0].clientX, y: ev.changedTouches[0].clientY };
         }
       }
     };

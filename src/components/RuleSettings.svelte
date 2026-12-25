@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import Pencil from '@lucide/svelte/icons/pencil';
   import Plus from '@lucide/svelte/icons/plus';
   import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
@@ -8,6 +9,7 @@
   import IconButton from '@3pino/ui-kit-web/IconButton.svelte';
   import Modal from '@3pino/ui-kit-web/Modal.svelte';
   import Section from '@3pino/ui-kit-web/Section.svelte';
+  import Select from '@3pino/ui-kit-web/Select.svelte';
   import SettingRow from '@3pino/ui-kit-web/SettingRow.svelte';
   import Slider from '@3pino/ui-kit-web/Slider.svelte';
   import SortableList from '@3pino/ui-kit-web/SortableList.svelte';
@@ -24,10 +26,29 @@
   // 並べ替え・使う／使わないは共通の SortableList で、すぐ保存される。ルールの中身は、「編集」を押すとダイアログで、
   // 写しを編集する（「保存」で反映。「キャンセル」・Esc・外を押すと、捨てる）。
 
+  let { addBack }: { addBack?: (run: () => void) => () => void } = $props();
+
   const rules = $derived(settings.rules);
   let draft = $state<AppearanceRule | null>(null);
   let isNew = $state(false);
   let confirmReset = $state(false);
+
+  /** ダイアログの「戻る」の層を足す。返す関数で外す */
+  function dialogLayer(add: (run: () => void) => () => void, close: () => void): () => void {
+    let off: (() => void) | undefined;
+    let cancelled = false;
+    // 画面を表示し直したときも、親の画面の層より後（上）に足すため、効果の処理が終わるまで待つ
+    queueMicrotask(() => {
+      if (!cancelled) off = add(close);
+    });
+    return () => {
+      cancelled = true;
+      off?.();
+    };
+  }
+
+  $effect(() => (confirmReset && addBack ? untrack(() => dialogLayer(addBack, () => (confirmReset = false))) : undefined));
+  $effect(() => (draft && addBack ? untrack(() => dialogLayer(addBack, () => (draft = null))) : undefined));
 
   /** 色の決め方（色の設定を切っているときも、選びは一時記憶しておく） */
   let colorKind = $state<'hue' | 'color'>('hue');
@@ -122,6 +143,13 @@
   const previewIcon = $derived(iconOf(draft?.look.icon));
   const FIELDS = Object.keys(FIELD_LABEL) as RuleField[];
   const OPS = Object.keys(OP_LABEL) as RuleOp[];
+  const FIELD_OPTIONS = FIELDS.map((f) => ({ value: f, label: FIELD_LABEL[f] }));
+  const OP_OPTIONS = OPS.map((o) => ({ value: o, label: OP_LABEL[o] }));
+  const COLOR_MODE_OPTIONS: readonly { value: 'hue' | 'color'; label: string }[] = [
+    { value: 'hue', label: '色相で決める' },
+    { value: 'color', label: '色を指定する' },
+  ];
+  const choiceOptions = (field: RuleField) => Object.entries(CHOICES[field] ?? {}).map(([v, label]) => ({ value: v, label }));
 </script>
 
 <Section title="ルール" class="rules-list">
@@ -173,16 +201,10 @@
       <h3 class="rule-sub">条件（すべてに合うとき）</h3>
       {#each d.conditions as c, i (i)}
         <div class="rule-cond" data-condition={i}>
-          <select class="select rule-field" aria-label="確認する項目" value={c.field} onchange={(ev) => setCondition(i, { field: ev.currentTarget.value as RuleField })}>
-            {#each FIELDS as f (f)}<option value={f}>{FIELD_LABEL[f]}</option>{/each}
-          </select>
-          <select class="select rule-op" aria-label="比べ方" value={c.op} disabled={CHOICES[c.field] !== undefined} onchange={(ev) => setCondition(i, { op: ev.currentTarget.value as RuleOp })}>
-            {#each OPS as o (o)}<option value={o}>{OP_LABEL[o]}</option>{/each}
-          </select>
+          <Select class="rule-field" label="確認する項目" value={c.field} options={FIELD_OPTIONS} onchange={(v) => setCondition(i, { field: v })} />
+          <Select class="rule-op" label="比べ方" value={c.op} disabled={CHOICES[c.field] !== undefined} options={OP_OPTIONS} onchange={(v) => setCondition(i, { op: v })} />
           {#if CHOICES[c.field]}
-            <select class="select rule-value" aria-label={FIELD_LABEL[c.field]} value={c.value} onchange={(ev) => setCondition(i, { value: ev.currentTarget.value })}>
-              {#each Object.entries(CHOICES[c.field]!) as [v, label] (v)}<option value={v}>{label}</option>{/each}
-            </select>
+            <Select class="rule-value" label={FIELD_LABEL[c.field]} value={c.value} options={choiceOptions(c.field)} onchange={(v) => setCondition(i, { value: v })} />
           {:else}
             <TextInput class="rule-value" value={c.value} aria-label="値" placeholder={c.field === 'ext' ? '例: md（ドットなし）' : c.op === 'regex' ? '例: ^IMG_\\d+' : ''} spellcheck={false} oninput={(ev) => setCondition(i, { value: ev.currentTarget.value })} />
           {/if}
@@ -199,10 +221,7 @@
 
       <div class="rule-line rule-line-color">
         <label class="rule-line-on"><input class="rule-color-on" type="checkbox" checked={colorOn} onchange={(ev) => setColorOn(ev.currentTarget.checked)} /> 色を設定する</label>
-        <select class="select rule-color-mode" aria-label="色の決め方" value={colorKind} disabled={!colorOn} onchange={(ev) => setColorKind(ev.currentTarget.value as 'hue' | 'color')}>
-          <option value="hue">色相で決める</option>
-          <option value="color">色を指定する</option>
-        </select>
+        <Select class="rule-color-mode" label="色の決め方" value={colorKind} disabled={!colorOn} options={COLOR_MODE_OPTIONS} onchange={(v) => setColorKind(v)} />
         {#if colorKind === 'hue'}
           <Slider class="rule-hue" label="色相" min={0} max={360} disabled={!colorOn} value={d.look.hue ?? DEFAULT_HUE} format={(v) => `${v}°`} oninput={(v) => (d.look = { ...d.look, hue: v })} />
         {:else}
@@ -270,11 +289,11 @@
     gap: var(--space-2);
     margin-bottom: var(--space-2);
   }
-  .rule-cond .rule-field {
+  .rule-cond :global(.rule-field) {
     flex: none;
     width: 11.5em;
   }
-  .rule-cond .rule-op {
+  .rule-cond :global(.rule-op) {
     flex: none;
     width: 9.5em;
   }
@@ -308,7 +327,7 @@
     flex: 1;
     min-width: 0;
   }
-  .rule-line .rule-color-mode {
+  .rule-line :global(.rule-color-mode) {
     flex: none;
     width: 10em;
   }

@@ -4499,15 +4499,29 @@ describe('Android drag and drop', () => {
       expect(explorerSelection.paths().sort()).toEqual(['a.txt', 'pic.png']);
       expect(document.querySelector<HTMLElement>('body > div.ghost')?.hidden).toBe(true);
 
-      // Rotating while holding (rotated: true) never triggers a move even if coordinates changed.
+      // Rotating while holding without moving after rotation (moved: false, rotated: true) never triggers a move even if coordinates changed.
       row.dispatchEvent(touchEv('touchstart', [touch]));
       row.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: 20, clientY: 20 }));
       vi.advanceTimersByTime(LONG_PRESS_MS + 20);
       flushSync();
       const rotDragId = (dragOut.mock.calls[1][2] as { dragId: string }).dragId;
-      await osDrop.ownDropHandler!({ dragId: rotDragId, position: { x: 200, y: 200 }, moved: true, rotated: true });
+      await osDrop.ownDropHandler!({ dragId: rotDragId, position: { x: 200, y: 200 }, moved: false, rotated: true });
       await vi.waitFor(() => expect(row.classList.contains('is-dragging')).toBe(false));
       expect(h.move).not.toHaveBeenCalled();
+
+      // Rotating and then moving past the threshold (moved: true, rotated: true) moves to the target folder.
+      h.list.mockImplementation(async (dir) => (dir === 'docs' ? [] : listing));
+      row.dispatchEvent(touchEv('touchstart', [touch]));
+      row.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: 20, clientY: 20 }));
+      vi.advanceTimersByTime(LONG_PRESS_MS + 20);
+      flushSync();
+      const rotMovedDragId = (dragOut.mock.calls[2][2] as { dragId: string }).dragId;
+      document.elementFromPoint = () => docsRow;
+      await osDrop.ownDropHandler!({ dragId: rotMovedDragId, position: { x: 200, y: 200 }, moved: true, rotated: true });
+      expect(h.move).toHaveBeenCalledTimes(2);
+      expect(h.move.mock.calls.map((c) => c[0]).sort()).toEqual(['a.txt', 'pic.png']);
+      h.list.mockImplementation(async () => listing);
+      h.move.mockClear();
       dragOut.mockClear();
       dragOut.mockResolvedValue(true);
 
@@ -4665,6 +4679,45 @@ describe('Android drag and drop', () => {
     } finally {
       vi.useRealTimers();
       explorer.host.platform.osName = origOs;
+    }
+  });
+
+  it('starts Android drag when a resting finger is outside the list', async () => {
+    const origOs = explorer.host.platform.osName;
+    const origDragOut = explorer.host.dragOut;
+    const origFilesOnly = explorer.host.dragOutFilesOnly;
+    const dragOut = vi.fn<NonNullable<typeof explorer.host.dragOut>>(() => Promise.resolve(true));
+    explorer.host.platform.osName = () => 'android';
+    explorer.host.dragOut = dragOut;
+    explorer.host.dragOutFilesOnly = true;
+    vi.useFakeTimers();
+    try {
+      const el = await render();
+      const picRow = el.querySelector<HTMLElement>('li.file-explorer-item[data-path="pic.png"]')!;
+      const t1 = { identifier: 1, clientX: 20, clientY: 60 } as Touch;
+      const t2 = { identifier: 2, clientX: 120, clientY: 20 } as Touch;
+      const makeTouchEv = (type: string, touches: Touch[], changedTouches: Touch[]) => {
+        const ev = new Event(type, { bubbles: true, cancelable: true });
+        Object.defineProperty(ev, 'touches', { value: touches });
+        Object.defineProperty(ev, 'changedTouches', { value: changedTouches });
+        return ev;
+      };
+      explorerSelection.replace(['pic.png']);
+      flushSync();
+      picRow.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: 20, clientY: 60 }));
+      picRow.dispatchEvent(makeTouchEv('touchstart', [t2, t1], [t1]));
+      vi.advanceTimersByTime(LONG_PRESS_MS + 20);
+      flushSync();
+      expect(dragOut).toHaveBeenCalledTimes(1);
+      expect(dragOut.mock.calls[0][0].map((x: Entry) => x.path)).toEqual(['pic.png']);
+      picRow.dispatchEvent(makeTouchEv('touchend', [t2], [t1]));
+      window.dispatchEvent(new Event('blur'));
+      flushSync();
+    } finally {
+      vi.useRealTimers();
+      explorer.host.platform.osName = origOs;
+      explorer.host.dragOut = origDragOut;
+      explorer.host.dragOutFilesOnly = origFilesOnly;
     }
   });
 
