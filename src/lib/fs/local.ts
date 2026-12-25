@@ -193,7 +193,7 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
     // Enter on the text as shown stays in the folder (a saved `\\wsl.localhost` folder keeps its path)
     if (trimmed === wslText(cwd)) return cwd;
     const root = wslRoot(cwd);
-    if (root && /^[\\/](?![A-Za-z]:)[^\\/]/.test(trimmed)) return [root, textToPath(trimmed)].filter((s) => s !== '').join('/');
+    if (root && /^[\\/](?![\\/]|[A-Za-z]:)/.test(trimmed)) return [root, textToPath(trimmed)].filter((s) => s !== '').join('/');
     return wslPath(variablePath(text) ?? resolveTypedPath(text, cwd, fromOs(startOs), true));
   };
   const base = options.volume ?? ANDROID_ROOT;
@@ -503,11 +503,13 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
     },
     async properties(path) {
       const props = await run<EntryProps>('fs_props', { path: os(path) });
-      const root = wslRoot(path);
       const target = props.linkTarget;
-      if (!root || !target) return props;
-      // A link in WSL can name a Linux path: give it as the full path in the same distribution
-      return { ...props, linkTarget: wslText(/^[\\/](?![\\/])/.test(target) ? `${root}${target}` : target) ?? target };
+      if (!target) return props;
+      // A link in WSL can name a Linux path: give it as the full path in the same distribution.
+      // A shortcut anywhere can point into WSL
+      const root = wslRoot(path);
+      const shown = wslText(root && /^[\\/](?![\\/])/.test(target) ? `${root}${target}` : target);
+      return shown ? { ...props, linkTarget: shown } : props;
     },
     async hash(path, { progress, signal }) {
       const job = `hash-${++searchSeq}`;

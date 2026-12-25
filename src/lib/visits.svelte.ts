@@ -1,3 +1,4 @@
+import { savedDir } from './fs/mapping';
 import { read, write } from './settings.svelte';
 
 // 訪れたフォルダの履歴（「フォルダへジャンプ」の候補）。zoxide と同じ考えで、訪れた回数と最後に訪れた時刻から「よく使う順（frecency）」を付ける。
@@ -36,8 +37,9 @@ export function parseVisits(raw: string | null): Visit[] {
     const e = x as Partial<Visit> | null;
     if (!e || typeof e.place !== 'string' || typeof e.dir !== 'string' || typeof e.count !== 'number' || typeof e.last !== 'number') continue;
     if (!Number.isFinite(e.count) || !Number.isFinite(e.last) || e.count <= 0) continue;
-    if (out.some((o) => o.place === e.place && o.dir === e.dir)) continue;
-    out.push({ place: e.place, dir: e.dir, count: e.count, last: e.last });
+    const dir = savedDir(e.place, e.dir);
+    if (out.some((o) => o.place === e.place && o.dir === dir)) continue;
+    out.push({ place: e.place, dir, count: e.count, last: e.last });
   }
   return out;
 }

@@ -266,7 +266,7 @@ describe('WSL paths (Windows)', () => {
     expect(open('..', repos)).toBe('\\\\wsl$\\Ubuntu/home/sanpino');
     expect(open('./src', repos)).toBe(`${repos}/src`);
     expect(open('~', repos)).toBe('C:/Users/me');
-    expect(open('/', repos)).toBe('');
+    expect(open('/', repos)).toBe('\\\\wsl$\\Ubuntu');
     expect(open('C:\\Windows', repos)).toBe('C:/Windows');
     expect(open('/C:/Windows', repos)).toBe('C:/Windows');
     expect(open('\\\\nas\\share\\a', repos)).toBe('\\\\nas\\share/a');
@@ -296,16 +296,18 @@ describe('WSL paths (Windows)', () => {
 
   it('writes OS messages, link targets and launch folders in the same way', async () => {
     const fs = await createLocalFs({
-      call: async <T>(cmd: string): Promise<T> => {
+      call: async <T>(cmd: string, args?: Record<string, unknown> | Uint8Array): Promise<T> => {
         if (cmd === 'fs_start_dir') return 'C:\\Users\\me' as T;
         if (cmd === 'fs_list') throw { code: 'denied', message: '\\\\wsl$\\Ubuntu\\root: access denied' };
-        if (cmd === 'fs_props') return { path: '\\\\wsl$\\Ubuntu\\home\\me\\link', linkTarget: '/home/sanpino/repos' } as T;
+        if (cmd === 'fs_props') return ((args as { path: string }).path === 'C:\\Users\\me\\repos.lnk' ? { linkTarget: '\\\\wsl$\\Ubuntu\\home\\sanpino\\repos' } : { linkTarget: '/home/sanpino/repos' }) as T;
         if (cmd === 'fs_launch_dirs') return ['\\\\wsl.localhost\\Ubuntu\\home'] as T;
         return (cmd === 'fs_places' ? places : null) as T;
       },
     });
     await expect(fs.api.list('\\\\wsl$\\Ubuntu/root')).rejects.toMatchObject({ code: 'denied', message: '\\\\wsl.localhost\\Ubuntu\\root: access denied' });
     expect((await fs.api.properties!('\\\\wsl$\\Ubuntu/home/me/link')).linkTarget).toBe('\\\\wsl.localhost\\Ubuntu\\home\\sanpino\\repos');
+    // A shortcut outside WSL that points into it
+    expect((await fs.api.properties!('C:/Users/me/repos.lnk')).linkTarget).toBe('\\\\wsl.localhost\\Ubuntu\\home\\sanpino\\repos');
     expect(await fs.takeLaunchDirs()).toEqual(['\\\\wsl$\\Ubuntu/home']);
   });
 

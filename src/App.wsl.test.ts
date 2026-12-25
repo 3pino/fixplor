@@ -8,7 +8,8 @@ import type { FsEntry } from './lib/fs/types';
 const fake = vi.hoisted(() => {
   const tree = new Map<string, 'file' | 'dir'>();
   const calls: [string, unknown][] = [];
-  const key = (os: string): string => os.replaceAll('\\', '/').replace(/\/+$/, '');
+  // Windows answers to both host names
+  const key = (os: string): string => os.replaceAll('\\', '/').replace(/\/+$/, '').replace(/^\/\/wsl\.localhost\//i, '//wsl$/');
   const entry = (path: string): FsEntry => ({
     name: path.slice(path.lastIndexOf('/') + 1), path: path.replaceAll('/', '\\'), kind: tree.get(path)!, size: tree.get(path) === 'dir' ? null : 4, modified: 1_700_000_000_000,
     hidden: false, readonly: false, symlink: false,
@@ -98,6 +99,13 @@ const typePath = async (text: string): Promise<void> => {
   await settle();
 };
 const repos = '\\\\wsl.localhost\\Ubuntu\\home\\sanpino\\repos';
+/** A drag event with the parts of DataTransfer the app uses (jsdom has none) */
+const drag = (type: string, types: string[] = []): Event => {
+  const ev = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: 10, clientY: 10 });
+  Object.defineProperty(ev, 'dataTransfer', { value: { types, getData: () => '', setData: () => {}, effectAllowed: '', dropEffect: '' } });
+  return ev;
+};
+const row = (name: string): HTMLElement => [...target.querySelectorAll<HTMLElement>('.file-explorer-item')].find((li) => li.textContent?.includes(name))!;
 
 describe('WSL on Windows', () => {
   it('shows and copies the full `\\\\wsl.localhost` path in the path field, breadcrumbs, tab and clipboard', async () => {
@@ -131,5 +139,79 @@ describe('WSL on Windows', () => {
     await settle();
     // names starting with `\\` sort first, as before
     expect(names()).toEqual(['\\\\wsl.localhost\\Ubuntu', 'C:']);
+  });
+
+  it('reads folders saved in the `\\\\wsl.localhost` form as the same folders', async () => {
+    const saved = '\\\\wsl.localhost\\Ubuntu/home/sanpino/repos';
+    const dir = '\\\\wsl$\\Ubuntu/home/sanpino/repos';
+    localStorage.setItem('fixplor.tabs', JSON.stringify({ v: 1, active: 0, tabs: [{ place: 'local', dir: saved, back: [saved], forward: [saved] }] }));
+    localStorage.setItem('fixplor.bookmarks', JSON.stringify([{ id: 'a', place: 'local', dir: saved, name: 'repos' }, { id: 'b', place: 'local', dir, name: 'repos' }]));
+    localStorage.setItem('fixplor.visits', JSON.stringify([{ place: 'local', dir: saved, count: 1, last: 1 }, { place: 'local', dir, count: 1, last: 2 }]));
+    localStorage.setItem('fixplor.dirs', JSON.stringify({ [saved]: { view: 'list', sortKey: 'name', sortOrder: 'asc' } }));
+    bookmarks.reload();
+    visits.reload();
+    settings.reload();
+    settings.views = { hidden: ['parents', 'preview'], swipe: 'places' };
+    await start();
+    expect(bookmarks.list.map((b) => [b.id, b.dir])).toEqual([['a', dir]]);
+    expect(visits.list.map((v) => v.dir)).toEqual([dir]);
+    expect(Object.keys(settings.dirs as object)).toEqual([dir]);
+    expect(JSON.parse(localStorage.getItem('fixplor.tabs')!).tabs[0]).toMatchObject({ dir, back: [dir], forward: [dir] });
+    expect(target.querySelector<HTMLButtonElement>('.places-add')!.disabled).toBe(true);
+    // A file cut here is in the folder that the path field opens: nothing to overwrite
+    row('メモ').querySelector<HTMLElement>('.file-explorer-row')!.click();
+    await settle();
+    await press('x');
+    await typePath(repos);
+    await press('v');
+    expect(document.body.textContent).not.toContain('上書きしますか');
+    expect(fake.calls.filter(([c]) => c === 'fs_move')).toEqual([]);
+  });
+
+  it('names a distribution in drag cards, the ghost tab, the paste preview and delete errors, and offers no rename', async () => {
+    await start();
+    await typePath('//wsl$/Ubuntu');
+    target.querySelector<HTMLElement>('.file-explorer-crumb')!.click();
+    await settle();
+    const name = '\\\\wsl.localhost\\Ubuntu';
+    const card = (): string => document.querySelector('.ghost .ghost-label')?.textContent ?? '';
+    // dragged from the row, outside the name and the icon
+    row('Ubuntu').querySelector('.file-explorer-row')!.dispatchEvent(drag('dragstart'));
+    expect(card()).toBe(name);
+    target.querySelector('.tabs')!.dispatchEvent(drag('dragover', ['application/x-explorer-kit-items', 'application/x-explorer-kit-has-dir']));
+    await settle();
+    expect(target.querySelector('.tab-ghost')!.textContent?.trim()).toBe('Ubuntu');
+    row('Ubuntu').dispatchEvent(drag('dragend'));
+    await settle();
+    // dragged by the icon, to other apps
+    document.querySelector('.ghost .ghost-label')!.textContent = '';
+    row('Ubuntu').querySelector('.file-explorer-icon')!.dispatchEvent(drag('dragstart'));
+    expect(card()).toBe(name);
+    expect(fake.calls.some(([c]) => c === 'fs_drag_out')).toBe(true);
+    await settle();
+    // no rename: not in the menu, and F2 says why
+    row('Ubuntu').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+    await settle();
+    const items = [...document.querySelectorAll('.file-explorer-context .menu-item')].map((b) => b.textContent?.trim());
+    expect(items).toContain('コピー');
+    expect(items).not.toContain('名前の変更');
+    await press('Escape', {});
+    row('Ubuntu').querySelector('.file-explorer-row')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'F2', bubbles: true, cancelable: true }));
+    await settle();
+    expect(document.body.textContent).toContain('この項目は名前を変えられません');
+    expect(target.querySelector('.file-explorer-rename')).toBeNull();
+    // paste preview
+    await press('c');
+    target.querySelector('.file-explorer-paste')!.dispatchEvent(new Event('pointerenter'));
+    await vi.waitFor(() => expect(document.querySelector('.file-explorer-paste-preview li')?.textContent).toBe(name));
+    // delete: Rust refuses the top of a share. The copy above ended the selection
+    row('Ubuntu').querySelector<HTMLElement>('.file-explorer-row')!.click();
+    await settle();
+    await press('Delete', {});
+    [...document.querySelectorAll('button')].find((b) => b.textContent?.trim() === '完全に削除')!.click();
+    await settle();
+    expect(fake.calls.some(([c]) => c === 'fs_remove')).toBe(true);
+    expect(document.body.textContent).toContain(`${name}: `);
+    expect(document.body.textContent).not.toContain('wsl$');
   });
 });

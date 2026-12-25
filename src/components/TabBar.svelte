@@ -11,7 +11,8 @@
   import MenuItem from '@3pino/ui-kit-web/MenuItem.svelte';
   import { baseName, EXPLORER_DRAG_DIR_TYPE, EXPLORER_DRAG_TYPE, explorerDragItems } from '@3pino/explorer-kit';
   import WindowControls from './WindowControls.svelte';
-  import { endedOutside } from '../lib/tabs';
+  import { endedOutside, leafName } from '../lib/tabs';
+  import { wslRoot } from '../lib/fs/mapping';
   import { menuHaptic } from '../lib/haptics.svelte';
 
   // タブの欄。タブは「置き場所 + フォルダ」（中身の状態は App が持つ）。ここは見せて、押された・動かされたことを通知するのみ。
@@ -178,7 +179,8 @@
   function draggedFolderLabel(): string {
     const dirs = (explorerDragItems() ?? []).filter((i) => i.kind === 'dir');
     if (dirs.length === 0) return '新しいタブ';
-    const first = baseName(dirs[0].path) || dirs[0].path;
+    // A WSL distribution is named like its tab (`Ubuntu`), not by its whole path
+    const first = wslRoot(dirs[0].path) ? leafName(dirs[0].path) : baseName(dirs[0].path) || dirs[0].path;
     return dirs.length === 1 ? first : `${first} 他 ${dirs.length - 1} 件`;
   }
 

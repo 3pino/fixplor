@@ -37,6 +37,14 @@ export function wslPath(path: string): string {
   return path.replace(WSL_HOST, () => '\\\\wsl$');
 }
 
+/**
+ * A saved folder of the place `place` as it is written now (tabs, bookmarks, history). Earlier versions saved a typed
+ * WSL folder of this device as `\\wsl.localhost\…`, the same folder as `\\wsl$\…`
+ */
+export function savedDir(place: string, dir: string): string {
+  return place === 'local' ? wslPath(dir) : dir;
+}
+
 /** The top of the distribution that holds a screen path (`\\wsl$\Ubuntu`). Null outside WSL */
 export function wslRoot(dir: string): string | null {
   return /^\\\\(?:wsl\$|wsl\.localhost)\\[^\\/]+/i.exec(dir)?.[0] ?? null;
