@@ -77,7 +77,7 @@ export function davProxyUrl(place: string, base: string, path: string, version: 
 export function createDavFs(options: DavOptions): DavFs {
   const base = options.base;
   const id = options.id;
-  // SFTP・FTP・SMB も、WebDAV と同じ引数・答えのコマンド（sftp_*・ftp_*・smbnet_*）で使う。書き込みの続き・中止（dav_put_chunk・dav_put_finish・dav_cancel）は共通
+  // SFTP・FTP・SMB も、WebDAV と同じ引数・戻り値のコマンド（sftp_*・ftp_*・smbnet_*）で使う。書き込みの続き・中止（dav_put_chunk・dav_put_finish・dav_cancel）は共通
   const proto = options.proto ?? (base.startsWith('sftp:') ? 'sftp' : /^ftps?:/.test(base) ? 'ftp' : base.startsWith('smb:') ? 'smbnet' : 'dav');
   const baseRun = runner(options.call ?? tauriCall);
   const sources = createSources();
@@ -115,8 +115,8 @@ export function createDavFs(options: DavOptions): DavFs {
 
   /**
    * ファイルを書く。中身は、Rust へ少しずつ流す（全体をメモリに載せない）:
-   * dav_put_open（接続・ETag・大きさ）→ dav_put_chunk を順に → dav_put_finish（サーバーの答え）。
-   * 途中で送れなくなったら、本当の理由（サーバーの答え・中止）は dav_put_finish が返す
+   * dav_put_open（接続・ETag・大きさ）→ dav_put_chunk を順に → dav_put_finish（サーバーの応答）。
+   * 途中で送れなくなったら、本当の理由（サーバーの応答・中止）は dav_put_finish が返す
    */
   const put = async (path: string, body: Blob | ArrayBuffer | string, job: string, cancelled: () => boolean, createOnly = false): Promise<DavEntry> => {
     const blob = body instanceof Blob ? body : new Blob([body]);
@@ -130,7 +130,7 @@ export function createDavFs(options: DavOptions): DavFs {
         await run<void>('dav_put_chunk', new Uint8Array(await blob.slice(offset, offset + CHUNK).arrayBuffer()), headers);
       }
     } catch (e) {
-      // 送れなかったときの本当の理由（サーバーの答え・中止）は、ここで分かる（答えが成功なら、元の失敗を返す）
+      // 送れなかったときの本当の理由（サーバーの応答・中止）は、ここで分かる（応答が成功なら、元の失敗を返す）
       await run<DavEntry>('dav_put_finish', { job });
       throw e;
     }

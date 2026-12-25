@@ -7,7 +7,7 @@
 ## 版を上げる
 
 1. 変更を `main` に取り込み、GitHub Actions の CI が通っていることを確認します。
-2. `npx --yes -p github:3pino/works#v0.26.0 release-version bump X.Y.Z` を実行します。[版の一覧](../scripts/version-files.txt)には `package.json`・`package-lock.json`・`src-tauri/tauri.conf.json`・`src-tauri/Cargo.toml` があり、`src-tauri/Cargo.lock` も更新されます。変更をまとめてコミットします。
+2. `npx --yes -p github:3pino/works#v0.27.0 release-version bump X.Y.Z` を実行します。[版の一覧](../scripts/version-files.txt)には `package.json`・`package-lock.json`・`src-tauri/tauri.conf.json`・`src-tauri/Cargo.toml` があり、`src-tauri/Cargo.lock` も更新されます。変更をまとめてコミットします。
 3. 版を上げたコミットを `main` に取り込み、CI の成功を確認してから、そのコミットのタグ `vX.Y.Z` を push します。ベータ版は `X.Y.Z-beta.N` とします。
 
 ## ワークフロー

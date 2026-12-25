@@ -11,7 +11,7 @@
   import TabBar from './components/TabBar.svelte';
   import IconButton from '@3pino/ui-kit-web/IconButton.svelte';
   import MenuItem from '@3pino/ui-kit-web/MenuItem.svelte';
-  import { baseName, createExplorer, parentOf, ExplorerBuffer, type ExplorerHotkeyId, type ForeignPaste, type Entry, type EntryStyle, type Explorer, type FolderSizeCache, type ExplorerApi, type EntryUrls, type Rules } from '@3pino/explorer-kit';
+  import { baseName, createExplorer, parentOf, ExplorerBuffer, VIEW_LABELS, VIEW_MODES, type ExplorerHotkeyId, type ForeignPaste, type Entry, type EntryStyle, type Explorer, type FolderSizeCache, type ExplorerApi, type EntryUrls, type Rules } from '@3pino/explorer-kit';
   import Toasts from '@3pino/app-kit-web/shell/Toasts.svelte';
   import ConfirmDialog from '@3pino/app-kit-web/shell/ConfirmDialog.svelte';
   import { hotkeys } from './lib/hotkeys.svelte';
@@ -32,6 +32,7 @@
   import { restoreAndTrackWindow } from './lib/windowState';
   import { uiTrace } from './lib/uiTrace';
   import { detachedStart, exitApp, hasWindowControls, onLaunchFolders, openDevtools, openTabInNewWindow, quitWindow } from './lib/windowControls';
+  import { startDevCli } from './lib/devCli';
   import { showUpdateBadge, UPDATE_BADGE_LABEL } from '@3pino/app-kit-web/updater';
   import { updater } from './lib/stores/updater.svelte';
   import { startAppShell } from '@3pino/app-kit-web/shell';
@@ -81,12 +82,12 @@
       notify: (version) => host.toast(`新しいバージョン v${version} があります`, 'info', { label: '設定を開く', run: openSettings }),
     },
   });
-  /** 開いている（または開いたことのある）置き場所。切り替えても、開いていたフォルダ・選びを保つ */
+  /** 開いている（または開いたことのある）置き場所。切り替えても、開いていたフォルダ・選択を保つ */
   type Bundle = { id: string; explorer: Explorer; open: (req: { url: string; name: string }) => Promise<void>; local?: LocalFs; dav?: { base: string } };
   const LOCAL = 'local';
   const TABS_KEY = 'fixplor.tabs';
   const PLACES_WIDTH_KEY = 'fixplor.placesWidth';
-  /** タブ。タブごとに、開いた置き場所のエクスプローラー（切り替えても、開いていたフォルダ・選びを保つ）と、いま見ている置き場所を持つ */
+  /** タブ。タブごとに、開いた置き場所のエクスプローラー（切り替えても、開いていたフォルダ・選択を保つ）と、いま見ている置き場所を持つ */
   type Tab = { id: number; bundles: Map<string, Bundle>; currentId: string; /** 設定のタブ（中身は、設定の画面。見ていた置き場所は、裏に持っておく） */ settings?: boolean };
   let tabs = $state.raw<Tab[]>([]);
   let activeId = $state(0);
@@ -134,9 +135,9 @@
       done: (paths) => buf.remove(paths),
     };
   }
-  /** 置き場所ごとの、数えたフォルダのサイズの写し（タブを切り替えても、数え直さない） */
+  /** 置き場所ごとの、数えたフォルダのサイズのキャッシュ（タブを切り替えても、数え直さない） */
   const sizeCacheOf = new Map<string, FolderSizeCache>();
-  /** 状態の表示のために、作った置き場所の写し（bundles は反応しない入れ物なので） */
+  /** 状態の表示のために持つ、作った置き場所のコピー（bundles は反応しない入れ物なので） */
   let known = $state.raw<Record<string, Bundle>>({});
   let places = $state.raw<FsPlace[]>([]);
   let failed = $state('');
@@ -264,6 +265,7 @@
       host: createHost(host, parts),
       isMissing: parts.isMissing,
       viewStore,
+      defaultView: () => settings.defaultView,
       foldersFirst: (key) => settings.foldersFirst(key),
       foreign: () => foreignFor(id),
       ...extra,
@@ -286,7 +288,7 @@
       const fs = localFs;
       if (!fs) return null;
       const made = makeBundle(LOCAL, fs, {
-        // ゴミ箱の有無は置き場所の決まり（Android は「完全に削除」だけ）
+        // ゴミ箱の有無は置き場所ごとの仕様（Android は「完全に削除」だけ）
         caps: fs.caps,
         labels: { root: fs.windows ? 'PC' : 'コンピュータ' },
       });
@@ -487,7 +489,7 @@
       if (t.settings) return { id: t.id, label: '設定', title: '設定', icon: 'settings' };
       const look = folderEntryLook(t.currentId, dir);
       const icon = look?.icon && 'iconName' in look.icon ? look.icon.iconName : 'folder';
-      return { id: t.id, label: tabLabel(place, dir), title: b?.local ? b.local.osPath(dir) : `${place}${dir === '' ? '' : ` / ${dir}`}`, icon, iconColor: look?.color };
+      return { id: t.id, label: tabLabel(place, dir), title: b?.local ? b.local.shownPath(dir) : `${place}${dir === '' ? '' : ` / ${dir}`}`, icon, iconColor: look?.color };
     }),
   );
 
@@ -551,6 +553,22 @@
     }
   }
 
+  // 開発者 CLI の応答を始める（デスクトップのメインのウィンドウのみ）
+  onMount(() => {
+    let active = true;
+    let stop: (() => void) | undefined;
+    void startDevCli()
+      .then((unlisten) => {
+        if (active) stop = unlisten;
+        else unlisten();
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+      stop?.();
+    };
+  });
+
   onMount(() => {
     void initConfigPersistence();
     void checkAllFiles();
@@ -574,7 +592,7 @@
     void (async () => {
       try {
         localFs = await createLocalFs({ showHidden: () => settings.showHidden });
-        // ディスク全体のインデックス（デスクトップだけ）。入れないものを変えていれば、起動時の作り直しに使うよう渡す
+        // ディスク全体のインデックス（デスクトップだけ）。入れないものを変えていれば、起動時の再作成に使うよう渡す
         if (!isAndroid()) {
           indexFs = localFs;
           if (indexIgnore.custom) void localFs.dirIndexConfigure(indexIgnore.custom, false).catch(() => {});
@@ -733,7 +751,7 @@
       .map((b) => ({
         key: b.id,
         label: b.name,
-        title: b.place === LOCAL ? (localFs?.osPath(b.dir) || '/') : `${placeName(b.place)}: ${b.dir || '/'}`,
+        title: b.place === LOCAL ? (localFs?.shownPath(b.dir) || '/') : `${placeName(b.place)}: ${b.dir || '/'}`,
         current: !activeSettings && current?.id === b.place && explorer?.nav.dir === b.dir,
         open: () => openAt(b.place, b.dir),
         openTab: () => openAt(b.place, b.dir, 'tab'),
@@ -755,7 +773,7 @@
       key,
       ...(file ? { file } : {}),
       label: file ? baseName(path) : bookmarkName(place, path),
-      title: place === LOCAL ? (localFs?.osPath(path) || '/') : `${placeName(place)}: ${path || '/'}`,
+      title: place === LOCAL ? (localFs?.shownPath(path) || '/') : `${placeName(place)}: ${path || '/'}`,
       current: false,
       open: () => openAt(place, dir, 'here', select),
       openTab: () => openAt(place, dir, 'tab', select),
@@ -766,7 +784,7 @@
 
   function jumpTypedSearch(text: string): TypedSearch | null {
     const fs = localFs;
-    const query = fs?.variableJump(text);
+    const query = fs?.typedJump(text);
     if (!fs || !query) return null;
     const entry = (dir: string): NavEntry => {
       const open = async (how: 'here' | 'tab' | 'tabStay' | 'window'): Promise<void> => {
@@ -976,11 +994,11 @@
     })),
   ]);
 
-  /** ドライブ（このデバイスのドライブ・SD カード・ネットワークの場所）の、検索の候補としての写し。同じフォルダのブックマークがあれば、そちらだけ出す。このデバイスのドライブには、パスを添える */
+  /** ドライブ（このデバイスのドライブ・SD カード・ネットワークの場所）を、検索の候補にした一覧。同じフォルダのブックマークがあれば、そちらだけ出す。このデバイスのドライブには、パスを添える */
   const searchDrives = $derived<NavEntry[]>(
     driveEntries
       .filter((e) => !(e.key.startsWith('drive:') && bookmarks.find(LOCAL, e.key.slice('drive:'.length))))
-      .map((e) => (e.key.startsWith('drive:') && e.title === undefined ? { ...e, title: localFs?.osPath(e.key.slice('drive:'.length)) || undefined } : e)),
+      .map((e) => (e.key.startsWith('drive:') && e.title === undefined ? { ...e, title: localFs?.shownPath(e.key.slice('drive:'.length)) || undefined } : e)),
   );
   /** 「ブックマークから検索」の候補: ブックマークと、ドライブ */
   const bookmarkSearchEntries = $derived<NavEntry[]>([...bookmarkEntries, ...searchDrives]);
@@ -1145,9 +1163,9 @@
 
   function toggleHidden(): void {
     settings.showHidden = !settings.showHidden;
-    // 一覧の写しは、隠しファイルを除いたもの。読み直す（フォルダのサイズは、数え直さない）
+    // 一覧のキャッシュは、隠しファイルを除いたもの。読み直す（フォルダのサイズは、数え直さない）
     if (!explorer) return;
-    // 見ているフォルダ・親・カーソルのフォルダは、一覧を見せたまま読み直す（ちらつかせない。これで読み直すので、他の写しは捨てる）
+    // 見ているフォルダ・親・カーソルのフォルダは、一覧を見せたまま読み直す（ちらつかせない。これで読み直すので、他のキャッシュは捨てる）
     const dir = explorer.nav.dir;
     const keep = [dir, parentOf(dir), ...(cursorEntry?.kind === 'dir' ? [cursorEntry.path] : [])];
     explorer.index.invalidateAll?.(keep);
@@ -1173,7 +1191,7 @@
     if (!ex || !b || activeSettings) return;
     const picked = ex.selection.paths();
     const list = picked.length > 0 ? picked : [ex.nav.dir];
-    const text = list.map((p) => (b.local ? b.local.osPath(p) : p)).join('\n');
+    const text = list.map((p) => (b.local ? b.local.shownPath(p) : p)).join('\n');
     if (await ex.host.clipboard.copyText(text)) host.toast(list.length === 1 ? 'パスをコピーしました' : `${list.length} 件のパスをコピーしました`);
     else host.toast('パスをコピーできませんでした', 'error');
   }
@@ -1758,6 +1776,13 @@
         if (appIds.has(c.id)) runCommand(c.id);
         else explorerView?.runCommand?.(c.id as ExplorerHotkeyId);
       },
+    })),
+    ...VIEW_MODES.map((v) => ({
+      id: `config.defaultView.${v}`,
+      name: `既定の表示: ${VIEW_LABELS[v]}`,
+      group: '表示',
+      keys: [],
+      run: () => { settings.defaultView = v; },
     })),
     {
       id: 'config.open',

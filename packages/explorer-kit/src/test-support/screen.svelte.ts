@@ -95,11 +95,11 @@ export function resetUi(): void {
   ui.lightbox = null;
   ui.lightboxGallery = null;
   ui.pluginBack = [];
-  // 数えたフォルダのサイズの写しは、この explorer を使い回す試験の間で引き継がない
+  // 数えたフォルダのサイズのキャッシュは、この explorer を使い回す試験の間で引き継がない
   explorer.folderSizeCache.clear();
 }
 
-/** 特別なフォルダ（special/）を持つ置き場所の決まり。名前は、使えない文字（:）と、特別なフォルダの中の [ ] | も断る */
+/** 特別なフォルダ（special/）を持つ置き場所のルール。名前は、使えない文字（:）と、特別なフォルダの中の [ ] | も断る */
 export const SPECIAL_DIR = 'special';
 export const SCREEN_RULES: Rules = {
   specialDir: SPECIAL_DIR,
@@ -273,7 +273,7 @@ const host: ExplorerHost = {
 
 let viewSaved = $state.raw<unknown>({});
 
-/** 一覧の写し（画面と同じものを、試験からも見る・捨てる） */
+/** 一覧のキャッシュ（画面と同じものを、試験からも見る・捨てる） */
 export const dirIndex = new DirIndex({ list: (dir) => api.list(dir) });
 
 export const explorer = createExplorer({

@@ -107,6 +107,19 @@ describe('置き場所が持つ情報', () => {
     for (const part of ['グループ', 'リンク先', '使用量', 'SHA-256', '不明']) expect(text()).not.toContain(part);
   });
 
+  it('shows and copies the path the place writes its own way, also for the folder of several items', async () => {
+    const displayPath = (p: string) => `\\\\host\\${p.replaceAll('/', '\\')}`;
+    show({ displayPath, properties: async () => ({ path: '/os/docs/a.txt', remote: false }) });
+    const copyButtons = (): HTMLButtonElement[] => [...document.querySelectorAll<HTMLButtonElement>('.file-properties-copy')];
+    await vi.waitFor(() => expect(copyButtons().map((b) => b.textContent)).toEqual(['a.txt', '\\\\host\\docs\\a.txt']));
+    copyButtons()[1].click();
+    await vi.waitFor(() => expect(h.clip.text).toBe('\\\\host\\docs\\a.txt'));
+    await unmount(instance!);
+    target!.remove();
+    show({ displayPath }, base, [base, { ...base, name: 'b.txt', path: 'docs/b.txt' }]);
+    expect(copyButtons().map((b) => b.textContent)).toEqual(['\\\\host\\docs']);
+  });
+
   it('ドライブは使用量と空きを出し、中は数えない', async () => {
     show({ properties: async () => ({ remote: false, volume: { total: 4096, free: 1024, fsType: 'ext4' } }) }, { ...base, name: 'C:', path: 'C:', kind: 'dir', size: 0, mime: null });
     await vi.waitFor(() => expect(text()).toContain('ext4'));

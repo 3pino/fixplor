@@ -635,7 +635,7 @@ export class DragAnimator {
   }
 
   /**
-   * 元の行そのものを、アイコンがカードのアイコンに重なる位置から、元の位置へ戻す。写しは使わない。
+   * 元の行そのものを、アイコンがカードのアイコンに重なる位置から、元の位置へ戻す。複製は使わない。
    * 終わりのキーフレームは書かないので、最後のコマは、そのときの行の見た目そのものになる
    */
   private returnRow(el: HTMLElement, from: { x: number; y: number }, tokens: DragDesignTokens, delay: number): Animation | null {

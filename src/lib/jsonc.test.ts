@@ -41,4 +41,45 @@ describe('JSONC パーサーと設定ファイル同期', () => {
     expect(settings.showHidden).toBe(true);
     expect(hotkeys.keys('tab.new')).toEqual(['Ctrl+Shift+T']);
   });
+
+  it('writes the default view with its comment, reads a hand-written one, and takes an unknown one as details', () => {
+    const text = formatSettingsJsonc(exportConfigDocument());
+    expect(text).toContain('// 表示の指定が無いフォルダの表示（"details": 詳細、"grid": アイコン）');
+    expect(text).toContain('"defaultView": "details"');
+
+    applyConfigDocument(parseJsonc('{ "defaultView": "grid", }'));
+    expect(settings.defaultView).toBe('grid');
+    expect(exportConfigDocument().defaultView).toBe('grid');
+
+    applyConfigDocument({ defaultView: 'hologram' });
+    expect(settings.defaultView).toBe('details');
+    expect(exportConfigDocument().defaultView).toBe('details');
+
+    // a value that is not a string, or a file without the key, leaves the current one
+    settings.defaultView = 'grid';
+    applyConfigDocument({ defaultView: 1 });
+    applyConfigDocument({ showHidden: false });
+    expect(settings.defaultView).toBe('grid');
+  });
+
+  it('keeps the views chosen per folder, with their mark, through the file', () => {
+    const dirs = { docs: { view: 'details', viewChosen: true, sortKey: 'name', sortOrder: 'asc' } };
+    settings.dirs = dirs;
+    const text = formatSettingsJsonc(exportConfigDocument());
+    expect(text).toContain('"details" の指定には "viewChosen": true。false は指定なし');
+    settings.dirs = {};
+    applyConfigDocument(parseJsonc(text));
+    applyConfigDocument({ defaultView: 'grid' });
+    expect(settings.dirs).toEqual(dirs);
+  });
+
+  it('does not undo a default view chosen in another window when this one saves the file', () => {
+    // another window stored it; this window still holds the one it read before
+    localStorage.setItem('fixplor.defaultView', 'grid');
+    expect(settings.defaultView).toBe('details');
+    settings.dirs = { docs: { view: 'details', viewChosen: false, sortKey: 'size', sortOrder: 'asc' } };
+    const text = formatSettingsJsonc(exportConfigDocument());
+    applyConfigDocument(parseJsonc(text)); // read at the next start
+    expect(settings.defaultView).toBe('grid');
+  });
 });

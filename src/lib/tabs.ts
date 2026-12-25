@@ -1,4 +1,6 @@
-// タブの決まり（画面に依らない）。タブは「置き場所 + フォルダ」。保存・復元・並べ替え・閉じたあとの選び方・名前の付け方。
+// タブの仕様（画面に依らない）。タブは「置き場所 + フォルダ」。保存・復元・並べ替え・閉じたあとの選び方・名前の付け方。
+
+import { savedDir } from './fs/mapping';
 
 /** タブの数の上限（多すぎると、タブの欄に入らない・メモリを食う） */
 export const MAX_TABS = 20;
@@ -44,9 +46,9 @@ export function parseSavedTabs(raw: string | null, exists: (place: string) => bo
     const { place, dir, back, forward } = t as { place?: unknown; dir?: unknown; back?: unknown; forward?: unknown };
     if (typeof place !== 'string' || typeof dir !== 'string' || !exists(place) || kept.length >= MAX_TABS) return;
     if (i === active) activeKept = kept.length;
-    const savedBack = stringList(back);
-    const savedForward = stringList(forward);
-    kept.push({ place, dir, ...(savedBack ? { back: savedBack } : {}), ...(savedForward ? { forward: savedForward } : {}) });
+    const savedBack = stringList(back)?.map((d) => savedDir(place, d));
+    const savedForward = stringList(forward)?.map((d) => savedDir(place, d));
+    kept.push({ place, dir: savedDir(place, dir), ...(savedBack ? { back: savedBack } : {}), ...(savedForward ? { forward: savedForward } : {}) });
   });
   if (kept.length === 0) return null;
   return { tabs: kept, active: activeKept >= 0 ? activeKept : 0 };

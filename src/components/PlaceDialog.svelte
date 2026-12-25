@@ -59,7 +59,7 @@
   let jumpIndex = $state(place?.jumpIndex === true);
   let scheme = $state(first.scheme);
   let rest = $state(first.rest);
-  // URL ごと貼り付けたとき、プロトコルを選びに移す
+  // URL ごと貼り付けたとき、プロトコルを選択欄に移す
   $effect(() => {
     if (!SCHEME_AT_START.test(rest)) return;
     const { scheme: s, rest: r } = split(rest.trim());

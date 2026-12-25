@@ -1,4 +1,5 @@
 import type { Entry } from '@3pino/explorer-kit';
+import { wslText } from './fs/mapping';
 
 // 見た目のルール: 条件に合うファイル・フォルダに、アイコン・色・不透明度を与える（設定の「見た目のルール」）。画面に依らない。
 // 条件は、すべてに合うとき（AND）に、そのルールが当たる。ルールは上のものほど優先（見た目の項目ごとに、最初に当たったルールの値を使う）。
@@ -82,18 +83,23 @@ function regexOf(source: string): RegExp | null {
   return re;
 }
 
-/** 条件 1 つが、項目に合うか（正規表現が壊れていれば、合わない。「でない」を付けても、壊れていれば合わない） */
+/** Whether one condition fits the item. A broken regular expression never fits, with or without `not` */
 export function matchesCondition(e: RuleTarget, c: RuleCondition): boolean {
   const v = fieldValue(e, c.field);
+  // A WSL path also fits in the form that is shown and copied (`\\wsl.localhost\…`)
+  const shown = c.field === 'path' ? wslText(v) : null;
+  const values = shown === null ? [v] : [v, shown];
   let hit: boolean;
   if (c.op === 'regex') {
     const re = regexOf(c.value);
     if (!re) return false;
-    hit = re.test(v);
+    hit = values.some((x) => re.test(x));
   } else {
-    const a = v.toLowerCase();
     const b = c.value.toLowerCase();
-    hit = c.op === 'is' ? a === b : c.op === 'contains' ? a.includes(b) : c.op === 'startsWith' ? a.startsWith(b) : a.endsWith(b);
+    hit = values.some((x) => {
+      const a = x.toLowerCase();
+      return c.op === 'is' ? a === b : c.op === 'contains' ? a.includes(b) : c.op === 'startsWith' ? a.startsWith(b) : a.endsWith(b);
+    });
   }
   return c.not ? !hit : hit;
 }

@@ -50,7 +50,7 @@
   import { isKnownBinary } from './textVerdict';
   import { watchDirSlide } from './slideAnim.svelte';
   import { needsLoad } from './types';
-  import { dropHint, dropName } from './stores/dropHint.svelte';
+  import { dropHint, dropName as dropNameIn } from './stores/dropHint.svelte';
   import { claimOwnDrag, getOwnDrag, registerOwnDrag } from './ownDrag';
   import { DragAnimator, measureElementDragMetrics, type DragCardMetrics } from './dragAnim';
   import { attachTouchDragCard, renderDragCardImage } from './dragCardImage';
@@ -59,7 +59,7 @@
   import MenuItem from '@3pino/ui-kit-web/MenuItem.svelte';
   import { applyMenuLayout, ENTRY_MENU_ITEMS, entryLayout, HEADER_ITEMS, headerLayout, headerShown, POPUP_MENU_ITEMS, popupLayout, SPACE_MENU_ITEMS, type MenuLayouts } from './menuLayout';
   import { breadcrumbs, entryAction, kindLabel, pathToText, resolveTypedPath, sortEntries, splitExt, type SortKey } from './listing';
-  import type { ViewMode } from './stores/view.svelte';
+  import { VIEW_LABELS, VIEW_MODES, type ViewMode } from './dirs';
   import { baseName, parentOf } from './path';
   import { childPath, DOUBLE_CLICK_MS, EXPLORER_DRAG_DIR_TYPE, EXPLORER_DRAG_TYPE, inSpecialDir, setExplorerDragItems, overwriteConfirm, permanentDeleteConfirm, planUpload, renameAllowed, renameTarget, ruleTexts, sameNameEntry } from './ops';
   import { runTransfer, transferFailure, type TransferItem, type TransferOp, type TransferResult } from './transfer';
@@ -128,10 +128,16 @@
 
   // 置き場所の中身を見るパネル（閲覧だけ。書き込み・削除はしない）。
   // フォルダは中へ、画像は拡大表示、他のファイルはリンクで開く・保存する（明示的に押したときだけ）。
-  // 一覧は dirIndex の写し。files.changed で捨てられたら、ここで読み直す。
+  // 一覧は dirIndex のキャッシュ。files.changed で捨てられたら、ここで読み直す。
   const listing = $derived(fileExplorer.state);
   const crumbs = $derived(breadcrumbs(fileExplorer.dir).map((c) => ({ ...c, name: crumbName(c.path, c.name) })));
+  /** How the place writes a path, when it has its own way (Windows WSL) */
+  const shownPath = (path: string): string | null => api.displayPath?.(path) ?? null;
+  /** A folder's or item's name in hints, drag cards, the paste preview and messages */
+  const dropName = (dir: string, root: string): string => dropNameIn(dir, root, shownPath);
   function crumbName(path: string, seg: string): string {
+    // The first segment can be a whole `\\host\share`
+    if (path === seg) return shownPath(path) ?? seg;
     if (!trashDir || parentOf(path) !== trashDir) return seg;
     const top = dirIndex.state(trashDir);
     const x = top?.kind === 'ok' ? top.entries.get(seg) : undefined;
@@ -191,7 +197,7 @@
   }
 
   // 仮想のゴミ箱（rules.trashDir の中）を開いたときだけ、その判定に要る直下の一覧（と .trash の一覧）を読む。他のフォルダでは読まない
-  // 読み直しの状態は読んでいる（無効化されて無くなったら読み直し、その結果で判定と表示を直す）。読むだけの ensure は追わない
+  // 再読み込みの状態は読んでいる（無効化されて無くなったら読み直して、その結果で判定と表示を直す）。読むだけの ensure は追わない
   $effect(() => {
     const dir = fileExplorer.dir;
     if (!trashDir || (dir !== trashDir && !dir.startsWith(trashDir + '/'))) return;
@@ -335,7 +341,7 @@
   let revealPath: string | null = null;
   /** フォルダを移った直後で、まだ、選ぶ項目を決めていない（一覧が読み終わったら、選ぶ） */
   let revealNeeded = false;
-  /** こちらで選んだ（元いた）フォルダ。選びが変わったら、忘れる */
+  /** こちらで選んだ（元いた）フォルダ。選択が変わったら、忘れる */
   let revealedPath = $state<string | null>(null);
   $effect(() => {
     if (revealedPath !== null && !(explorerSelection.count === 1 && explorerSelection.has(revealedPath))) revealedPath = null;
@@ -416,7 +422,7 @@
     el.querySelector<HTMLElement>('.file-explorer-row')?.focus({ preventScroll: true });
   }
 
-  // 選んでいる間の「戻る」（Android の戻る・Alt+←）は、選びを外す（フォルダやパネルは戻らない）。
+  // 選んでいる間の「戻る」（Android の戻る・Alt+←）は、選択を解除する（フォルダやパネルは戻らない）。
   // PC の 0 件（操作だけ続いている）では登録しない（戻るを奪わない）
   // 戻った・上へ上がったときに、いたフォルダをこちらで選んだだけのとき（revealedPath）は、「戻る」を奪わない（ここで止めると、さらに戻れない）
   $effect(() => {
@@ -551,7 +557,7 @@
         if (!folderSizes.has(e.path)) folderSizes.set(e.path, 'loading');
         todo.push(e);
       }
-      // 数えるのは、少しずつ並べて（SIZE_PARALLEL 個まで同時に）行う。1 つずつだと、小さなフォルダの待ちが積み重なる
+      // 数えるのは、少しずつ並べて（SIZE_PARALLEL 個まで同時に）行う。1 つずつだと、小さなフォルダの待ち時間が積み重なる
       let next = 0;
       const worker = async (): Promise<void> => {
         while (next < todo.length) {
@@ -630,7 +636,6 @@
     menuOpen = false;
     fn();
   }
-  const VIEW_LABEL = { details: '詳細', grid: 'アイコン' } as const;
   const KEY_LABEL = { name: '名前', kind: '種類', modified: '更新日時', created: '作成日時', size: 'サイズ' } as const;
   const kindText = (e: Entry): string => kindLabel(e, host.isImage);
   watchListChanges();
@@ -687,7 +692,7 @@
   let pathInput: HTMLInputElement | undefined = $state();
   let pathBusy = false;
   function startPathEdit(): void {
-    pathText = pathToText(fileExplorer.dir);
+    pathText = shownPath(fileExplorer.dir) ?? pathToText(fileExplorer.dir);
     pathEditing = true;
     void tick().then(() => {
       pathInput?.focus();
@@ -733,7 +738,7 @@
     untrack(() => (pathEditing = false));
   });
 
-  /** Esc: 選んでいる項目があれば、選びを外す（入力中・名前の書き換え中・ダイアログやメニューが開いているときは、そちらの Esc） */
+  /** Esc: 選んでいる項目があれば、選択を解除する（入力中・名前の書き換え中・ダイアログやメニューが開いているときは、そちらの Esc） */
   function escapeKey(ev: KeyboardEvent): void {
     if (ev.defaultPrevented || !matchesHotkey(ev, keysOf('clearSelection'))) return;
     if (explorerSelection.count === 0 || renamingPath !== null) return;
@@ -886,7 +891,7 @@
 
   const thisPlace = (): PlaceRef => ({ api, trash: explorer.caps.trash });
   /** Names a folder of this place in a confirmation */
-  const whereText = (dir: string): string => api.nativePath?.(dir) || (dir === '' ? labels.root : `${labels.root}/${dir}`);
+  const whereText = (dir: string): string => shownPath(dir) || api.nativePath?.(dir) || (dir === '' ? labels.root : `${labels.root}/${dir}`);
 
   /** Records an item that was just created in this place */
   async function recordCreated(path: string, kind: 'file' | 'dir', again = true): Promise<void> {
@@ -1029,7 +1034,8 @@
     const dir = fileExplorer.dir;
     const rel = dir === '' ? e.path : e.path.startsWith(dir + '/') ? e.path.slice(dir.length + 1) : e.path;
     const p = parentOf(rel);
-    return p === '' || p === rel ? 'このフォルダ' : p;
+    if (p === '' || p === rel) return 'このフォルダ';
+    return shownPath(dir) === null ? p : p.replaceAll('/', '\\');
   }
   function activateHit(e: Entry): void {
     if (e.kind === 'dir') {
@@ -1080,7 +1086,7 @@
 
   // ---- 送る・移す・消す・戻すの範囲（置き場所） ----
   // 操作を始めたときの置き場所を一時記憶する。確認や応答を待つあいだに置き場所が変わったら、新しい置き場所へは書かない。
-  // 変わったあとは、新しい置き場所の一覧の写し・選択には触らない（前の置き場所の結果は、その分だけ扱う）。
+  // 変わったあとは、新しい置き場所の一覧のキャッシュ・選択には触らない（前の置き場所の結果は、その分だけ扱う）。
 
   const scopeName = labels.scope ?? '置き場所';
   const SERVER_CHANGED = `${scopeName}が変わったため、ここで止めました`;
@@ -1143,7 +1149,7 @@
     };
   }
 
-  /** 送る 1 回分（複数件）の宛先。一覧は最初に 1 回だけ取る。成功したものは写しに足して、後続の同名の確認に使う */
+  /** 送る 1 回分（複数件）の宛先。一覧は最初に 1 回だけ取る。成功したものはその一覧に追加して、後続の同名の確認に使う */
   type Batch = { dir: string; scope: Scope; entries: Map<string, Entry> };
 
   /** 宛先の一覧を用意する（未読なら取り直す）。範囲は今の置き場所。取れない・置き場所が変わったら null */
@@ -1232,7 +1238,7 @@
       explorerHistory.pushBarrier(`${plan.kind === 'overwrite' ? '上書き' : '取り込み'}: ${baseName(plan.path)}`);
       dropUpload(row.key);
       if (!scope.alive()) {
-        // 送ったのは前の置き場所。新しい置き場所の一覧の写しには触らない
+        // 送ったのは前の置き場所。新しい置き場所の一覧のキャッシュには触らない
         host.toast(SERVER_CHANGED, 'error');
         return null;
       }
@@ -1399,7 +1405,7 @@
   function bufferPreview(): PastePreview {
     const f = foreignPaste;
     const items = f ? f.items : explorerBuffer.items;
-    return { kind: 'items', op: f ? f.op : (explorerBuffer.mode ?? 'copy'), names: items.slice(0, PREVIEW_NAMES).map((i) => baseName(i.path)), total: items.length };
+    return { kind: 'items', op: f ? f.op : (explorerBuffer.mode ?? 'copy'), names: items.slice(0, PREVIEW_NAMES).map((i) => dropName(i.path, labels.root)), total: items.length };
   }
   async function loadPastePreview(): Promise<PastePreview> {
     if (await bufferIsPasteSource()) return bufferPreview();
@@ -1434,7 +1440,7 @@
   onMount(() => {
     // 戻るの履歴は、パネルを開いたところから数える
     if (!props.keepHistory) fileExplorer.forgetHistory();
-    // 置き場所が変わったら、進んでいる選びの操作の印を外す（古い操作の終わりは、新しい操作の印に触らない）
+    // 置き場所が変わったら、進行中の選択項目への操作の印を外す（古い操作の終わりは、新しい操作の印に触らない）
     const unsubServer = scopeSource.onChange(() => {
       action = null;
     });
@@ -1982,8 +1988,8 @@
 
   /**
    * ゴミ箱の項目を、1 件ずつ元へ戻す・完全に削除する（選んだものを押した時点の置き場所で）。
-   * 各項目の前と応答のあとに置き場所が変わっていないか確認する。変わったら以後は送らず、新しい置き場所の選びや一覧には触らない。
-   * 成功したものだけ一覧から外す（選びも外す）。失敗したものは選んだまま残す。
+   * 各項目の前と応答のあとに置き場所が変わっていないか確認する。変わったら以後は送らず、新しい置き場所の選択や一覧には触らない。
+   * 成功したものだけ一覧から外す（選択も解除する）。失敗したものは選んだまま残す。
    */
   async function wholeBatch(
     targets: { id: string; alias: string; label: string }[],
@@ -2030,7 +2036,7 @@
   /**
    * 選んだ項目への操作（削除・元へ戻す・完全削除。確認の途中も含む）は、同時に 1 つだけ。
    * 進んでいるあいだの押しは何もしない（確認を重ねて出さない・二重に送らない）。終わったら、自分の分だけ外す（token）。
-   * 置き場所が変わると外す（古い操作は、終わっても新しい操作の状態に触らず、新しい置き場所の選びにも触らない）。
+   * 置き場所が変わると外す（古い操作は、終わっても新しい操作の状態に触らず、新しい置き場所の選択にも触らない）。
    */
   let action = $state<{ token: number } | null>(null);
   let actionSeq = 0;
@@ -2104,7 +2110,7 @@
       host.toast(SERVER_CHANGED, 'error');
       return;
     }
-    const placeName = fileExplorer.dir === '' ? labels.root : baseName(fileExplorer.dir);
+    const placeName = dropName(fileExplorer.dir, labels.root);
     const task = explorerTasks.start(`${placeName} から ${items.length}項目を削除`, items.length);
     const failed: string[] = [];
     const succeeded: { id: string; path: string }[] = [];
@@ -2134,7 +2140,7 @@
         const res = await api.removeMany(items.map((i) => i.path));
         for (let idx = 0; idx < items.length; idx++) {
           const p = items[idx].path;
-          if (res[idx]?.error) failed.push(`${baseName(p)}: ${res[idx].error}`);
+          if (res[idx]?.error) failed.push(`${dropName(p, labels.root)}: ${res[idx].error}`);
           else {
             succeeded.push({ id: '', path: p });
             if (scope.alive()) dirIndex.invalidate(p);
@@ -2161,9 +2167,9 @@
           }
           if (scope.alive()) dirIndex.invalidate(i.path);
         } catch (err) {
-          failed.push(`${baseName(i.path)}: ${host.errorText(err)}`);
+          failed.push(`${dropName(i.path, labels.root)}: ${host.errorText(err)}`);
         }
-        task.progress(idx + 1, items.length, baseName(i.path));
+        task.progress(idx + 1, items.length, dropName(i.path, labels.root));
       }
     }
     release();
@@ -2254,7 +2260,7 @@
   // ---- 行の操作: 長押しで選択モードに入る。選択モードの中では、行を押すと開かずに選び直す ----
 
   let pressTimer: ReturnType<typeof setTimeout> | undefined;
-  // 画面を閉じたあとに、長押し・名前の書き換え・メニューの待ちが動いて、選びを変えないようにする
+  // 画面を閉じたあとに、長押し・名前の書き換え・メニューのタイマーが動いて、選択を変えないようにする
   onDestroy(() => {
     props.oncursor?.(null);
     clearTimeout(pressTimer);
@@ -2316,7 +2322,7 @@
   }
 
   // ---- ドラッグでの複数選択 ----
-  //  - マウス: 空きスペース、または選んでいない項目から、四角く囲む（Ctrl・Shift を押していれば、いまの選びに足す）。選んでいる項目は、ドラッグで移す
+  //  - マウス: 空きスペース、または選んでいない項目から、四角く囲む（Ctrl・Shift を押していれば、いまの選択に追加する）。選んでいる項目は、ドラッグで移す
   //  - タッチ: 長押しで選んだ項目から、指をなぞった範囲まで
   /** 直前の押しがタッチ・ペンか（そのあいだ、項目はドラッグ（HTML5）にしない） */
   let touchPointer = $state(false);
@@ -2329,7 +2335,7 @@
   let band = $state<{ x1: number; y1: number; x2: number; y2: number } | null>(null);
   /** 囲みの始点。x・y は押した画面の座標、ax・ay は一覧の中の座標（スクロールしても、囲みの始点は同じ項目の上に残る） */
   let bandFrom: { x: number; y: number; ax: number; ay: number; base: string[]; pointerId: number } | null = null;
-  /** 囲みを終えた直後のクリック（空きスペースを押した扱いで、選びを外さない） */
+  /** 囲みを終えた直後のクリック（空きスペースを押した扱いで、選択を解除しない） */
   let bandJustEnded = false;
   let bodyEl: HTMLDivElement | undefined = $state();
   let scrollTimer: ReturnType<typeof setInterval> | undefined;
@@ -2409,7 +2415,7 @@
     bandSync();
   }
 
-  /** 囲みの始点を、いまのスクロールの位置に合わせて置き直し、選びを計算し直す（画面がスクロールするとき、四角も一緒に動く） */
+  /** 囲みの始点を、いまのスクロールの位置に合わせて置き直し、選択を計算し直す（画面がスクロールするとき、四角も一緒に動く） */
   function bandSync(): void {
     if (!band || !bandFrom || !bodyEl) return;
     const r = bodyEl.getBoundingClientRect();
@@ -2417,7 +2423,7 @@
     selectBand();
   }
 
-  /** 四角の表示。一覧の外にははみ出さない（選びの計算は、はみ出したままの四角で行う） */
+  /** 四角の表示。一覧の外にははみ出さない（選択の計算は、はみ出したままの四角で行う） */
   const bandBox = $derived.by(() => {
     if (!band) return null;
     let left = Math.min(band.x1, band.x2);
@@ -2639,7 +2645,7 @@
     if (el && document.activeElement !== el) el.focus({ preventScroll: true });
   }
 
-  /** 名前の文字を押してから、書き換えに入るまでの待ち（ダブルクリックで開くのと見分ける。この間に 2 回目を押すと、開く） */
+  /** 名前の文字を押してから、書き換えに入るまでの待ち時間（ダブルクリックで開くのと見分ける。この間に 2 回目を押すと、開く） */
   let renameTimer: ReturnType<typeof setTimeout> | undefined;
 
   /** 行を押したとき（選択モードの中では選び直す。長押しの直後は何もしない。名前の文字を押したら書き換える） */
@@ -2657,11 +2663,11 @@
     clearTimeout(renameTimer);
     if (explorerSelection.active) {
       ev.preventDefault();
-      // PC: 押した項目が、カーソル（フォーカス）になる。選びを外したときも、カーソルは、その項目に残る（フォーカスは、いつも 1 つ）
+      // PC: 押した項目が、カーソル（フォーカス）になる。選択を解除したときも、カーソルは、その項目に残る（フォーカスは、いつも 1 つ）
       if (explorerSelection.desktop) focusRow(e.path, ev.currentTarget instanceof HTMLElement ? ev.currentTarget : null);
       // PC: ダブルクリックの 2 回目の押しでは選び直さない（開くのは dblclick）
       if (explorerSelection.desktop && ev.detail >= 2) return;
-      // PC: 名前の文字を押すと、選びは変えずに、名前を書き換える（ダブルクリック（開く）と見分けるため、DOUBLE_CLICK_MS だけ待つ）。
+      // PC: 名前の文字を押すと、選択は変えずに、名前を書き換える（ダブルクリック（開く）と見分けるため、DOUBLE_CLICK_MS だけ待つ）。
       // 文字以外の押しは、選ぶ・外す（Ctrl・Shift を押しながらなら、名前の上でも選ぶ・外す）
       if (
         explorerSelection.desktop &&
@@ -2673,7 +2679,7 @@
         renameTimer = setTimeout(() => startRename(e), DOUBLE_CLICK_MS);
         return;
       }
-      // PC: Shift を押しながらなら、起点から押した項目までの範囲を選ぶ（Ctrl も押していれば、いまの選びに足す。起点は変えない）。起点が無いときは、一覧の先頭から
+      // PC: Shift を押しながらなら、起点から押した項目までの範囲を選ぶ（Ctrl も押していれば、いまの選択に追加する。起点は変えない）。起点が無いときは、一覧の先頭から
       if (explorerSelection.desktop && ev.shiftKey) {
         const paths = shownEntries.map((x) => x.path);
         // 起点がこの一覧に無い（フォルダを移った・消えた）ときも、選んでいる最後の項目、無ければ一覧の先頭から
@@ -2686,7 +2692,7 @@
           return;
         }
       }
-      // PC: Ctrl を押しながらなら、選びに足す・外す。押さないなら、その項目だけを選ぶ（選んでいる唯一の項目を押したときは、外す）
+      // PC: Ctrl を押しながらなら、選択に追加する・外す。押さないなら、その項目だけを選ぶ（選んでいる唯一の項目を押したときは、外す）
       rangeAnchor = e.path;
       const only = explorerSelection.count === 1 && explorerSelection.has(e.path);
       if (explorerSelection.desktop && !(ev.ctrlKey || ev.shiftKey) && !only) explorerSelection.replace([e.path]);
@@ -2756,7 +2762,11 @@
       const only = entries[0];
       return only.kind === 'dir' ? only.name : splitExt(only.name)[0] || only.name;
     }
-    return fileExplorer.dir === '' ? 'archive' : baseName(fileExplorer.dir);
+    if (fileExplorer.dir === '') return 'archive';
+    const name = baseName(fileExplorer.dir);
+    // The top of a WSL distribution is `\\wsl$\<name>`, which cannot be a file name
+    const top = !fileExplorer.dir.includes('/') && shownPath(fileExplorer.dir) !== null;
+    return top ? name.slice(name.lastIndexOf('\\') + 1) : name;
   }
 
   function openCompressModal(): void {
@@ -2953,10 +2963,12 @@
   let renameError = $state<string | null>(null);
   let renameBusy = $state(false);
 
-  /** 名前を変えられない理由（ゴミ箱の中の項目・特別なフォルダ・書けない場所）。変えられるなら null */
+  /** 名前を変えられない理由（ゴミ箱の中の項目・表示名を持つ項目・特別なフォルダ・書けない場所）。変えられるなら null */
   function renameBlock(e: Entry): string | null {
     const place = trashPlace(e);
     if (place !== 'normal') return 'ゴミ箱の中の項目は名前を変えられません';
+    // An entry with a shown name of its own (a WSL distribution) has no name to edit
+    if (e.label) return 'この項目は名前を変えられません';
     const a = renameAllowed(rules, e.path);
     if (!a.ok) return a.message;
     return writeBlock(parentOf(e.path));
@@ -3377,6 +3389,7 @@
   function dragOutItem(e: Entry, begin?: () => boolean, startPos?: { x: number; y: number }): void {
     const entries = explorerSelection.active && explorerSelection.has(e.path) ? selectedEntries : [e];
     const allowed = entries.filter(dragOutAllowed);
+    const cards = allowed.map(displayEntry);
     if (androidDragOut && allowed.length > 0) {
       const pos = startPos ?? lastAndroidDragPos;
       lastAndroidDragPos = { ...pos };
@@ -3391,7 +3404,7 @@
       const iconHtml = cardIconHtml(sourceEls[0]);
       const cardMetrics = attachTouchDragCard(measureExplorerCardMetrics(sourceEls[0], true), {
         iconHtml,
-        label: cardLabelText(allowed),
+        label: cardLabelText(cards),
         many: allowed.length > 1,
         x: pos.x,
         sourceEl: sourceEls[0],
@@ -3403,7 +3416,7 @@
         sources: sourceEls,
         draggingClass: 'is-dragging',
         iconHtml,
-        labelHtml: cardLabelHtml(allowed),
+        labelHtml: cardLabelHtml(cards),
         many: allowed.length > 1,
         metrics: cardMetrics,
         nativeCard: true,
@@ -3445,7 +3458,7 @@
       const dragId = `pc-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
       const dragImage = renderDragCardImage({
         sourceEl: sourceEls[0],
-        label: cardLabelText(allowed),
+        label: cardLabelText(cards),
         many: allowed.length > 1,
         metrics: cardMetrics,
       });
@@ -3464,7 +3477,7 @@
           sources: sourceEls,
           draggingClass: 'is-dragging',
           iconHtml: cardIconHtml(sourceEls[0]),
-          labelHtml: cardLabelHtml(allowed),
+          labelHtml: cardLabelHtml(cards),
           many: allowed.length > 1,
           metrics: cardMetrics,
           // N2: Only hide WebView's card if an OS drag bitmap was actually built.
@@ -3528,7 +3541,7 @@
     const sourceEls = rowElsForPaths(items.map((i) => i.path));
     const cardMetrics = measureExplorerCardMetrics(sourceEls[0]);
     const iconHtml = cardIconHtml(sourceEls[0]);
-    const labelHtml = cardLabelHtml(items.map((i) => ({ name: baseName(i.path), kind: i.kind })));
+    const labelHtml = cardLabelHtml(items.map((i) => ({ name: dropName(i.path, labels.root), kind: i.kind })));
     // M1: Pass an attached offscreen DOM card to setDragImage so both Chromium and WebKitGTK
     // keep the single card visible inside and outside the window without breaking dragstart.
     let useNativeCard = false;
@@ -3816,7 +3829,7 @@
     }
   }
 
-  /** コピーしてできた項目を、一覧に現れたら、名前の書き換えに入る（一覧の読み直しを待つ） */
+  /** コピーしてできた項目を、一覧に現れたら、名前の書き換えに入る（一覧の再読み込みを待つ） */
   let pendingRename = $state<string | null>(null);
   $effect(() => {
     const path = pendingRename;
@@ -4379,8 +4392,8 @@
               {#if canCreate}<MenuItem icon={FolderPlus} onclick={() => run(() => openMkdir(true))}>新しいフォルダ</MenuItem>{/if}
             {:else if id === 'view'}
               <p class="file-explorer-menu-head muted">表示</p>
-              {#each ['details', 'grid'] as const as v (v)}
-                <MenuItem onclick={() => run(() => setView(v))}>{VIEW_LABEL[v]}{#if dirView.view === v}<Check size={14} />{/if}</MenuItem>
+              {#each VIEW_MODES as v (v)}
+                <MenuItem onclick={() => run(() => setView(v))}>{VIEW_LABELS[v]}{#if dirView.view === v}<Check size={14} />{/if}</MenuItem>
               {/each}
             {:else if id === 'sort'}
               <p class="file-explorer-menu-head muted">並び替え</p>
@@ -4537,7 +4550,7 @@
       <p class="file-explorer-status muted">このフォルダは見つかりません。</p>
       <div class="file-explorer-retry"><Button onclick={() => fileExplorer.open('')}>{#snippet children()}{labels.root}へ戻る{/snippet}</Button></div>
     {:else if listing.kind === 'error' && props.bannerExplainsError}
-      <!-- 案内（認証・証明書・権限）が原因と直し方を出している。同じ失敗を 2 度出さない -->
+      <!-- 案内（認証・証明書・権限）が原因と対処方法を出している。同じ失敗を 2 度出さない -->
     {:else if listing.kind === 'error'}
       <p class="file-explorer-status file-explorer-error" role="alert">読み込めませんでした: {listing.message}</p>
       <div class="file-explorer-retry"><Button onclick={() => fileExplorer.reload()}>{#snippet children()}再読み込み{/snippet}</Button></div>
@@ -4977,7 +4990,7 @@
       {#if st?.kind === 'ok'}
         {@const dirs = sortEntries([...st.entries.values()].filter((x) => x.kind === 'dir'))}
         {#each dirs as d (d.path)}
-          <MenuItem icon={Folder} onclick={() => { crumbMenu = null; fileExplorer.open(d.path); }}>{d.name}{#if d.path === here}<Check size={14} />{/if}</MenuItem>
+          <MenuItem icon={Folder} onclick={() => { crumbMenu = null; fileExplorer.open(d.path); }}>{d.label ?? d.name}{#if d.path === here}<Check size={14} />{/if}</MenuItem>
         {:else}
           <p class="file-explorer-menu-head muted">フォルダはありません</p>
         {/each}

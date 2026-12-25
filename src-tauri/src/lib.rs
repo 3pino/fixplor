@@ -540,7 +540,7 @@ fn fs_search_cancel(searches: tauri::State<'_, Searches>, job: String) -> bool {
 }
 
 /// 「フォルダへジャンプ」の候補（履歴・ブックマーク・ドライブ）とインデックスをまとめて探し、照合・並べ替えまでして上位を返す。
-/// `job` で `fs_search_cancel` から止められる（止めたときは、インデックスの結果を含めずに返る。画面は古い答えを捨てる）
+/// `job` で `fs_search_cancel` から止められる（止めたときは、インデックスの結果を含めずに返る。画面は古い結果を捨てる）
 #[tauri::command]
 async fn fs_jump_search(searches: tauri::State<'_, Searches>, index: tauri::State<'_, std::sync::Arc<fs::dirindex::DirIndex>>, job: String, req: fs::jump::Request) -> FsResult<fs::jump::Response> {
     let mut req = req;
@@ -762,7 +762,9 @@ pub fn run() {
     let builder = builder
         .with_single_instance_args(desktop::second_launch)
         .manage(desktop::LaunchFolders::default())
-        .plugin(tauri_plugin_autostart::Builder::new().args([desktop::HIDDEN_ARG]).build());
+        .plugin(tauri_plugin_autostart::Builder::new().args([desktop::HIDDEN_ARG]).build())
+        // 開発者 CLI（`3pino-works dev fixplor`）。ウィンドウは開かない
+        .plugin(tauri_plugin_dev::init("fixplor"));
     let builder = builder
         .setup(|app| {
             use tauri::Manager;
@@ -838,6 +840,9 @@ pub fn run() {
     builder
         .with_updater()
         .with_window_state()
+        // Windows: a quick click on the tab bar (the title bar) must not stop later window drags. Workaround for
+        // tauri-apps/tao#1470; remove once a tao with tauri-apps/tao#1472 is used
+        .with_window_drag_fix()
         .invoke_handler(tauri::generate_handler![
             // 開発者ツール（Ctrl+Shift+I。リリースのビルドでも開く。デスクトップだけ）
             tauri_kit::commands::open_devtools,

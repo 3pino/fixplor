@@ -3,13 +3,14 @@ import { hotkeys } from './hotkeys.svelte';
 import { indexIgnore } from './indexIgnore.svelte';
 import { formatSettingsJsonc, parseJsonc } from './jsonc';
 import { places, type DavPlace } from './places.svelte';
-import { onConfigWrite, read, settings, withoutConfigSync, write } from './settings.svelte';
+import { onConfigWrite, parseDefaultView, read, settings, withoutConfigSync, write } from './settings.svelte';
 
 /** settings.jsonc に同期して永続化する localStorage キー群 */
 const SYNCED_KEYS = new Set<string>([
   'fixplor.showHidden',
   'fixplor.foldersFirst',
   'fixplor.dirs',
+  'fixplor.defaultView',
   'fixplor.columns',
   'fixplor.menus',
   'fixplor.rules',
@@ -26,6 +27,7 @@ export type SettingsDocument = {
   showHidden: boolean;
   foldersFirst: Record<string, boolean>;
   haptics: boolean;
+  defaultView: typeof settings.defaultView;
   views: typeof settings.views;
   columns: typeof settings.columns;
   menus: typeof settings.menus;
@@ -54,6 +56,8 @@ export function exportConfigDocument(): SettingsDocument {
     showHidden: settings.showHidden,
     foldersFirst: readJsonOr<Record<string, boolean>>('fixplor.foldersFirst', {}),
     haptics: settings.haptics,
+    // from storage: another window of the app may have changed it since this one read it
+    defaultView: parseDefaultView(read('fixplor.defaultView')),
     views: settings.views,
     columns: settings.columns,
     menus: settings.menus,
@@ -76,6 +80,7 @@ export function applyConfigDocument(doc: unknown): void {
     if (typeof d.foldersFirst === 'object' && d.foldersFirst !== null && !Array.isArray(d.foldersFirst)) {
       write('fixplor.foldersFirst', JSON.stringify(d.foldersFirst));
     }
+    if (typeof d.defaultView === 'string') write('fixplor.defaultView', d.defaultView);
     if (typeof d.views === 'object' && d.views !== null && !Array.isArray(d.views)) {
       write('fixplor.views', JSON.stringify(d.views));
     }

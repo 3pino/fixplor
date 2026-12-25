@@ -6,6 +6,7 @@ import { ExplorerSelection } from './stores/selection.svelte';
 import { ExplorerView } from './stores/view.svelte';
 import type { SortKey } from './listing';
 import type { ForeignPaste } from './crossPlace';
+import type { ViewMode } from './dirs';
 import type { DirIndexLike, Entry, EntryUrls, ExplorerApi, ExplorerHost, Rules, ScopeSource, ViewStore } from './types';
 
 /** できること（無い操作は出さない） */
@@ -45,7 +46,7 @@ export type Explorer = {
   selection: ExplorerSelection;
   view: ExplorerView;
   search: ExplorerSearch;
-  /** 数えたフォルダのサイズの写し（タブを切り替えても、数え直さない） */
+  /** 数えたフォルダのサイズのキャッシュ（タブを切り替えても、数え直さない） */
   folderSizeCache: FolderSizeCache;
   /** この並び替えの項目で、フォルダを先に並べるか */
   foldersFirst: (key: SortKey) => boolean;
@@ -74,11 +75,13 @@ export type ExplorerOptions = {
   rules: Rules;
   host: ExplorerHost;
   viewStore: ViewStore;
+  /** The host's default view setting, for folders where no view was chosen (dirs.ts). Hosts without one leave it out. May read reactive state: the list follows it */
+  defaultView?: () => ViewMode;
   caps?: Partial<ExplorerCaps>;
   labels: ExplorerLabels;
   /** 置き場所が変わるもの（接続先を切り替えられるサーバーなど）だけ渡す。省くと、変わらない置き場所 */
   scope?: ScopeSource;
-  /** 一覧の写しを本体が持っているとき（他の画面と共有する）。省くと、ここで作る */
+  /** 一覧のキャッシュを本体が持っているとき（他の画面と共有する）。省くと、ここで作る */
   index?: DirIndexLike;
   /**
    * 切り取り・コピーのバッファ。同じ置き場所を、複数のエクスプローラー（タブ）で開くとき、それらで 1 つを共有するために渡す。
@@ -86,13 +89,13 @@ export type ExplorerOptions = {
    */
   buffer?: ExplorerBuffer;
   /**
-   * 数えたフォルダのサイズの写し。同じ置き場所を、複数のエクスプローラー（タブ）で開くとき、それらで 1 つを共有するために渡す（タブを切り替えても、数え直さない）。
+   * 数えたフォルダのサイズのキャッシュ。同じ置き場所を、複数のエクスプローラー（タブ）で開くとき、それらで 1 つを共有するために渡す（タブを切り替えても、数え直さない）。
    * 省くと、ここで作る。置き場所が違うものとは共有しないこと。
    */
   folderSizeCache?: FolderSizeCache;
   /** 並び替えの項目ごとに、フォルダを先に並べるか（利用者が決める。省くといつも先）。画面の状態を読む関数でよい（変わると一覧が並び直す） */
   foldersFirst?: (key: SortKey) => boolean;
-  /** 検索を始めるまでの待ち（ms。文字を打ち終えるのを待つ。試験で縮める。既定 250） */
+  /** 検索を始めるまでの待ち時間（ms。文字を打ち終えるのを待つ。試験で縮める。既定 250） */
   searchDelayMs?: number;
   /** Rank matching names using the host's search ranking. The result contains paths in order. */
   rankNameSearch?: RankNameSearch;
@@ -106,7 +109,7 @@ const FIXED_SCOPE: ScopeSource = { key: () => '', onChange: () => () => {} };
 
 /**
  * エクスプローラーを 1 つ作る。置き場所が変わったら（scope）、前の場所を開いたままにしない
- * （いちばん上へ戻し、選び・切り取りの控えを捨てる。ここで作った一覧の写しも捨てる）。
+ * （いちばん上へ戻し、選択・切り取りの控えを捨てる。ここで作った一覧のキャッシュも捨てる）。
  */
 export function createExplorer(options: ExplorerOptions): Explorer {
   const own = options.index ? null : new DirIndex({ list: (dir) => options.api.list(dir), isMissing: options.isMissing });
@@ -114,7 +117,7 @@ export function createExplorer(options: ExplorerOptions): Explorer {
   const nav = new ExplorerNav(index);
   const buffer = options.buffer ?? new ExplorerBuffer();
   const selection = new ExplorerSelection();
-  const view = new ExplorerView(options.viewStore);
+  const view = new ExplorerView(options.viewStore, options.defaultView);
   const search = new ExplorerSearch(options.api, (e) => options.host.errorText(e), options.searchDelayMs);
   const scope = options.scope ?? FIXED_SCOPE;
   const folderSizeCache: FolderSizeCache = options.folderSizeCache ?? new Map();

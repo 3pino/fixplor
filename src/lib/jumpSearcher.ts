@@ -3,9 +3,9 @@ import type { Searcher } from '../components/BookmarkSearch.svelte';
 import { matchesJumpEntry, mergeRanked, type IndexState, type JumpAnchor, type JumpFound, type JumpItem } from './jump';
 import type { LocalFs } from './fs/local';
 
-// 「フォルダへジャンプ」の探索（BookmarkSearch の `search`）。打つたびに、前の探索を止めて、新しく始める（古い答えは捨てる・Rust の処理も打ち切る）。
+// 「フォルダへジャンプ」の探索（BookmarkSearch の `search`）。打つたびに、前の探索を止めて、新しく始める（古い結果は捨てる・Rust の処理も打ち切る）。
 //   1. 履歴・ブックマーク・ドライブ: すぐ Rust に並べてもらって出す（インデックスを待たない）
-//   2. インデックス: 候補と合わせて Rust が並べた答えが来たら、並びを置き換える（作成中は、読めた分だけ）
+//   2. インデックス: 候補と合わせて Rust が並べた結果が来たら、並びを置き換える（作成中は、読めた分だけ）
 //   3. ネットワークのインデックスからも、候補を受け取って合流する。
 // 点数の式は Rust にだけある。ここでは Rust が付けた点数を比べて合わせるだけ。
 
@@ -91,7 +91,7 @@ export function createJumpSearcher(deps: JumpDeps): Searcher {
     void start((job) => fs.jumpSearch({ ...base, items, index: false }, job)).then((r) => {
       if (!alive || mainFull) return;
       if (r) main = r.hits;
-      // 語があるときは、インデックスの答えまで待つ印は付けない（候補は先に出す）
+      // 語があるときは、インデックスの結果まで待つ印は付けない（候補は先に出す）
       if (!searching) mainDone = true;
       emit();
     });

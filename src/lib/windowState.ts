@@ -3,7 +3,7 @@ import { getItem, setItem } from '@3pino/app-kit-web/core/storage';
 // ウィンドウの位置と大きさの保存・復元（デスクトップの最初のウィンドウだけ）。Tauri の API は、使うときに読み込む。
 
 const KEY = 'fixplor.window';
-/** 変わってから保存するまでの待ち（ms）。ドラッグ中に何度も書かない */
+/** 変わってから保存するまでの待ち時間（ms）。ドラッグ中に何度も書かない */
 const SAVE_DELAY_MS = 500;
 
 export type SavedWindow = { x: number; y: number; width: number; height: number; maximized: boolean };

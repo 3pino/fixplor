@@ -43,7 +43,7 @@ pub enum Reply {
     /// サービスが無い・止まっている・通信の形が違う
     Absent,
     Cancelled,
-    /// 動いているのに、答えが返らなかった
+    /// 動いているのに、応答が返らなかった
     Failed,
     Found(Answer),
 }
@@ -184,7 +184,7 @@ mod protocol {
         Some(u32::from_le_bytes(buf.get(at..at + 4)?.try_into().ok()?))
     }
 
-    /// 届いた分に答えの全部があるか。形が違えば `Err`
+    /// 届いた分に応答の全部があるか。形が違えば `Err`
     pub fn is_whole(buf: &[u8]) -> Result<bool, ()> {
         let Some(size) = u32_at(buf, 4) else { return Ok(false) };
         if !buf.starts_with(b"FXR3") || size as usize > MAX_RESPONSE || buf.len() > size as usize {
@@ -255,7 +255,7 @@ mod tests {
     }
 
     #[test]
-    fn 答えの形_途中までの答えや違う形は受け取らない() {
+    fn 応答の形_途中までの応答や違う形は受け取らない() {
         let whole = response(4, r"C:\請求書.pdf");
         let answer = protocol::decode(&whole).unwrap();
         assert_eq!(answer.drives, Drives { ready: 4, building: 8, too_large: 16 });

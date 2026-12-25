@@ -3,7 +3,7 @@
 //! 形: `<保存領域の根>/.fixplor-trash/<id>` が中身（ファイル・フォルダ）、`<id>.json` が元の場所・種類・大きさ・消した時刻。
 //! 移すのは `rename` だけ（同じ保存領域の中でしか動かない・中身はコピーしない）。
 //! 戻す・完全に消すは、この中の id だけを使う（外のパスは受け取らない）。
-//! 決まり: 元の場所に同名があれば戻さない（`exists`）。親が無ければ `parent_missing`。
+//! 仕様: 元の場所に同名があれば戻さない（`exists`）。親が無ければ `parent_missing`。
 
 use super::error::{FsError, FsResult};
 use serde::{Deserialize, Serialize};

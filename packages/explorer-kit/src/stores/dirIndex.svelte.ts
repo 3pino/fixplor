@@ -17,12 +17,12 @@ export type DirIndexOptions = {
 };
 
 /**
- * フォルダの一覧の手元の写し。必要になったフォルダだけ読み、変わったら（invalidate）その写しを捨てる。
+ * フォルダの一覧の手元のキャッシュ。必要になったフォルダだけ読み、変わったら（invalidate）そのキャッシュを捨てる。
  * 読めなかったものは、次に必要になったとき（ensure）もう一度読む。
  */
 export class DirIndex implements DirIndexLike {
   protected dirs = new SvelteMap<string, DirState>();
-  /** 読み直しの世代。読んでいる途中で変わったら、その結果は捨てる */
+  /** 再読み込みの世代。読んでいる途中で変わったら、その結果は捨てる */
   private gen = new Map<string, number>();
   /** 見せたまま読み直しているフォルダ */
   private refreshing = new Set<string>();
@@ -70,7 +70,7 @@ export class DirIndex implements DirIndexLike {
   /** 一覧を読み終えたとき（継いだ側が、読めた中身を使う） */
   protected loaded(_dir: string, _entries: Map<string, Entry>): void {}
 
-  /** 手元の写しをすべて捨てる（置き場所が変わったとき）。読んでいる途中の結果も、世代を進めて捨てる */
+  /** 手元のキャッシュをすべて捨てる（置き場所が変わったとき）。読んでいる途中の結果も、世代を進めて捨てる */
   clear(): void {
     for (const dir of this.dirs.keys()) this.gen.set(dir, (this.gen.get(dir) ?? 0) + 1);
     this.dirs.clear();
@@ -78,7 +78,7 @@ export class DirIndex implements DirIndexLike {
   }
 
   /**
-   * すべての写しを古いものにする（読み方を変えたとき。隠しファイルの切り替えなど）。keep のフォルダだけは見せたまま読み直し、他は捨てる
+   * すべてのキャッシュを古いものにする（読み方を変えたとき。隠しファイルの切り替えなど）。keep のフォルダだけは見せたまま読み直し、他は捨てる
    */
   invalidateAll(keep: readonly string[]): void {
     for (const dir of [...this.dirs.keys()]) {
@@ -91,7 +91,7 @@ export class DirIndex implements DirIndexLike {
   }
 
   /**
-   * 変わった項目に関わるフォルダの写しを古いものにする。その項目のフォルダと、その親フォルダで読めていたものは、一覧を見せたまま、見る側が次に読み直す（`stale`。スクロールとカーソルを動かさない）。
+   * 変わった項目に関わるフォルダのキャッシュを古いものにする。その項目のフォルダと、その親フォルダで読めていたものは、一覧を見せたまま、見る側が次に読み直す（`stale`。スクロールとカーソルを動かさない）。
    * それ以外（下の階層など）は捨てて、見るときに読む
    */
   invalidate(changed: string): void {

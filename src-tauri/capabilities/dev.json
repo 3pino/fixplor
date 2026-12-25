@@ -1,0 +1,15 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "dev",
+  "description": "開発者 CLI（3pino-works dev fixplor）の応答。デスクトップのメインのウィンドウだけ",
+  "windows": [
+    "main"
+  ],
+  "platforms": [
+    "linux",
+    "windows"
+  ],
+  "permissions": [
+    "dev:default"
+  ]
+}
