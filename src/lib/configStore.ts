@@ -3,7 +3,7 @@ import { hotkeys } from './hotkeys.svelte';
 import { indexIgnore } from './indexIgnore.svelte';
 import { formatSettingsJsonc, parseJsonc } from './jsonc';
 import { places, type DavPlace } from './places.svelte';
-import { onConfigWrite, read, settings, withoutConfigSync, write } from './settings.svelte';
+import { onConfigWrite, parseDefaultView, read, settings, withoutConfigSync, write } from './settings.svelte';
 
 /** settings.jsonc に同期して永続化する localStorage キー群 */
 const SYNCED_KEYS = new Set<string>([
@@ -56,7 +56,8 @@ export function exportConfigDocument(): SettingsDocument {
     showHidden: settings.showHidden,
     foldersFirst: readJsonOr<Record<string, boolean>>('fixplor.foldersFirst', {}),
     haptics: settings.haptics,
-    defaultView: settings.defaultView,
+    // from storage: another window of the app may have changed it since this one read it
+    defaultView: parseDefaultView(read('fixplor.defaultView')),
     views: settings.views,
     columns: settings.columns,
     menus: settings.menus,

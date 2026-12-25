@@ -66,10 +66,20 @@ describe('JSONC パーサーと設定ファイル同期', () => {
     const dirs = { docs: { view: 'details', viewChosen: true, sortKey: 'name', sortOrder: 'asc' } };
     settings.dirs = dirs;
     const text = formatSettingsJsonc(exportConfigDocument());
-    expect(text).toContain('"viewChosen": true があるときのみ表示の指定');
+    expect(text).toContain('"details" の指定には "viewChosen": true。false は指定なし');
     settings.dirs = {};
     applyConfigDocument(parseJsonc(text));
     applyConfigDocument({ defaultView: 'grid' });
     expect(settings.dirs).toEqual(dirs);
+  });
+
+  it('does not undo a default view chosen in another window when this one saves the file', () => {
+    // another window stored it; this window still holds the one it read before
+    localStorage.setItem('fixplor.defaultView', 'grid');
+    expect(settings.defaultView).toBe('details');
+    settings.dirs = { docs: { view: 'details', viewChosen: false, sortKey: 'size', sortOrder: 'asc' } };
+    const text = formatSettingsJsonc(exportConfigDocument());
+    applyConfigDocument(parseJsonc(text)); // read at the next start
+    expect(settings.defaultView).toBe('grid');
   });
 });

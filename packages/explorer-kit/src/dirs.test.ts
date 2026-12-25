@@ -5,6 +5,7 @@ import {
   EXPLORER_DIRS_MAX,
   EXPLORER_DIRS_MAX_BYTES,
   inheritedDirView,
+  markDetailsBelowGrid,
   parseDirViewMap,
   parseView,
   VIEW_LABELS,
@@ -30,14 +31,14 @@ describe('parseDirViewMap（保存された値を読む）', () => {
     expect(map.c).toEqual({ view: 'details', sortKey: 'size', sortOrder: 'desc' });
   });
 
-  it('keeps the chosen mark only when it is true', () => {
+  it('keeps the mark when it is true or false', () => {
     const order = { sortKey: 'name', sortOrder: 'asc' };
     const map = parseDirViewMap({
       a: { view: 'details', viewChosen: true, ...order },
       b: { view: 'details', viewChosen: 'true', ...order },
-      c: { view: 'details', viewChosen: false, ...order },
+      c: { view: 'grid', viewChosen: false, ...order },
     });
-    expect(map).toEqual({ a: { view: 'details', viewChosen: true, ...order }, b: { view: 'details', ...order }, c: { view: 'details', ...order } });
+    expect(map).toEqual({ a: { view: 'details', viewChosen: true, ...order }, b: { view: 'details', ...order }, c: { view: 'grid', viewChosen: false, ...order } });
   });
 
   it('オブジェクトでない値（配列・null・文字列）は空', () => {
@@ -94,6 +95,27 @@ describe('inheritedDirView（決めていないフォルダは、上のフォル
     expect(inheritedDirView({}, 'x/y', parentOf)).toEqual(DEFAULT_DIR_VIEW);
     // 名前が前方一致するだけのフォルダには効かない
     expect(inheritedDirView({ docs: GRID }, 'docsx', parentOf)).toEqual(DEFAULT_DIR_VIEW);
+  });
+});
+
+describe('markDetailsBelowGrid', () => {
+  it('marks only a "details" without a mark that is below a "grid" without a mark', () => {
+    const order = { sortKey: 'name', sortOrder: 'asc' } as const;
+    const details = { view: 'details', ...order } as const;
+    const grid = { view: 'grid', ...order } as const;
+    const map: DirViewMap = {
+      a: details,
+      'a/pics': grid,
+      'a/pics/x/y': details,
+      'a/pics/sorted': { ...details, viewChosen: false },
+      b: { ...grid, viewChosen: true },
+      'b/c': details,
+      'b/d': { ...grid, viewChosen: false },
+      'b/d/e': details,
+    };
+    const marked = markDetailsBelowGrid(map, parentOf);
+    expect(Object.keys(marked)).toEqual(Object.keys(map));
+    expect(marked).toEqual({ ...map, 'a/pics/x/y': { ...details, viewChosen: true } });
   });
 });
 

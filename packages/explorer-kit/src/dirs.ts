@@ -1,7 +1,8 @@
 // Pure helpers for how a folder is listed (view and sort order), kept per folder.
 // The host stores them in its `explorerDirs` setting, on each device.
 // Shape: { "<folder path (the root is an empty string)>": { view, viewChosen?, sortKey, sortOrder } }.
-// `viewChosen: true` marks a view the user picked. Hosts with a default view setting write it (see isViewChosen).
+// `viewChosen` is written by hosts with a default view setting: true marks a view the user picked, false a view
+// stored along with a sort order. Entries without it are read by isViewChosen and markDetailsBelowGrid.
 // Every entry keeps a `view`, so that versions which do not know the mark still read all of them.
 // Limits: 200 folders and 24 KiB (the ones changed longest ago are dropped). Unreadable and unknown values are dropped.
 // Note: object key order puts number-like keys first, and a host may reorder keys when it stores them,
@@ -36,7 +37,7 @@ function parseDirView(v: unknown): SavedDirView | null {
   const o = v as Record<string, unknown>;
   const view = parseView(o.view);
   if (!view || typeof o.sortKey !== 'string' || !KEYS.includes(o.sortKey) || typeof o.sortOrder !== 'string' || !ORDERS.includes(o.sortOrder)) return null;
-  return { view, ...(o.viewChosen === true ? { viewChosen: true } : {}), sortKey: o.sortKey as SortKey, sortOrder: o.sortOrder as SortOrder };
+  return { view, ...(typeof o.viewChosen === 'boolean' ? { viewChosen: o.viewChosen } : {}), sortKey: o.sortKey as SortKey, sortOrder: o.sortOrder as SortOrder };
 }
 
 /** 保存された値を読む。知らない項目は捨て、残りは順番のまま。上限を超えたら古いもの（先頭）から捨てる */
@@ -80,11 +81,27 @@ function nearest(map: DirViewMap, dir: string, parentOf: (d: string) => string, 
 }
 
 /**
- * Whether an entry says which view the user wants for its folder. Earlier versions stored a view also when only
- * the sort order changed, and details was the only default then, so a "details" without the mark says nothing.
+ * Whether an entry says which view the user wants for its folder. Without the mark (earlier versions, or written
+ * by hand), "details" says nothing: those versions stored a view also when only the order changed, and details
+ * was the only default then. The exception is a "details" below a "grid" (markDetailsBelowGrid)
  */
-function isViewChosen(v: SavedDirView): boolean {
-  return v.view !== 'details' || v.viewChosen === true;
+export function isViewChosen(v: SavedDirView): boolean {
+  return v.viewChosen ?? v.view !== 'details';
+}
+
+/**
+ * Marks each "details" without a mark that is below a "grid" without a mark. Earlier versions stored the shown
+ * view when the order changed, so sorting below icons stored "grid": such a "details" was the folder's view there.
+ * Applied on reading, so that the next write keeps the mark even when the folder above is chosen again
+ */
+export function markDetailsBelowGrid(map: DirViewMap, parentOf: (d: string) => string): DirViewMap {
+  const oldGrid = (v: SavedDirView) => v.view === 'grid' && v.viewChosen === undefined;
+  return Object.fromEntries(
+    Object.entries(map).map(([dir, v]) => [
+      dir,
+      v.view === 'details' && v.viewChosen === undefined && nearest(map, parentOf(dir), parentOf, oldGrid) ? { ...v, viewChosen: true } : v,
+    ]),
+  );
 }
 
 /**

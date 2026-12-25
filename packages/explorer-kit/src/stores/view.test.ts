@@ -47,9 +47,21 @@ describe('ExplorerView with a default view', () => {
   it('chooses no view when only the order changes: the folder still follows the default', () => {
     const { host, view } = setup('details');
     view.setSort('docs', 'size', 'desc');
-    expect(host.saved).toEqual({ docs: { view: 'details', sortKey: 'size', sortOrder: 'desc' } });
+    expect(host.saved).toEqual({ docs: { view: 'details', viewChosen: false, sortKey: 'size', sortOrder: 'desc' } });
     host.defaultView = 'grid';
     expect(view.of('docs')).toEqual({ view: 'grid', sortKey: 'size', sortOrder: 'desc' });
+  });
+
+  it('stores the shown view with an order, for versions that do not know the mark', () => {
+    const { host, view } = setup('details');
+    const saved = () => host.saved as Record<string, unknown>;
+    view.setView('pics', 'grid');
+    view.setSort('pics/raw', 'size', 'desc');
+    expect(saved()['pics/raw']).toEqual({ view: 'grid', viewChosen: false, sortKey: 'size', sortOrder: 'desc' });
+    view.setView('pics', 'details');
+    expect(view.of('pics/raw').view).toBe('details');
+    view.setSort('pics/raw', 'size', 'asc');
+    expect(saved()['pics/raw']).toEqual({ view: 'details', viewChosen: false, sortKey: 'size', sortOrder: 'asc' });
   });
 
   it('keeps a chosen view when its folder is sorted; subfolders keep following the folder that chose', () => {
@@ -59,7 +71,7 @@ describe('ExplorerView with a default view', () => {
     view.setSort('docs/a', 'kind', 'asc');
     expect(host.saved).toEqual({
       docs: { view: 'grid', viewChosen: true, sortKey: 'size', sortOrder: 'desc' },
-      'docs/a': { view: 'details', sortKey: 'kind', sortOrder: 'asc' },
+      'docs/a': { view: 'grid', viewChosen: false, sortKey: 'kind', sortOrder: 'asc' },
     });
     expect(view.of('docs/a')).toEqual({ view: 'grid', sortKey: 'kind', sortOrder: 'asc' });
     view.setView('docs', 'details');
@@ -81,20 +93,37 @@ describe('ExplorerView with a default view', () => {
 });
 
 describe('data stored by released versions, with a default view', () => {
-  it('takes "details" as no choice and "grid" as one, and keeps every order', () => {
+  it('takes "grid" and a "details" below it as choices, other "details" as none, and keeps every order', () => {
     const { host, view } = setup('grid');
     host.saved = releasedData();
     expect(view.of('')).toEqual({ view: 'grid', sortKey: 'modified', sortOrder: 'desc' });
     expect(view.of('music')).toEqual({ view: 'grid', sortKey: 'modified', sortOrder: 'desc' });
     // "list" is the old name of details
     expect(view.of('docs')).toEqual({ view: 'grid', sortKey: 'kind', sortOrder: 'asc' });
+    expect(view.of('photos/raw')).toEqual({ view: 'details', sortKey: 'size', sortOrder: 'desc' });
     host.defaultView = 'details';
     expect(view.of('').view).toBe('details');
     expect(view.of('docs').view).toBe('details');
     expect(view.of('photos')).toEqual({ view: 'grid', sortKey: 'name', sortOrder: 'asc' });
-    // a limit: details chosen below an icons folder cannot be told apart, so it follows that folder
-    expect(view.of('photos/raw')).toEqual({ view: 'grid', sortKey: 'size', sortOrder: 'desc' });
+    expect(view.of('photos/raw').view).toBe('details');
     expect(host.saved).toEqual(releasedData());
+  });
+
+  it('shows every folder as released versions did while the default is details', () => {
+    const { host, view } = setup('details');
+    const released = setup(); // without a default view, the data is read as released versions read it
+    host.saved = releasedData();
+    released.host.saved = releasedData();
+    for (const dir of ['', 'music', 'docs', 'photos', 'photos/x', 'photos/raw', 'photos/raw/x']) expect(view.of(dir)).toEqual(released.view.of(dir));
+  });
+
+  it('keeps a released "details" below icons after the folder above is chosen again', () => {
+    const { host, view } = setup('details');
+    const entry = { sortKey: 'name', sortOrder: 'asc' };
+    host.saved = { '': { view: 'grid', ...entry }, Downloads: { view: 'details', ...entry } };
+    view.setView('', 'grid');
+    expect(view.of('Downloads/a').view).toBe('details');
+    expect((host.saved as Record<string, unknown>).Downloads).toEqual({ view: 'details', viewChosen: true, ...entry });
   });
 
   it('keeps a "details" chosen now, and sorting keeps the old choices as they are', () => {

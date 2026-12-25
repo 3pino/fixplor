@@ -1,5 +1,5 @@
 import { parentOf } from '../path';
-import { DEFAULT_DIR_VIEW, inheritedDirView, parseDirViewMap, withDirView, type DirView, type DirViewMap, type SavedDirView, type ViewMode } from '../dirs';
+import { inheritedDirView, isViewChosen, markDetailsBelowGrid, parseDirViewMap, withDirView, type DirView, type DirViewMap, type SavedDirView, type ViewMode } from '../dirs';
 import type { SortKey, SortOrder } from '../listing';
 import type { ViewStore } from '../types';
 
@@ -25,7 +25,8 @@ export class ExplorerView {
     const raw = this.store.read();
     if (raw !== this.memoRaw) {
       this.memoRaw = raw;
-      this.memo = parseDirViewMap(raw);
+      const map = parseDirViewMap(raw);
+      this.memo = this.defaultView ? markDetailsBelowGrid(map, parentOf) : map;
     }
     return this.memo;
   }
@@ -40,9 +41,10 @@ export class ExplorerView {
   }
 
   setSort(dir: string, sortKey: SortKey, sortOrder: SortOrder): void {
-    // With a default view, sorting leaves the view and mark of the folder's own entry as they are.
-    // A new entry gets an unmarked details, which is not a choice
-    const kept = !this.defaultView ? this.of(dir) : Object.hasOwn(this.map, dir) ? this.map[dir] : DEFAULT_DIR_VIEW;
+    const own = Object.hasOwn(this.map, dir) ? this.map[dir] : undefined;
+    // With a default view, sorting keeps a chosen view. Without one, it stores the view shown now, which versions
+    // that do not know the mark will use, marked as not chosen
+    const kept = !this.defaultView ? this.of(dir) : own && isViewChosen(own) ? own : { ...this.of(dir), viewChosen: false };
     this.put(dir, { ...kept, sortKey, sortOrder });
   }
 
