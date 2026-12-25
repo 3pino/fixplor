@@ -3,7 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   DragAnimator,
   MAX_DRAG_FLYERS,
+  computeCardLayout,
   computeCardOffset,
+  measureElementDragMetrics,
   readDragDesignTokens,
   selectVisibleFlyerSources,
 } from './dragAnim';
@@ -366,6 +368,125 @@ describe('DragAnimator', () => {
       expect(g.hotY).toBeLessThan(g.height);
       expect(g.width).toBeLessThanOrEqual(1024);
       expect(g.height).toBeLessThanOrEqual(512);
+    }
+  });
+
+  it('matches card text/icon sizes to live row metrics without shrinking during grab', () => {
+    const tokens = readDragDesignTokens();
+    expect(tokens.scaleStart).toBeGreaterThanOrEqual(1);
+    const layout = computeCardLayout(tokens, { textSize: 22, iconSize: 26, fontFamily: 'sans-serif', fontWeight: '500' });
+    expect(layout.textSize).toBe(22);
+    expect(layout.iconSize).toBe(26);
+    expect(layout.iconBox).toBeGreaterThanOrEqual(38);
+    expect(layout.height).toBeGreaterThanOrEqual(54);
+    expect(layout.width).toBeGreaterThan(tokens.ghostW);
+
+    const row = document.createElement('div');
+    row.style.fontSize = '19px';
+    row.style.fontWeight = '600';
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('width', '22');
+    svg.setAttribute('height', '22');
+    row.append(svg);
+    document.body.append(row);
+    const measured = measureElementDragMetrics(row, svg)!;
+    expect(measured.textSize).toBe(19);
+    expect(measured.iconSize).toBe(22);
+    expect(measured.fontWeight).toBe('600');
+
+    animator.grab({
+      x: 100,
+      y: 100,
+      mode: 'touch',
+      sources: [row],
+      iconHtml: '<svg width="18" height="18"></svg>',
+      labelHtml: 'big.txt',
+      many: false,
+      metrics: measured,
+    });
+    const card = document.querySelector<HTMLElement>('body > div.ghost > .ghost-card')!;
+    const icon = card.querySelector<HTMLElement>('.ghost-icon')!;
+    expect(card.style.fontSize).toBe('19px');
+    expect(card.style.fontWeight).toBe('600');
+    expect(icon.style.getPropertyValue('--ghost-icon-size')).toBe('22px');
+    expect(parseFloat(card.style.height)).toBeGreaterThanOrEqual(50);
+  });
+
+  it('prevents WebView TextZoom double-scaling across 0.85, 1, 1.3, and 2.0 and caps width at 85% of viewport', () => {
+    const origGetComputed = window.getComputedStyle;
+    const origInnerWidth = window.innerWidth;
+    const root = document.documentElement;
+    root.style.setProperty('--fs-base', '14px');
+    root.style.setProperty('--ghost-w', '240px');
+    root.style.setProperty('--ghost-h', '46px');
+    root.style.setProperty('--ghost-icon-size', '18px');
+    root.style.setProperty('--ghost-icon-box', '30px');
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 412 });
+    const row = document.createElement('div');
+    row.style.fontSize = '14px';
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('width', '18');
+    svg.setAttribute('height', '18');
+    row.append(svg);
+    document.body.append(row);
+
+    try {
+      for (const zoom of [0.85, 1, 1.3, 2]) {
+        // Simulate Android WebView TextZoom: computed fontSize is multiplied by zoom.
+        window.getComputedStyle = ((el: Element, pseudo?: string | null) => {
+          const base = origGetComputed.call(window, el, pseudo);
+          const rawFs = (el as HTMLElement).style?.fontSize;
+          const proxy = new Proxy(base, {
+            get(target, prop) {
+              if (prop === 'fontSize') {
+                if (rawFs === '100px') return `${100 * zoom}px`;
+                if (rawFs === 'var(--fs-base)' || el === row) return `${14 * zoom}px`;
+              }
+              const val = Reflect.get(target, prop, target);
+              return typeof val === 'function' ? val.bind(target) : val;
+            },
+          });
+          return proxy;
+        }) as typeof window.getComputedStyle;
+
+        const rowVisual = 14 * zoom;
+        const measured = measureElementDragMetrics(row, svg)!;
+        expect(measured.textSize).toBeCloseTo(rowVisual, 3);
+        expect(measured.textZoom).toBeCloseTo(zoom, 3);
+
+        // Missing filename element (e.g. image attachment) still scales with TextZoom.
+        const imageMeasured = measureElementDragMetrics(null, svg)!;
+        expect(imageMeasured.textSize).toBeCloseTo(rowVisual, 3);
+        expect(imageMeasured.textZoom).toBeCloseTo(zoom, 3);
+
+        const tokens = readDragDesignTokens();
+        const layout = computeCardLayout(tokens, measured);
+        expect(layout.textSize).toBeCloseTo(rowVisual, 3);
+        expect(layout.width).toBeLessThanOrEqual(412 * 0.85 + 0.01);
+        if (zoom === 2) {
+          expect(layout.width).toBeCloseTo(412 * 0.85, 2);
+        }
+
+        animator.grab({
+          x: 100,
+          y: 100,
+          mode: 'touch',
+          sources: [row],
+          iconHtml: '<svg width="18" height="18"></svg>',
+          labelHtml: 'photo.png',
+          many: false,
+          metrics: measured,
+        });
+        const card = document.querySelector<HTMLElement>('body > div.ghost > .ghost-card')!;
+        const writtenCssFontSize = parseFloat(card.style.fontSize);
+        // After WebView applies TextZoom to the written px value, it matches the row visually.
+        expect(writtenCssFontSize * zoom).toBeCloseTo(rowVisual, 3);
+        expect(parseFloat(card.style.getPropertyValue('--ghost-font-size')) * zoom).toBeCloseTo(rowVisual, 3);
+        expect(parseFloat(card.style.width)).toBeCloseTo(layout.width, 2);
+      }
+    } finally {
+      window.getComputedStyle = origGetComputed;
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: origInnerWidth });
     }
   });
 });

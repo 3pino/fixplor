@@ -195,9 +195,9 @@ function fileDrag(state: HostState, fs: OpenSource, os: string): ExplorerHost['d
     if (fe.code === 'aborted') return;
     state.toast(`ファイルを渡せませんでした: ${failureText(fe)}`, 'error');
   };
-  const start = (paths: string[], begin?: () => boolean, own?: { dragId: string; dragImage?: unknown }): Promise<boolean> => {
+  const start = (paths: string[], begin?: () => boolean, own?: { dragId: string; dragImage?: unknown; cardMetrics?: { textSize: number; iconSize: number; fontFamily?: string; fontWeight?: string } }): Promise<boolean> => {
     if (!paths.length || paths.some((p) => !p) || (begin && !begin())) return Promise.resolve(false);
-    const shadowStyle = os === 'android' ? readDragShadowStyle() : undefined;
+    const shadowStyle = os === 'android' ? readDragShadowStyle(own?.cardMetrics) : undefined;
     const args: Record<string, unknown> = {
       paths,
       ...(own?.dragId ? { dragId: own.dragId } : {}),
@@ -209,6 +209,7 @@ function fileDrag(state: HostState, fs: OpenSource, os: string): ExplorerHost['d
   return (entries, begin, own) => {
     if (osPath) {
       return start(entries.map((entry) => osPath(entry.path)), begin, own).catch((e) => {
+        if (os === 'android' && begin && !begin()) return false;
         failure(e);
         return false;
       });
@@ -228,7 +229,7 @@ function fileDrag(state: HostState, fs: OpenSource, os: string): ExplorerHost['d
         return { key, name: entry.name, mime: entry.mime, size: entry.size > 0 ? entry.size : -1 };
       });
       void ensureDeferredListener(state);
-      const shadowStyle = readDragShadowStyle();
+      const shadowStyle = readDragShadowStyle(own?.cardMetrics);
       const args: Record<string, unknown> = {
         items,
         ...(own?.dragId ? { dragId: own.dragId } : {}),
@@ -238,6 +239,7 @@ function fileDrag(state: HostState, fs: OpenSource, os: string): ExplorerHost['d
         () => true,
         (e) => {
           for (const k of keys) deferredEntries.delete(k);
+          if (begin && !begin()) return false;
           failure(e);
           return false;
         },

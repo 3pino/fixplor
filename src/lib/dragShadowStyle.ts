@@ -123,11 +123,24 @@ function parseDurationMs(raw: string): number | undefined {
 }
 
 /**
+ * Measured list-row text/icon dimensions in CSS px so Android's DragShadowBuilder matches
+ * the actual rendered row across font-size settings, display density, and viewport zoom.
+ */
+export type DragCardMetricsInput = {
+  textSize: number;
+  iconSize: number;
+  fontFamily?: string;
+  fontWeight?: string;
+};
+
+/**
  * Snapshot computed CSS tokens (including drag.css drag-design variables)
  * for Android's custom drag shadow card.
+ * When `metrics` is supplied, text/icon sizes come directly from the rendered list row
+ * (scaled by visualViewport.scale if pinch-zoomed) and card width/height grow to fit.
  * Returns undefined outside a DOM environment so Kotlin falls back to matching defaults.
  */
-export function readDragShadowStyle(): DragShadowStylePayload | undefined {
+export function readDragShadowStyle(metrics?: DragCardMetricsInput): DragShadowStylePayload | undefined {
   if (typeof document === 'undefined' || typeof getComputedStyle !== 'function') return undefined;
   const root = document.documentElement;
   const css = getComputedStyle(root);
@@ -179,6 +192,36 @@ export function readDragShadowStyle(): DragShadowStylePayload | undefined {
   assignNum('animTotalRatio', '--ghost-grab-ratio');
   assignNum('animStartStop', '--ghost-grab-start-stop');
   assignNum('animPopStop', '--ghost-grab-pop-stop');
+
+  if (metrics) {
+    const vpScale =
+      typeof window !== 'undefined' &&
+      window.visualViewport &&
+      Number.isFinite(window.visualViewport.scale) &&
+      window.visualViewport.scale > 0
+        ? window.visualViewport.scale
+        : 1;
+    const baseText = out.textSizeDp ?? 14;
+    const baseIcon = out.iconSizeDp ?? 18;
+    const baseIconTile = out.iconTileSizeDp ?? 30;
+    const baseW = out.widthDp ?? 240;
+    const baseH = out.heightDp ?? 46;
+    const textSize = Number.isFinite(metrics.textSize) && metrics.textSize > 0 ? metrics.textSize : baseText;
+    const iconSize = Number.isFinite(metrics.iconSize) && metrics.iconSize > 0 ? metrics.iconSize : baseIcon;
+    const iconTile = Math.max(baseIconTile, Math.round(iconSize + 12));
+    const height = Math.max(baseH, Math.ceil(Math.max(iconTile, textSize * 1.4) + 16));
+    const ratio = Math.max(1, textSize / Math.max(1, baseText), iconSize / Math.max(1, baseIcon));
+    const width = Math.round(baseW * ratio);
+    out.textSizeDp = textSize * vpScale;
+    out.iconSizeDp = iconSize * vpScale;
+    out.iconTileSizeDp = iconTile * vpScale;
+    out.widthDp = width * vpScale;
+    out.heightDp = height * vpScale;
+    if (out.padXDp !== undefined) out.padXDp *= vpScale;
+    if (out.gapDp !== undefined) out.gapDp *= vpScale;
+    if (out.radiusDp !== undefined) out.radiusDp *= vpScale;
+    if (out.borderWidthDp !== undefined) out.borderWidthDp *= vpScale;
+  }
 
   return Object.keys(out).length > 0 ? out : undefined;
 }

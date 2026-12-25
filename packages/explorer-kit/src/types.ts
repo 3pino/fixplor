@@ -293,7 +293,7 @@ export type ClipboardPeek = { text: boolean; image: boolean } | 'unknown';
 /** OS からドロップされた 1 件（フォルダか、中身を読めるファイル）。rel はドロップした根からの相対パス */
 export type OsDropEntry = { rel: string; dir: true } | { rel: string; dir: false; size: number; read: () => Promise<Blob>; nativePath?: string };
 export type NativeDropEvent = { type: 'enter' | 'over' | 'drop' | 'leave'; paths: string[]; position: { x: number; y: number } | null; own?: boolean; dragId?: string };
-export type OwnDropEvent = { dragId: string; position: { x: number; y: number } | null };
+export type OwnDropEvent = { dragId: string; position: { x: number; y: number } | null; moved?: boolean; rotated?: boolean };
 export type DragEndEvent = { dragId: string; accepted: boolean };
 export type OsDropEvent = { id: number | null; error?: string | null; position: { x: number; y: number } | null };
 
@@ -316,6 +316,7 @@ export interface ExplorerHost {
     own?: {
       dragId: string;
       dragImage?: { width: number; height: number; hotX: number; hotY: number; scale: number; rgbaBase64: string };
+      cardMetrics?: { textSize: number; iconSize: number; fontFamily?: string; fontWeight?: string };
     },
   ) => void | boolean | Promise<boolean>;
   dragOutFilesOnly?: boolean;

@@ -50,7 +50,14 @@ export interface HostFiles {
   restore(id: string): Promise<SharedEntry>;
   purge(id: string): Promise<void>;
   /** Optional (API 21, Android): start a deferred cross-app read-only drag for shared files. */
-  dragOut?(items: readonly SharedEntry[], opts?: { dragId?: string; begin?: () => boolean }): Promise<void>;
+  dragOut?(
+    items: readonly SharedEntry[],
+    opts?: {
+      dragId?: string;
+      begin?: () => boolean;
+      cardMetrics?: { textSize: number; iconSize: number; fontFamily?: string; fontWeight?: string };
+    },
+  ): Promise<void>;
 }
 
 export type LightboxItem = { src: string; alt: string; downloadUrl?: string; kind?: 'image' | 'pdf' | (string & {}) };
