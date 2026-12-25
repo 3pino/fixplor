@@ -21,11 +21,11 @@
     "check:host": "node plugins/fixplor/scripts/host-check.mjs"
   },
   "dependencies": {
-    "@3pino/app-kit-web": "github:3pino/app-kit-web#v0.20.0",
+    "@3pino/app-kit-web": "github:3pino/app-kit-web#v0.20.1",
     "@3pino/design-system": "github:3pino/design-system#v0.9.0",
     "@3pino/explorer-kit": "*",
-    "@3pino/ui-kit-web": "github:3pino/ui-kit-web#v0.5.0",
-    "@3pino/viewer-kit-web": "github:3pino/viewer-kit-web#v0.2.3",
+    "@3pino/ui-kit-web": "github:3pino/ui-kit-web#v0.5.1",
+    "@3pino/viewer-kit-web": "github:3pino/viewer-kit-web#v0.2.4",
     "@lucide/svelte": "^1.53.0",
     "@tauri-apps/api": "^2.12.2",
     "@tauri-apps/plugin-opener": "^2.7.3",
