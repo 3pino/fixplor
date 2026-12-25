@@ -92,7 +92,7 @@ pub fn data_dirs() -> Vec<std::path::PathBuf> {
 #[cfg(target_os = "linux")]
 pub fn open_with_apps(path: &Path) -> FsResult<Option<Vec<OpenApp>>> {
     use gtk::gio::{self, prelude::*};
-    let (kind, _) = gio::content_type_guess(Some(path), &[]);
+    let (kind, _) = gio::content_type_guess(Some(path), &[][..]);
     let mut out: Vec<OpenApp> = Vec::new();
     let dirs = data_dirs();
     for app in gio::AppInfo::all_for_type(&kind) {
