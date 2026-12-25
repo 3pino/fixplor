@@ -100,7 +100,8 @@ describe('videoThumb', () => {
     ranges.push(init.headers.Range);
     return new Response(file.slice(Number(from), Number(to) + 1), { status: 206 });
   };
-  const make = (key: string, signal = new AbortController().signal) => videoThumb(`asset://${key}`, key, file.length, 480, signal);
+  const make = (key: string, signal = new AbortController().signal, remote = false) => videoThumb(`asset://${key}`, key, file.length, 480, signal, remote);
+  const settle = () => new Promise((r) => setTimeout(r));
 
   beforeEach(() => {
     behave = loads;
@@ -160,6 +161,15 @@ describe('videoThumb', () => {
     expect(videos).toHaveLength(3);
   });
 
+  it('reads only the start of a file over the network', async () => {
+    file = cat([0x1a, 0x45, 0xdf, 0xa3], new Uint8Array(9 * 1024 * 1024));
+    behave = fails;
+    expect(await make('far', undefined, true)).toBeNull();
+    expect(ranges).toEqual(['bytes=0-1023999']);
+    // Still tried twice, on what was read
+    expect(videos).toHaveLength(2);
+  });
+
   it('does not wait the whole time limit before reading more', async () => {
     vi.useFakeTimers();
     file = cat([0x1a, 0x45, 0xdf, 0xa3], new Uint8Array(2 * 1024 * 1024));
@@ -181,24 +191,60 @@ describe('videoThumb', () => {
     expect(videos).toHaveLength(1);
   });
 
-  it('makes two at a time, and lets an aborted one leave the line', async () => {
-    vi.stubGlobal('fetch', (_url: string, init: { headers: { Range: string }; signal: AbortSignal }) => {
-      ranges.push(init.headers.Range);
-      return new Promise((_, reject) => init.signal.addEventListener('abort', () => reject(init.signal.reason)));
+  it('does not count the time of reading in the time limit', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('fetch', async (url: string, init: { headers: { Range: string } }) => {
+      await new Promise((r) => setTimeout(r, 60_000));
+      return serve(url, init);
     });
-    const stops = [new AbortController(), new AbortController(), new AbortController()];
+    const made = make('slow');
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(await made).toMatch(/^blob:/);
+  });
+
+  it('makes two at a time. One waiting can be given up; one being read keeps its slot until the read ends', async () => {
+    const reads: (() => void)[] = [];
+    const signals: AbortSignal[] = [];
+    vi.stubGlobal('fetch', (url: string, init: { headers: { Range: string }; signal: AbortSignal }) => {
+      signals.push(init.signal);
+      return new Promise((resolve) => reads.push(() => resolve(serve(url, init))));
+    });
+    const stops = [new AbortController(), new AbortController(), new AbortController(), new AbortController()];
     const made = stops.map((c, i) => make(`line ${i}`, c.signal));
-    await new Promise((r) => setTimeout(r));
-    expect(ranges).toHaveLength(2);
+    await settle();
+    expect(reads).toHaveLength(2);
+    // Waiting: leaves the line
     stops[2].abort();
     await expect(made[2]).rejects.toThrow();
+    // Being read: the caller is done with it, the read goes on and no other one starts
     stops[0].abort();
-    stops[1].abort();
     await expect(made[0]).rejects.toThrow();
-    await expect(made[1]).rejects.toThrow();
-    expect(ranges).toHaveLength(2);
-    // Nothing was remembered and the slots are free again
+    await settle();
+    expect(reads).toHaveLength(2);
+    expect(signals[0].aborted).toBe(false);
+    // Shown again: waits for the same read
+    const again = make('line 0');
+    await settle();
+    expect(reads).toHaveLength(2);
+    reads[0]();
+    expect(await again).toMatch(/^blob:/);
+    await settle();
+    expect(reads).toHaveLength(3);
+    reads[1]();
+    reads[2]();
+    expect(await made[1]).toMatch(/^blob:/);
+    expect(await made[3]).toMatch(/^blob:/);
+    // line 2 was never read
+    expect(ranges).toHaveLength(3);
+  });
+
+  it('drops a read that hangs, without remembering it', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('fetch', (_url: string, init: { signal: AbortSignal }) => new Promise((_, reject) => init.signal.addEventListener('abort', () => reject(init.signal.reason))));
+    const made = make('stuck');
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    expect(await made).toBeNull();
     vi.stubGlobal('fetch', serve);
-    expect(await make('line 0')).toMatch(/^blob:/);
+    expect(await make('stuck')).toMatch(/^blob:/);
   });
 });

@@ -4587,7 +4587,8 @@
           {@const iconAction = e.iconKind === 'dir' ? 'enter' : action}
           {@const thumb = dirView.view === 'grid' ? urls.thumbUrl(e) : null}
           {@const pdf = dirView.view === 'grid' ? urls.pdfSource(e) : null}
-          {@const video = dirView.view === 'grid' && !thumb && e.kind === 'file' && isVideoName(e.name, e.mime) ? urls.readUrl(e) : null}
+          <!-- No thumbnail in a trash (its content is not read), and none where reading would download the file -->
+          {@const video = dirView.view === 'grid' && !thumb && e.kind === 'file' && !e.trash && !e.onlineOnly && isVideoName(e.name, e.mime) ? urls.readUrl(e) : null}
           {@const renaming = renamingPath === e.path}
           {@const dragOut = dragOutAllowed(e) && explorerSelection.desktop && !touchPointer && !renaming}
           {@const look = props.entryStyle?.(e) ?? null}
@@ -4673,7 +4674,7 @@
                   {:else if pdf && PdfThumb}
                     <PdfThumb url={pdf.url} key={pdf.key} />
                   {:else if video}
-                    <VideoThumb url={video} key="{video} {e.modified} {e.size}" size={e.size}>
+                    <VideoThumb url={video} key="{video} {e.modified} {e.size}" size={e.size} remote={urls.remote}>
                       {#snippet fallback()}{@render glyph(look, iconAction, 64)}{/snippet}
                     </VideoThumb>
                   {:else}{@render glyph(look, iconAction, 64)}{/if}

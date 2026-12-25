@@ -187,8 +187,6 @@ fn platform(path: &Path, meta: &Metadata, out: &mut Props) {
     use windows::Win32::Storage::FileSystem::{GetDiskFreeSpaceExW, GetDriveTypeW, GetVolumeInformationW};
     const HIDDEN: u32 = 0x2;
     const SYSTEM: u32 = 0x4;
-    // OFFLINE・RECALL_ON_OPEN・RECALL_ON_DATA_ACCESS（読むと取り寄せる）
-    const CLOUD: u32 = 0x1000 | 0x0004_0000 | 0x0040_0000;
     let attrs = meta.file_attributes();
     out.hidden |= attrs & HIDDEN != 0;
     out.system = attrs & SYSTEM != 0;
@@ -198,7 +196,7 @@ fn platform(path: &Path, meta: &Metadata, out: &mut Props) {
     let drive_root = (!unc && text.len() >= 2 && text.as_bytes()[1] == b':').then(|| format!("{}\\", &text[..2]));
     // SAFETY: 0 終わりの文字列は、呼び出しのあいだ生きている
     let network = drive_root.as_ref().is_some_and(|r| unsafe { GetDriveTypeW(&HSTRING::from(r.as_str())) } == 4);
-    out.remote = unc || network || attrs & CLOUD != 0;
+    out.remote = unc || network || super::entry::recalls_on_read(attrs);
 
     if meta.is_dir() && path.parent().is_none() {
         let root = HSTRING::from(path.as_os_str());

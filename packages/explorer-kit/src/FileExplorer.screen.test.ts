@@ -636,7 +636,15 @@ describe('表示方法と並び順', () => {
   });
 
   it('gives videos a thumbnail in the icon view (the icon until it is made), not in the details view', async () => {
-    h.current = [entry('clip.mp4'), { ...entry('film'), mime: 'video/quicktime' }, entry('a.txt'), entry('movies.mp4', 'dir')];
+    h.current = [
+      entry('clip.mp4'),
+      { ...entry('film'), mime: 'video/quicktime' },
+      entry('a.txt'),
+      entry('movies.mp4', 'dir'),
+      // Not read: in a trash, and a Windows online-only file (reading would download it)
+      { ...entry('gone.mp4'), trash: { kind: 'descendant' as const, id: 't' } },
+      { ...entry('cloud.mp4'), onlineOnly: true },
+    ];
     explorerView.setView('', 'grid');
     try {
       const el = await render();
@@ -645,6 +653,10 @@ describe('表示方法と並び順', () => {
       expect(item('film').querySelector('.video-thumb svg')).not.toBeNull();
       expect(item('a.txt').querySelector('.video-thumb')).toBeNull();
       expect(item('movies.mp4').querySelector('.video-thumb')).toBeNull();
+      for (const n of ['gone.mp4', 'cloud.mp4']) {
+        expect(item(n).querySelector('.file-explorer-thumb svg')).not.toBeNull();
+        expect(item(n).querySelector('.video-thumb')).toBeNull();
+      }
       explorerView.setView('', 'details');
       flushSync();
       expect(el.querySelector('.video-thumb')).toBeNull();

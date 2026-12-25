@@ -15,5 +15,7 @@ export function createUrls(files: HostFiles): EntryUrls {
     thumbUrl: (e) => (e.kind === 'dir' || !isImageName(e.name, e.mime) ? null : url(e, true)),
     // PDF のサムネイルの元（1 ページ目を描く）。大きすぎる PDF・PDF でなければ無し
     pdfSource: (e) => (e.kind === 'dir' || !isPdfName(e.name, e.mime) || e.size > PDF_THUMB_MAX_BYTES ? null : { url: url(e), key: `${e.path}:${e.modified}:${e.size}` }),
+    // The files of the host are on its server
+    remote: true,
   };
 }

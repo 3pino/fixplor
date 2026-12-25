@@ -35,6 +35,10 @@ pub struct Entry {
     /// Windows のショートカット（.lnk）の、リンク先の種類（一覧のアイコンを、その先の種類で出すため）。ショートカットでなければ省く
     #[serde(skip_serializing_if = "Option::is_none")]
     pub link_kind: Option<Kind>,
+    /// A Windows cloud file whose content is not on this device (OneDrive "online-only"): reading it downloads it.
+    /// Left out when false
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub online_only: bool,
 }
 
 /// 画面から来たパスを確認する。絶対パスだけを受ける（相対パスは、アプリの作業フォルダに依ってしまう）
@@ -74,7 +78,27 @@ pub fn entry_of(path: &Path) -> FsResult<Entry> {
         symlink,
         broken,
         link_kind: if dir { None } else { shortcut_kind(path) },
+        online_only: is_online_only(&meta),
     })
+}
+
+/// Whether these Windows file attributes say that reading fetches the content: OFFLINE, RECALL_ON_OPEN and
+/// RECALL_ON_DATA_ACCESS
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn recalls_on_read(attributes: u32) -> bool {
+    attributes & (0x1000 | 0x0004_0000 | 0x0040_0000) != 0
+}
+
+/// From the metadata that the listing already has (nothing more is read)
+#[cfg(windows)]
+fn is_online_only(meta: &Metadata) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    recalls_on_read(meta.file_attributes())
+}
+
+#[cfg(not(windows))]
+fn is_online_only(_meta: &Metadata) -> bool {
+    false
 }
 
 /// ショートカット（.lnk）の、リンク先の種類。Windows だけで調べる（他の OS の .lnk は、ふつうのファイル）。読めなければ None
@@ -155,6 +179,7 @@ fn unreadable_entry(path: &Path) -> Entry {
         symlink: false,
         broken: false,
         link_kind: None,
+        online_only: false,
     }
 }
 
@@ -195,6 +220,32 @@ mod unreadable_tests {
         h[4..20].copy_from_slice(&[0x01, 0x14, 0x02, 0, 0, 0, 0, 0, 0xC0, 0, 0, 0, 0, 0, 0, 0x46]);
         h[0x18..0x1C].copy_from_slice(&attrs.to_le_bytes());
         h
+    }
+
+    #[test]
+    fn cloud_attributes_mean_that_reading_downloads() {
+        // OFFLINE, RECALL_ON_OPEN, RECALL_ON_DATA_ACCESS (with ARCHIVE, as cloud files have)
+        for attrs in [0x1020, 0x0004_0020, 0x0040_0020] {
+            assert!(recalls_on_read(attrs), "{attrs:#x}");
+        }
+        // ARCHIVE, HIDDEN, REPARSE_POINT, and PINNED (kept on this device)
+        for attrs in [0x20, 0x2, 0x400, 0x0008_0020] {
+            assert!(!recalls_on_read(attrs), "{attrs:#x}");
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_file_that_is_not_on_this_device_is_marked_in_the_listing() {
+        use windows::core::HSTRING;
+        use windows::Win32::Storage::FileSystem::{SetFileAttributesW, FILE_ATTRIBUTE_OFFLINE};
+        let t = tempfile::tempdir().unwrap();
+        let file = t.path().join("a.mp4");
+        fs::write(&file, "x").unwrap();
+        assert!(!list(t.path()).unwrap()[0].online_only);
+        // SAFETY: the string lives for the call
+        unsafe { SetFileAttributesW(&HSTRING::from(file.as_os_str()), FILE_ATTRIBUTE_OFFLINE) }.unwrap();
+        assert!(list(t.path()).unwrap()[0].online_only);
     }
 
     #[test]

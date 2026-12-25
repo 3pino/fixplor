@@ -44,6 +44,8 @@ export type Entry = {
   broken?: boolean;
   /** 隠しファイル・隠しフォルダ（`.` で始まるものや OS の隠し属性） */
   hidden?: boolean;
+  /** The content is not on this device (a Windows "online-only" cloud file): reading it downloads it */
+  onlineOnly?: boolean;
 };
 
 /** 「アプリを選択して開く」で選べるアプリ（id は、開くときに渡す） */
@@ -284,6 +286,8 @@ export type EntryUrls = {
   thumbUrl(e: Entry): string | null;
   /** PDF のサムネイルの元。PDF でない・大きすぎるなら null */
   pdfSource(e: Entry): { url: string; key: string } | null;
+  /** Files are read over the network: what is read without being asked (video thumbnails) is kept small */
+  remote?: boolean;
 };
 
 export type ConfirmOptions = { title: string; body?: string; okLabel: string; ngLabel?: string; danger?: boolean };

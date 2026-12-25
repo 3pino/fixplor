@@ -270,6 +270,7 @@ export function createDavFs(options: DavOptions): DavFs {
     thumbUrl: (e) => (e.kind === 'file' && isImageName(e.name, e.mime) ? read(e) : null),
     // PDF の 1 ページ目（大きすぎるものは作らない）
     pdfSource: (e) => (e.kind === 'file' && isPdfName(e.name, e.mime) && e.size <= PDF_THUMB_MAX_BYTES ? { url: read(e), key: `${id}:${e.path}:${e.modified}:${e.size}` } : null),
+    remote: true,
   };
 
   const rules: Rules = {

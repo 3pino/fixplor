@@ -134,6 +134,12 @@ describe('このデバイスの置き場所（POSIX）', () => {
     expect((await fs.api.list('a')).map((e) => e.name)).toEqual(['.env', 'seen']);
   });
 
+  it('keeps the online-only mark of a file (Windows cloud files)', async () => {
+    const { call } = fake({ fs_list: [raw('/a/cloud.mp4', { onlineOnly: true }), raw('/a/here.mp4')] });
+    const fs = await createLocalFs({ call });
+    expect((await fs.api.list('a')).map((e) => [e.name, e.onlineOnly])).toEqual([['cloud.mp4', true], ['here.mp4', undefined]]);
+  });
+
   it('フォルダのサイズ（一覧の列用）は、調べる項目に上限を付けて数える。上限で止まったら partial', async () => {
     const { call, calls } = fake({ fs_size: { size: 10, files: 2, dirs: 1, partial: true } });
     const fs = await createLocalFs({ call });

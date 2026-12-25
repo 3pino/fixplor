@@ -5,13 +5,21 @@
 
 import { urlReader, type Reader } from './details';
 
-/** Bytes read from the start: one answer of the asset protocol (1000 KiB), then more for a first frame that needs it */
+/**
+ * Bytes read from the start: one answer of the asset protocol (1000 KiB), then more for a first frame that needs it
+ * (not over the network, where that would be 8 MiB more traffic)
+ */
 const HEADS = [1000 * 1024, 8 * 1024 * 1024];
 /** A larger MP4 index is not read */
 export const VIDEO_THUMB_MOOV_MAX = 6 * 1024 * 1024;
-/** How long one file may take (a broken file must not hold the queue), and how long before reading more of it */
+/**
+ * How long the decoder may take for one file in all (a broken file must not hold the queue; reading does not count),
+ * and how long before reading more of it
+ */
 const TIMEOUT_MS = 15_000;
 const RETRY_MS = 5_000;
+/** A read that has not ended by now is taken to hang, and dropped so that it does not keep its slot */
+const STUCK_MS = 5 * 60_000;
 /** Thumbnails made at the same time */
 const PARALLEL = 2;
 /** Thumbnails remembered (the oldest one is released first) */
@@ -98,15 +106,13 @@ export async function videoParts(r: Reader, headSize: number): Promise<VideoPart
   return whole(head.subarray(0, ftyp), index, head.subarray(ftyp));
 }
 
-/** Resolves true on the event; false on an error, when aborted, or after `ms` */
-function until(video: HTMLVideoElement, event: string, signal: AbortSignal, ms: number): Promise<boolean> {
-  if (signal.aborted) return Promise.resolve(false);
+/** Resolves true on the event; false on an error or after `ms` */
+function until(video: HTMLVideoElement, event: string, ms: number): Promise<boolean> {
   return new Promise((resolve) => {
     const done = (ok: boolean): void => {
       clearTimeout(timer);
       video.removeEventListener(event, yes);
       video.removeEventListener('error', no);
-      signal.removeEventListener('abort', no);
       resolve(ok);
     };
     const yes = (): void => done(true);
@@ -114,7 +120,6 @@ function until(video: HTMLVideoElement, event: string, signal: AbortSignal, ms: 
     const timer = setTimeout(no, ms);
     video.addEventListener(event, yes);
     video.addEventListener('error', no);
-    signal.addEventListener('abort', no);
   });
 }
 
@@ -122,14 +127,14 @@ function until(video: HTMLVideoElement, event: string, signal: AbortSignal, ms: 
  * Draws the first frame of a video, its longer side at most `px`. undefined when the video did not load within
  * `ms` (the first frame may be incomplete), null when it loads but has no picture to show.
  */
-async function firstFrame(source: Blob, px: number, signal: AbortSignal, ms: number): Promise<string | null | undefined> {
+async function firstFrame(source: Blob, px: number, ms: number): Promise<string | null | undefined> {
   const src = URL.createObjectURL(source);
   const video = document.createElement('video');
   video.muted = true;
   video.playsInline = true;
   video.preload = 'auto';
   try {
-    const loaded = until(video, 'loadeddata', signal, ms);
+    const loaded = until(video, 'loadeddata', ms);
     video.src = src;
     if (!(await loaded)) return undefined;
     // Sound only (also a picture in a format the decoder does not know)
@@ -156,6 +161,8 @@ async function firstFrame(source: Blob, px: number, signal: AbortSignal, ms: num
 }
 
 const cache = new Map<string, string | null>();
+/** Thumbnails being made. One that has started is finished even when nobody waits for it any more */
+const making = new Map<string, Promise<string | null>>();
 let running = 0;
 const waiting: (() => void)[] = [];
 
@@ -193,51 +200,80 @@ function remember(key: string, made: string | null): void {
   if (url) URL.revokeObjectURL(url);
 }
 
-async function make(url: string, size: number, px: number, signal: AbortSignal): Promise<string | null> {
-  for (const [i, headSize] of HEADS.entries()) {
+async function make(url: string, size: number, px: number, heads: number[], signal: AbortSignal): Promise<string | null> {
+  let left = TIMEOUT_MS;
+  const draw = async (blob: Blob, ms: number): Promise<string | null | undefined> => {
+    const from = Date.now();
+    const made = await firstFrame(blob, px, Math.min(ms, left));
+    left -= Date.now() - from;
+    return made;
+  };
+  for (const [i, headSize] of heads.entries()) {
     const read = await videoParts(urlReader(url, size, signal), headSize);
     if (!read) return null;
-    const retry = read.longer && i + 1 < HEADS.length;
+    const retry = read.longer && i + 1 < heads.length;
     const blob = new Blob(read.parts as BlobPart[]);
-    let made = await firstFrame(blob, px, signal, retry ? RETRY_MS : TIMEOUT_MS);
+    let made = await draw(blob, retry ? RETRY_MS : TIMEOUT_MS);
     // WebKitGTK now and then fails on a cut-off file that it can read on the next try
-    if (made === undefined && !retry && read.longer && !signal.aborted) made = await firstFrame(blob, px, signal, TIMEOUT_MS);
+    if (made === undefined && !retry && read.longer) made = await draw(blob, TIMEOUT_MS);
     if (made !== undefined) return made;
-    if (!retry || signal.aborted) break;
+    if (!retry) break;
   }
   return null;
 }
 
-/**
- * A thumbnail of the video at `url` (`size` bytes), its longer side at most `px`, as an object URL, or null when it
- * cannot be made. The same `key` is made once (put the date and the size in it). Aborting `signal` rejects.
- */
-export async function videoThumb(url: string, key: string, size: number, px: number, signal: AbortSignal): Promise<string | null> {
-  const k = `${key}@${px}`;
-  if (cache.has(k)) return cache.get(k)!;
-  await slot(signal);
-  const ctl = new AbortController();
-  const stop = (): void => ctl.abort();
-  signal.addEventListener('abort', stop);
-  const timer = setTimeout(stop, TIMEOUT_MS);
+/** Reads and draws one video, and remembers what came of it */
+async function makeAndRemember(k: string, url: string, size: number, px: number, heads: number[]): Promise<string | null> {
+  const stuck = new AbortController();
+  const timer = setTimeout(() => stuck.abort(), STUCK_MS);
   try {
-    signal.throwIfAborted();
-    // Another tile may have made it while this one waited
-    if (cache.has(k)) return cache.get(k)!;
-    const made = size > 0 ? await make(url, size, px, ctl.signal) : null;
-    if (signal.aborted) {
-      if (made) URL.revokeObjectURL(made);
-      throw signal.reason;
-    }
+    const made = size > 0 ? await make(url, size, px, heads, stuck.signal) : null;
     remember(k, made);
     return made;
-  } catch (e) {
-    if (signal.aborted) throw e;
+  } catch {
     // It could not be read this time: not remembered, so it is tried again the next time it is shown
     return null;
   } finally {
     clearTimeout(timer);
-    signal.removeEventListener('abort', stop);
-    release();
   }
+}
+
+/** `made`, or a rejection as soon as `signal` aborts (the making goes on) */
+function unlessAborted<T>(made: Promise<T>, signal: AbortSignal): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const leave = (): void => reject(signal.reason);
+    if (signal.aborted) return leave();
+    signal.addEventListener('abort', leave);
+    void made.then(resolve, reject).finally(() => signal.removeEventListener('abort', leave));
+  });
+}
+
+/**
+ * A thumbnail of the video at `url` (`size` bytes), its longer side at most `px`, as an object URL, or null when it
+ * cannot be made. The same `key` is made once (put the date and the size in it). With `remote` (the file is read
+ * over the network), only the shorter start is read.
+ * Aborting `signal` rejects. One still waiting for its turn is then given up. One being read is finished and keeps
+ * its slot until then: aborting fetch does not stop the read behind the app's own protocols, so a freed slot would
+ * let the reads pile up.
+ */
+export async function videoThumb(url: string, key: string, size: number, px: number, signal: AbortSignal, remote = false): Promise<string | null> {
+  const k = `${key}@${px}`;
+  if (cache.has(k)) return cache.get(k)!;
+  let job = making.get(k);
+  if (!job) {
+    await slot(signal);
+    // Another tile may have made it, or started to, while this one waited
+    job = making.get(k);
+    if (job || cache.has(k) || signal.aborted) release();
+    signal.throwIfAborted();
+    if (cache.has(k)) return cache.get(k)!;
+    if (!job) {
+      job = makeAndRemember(k, url, size, px, remote ? HEADS.slice(0, 1) : HEADS).finally(() => {
+        making.delete(k);
+        release();
+      });
+      making.set(k, job);
+    }
+  }
+  return unlessAborted(job, signal);
 }
