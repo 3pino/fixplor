@@ -110,7 +110,7 @@
       {:else if sub === 'menus'}
         <MenuSettings />
       {:else if sub === 'rules'}
-        <RuleSettings />
+        <RuleSettings addBack={active ? addBack : undefined} />
       {:else if sub === 'folders'}
         <SortSettings />
       {:else if sub === 'network' && network}

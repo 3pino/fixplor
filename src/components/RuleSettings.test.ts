@@ -209,4 +209,45 @@ describe('設定の「見た目のルール」', () => {
     await settle();
     expect(settings.rules[0].look).toEqual({});
   });
+
+  it('編集と「デフォルトに戻す」のダイアログを開いている間は戻る操作の層を登録し、戻るとダイアログのみを閉じる', async () => {
+    if (app) void unmount(app);
+    const layers: (() => void)[] = [];
+    const addBack = (run: () => void): (() => void) => {
+      layers.push(run);
+      return () => {
+        const i = layers.indexOf(run);
+        if (i >= 0) layers.splice(i, 1);
+      };
+    };
+    const popBack = (): void => {
+      layers.pop()?.();
+    };
+
+    app = mount(RuleSettings, { target: document.body, props: { addBack } });
+    await settle();
+    expect(layers).toHaveLength(0);
+
+    // 編集ダイアログ: 戻ると編集中のダイアログのみが閉じ、変更は破棄される
+    q('.rule-add').click();
+    await settle();
+    expect(document.querySelector('.rule-editor')).not.toBeNull();
+    expect(layers).toHaveLength(1);
+    await change(q<HTMLInputElement>('.rule-name'), '編集中');
+    popBack();
+    await settle();
+    expect(document.querySelector('.rule-editor')).toBeNull();
+    expect(settings.rules).toEqual([]);
+    expect(layers).toHaveLength(0);
+
+    // デフォルトに戻す確認ダイアログ: 戻ると確認ダイアログのみが閉じる
+    q('.rule-reset').click();
+    await settle();
+    expect(document.querySelector('.modal[aria-label="デフォルトに戻す"]')).not.toBeNull();
+    expect(layers).toHaveLength(1);
+    popBack();
+    await settle();
+    expect(document.querySelector('.modal[aria-label="デフォルトに戻す"]')).toBeNull();
+    expect(layers).toHaveLength(0);
+  });
 });

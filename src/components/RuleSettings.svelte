@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import Pencil from '@lucide/svelte/icons/pencil';
   import Plus from '@lucide/svelte/icons/plus';
   import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
@@ -25,10 +26,15 @@
   // 並べ替え・使う／使わないは共通の SortableList で、すぐ保存される。ルールの中身は、「編集」を押すとダイアログで、
   // 写しを編集する（「保存」で反映。「キャンセル」・Esc・外を押すと、捨てる）。
 
+  let { addBack }: { addBack?: (run: () => void) => () => void } = $props();
+
   const rules = $derived(settings.rules);
   let draft = $state<AppearanceRule | null>(null);
   let isNew = $state(false);
   let confirmReset = $state(false);
+
+  $effect(() => (confirmReset && addBack ? untrack(() => addBack(() => (confirmReset = false))) : undefined));
+  $effect(() => (draft && addBack ? untrack(() => addBack(() => (draft = null))) : undefined));
 
   /** 色の決め方（色の設定を切っているときも、選びは一時記憶しておく） */
   let colorKind = $state<'hue' | 'color'>('hue');
