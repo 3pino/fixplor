@@ -75,7 +75,7 @@ export type ExplorerOptions = {
   rules: Rules;
   host: ExplorerHost;
   viewStore: ViewStore;
-  /** The view of a folder where none was chosen (the host's setting; details when left out). May read reactive state: the list follows it */
+  /** The host's default view setting, for folders where no view was chosen (dirs.ts). Hosts without one leave it out. May read reactive state: the list follows it */
   defaultView?: () => ViewMode;
   caps?: Partial<ExplorerCaps>;
   labels: ExplorerLabels;

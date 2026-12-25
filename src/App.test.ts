@@ -413,6 +413,17 @@ describe('default view', () => {
     expect(shownView()).toBe('details');
   });
 
+  it('shows folders that a released version stored as details in the default view, keeping their order', async () => {
+    fake.tree.set('/home/me/b.txt', 'file');
+    // what a released version stored after only the order was changed in the top folder
+    settings.dirs = { '': { view: 'details', sortKey: 'name', sortOrder: 'desc' } };
+    settings.defaultView = 'grid';
+    app = mount(App, { target });
+    await settle();
+    expect(shownView()).toBe('grid');
+    expect(names()).toEqual(['docs', 'b.txt', 'a.txt']);
+  });
+
   it('can also be changed from the command palette', async () => {
     app = mount(App, { target });
     await settle();

@@ -30,15 +30,14 @@ describe('parseDirViewMap（保存された値を読む）', () => {
     expect(map.c).toEqual({ view: 'details', sortKey: 'size', sortOrder: 'desc' });
   });
 
-  it('keeps an entry without a view (sort only) and drops one whose view is unknown or null', () => {
+  it('keeps the chosen mark only when it is true', () => {
+    const order = { sortKey: 'name', sortOrder: 'asc' };
     const map = parseDirViewMap({
-      a: { sortKey: 'size', sortOrder: 'desc' },
-      b: { view: 'hologram', sortKey: 'size', sortOrder: 'desc' },
-      c: { view: null, sortKey: 'size', sortOrder: 'desc' },
-      d: { sortKey: 'size' },
+      a: { view: 'details', viewChosen: true, ...order },
+      b: { view: 'details', viewChosen: 'true', ...order },
+      c: { view: 'details', viewChosen: false, ...order },
     });
-    expect(map).toEqual({ a: { sortKey: 'size', sortOrder: 'desc' } });
-    expect(map.a).not.toHaveProperty('view');
+    expect(map).toEqual({ a: { view: 'details', viewChosen: true, ...order }, b: { view: 'details', ...order }, c: { view: 'details', ...order } });
   });
 
   it('オブジェクトでない値（配列・null・文字列）は空', () => {
@@ -106,16 +105,24 @@ describe('default view (folders where no view was chosen)', () => {
 
   it('prefers the view chosen in the folder, then one chosen above, then the default; the order comes from the nearest entry', () => {
     const map: DirViewMap = {
-      docs: { view: 'details', sortKey: 'size', sortOrder: 'desc' },
+      docs: { view: 'details', viewChosen: true, sortKey: 'size', sortOrder: 'desc' },
       'docs/a/b': { view: 'grid', sortKey: 'name', sortOrder: 'asc' },
-      'docs/a': { sortKey: 'modified', sortOrder: 'desc' },
-      pics: { sortKey: 'kind', sortOrder: 'asc' },
+      'docs/a': { view: 'details', sortKey: 'modified', sortOrder: 'desc' },
+      pics: { view: 'details', sortKey: 'kind', sortOrder: 'asc' },
     };
     expect(inheritedDirView(map, 'docs/a/b', parentOf, 'grid')).toEqual({ view: 'grid', sortKey: 'name', sortOrder: 'asc' });
-    // only an order of its own: the view is the one chosen at docs, above
+    // an unmarked details chooses nothing: the view is the one chosen at docs, above
     expect(inheritedDirView(map, 'docs/a', parentOf, 'grid')).toEqual({ view: 'details', sortKey: 'modified', sortOrder: 'desc' });
     // no chosen view above either: the default
     expect(inheritedDirView(map, 'pics/x', parentOf, 'grid')).toEqual({ view: 'grid', sortKey: 'kind', sortOrder: 'asc' });
+  });
+
+  it('takes the stored view of the nearest entry when the host passes no default', () => {
+    const map: DirViewMap = {
+      docs: { view: 'grid', sortKey: 'name', sortOrder: 'asc' },
+      'docs/a': { view: 'details', sortKey: 'size', sortOrder: 'desc' },
+    };
+    expect(inheritedDirView(map, 'docs/a/b', parentOf)).toEqual({ view: 'details', sortKey: 'size', sortOrder: 'desc' });
   });
 
   it('treats a folder named like an object member (constructor) as one with nothing stored', () => {

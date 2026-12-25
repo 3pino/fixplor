@@ -62,9 +62,14 @@ describe('JSONC パーサーと設定ファイル同期', () => {
     expect(settings.defaultView).toBe('grid');
   });
 
-  it('keeps the views chosen per folder when a file sets the default', () => {
-    settings.dirs = { docs: { view: 'details', sortKey: 'name', sortOrder: 'asc' } };
+  it('keeps the views chosen per folder, with their mark, through the file', () => {
+    const dirs = { docs: { view: 'details', viewChosen: true, sortKey: 'name', sortOrder: 'asc' } };
+    settings.dirs = dirs;
+    const text = formatSettingsJsonc(exportConfigDocument());
+    expect(text).toContain('"viewChosen": true があるときのみ表示の指定');
+    settings.dirs = {};
+    applyConfigDocument(parseJsonc(text));
     applyConfigDocument({ defaultView: 'grid' });
-    expect(settings.dirs).toEqual({ docs: { view: 'details', sortKey: 'name', sortOrder: 'asc' } });
+    expect(settings.dirs).toEqual(dirs);
   });
 });
