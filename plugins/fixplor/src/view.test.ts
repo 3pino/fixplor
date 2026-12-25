@@ -318,6 +318,19 @@ describe('フォルダごとの表示の保存（プラグインのデータ）'
     expect(again.view.explorer!.view.of('docs').view).toBe('grid');
   });
 
+  it('has no default view: a stored details stays, and sorting stores the shown view', async () => {
+    const d = fakeDisnans(fakeFiles(tree), {
+      data: { explorerDirs: { docs: { view: 'grid', sortKey: 'name', sortOrder: 'asc' }, 'docs/raw': { view: 'details', sortKey: 'name', sortOrder: 'asc' } } },
+    });
+    const { view, close } = await boot(d);
+    expect(view.explorer!.view.of('docs/raw').view).toBe('details');
+    view.explorer!.view.setSort('docs/new', 'size', 'desc');
+    close();
+    booted = undefined;
+    await tick();
+    expect((d.saved.data as { explorerDirs: Record<string, unknown> }).explorerDirs['docs/new']).toEqual({ view: 'grid', sortKey: 'size', sortOrder: 'desc' });
+  });
+
   it('何も変えずに閉じたときは、保存しない（保存済みの表示を、空で上書きしない）', async () => {
     const d = fakeDisnans(fakeFiles(tree), { data: { explorerDirs: { docs: { view: 'grid', sortKey: 'name', sortOrder: 'asc' } } } });
     const { close, counter } = await boot(d);

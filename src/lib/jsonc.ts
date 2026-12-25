@@ -92,6 +92,7 @@ const SECTION_COMMENTS: Record<string, string> = {
   showHidden: '隠しファイル・フォルダを表示するか',
   foldersFirst: '並び替えキーごとにフォルダを先に並べるか',
   haptics: 'Android で長押しメニュー時に振動するか',
+  defaultView: '表示の指定が無いフォルダの表示（"details": 詳細、"grid": アイコン）',
   views: '表示するペイン（bookmarks / parents / preview）と Android スワイプ画面',
   columns: '詳細表示の列幅（px）',
   menus: 'ツールバー・右クリックメニューのレイアウト設定',
@@ -100,7 +101,7 @@ const SECTION_COMMENTS: Record<string, string> = {
   bookmarks: '左ペインのブックマーク一覧',
   places: '追加されたネットワーク共有・クラウドの場所',
   indexIgnore: 'ディスク検索インデックスから除外するパターン',
-  dirs: 'フォルダごとの表示形式・ソート設定',
+  dirs: 'フォルダごとの表示形式・ソート設定（"details" の指定には "viewChosen": true。false は指定なし）',
 };
 
 /** 人が読み書きしやすいコメント付き JSONC 文字列として整形する */
