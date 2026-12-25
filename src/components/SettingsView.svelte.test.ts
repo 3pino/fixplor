@@ -30,7 +30,7 @@ describe('default view row', () => {
       await settle();
       document.querySelector<HTMLButtonElement>('.settings-default-view .picker-trigger')!.click();
       await settle();
-      const options = [...document.querySelectorAll<HTMLButtonElement>('.picker [role="option"] button')];
+      const options = [...document.querySelectorAll<HTMLButtonElement>('.picker [role="menuitemradio"]')];
       expect(options.map((o) => o.textContent?.trim())).toEqual(['詳細', 'アイコン']);
       options[1].click();
       await settle();

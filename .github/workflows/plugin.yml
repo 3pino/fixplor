@@ -33,7 +33,7 @@ jobs:
           cache: npm
       # 版を公開するので、古い固定があれば失敗にする（CI の普段の push と PR では警告のみ）
       - if: startsWith(github.ref, 'refs/tags/')
-        run: npx --yes -p github:3pino/works#v0.26.0 check-pins
+        run: npx --yes -p github:3pino/works#v0.27.0 check-pins
       - run: npm ci
       - run: npm run check
       - run: npm test
