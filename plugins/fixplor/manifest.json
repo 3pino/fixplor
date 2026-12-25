@@ -1,7 +1,7 @@
 {
   "id": "fixplor",
   "name": "Fixplor",
-  "version": "0.1.16",
+  "version": "0.1.17",
   "description": "ファイルエクスプローラー",
   "author": "3pino",
   "minApiVersion": 20,
