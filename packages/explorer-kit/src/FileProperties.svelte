@@ -192,10 +192,10 @@
   <dl class="file-properties scroll">
     {#if many}
       {@render row('選択', `${many.length.toLocaleString('ja-JP')} 項目`)}
-      {#if parent}{@render copyable(parent, '場所')}{/if}
+      {#if parent}{@render copyable(explorer.api.displayPath?.(parent) ?? parent, '場所')}{/if}
     {:else}
       {@render copyable(label, '名前')}
-      {@render copyable(info?.path ?? entry.path, 'パス')}
+      {@render copyable(explorer.api.displayPath?.(entry.path) ?? info?.path ?? entry.path, 'パス')}
       {#if trashed}{@render copyable(trashed.original_path, '元の場所')}{/if}
       <dt>種類</dt>
       <dd>{kindLabel(entry, explorer.host.isImage)}{#if entry.mime} <span class="muted">（{entry.mime}）</span>{/if}</dd>

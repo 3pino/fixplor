@@ -35,6 +35,18 @@ describe('条件・ルール', () => {
   });
 });
 
+describe('path conditions in WSL', () => {
+  it('fit the `\\\\wsl$` path and the shown `\\\\wsl.localhost` path', () => {
+    const repos = e('repos', 'dir', '\\\\wsl$\\Ubuntu/home/me/repos');
+    const c = (op: 'contains' | 'startsWith' | 'is' | 'regex', value: string, not = false) => matchesCondition(repos, { field: 'path', op, value, not });
+    // rules saved before keep fitting
+    expect([c('contains', 'ubuntu/home'), c('startsWith', '\\\\wsl$\\Ubuntu'), c('regex', 'me/repos$')]).toEqual([true, true, true]);
+    // a copied path fits too
+    expect([c('is', '\\\\wsl.localhost\\Ubuntu\\home\\me\\repos'), c('contains', 'Ubuntu\\home\\me'), c('startsWith', '\\\\wsl.localhost\\Ubuntu')]).toEqual([true, true, true]);
+    expect([c('contains', 'Debian'), c('contains', 'Debian', true), c('contains', 'wsl.localhost', true)]).toEqual([false, true, false]);
+  });
+});
+
 describe('見た目を重ねる', () => {
   it('上のルールが優先。見た目の項目ごとに、最初に決まったものを使う。色は、色があれば色相より優先', () => {
     const rules = [

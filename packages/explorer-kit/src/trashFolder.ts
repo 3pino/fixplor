@@ -11,16 +11,17 @@ import { baseName, parentOf } from './path';
 
 export function entryLabel(e: Entry): string {
   if (e.trash?.kind === 'item') return baseName(e.trash.entry.original_path);
-  // ショートカットは、拡張子（.lnk）を出さない
+  if (e.label) return e.label;
+  // A shortcut is shown without `.lnk`
   return e.shortcut ? e.name.replace(/\.lnk$/i, '') : e.name;
 }
 
 /**
- * 表示用の項目。ゴミ箱の直下の項目は、名前だけ元の名前に置き換える（path と name の元の値は、そのまま要求に使う）。
- * 他の項目は、そのまま返す
+ * The entry as listed. An item at the top of the trash and an entry with a `label` get the shown name as `name`
+ * (requests use `path`). Other entries are returned as they are
  */
 export function displayEntry(e: Entry): Entry {
-  return e.trash?.kind === 'item' ? { ...e, name: entryLabel(e) } : e;
+  return e.trash?.kind === 'item' || e.label ? { ...e, name: entryLabel(e) } : e;
 }
 
 export function trashItemOf(e: Entry): TrashEntry | null {

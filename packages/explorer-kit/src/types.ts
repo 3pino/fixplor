@@ -20,6 +20,8 @@ export type TrashNode = { kind: 'root' } | { kind: 'item'; entry: TrashEntry } |
 /** 一覧の 1 行。`path` は置き場所のいちばん上からの相対パス（区切りは `/`。いちばん上は空文字） */
 export type Entry = {
   name: string;
+  /** A name to show instead of `name`, which stays the last segment of `path` (the top of a WSL distribution) */
+  label?: string;
   path: string;
   kind: EntryKind;
   /** バイト数。フォルダは 0 */
@@ -140,6 +142,8 @@ export interface ExplorerApi {
   home?(): string;
   /** 置き場所固有の記法があるときだけ、入力欄の文字を画面のパスに直す */
   resolveInputPath?(text: string, cwd: string): string;
+  /** The full path to show and copy, when the place writes this path in its own way (Windows WSL). Null or absent: the default form */
+  displayPath?(path: string): string | null;
   /** A place that supports `signal` stops counting and rejects. Others ignore it */
   size(path: string, signal?: AbortSignal): Promise<Size>;
   /**

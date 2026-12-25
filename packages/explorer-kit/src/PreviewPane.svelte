@@ -239,12 +239,12 @@
 <section class="preview" aria-label="プレビュー">
   {#if entry}
     <header class="preview-head">
-      <span class="preview-title" title={entry.name}>{entryLabel(entry)}</span>
+      <span class="preview-title" title={entry.label ?? entry.name}>{entryLabel(entry)}</span>
       <span class="preview-meta muted">{entry.kind === 'file' && !listPath ? `${kindLabel(entry, host.isImage)} ${formatSize(entry.size)}` : 'フォルダ'}</span>
     </header>
     <div class="preview-body scroll" bind:this={bodyEl}>
       {#if listPath !== null}
-        {#if entry.kind === 'file'}<p class="preview-note preview-path">{pathToText(listPath)}</p>{/if}
+        {#if entry.kind === 'file'}<p class="preview-note preview-path">{api.displayPath?.(listPath) ?? pathToText(listPath)}</p>{/if}
         {#if childState?.kind === 'error'}
           <p class="preview-note muted">読み込めませんでした</p>
         {:else if childState?.kind === 'missing'}

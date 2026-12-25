@@ -487,7 +487,7 @@
       if (t.settings) return { id: t.id, label: '設定', title: '設定', icon: 'settings' };
       const look = folderEntryLook(t.currentId, dir);
       const icon = look?.icon && 'iconName' in look.icon ? look.icon.iconName : 'folder';
-      return { id: t.id, label: tabLabel(place, dir), title: b?.local ? b.local.osPath(dir) : `${place}${dir === '' ? '' : ` / ${dir}`}`, icon, iconColor: look?.color };
+      return { id: t.id, label: tabLabel(place, dir), title: b?.local ? b.local.shownPath(dir) : `${place}${dir === '' ? '' : ` / ${dir}`}`, icon, iconColor: look?.color };
     }),
   );
 
@@ -733,7 +733,7 @@
       .map((b) => ({
         key: b.id,
         label: b.name,
-        title: b.place === LOCAL ? (localFs?.osPath(b.dir) || '/') : `${placeName(b.place)}: ${b.dir || '/'}`,
+        title: b.place === LOCAL ? (localFs?.shownPath(b.dir) || '/') : `${placeName(b.place)}: ${b.dir || '/'}`,
         current: !activeSettings && current?.id === b.place && explorer?.nav.dir === b.dir,
         open: () => openAt(b.place, b.dir),
         openTab: () => openAt(b.place, b.dir, 'tab'),
@@ -755,7 +755,7 @@
       key,
       ...(file ? { file } : {}),
       label: file ? baseName(path) : bookmarkName(place, path),
-      title: place === LOCAL ? (localFs?.osPath(path) || '/') : `${placeName(place)}: ${path || '/'}`,
+      title: place === LOCAL ? (localFs?.shownPath(path) || '/') : `${placeName(place)}: ${path || '/'}`,
       current: false,
       open: () => openAt(place, dir, 'here', select),
       openTab: () => openAt(place, dir, 'tab', select),
@@ -766,7 +766,7 @@
 
   function jumpTypedSearch(text: string): TypedSearch | null {
     const fs = localFs;
-    const query = fs?.variableJump(text);
+    const query = fs?.typedJump(text);
     if (!fs || !query) return null;
     const entry = (dir: string): NavEntry => {
       const open = async (how: 'here' | 'tab' | 'tabStay' | 'window'): Promise<void> => {
@@ -980,7 +980,7 @@
   const searchDrives = $derived<NavEntry[]>(
     driveEntries
       .filter((e) => !(e.key.startsWith('drive:') && bookmarks.find(LOCAL, e.key.slice('drive:'.length))))
-      .map((e) => (e.key.startsWith('drive:') && e.title === undefined ? { ...e, title: localFs?.osPath(e.key.slice('drive:'.length)) || undefined } : e)),
+      .map((e) => (e.key.startsWith('drive:') && e.title === undefined ? { ...e, title: localFs?.shownPath(e.key.slice('drive:'.length)) || undefined } : e)),
   );
   /** 「ブックマークから検索」の候補: ブックマークと、ドライブ */
   const bookmarkSearchEntries = $derived<NavEntry[]>([...bookmarkEntries, ...searchDrives]);
@@ -1173,7 +1173,7 @@
     if (!ex || !b || activeSettings) return;
     const picked = ex.selection.paths();
     const list = picked.length > 0 ? picked : [ex.nav.dir];
-    const text = list.map((p) => (b.local ? b.local.osPath(p) : p)).join('\n');
+    const text = list.map((p) => (b.local ? b.local.shownPath(p) : p)).join('\n');
     if (await ex.host.clipboard.copyText(text)) host.toast(list.length === 1 ? 'パスをコピーしました' : `${list.length} 件のパスをコピーしました`);
     else host.toast('パスをコピーできませんでした', 'error');
   }

@@ -50,7 +50,7 @@
   import { isKnownBinary } from './textVerdict';
   import { watchDirSlide } from './slideAnim.svelte';
   import { needsLoad } from './types';
-  import { dropHint, dropName } from './stores/dropHint.svelte';
+  import { dropHint, dropName as dropNameIn } from './stores/dropHint.svelte';
   import { claimOwnDrag, getOwnDrag, registerOwnDrag } from './ownDrag';
   import { DragAnimator, measureElementDragMetrics, type DragCardMetrics } from './dragAnim';
   import { attachTouchDragCard, renderDragCardImage } from './dragCardImage';
@@ -130,7 +130,13 @@
   // 一覧は dirIndex の写し。files.changed で捨てられたら、ここで読み直す。
   const listing = $derived(fileExplorer.state);
   const crumbs = $derived(breadcrumbs(fileExplorer.dir).map((c) => ({ ...c, name: crumbName(c.path, c.name) })));
+  /** How the place writes a path, when it has its own way (Windows WSL) */
+  const shownPath = (path: string): string | null => api.displayPath?.(path) ?? null;
+  /** A folder's name in hints and task titles */
+  const dropName = (dir: string, root: string): string => dropNameIn(dir, root, shownPath);
   function crumbName(path: string, seg: string): string {
+    // The first segment can be a whole `\\host\share`
+    if (path === seg) return shownPath(path) ?? seg;
     if (!trashDir || parentOf(path) !== trashDir) return seg;
     const top = dirIndex.state(trashDir);
     const x = top?.kind === 'ok' ? top.entries.get(seg) : undefined;
@@ -686,7 +692,7 @@
   let pathInput: HTMLInputElement | undefined = $state();
   let pathBusy = false;
   function startPathEdit(): void {
-    pathText = pathToText(fileExplorer.dir);
+    pathText = shownPath(fileExplorer.dir) ?? pathToText(fileExplorer.dir);
     pathEditing = true;
     void tick().then(() => {
       pathInput?.focus();
@@ -885,7 +891,7 @@
 
   const thisPlace = (): PlaceRef => ({ api, trash: explorer.caps.trash });
   /** Names a folder of this place in a confirmation */
-  const whereText = (dir: string): string => api.nativePath?.(dir) || (dir === '' ? labels.root : `${labels.root}/${dir}`);
+  const whereText = (dir: string): string => shownPath(dir) || api.nativePath?.(dir) || (dir === '' ? labels.root : `${labels.root}/${dir}`);
 
   /** Records an item that was just created in this place */
   async function recordCreated(path: string, kind: 'file' | 'dir', again = true): Promise<void> {
@@ -1028,7 +1034,8 @@
     const dir = fileExplorer.dir;
     const rel = dir === '' ? e.path : e.path.startsWith(dir + '/') ? e.path.slice(dir.length + 1) : e.path;
     const p = parentOf(rel);
-    return p === '' || p === rel ? 'このフォルダ' : p;
+    if (p === '' || p === rel) return 'このフォルダ';
+    return shownPath(dir) === null ? p : p.replaceAll('/', '\\');
   }
   function activateHit(e: Entry): void {
     if (e.kind === 'dir') {
@@ -2103,7 +2110,7 @@
       host.toast(SERVER_CHANGED, 'error');
       return;
     }
-    const placeName = fileExplorer.dir === '' ? labels.root : baseName(fileExplorer.dir);
+    const placeName = dropName(fileExplorer.dir, labels.root);
     const task = explorerTasks.start(`${placeName} から ${items.length}項目を削除`, items.length);
     const failed: string[] = [];
     const succeeded: { id: string; path: string }[] = [];
@@ -2755,7 +2762,11 @@
       const only = entries[0];
       return only.kind === 'dir' ? only.name : splitExt(only.name)[0] || only.name;
     }
-    return fileExplorer.dir === '' ? 'archive' : baseName(fileExplorer.dir);
+    if (fileExplorer.dir === '') return 'archive';
+    const name = baseName(fileExplorer.dir);
+    // The top of a WSL distribution is `\\wsl$\<name>`, which cannot be a file name
+    const top = !fileExplorer.dir.includes('/') && shownPath(fileExplorer.dir) !== null;
+    return top ? name.slice(name.lastIndexOf('\\') + 1) : name;
   }
 
   function openCompressModal(): void {
@@ -2962,7 +2973,8 @@
   }
 
   function startRename(e: Entry): boolean {
-    if (renameBlock(e)) return false;
+    // An entry with a shown name of its own (a WSL distribution) has no name to edit
+    if (e.label || renameBlock(e)) return false;
     renamingPath = e.path;
     renameTo = baseName(e.path);
     renameError = null;
@@ -4971,7 +4983,7 @@
       {#if st?.kind === 'ok'}
         {@const dirs = sortEntries([...st.entries.values()].filter((x) => x.kind === 'dir'))}
         {#each dirs as d (d.path)}
-          <MenuItem icon={Folder} onclick={() => { crumbMenu = null; fileExplorer.open(d.path); }}>{d.name}{#if d.path === here}<Check size={14} />{/if}</MenuItem>
+          <MenuItem icon={Folder} onclick={() => { crumbMenu = null; fileExplorer.open(d.path); }}>{d.label ?? d.name}{#if d.path === here}<Check size={14} />{/if}</MenuItem>
         {:else}
           <p class="file-explorer-menu-head muted">フォルダはありません</p>
         {/each}
