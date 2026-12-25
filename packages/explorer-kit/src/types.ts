@@ -77,7 +77,7 @@ export type UploadHandle = { promise: Promise<unknown>; abort: () => void };
 
 /**
  * 置き場所（このデバイス・ネットワークドライブ・サーバーのフォルダなど）。パスは、いちばん上からの相対（`docs/a.txt`）。
- * 同名の決まり: write は黙って上書きする（呼ぶ側が先に確認する）。move・copy は overwrite が真のときだけ、ファイルを置き換える。
+ * 同名の扱い: write は黙って上書きする（呼ぶ側が先に確認する）。move・copy は overwrite が真のときだけ、ファイルを置き換える。
  */
 export interface ExplorerApi {
   /** Check links and named streams before a cross-place move. Reject unsafe items, return an optional download marker. */
@@ -187,9 +187,9 @@ export interface ExplorerApi {
    * 置き場所をまたぐ貼り付けで、相手が putNative・getNative を持つとき、中身を画面に通さずに運ぶ
    */
   nativePath?(path: string): string | null;
-  /** このデバイスの OS のパス（相手の nativePath の答え）にあるファイルを、path に新しく書く（任意。同名があれば失敗） */
+  /** このデバイスの OS のパス（相手の nativePath の戻り値）にあるファイルを、path に新しく書く（任意。同名があれば失敗） */
   putNative?(path: string, native: string, signal?: AbortSignal): Promise<Entry>;
-  /** path のファイルを、このデバイスの OS のパス（相手の nativePath の答え）へ新しく受け取る（任意。同名があれば失敗） */
+  /** path のファイルを、このデバイスの OS のパス（相手の nativePath の戻り値）へ新しく受け取る（任意。同名があれば失敗） */
   getNative?(path: string, native: string, signal?: AbortSignal): Promise<void>;
   /**
    * フォルダの中（サブフォルダも）から、名前に文字を含む項目を探す（任意。持たない置き場所は、サブフォルダの検索を出さない）。
@@ -248,11 +248,11 @@ export type RuleTexts = {
   overwriteBody?: string;
 };
 
-/** 置き場所ごとの決まり（名前・特別なフォルダ） */
+/** 置き場所ごとのルール（名前・特別なフォルダ） */
 export type Rules = {
   /**
    * 特別なフォルダ（いちばん上からの相対パス。例 `reserved`）。無ければ null。
-   * 決まり: フォルダそのものは動かせない・消せない／中にはファイルだけ（フォルダは作れない）／中と外の間は移動できない（コピーはできる）／
+   * 制約: フォルダそのものは動かせない・消せない／中にはファイルだけ（フォルダは作れない）／中と外の間は移動できない（コピーはできる）／
    * 中では、大文字・小文字だけが違う名前を同じ名前として扱う。
    */
   specialDir: string | null;
@@ -261,7 +261,7 @@ export type Rules = {
    * 無ければ（省く・null）仮想のゴミ箱は無い（どのフォルダも、ふつうのフォルダ）。
    */
   trashDir?: string | null;
-  /** 名前の決まり。使えるなら null、使えないなら理由 */
+  /** 名前の規則。使えるなら null、使えないなら理由 */
   nameError(dir: string, name: string): string | null;
   /** 利用者へ出す文（省くと一般の文） */
   texts?: RuleTexts;
@@ -388,12 +388,12 @@ export type DirState =
   | { kind: 'missing' }
   | { kind: 'error'; message: string; at: number };
 
-/** フォルダの一覧の手元の写し（必要になったフォルダだけ読み、変わったら捨てる） */
+/** フォルダの一覧の手元のキャッシュ（必要になったフォルダだけ読み、変わったら捨てる） */
 export interface DirIndexLike {
   state(dir: string): DirState | undefined;
   ensure(dir: string): void;
   invalidate(changed: string): void;
-  /** すべての写しを古いものにする。keep のフォルダだけは、一覧を見せたまま読み直す（省ける実装もある） */
+  /** すべてのキャッシュを古いものにする。keep のフォルダだけは、一覧を見せたまま読み直す（省ける実装もある） */
   invalidateAll?(keep: readonly string[]): void;
 }
 
@@ -418,7 +418,7 @@ export type ViewStore = {
   write(map: Record<string, unknown>): void;
 };
 
-/** この一覧の状態は、（読み直しのために）読み始める必要があるか。まだ無いか、変わって古くなったもの */
+/** この一覧の状態は、（再読み込みのために）読み始める必要があるか。まだ無いか、変わって古くなったもの */
 export function needsLoad(st: DirState | undefined): boolean {
   return st === undefined || (st.kind === 'ok' && st.stale === true);
 }

@@ -1,4 +1,4 @@
-//! SMB の接続（つなぐ・共有へつなぐ・使い回し）。
+//! SMB の接続（つなぐ・共有へつなぐ・再利用）。
 
 use crate::fs::{FsError, FsResult};
 use crate::webdav::commands::Conns;

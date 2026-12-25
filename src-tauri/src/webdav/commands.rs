@@ -325,7 +325,7 @@ pub async fn dav_put_chunk(puts: State<'_, Puts>, request: tauri::ipc::Request<'
     tx.send(Bytes::copy_from_slice(body)).await.map_err(|_| FsError::new("io", "送信が止まりました"))
 }
 
-/// 書き込みを終える（中身を送り終えた印）。サーバーの答え（書いたあとの姿・または失敗）を返す
+/// 書き込みを終える（中身を送り終えた印）。サーバーの応答（書いたあとの姿・または失敗）を返す
 #[tauri::command]
 pub async fn dav_put_finish(jobs: State<'_, Jobs>, puts: State<'_, Puts>, job: String) -> FsResult<DavEntry> {
     finish_put(&jobs, &puts, &job).await

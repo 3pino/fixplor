@@ -1,5 +1,5 @@
-// 項目の移動・コピー（切り取り・コピー・貼り付け・ドラッグ）の決まり。見た目は持たない。
-// 置き場所の決まりに合わせて先に判定する。最後の判定は置き場所。置き場所ごとの違いは Rules で受け取る。
+// 項目の移動・コピー（切り取り・コピー・貼り付け・ドラッグ）の仕様。見た目は持たない。
+// 置き場所のルールに合わせて先に判定する。最後の判定は置き場所。置き場所ごとの違いは Rules で受け取る。
 // - 特別なフォルダ（Rules.specialDir）の中と外の間は移動できない（コピーは可）。中の移動は名前の変更だけ（ファイルのみ）
 // - フォルダを自分の中へは移動・コピーできない
 // - 同名があれば上書き（必ず確認する）。同名のフォルダがあれば止める（sharedOps の共通規則）
@@ -72,7 +72,7 @@ export function copyName(name: string, kind: 'file' | 'dir', exists: (name: stri
 }
 
 /**
- * 貼り付け・移動の前に、項目ごとの決まりを決める。
+ * 貼り付け・移動の前に、項目ごとの扱いを決める。
  * destEntries は移動先の一覧（読み終えていなければ null。その場合は止める: 同名を黙って上書きしないため）
  */
 export function planTransfer(
@@ -103,7 +103,7 @@ export function planTransfer(
     if (!destEntries) return blocked('フォルダの読み込み後に、もう一度試してください');
     const same = sameNameEntry(rules, destEntries, destDir, name);
     if (!same) return { item, name, to, kind: 'create' };
-    // ゴミ箱から元へ戻すときは、上書きしない（同じ名前があれば戻せない。置き場所の決まり）
+    // ゴミ箱から元へ戻すときは、上書きしない（同じ名前があれば戻せない。置き場所の制約）
     if (op === 'move' && item.trash?.where === 'item') return blocked(`「${name}」は元の場所に同じ名前があるため、戻せません`);
     // 上書きの先は既存の項目の名前（特別なフォルダの中は大文字・小文字を区別しない）
     if (same.kind === 'dir') return blocked('同じ名前のフォルダがあります');
@@ -138,7 +138,7 @@ export type TransferInput = {
   /** 上書きの確認。false なら、その項目は何もしない */
   confirm: (c: ReturnType<typeof overwriteConfirm>) => Promise<boolean>;
   api: Pick<ExplorerApi, 'move' | 'moveMany' | 'copy' | 'copyMany'>;
-  /** 変わったパスを通知する（一覧の写しを捨てる） */
+  /** 変わったパスを通知する（一覧のキャッシュを捨てる） */
   invalidate: (path: string) => void;
   /** 並列実行の上限（省略時は 1。batch API `moveMany`/`copyMany` がある場合はそちらを優先） */
   concurrency?: number;

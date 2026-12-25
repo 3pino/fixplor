@@ -2,7 +2,7 @@ import { addKey, effectiveKeys as bookEffective, findConflicts as bookConflicts,
 import { EXPLORER_HOTKEYS, type ExplorerHotkeyId, type Keymap } from '@3pino/explorer-kit';
 
 // このアプリのホットキー（操作ごとの既定と、利用者が変えた分の扱い）。画面に依らない。
-// 一覧の操作（検索・開く・名前の変更・選びを外す）は、共有の部品が受ける（Keymap で渡す）。それ以外は、App.svelte が受ける。
+// 一覧の操作（検索・開く・名前の変更・選択解除）は、共有の部品が受ける（Keymap で渡す）。それ以外は、App.svelte が受ける。
 // 変えた分は、既定と違う操作だけを保存する（既定が変わったとき、変えていない操作は追従する）。
 
 export type AppCommandId =
@@ -138,7 +138,7 @@ export const COMMANDS: readonly Command[] = [
 /** アプリ側（App.svelte）が受ける操作。それ以外は、共有の部品（一覧）が受ける */
 export const APP_COMMANDS: readonly Command[] = COMMANDS.filter((c) => !(c.id in EXPLORER_HOTKEYS));
 
-// 上書き・重なりの決まりは、土台（`@3pino/app-kit-web/core/hotkeyBook`）。ここは、このアプリの操作の一覧（COMMANDS）を渡すだけ。
+// 上書き・重なりの扱いは、土台（`@3pino/app-kit-web/core/hotkeyBook`）にある。ここは、このアプリの操作の一覧（COMMANDS）を渡すだけ。
 export { addKey, removeKey };
 export type Overrides = BookOverrides<CommandId>;
 

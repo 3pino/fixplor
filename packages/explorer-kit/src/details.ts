@@ -28,7 +28,7 @@ export function urlReader(url: string, size: number, signal?: AbortSignal): Read
       if (spent > BUDGET) throw new Error('read limit');
       const out = new Uint8Array(want);
       let got = 0;
-      // 1 回の答えが短い相手（Tauri の asset は 1 MB ずつ）は、続きを頼む
+      // 1 回の応答が短い相手（Tauri の asset は 1 MB ずつ）は、続きを頼む
       while (got < want) {
         const res = await fetch(url, { headers: { Range: `bytes=${offset + got}-${offset + want - 1}` }, signal });
         if (res.status === 206) {

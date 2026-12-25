@@ -3,7 +3,7 @@ import type { Rules } from '@3pino/explorer-kit';
 /** Windows で使えない名前（予約名。拡張子があっても同じ） */
 const RESERVED = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\..*)?$/i;
 
-/** 添付のフォルダの中の名前の決まり（本文のリンクの書き方と衝突する文字を避ける）。null なら使える */
+/** 添付のフォルダの中の名前の規則（本文のリンクの書き方と衝突する文字を避ける）。null なら使える */
 function attachmentNameError(name: string): string | null {
   const t = name.trim();
   if (t === '') return '名前を入力してください';
@@ -12,7 +12,7 @@ function attachmentNameError(name: string): string | null {
 }
 
 /**
- * Disnans の共有フォルダの決まり（サーバーが最後に判定する。ここでは分かりやすい形で先に出す）。
+ * Disnans の共有フォルダのルール（サーバーが最後に判定する。ここでは分かりやすい形で先に出す）。
  * specialDir は、本体が教える添付のフォルダ（`files.caps().attachmentsDir`）。
  */
 export function createRules(specialDir: string | null): Rules {

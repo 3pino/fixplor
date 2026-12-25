@@ -2,7 +2,7 @@
   import { clampTouchHintPos, dropHint } from './stores/dropHint.svelte';
   import { readDragDesignTokens } from './dragAnim';
 
-  // ドラッグ中の一言（落とし先の近く）。ドラッグが終わる・落とすと消える
+  // ドラッグ中の一言（ドロップ先の近く）。ドラッグが終わる・落とすと消える
   const hide = (): void => dropHint.hide();
   let hintEl: HTMLDivElement | undefined = $state();
   let hintW = $state(0);

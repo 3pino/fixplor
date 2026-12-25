@@ -82,12 +82,12 @@
       notify: (version) => host.toast(`新しいバージョン v${version} があります`, 'info', { label: '設定を開く', run: openSettings }),
     },
   });
-  /** 開いている（または開いたことのある）置き場所。切り替えても、開いていたフォルダ・選びを保つ */
+  /** 開いている（または開いたことのある）置き場所。切り替えても、開いていたフォルダ・選択を保つ */
   type Bundle = { id: string; explorer: Explorer; open: (req: { url: string; name: string }) => Promise<void>; local?: LocalFs; dav?: { base: string } };
   const LOCAL = 'local';
   const TABS_KEY = 'fixplor.tabs';
   const PLACES_WIDTH_KEY = 'fixplor.placesWidth';
-  /** タブ。タブごとに、開いた置き場所のエクスプローラー（切り替えても、開いていたフォルダ・選びを保つ）と、いま見ている置き場所を持つ */
+  /** タブ。タブごとに、開いた置き場所のエクスプローラー（切り替えても、開いていたフォルダ・選択を保つ）と、いま見ている置き場所を持つ */
   type Tab = { id: number; bundles: Map<string, Bundle>; currentId: string; /** 設定のタブ（中身は、設定の画面。見ていた置き場所は、裏に持っておく） */ settings?: boolean };
   let tabs = $state.raw<Tab[]>([]);
   let activeId = $state(0);
@@ -135,9 +135,9 @@
       done: (paths) => buf.remove(paths),
     };
   }
-  /** 置き場所ごとの、数えたフォルダのサイズの写し（タブを切り替えても、数え直さない） */
+  /** 置き場所ごとの、数えたフォルダのサイズのキャッシュ（タブを切り替えても、数え直さない） */
   const sizeCacheOf = new Map<string, FolderSizeCache>();
-  /** 状態の表示のために、作った置き場所の写し（bundles は反応しない入れ物なので） */
+  /** 状態の表示のために持つ、作った置き場所のコピー（bundles は反応しない入れ物なので） */
   let known = $state.raw<Record<string, Bundle>>({});
   let places = $state.raw<FsPlace[]>([]);
   let failed = $state('');
@@ -288,7 +288,7 @@
       const fs = localFs;
       if (!fs) return null;
       const made = makeBundle(LOCAL, fs, {
-        // ゴミ箱の有無は置き場所の決まり（Android は「完全に削除」だけ）
+        // ゴミ箱の有無は置き場所ごとの仕様（Android は「完全に削除」だけ）
         caps: fs.caps,
         labels: { root: fs.windows ? 'PC' : 'コンピュータ' },
       });
@@ -592,7 +592,7 @@
     void (async () => {
       try {
         localFs = await createLocalFs({ showHidden: () => settings.showHidden });
-        // ディスク全体のインデックス（デスクトップだけ）。入れないものを変えていれば、起動時の作り直しに使うよう渡す
+        // ディスク全体のインデックス（デスクトップだけ）。入れないものを変えていれば、起動時の再作成に使うよう渡す
         if (!isAndroid()) {
           indexFs = localFs;
           if (indexIgnore.custom) void localFs.dirIndexConfigure(indexIgnore.custom, false).catch(() => {});
@@ -994,7 +994,7 @@
     })),
   ]);
 
-  /** ドライブ（このデバイスのドライブ・SD カード・ネットワークの場所）の、検索の候補としての写し。同じフォルダのブックマークがあれば、そちらだけ出す。このデバイスのドライブには、パスを添える */
+  /** ドライブ（このデバイスのドライブ・SD カード・ネットワークの場所）を、検索の候補にした一覧。同じフォルダのブックマークがあれば、そちらだけ出す。このデバイスのドライブには、パスを添える */
   const searchDrives = $derived<NavEntry[]>(
     driveEntries
       .filter((e) => !(e.key.startsWith('drive:') && bookmarks.find(LOCAL, e.key.slice('drive:'.length))))
@@ -1163,9 +1163,9 @@
 
   function toggleHidden(): void {
     settings.showHidden = !settings.showHidden;
-    // 一覧の写しは、隠しファイルを除いたもの。読み直す（フォルダのサイズは、数え直さない）
+    // 一覧のキャッシュは、隠しファイルを除いたもの。読み直す（フォルダのサイズは、数え直さない）
     if (!explorer) return;
-    // 見ているフォルダ・親・カーソルのフォルダは、一覧を見せたまま読み直す（ちらつかせない。これで読み直すので、他の写しは捨てる）
+    // 見ているフォルダ・親・カーソルのフォルダは、一覧を見せたまま読み直す（ちらつかせない。これで読み直すので、他のキャッシュは捨てる）
     const dir = explorer.nav.dir;
     const keep = [dir, parentOf(dir), ...(cursorEntry?.kind === 'dir' ? [cursorEntry.path] : [])];
     explorer.index.invalidateAll?.(keep);

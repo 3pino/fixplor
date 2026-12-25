@@ -1,11 +1,11 @@
 /**
- * ドラッグ中、落とし先の近くに出す一言（「Desktop にコピー」など）。落とし先ごとに、over のたびに出し、leave・落としたとき・ドラッグが終わったときに消す。
+ * ドラッグ中、ドロップ先の近くに出す一言（「Desktop にコピー」など）。ドロップ先ごとに、over のたびに出し、leave・落としたとき・ドラッグが終わったときに消す。
  * 画面に出すのは `DropHint.svelte`（アプリ全体で 1 つ）
  */
 class DropHintState {
   /** 決まった一言（show）。移動・コピーの一言（showMove）のときは空 */
   private fixed = $state('');
-  /** 移動・コピーの一言の、落とし先の名前（showMove のときだけ） */
+  /** 移動・コピーの一言の、ドロップ先の名前（showMove のときだけ） */
   private name = $state<string | null>(null);
   /** Ctrl を押しているか（コピー）。dragover と、Ctrl の押し・離しの、新しいほう */
   ctrl = $state(false);
@@ -20,7 +20,7 @@ class DropHintState {
     return this.name !== null ? this.label(this.name, this.ctrl ? 'copy' : 'move') : this.fixed;
   }
 
-  /** 落とし先の名前（空なら、いちばん上の名前）と、操作（コピー・移動・追加）から、一言を作る */
+  /** ドロップ先の名前（空なら、いちばん上の名前）と、操作（コピー・移動・追加）から、一言を作る */
   label(name: string, op: 'copy' | 'move' | 'add'): string {
     return op === 'copy' ? `${name} にコピー` : op === 'move' ? `${name} へ移動` : `${name} に追加`;
   }

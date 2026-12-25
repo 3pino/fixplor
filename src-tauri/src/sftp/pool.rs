@@ -1,4 +1,4 @@
-//! SFTP の接続（つなぐ・認証・ホスト鍵の確認・使い回し）。
+//! SFTP の接続（つなぐ・認証・ホスト鍵の確認・再利用）。
 
 use crate::fs::{FsError, FsResult};
 use crate::webdav::commands::Conns;
@@ -60,7 +60,7 @@ impl Conn {
 #[derive(Default)]
 pub struct Pool {
     conns: Mutex<HashMap<String, Arc<Conn>>>,
-    /// つなぐ処理は 1 つずつ（サムネイルなどが一斉に来ても、つなぎ直しを重ねない）
+    /// つなぐ処理は 1 つずつ（サムネイルなどが一斉に来ても、再接続を重ねない）
     connecting: tokio::sync::Mutex<()>,
 }
 

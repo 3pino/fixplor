@@ -1,7 +1,7 @@
 //! このデバイスのフォルダのインデックス（「フォルダへジャンプ」の、いちばん優先度の低い候補）。Tauri には依らない（`lib.rs` が、起動と、コマンドから使う）。
 //!
 //! - フォルダとファイルの絶対パスをメモリに持つ。ファイルは件数とパスの長さに上限を設ける。`dir-index.txt` に保存し、次の起動ですぐ使う。
-//! - 起動時に古い保存を作り直す。起動後は、`maintenance` が操作・変更通知の検査と定期・手動の作り直しを扱う。作っている間も、前のインデックスで探せる。
+//! - 起動時に古い保存を作り直す。起動後は、`maintenance` が操作・変更通知の検査と定期・手動の再作成を扱う。作っている間も、前のインデックスで探せる。
 //! - **邪魔をしない**: 数フォルダ読むごとに少し眠る（`Throttle`）。根の中は 1 つのスレッドで、順に深さ優先で下りる。
 //! - 入れないもの（`Ignore`。利用者が設定で編集できる。既定は `default_ignore`）: 名前（`*`・`?` が使える。`.*` は `.` で始まるもの）か、パス（`/` か `\` を含む。その下も入れない）。
 //!   これとは別に、いつも入れないもの: OS が作る仮想・ネットワークのマウント先（`/proc/self/mounts` の種類で見分ける）・シンボリックリンク・ジャンクション。Windows は、固定ドライブと取り外せるドライブだけ。
@@ -48,7 +48,7 @@ pub struct Status {
 pub enum IndexState {
     /// 使える（作っている最中ではない）
     Ready,
-    /// 前のインデックスで探している。裏で作り直し中
+    /// 前のインデックスで探している。裏で再作成中
     Rebuilding,
     /// 初めて作っている最中。読めた分だけで探している（見つからなくても、まだ無いだけかもしれない）
     First,
@@ -944,7 +944,7 @@ pub fn default_skip_mounts() -> HashSet<PathBuf> {
     }
 }
 
-/// 起動時の確認・変更通知・設定からの作り直しを、同じ裏のスレッドで扱う。
+/// 起動時の確認・変更通知・設定からの再作成を、同じ裏のスレッドで扱う。
 pub fn spawn_background(index: &Arc<DirIndex>) {
     #[cfg(any(windows, target_os = "linux"))]
     maintenance::spawn(index, |short| maintenance::Plan::new(default_roots(), default_skip_mounts(), super::ntfs_service::drives(), short));
@@ -1108,7 +1108,7 @@ mod tests {
     }
 
     #[test]
-    fn 保存は_もう一つの場所からも読める・何も見つからない作り直しでは_捨てない() {
+    fn 保存は_もう一つの場所からも読める・何も見つからない再作成では_捨てない() {
         let t = tempfile::tempdir().unwrap();
         tree(t.path(), &["one/two"]);
         let old = t.path().join("cache").join("dir-index.txt");

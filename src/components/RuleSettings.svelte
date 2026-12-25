@@ -24,7 +24,7 @@
   // 設定の「見た目のルール」: 条件に合うファイル・フォルダに、一覧のアイコン・色・不透明度を与える。
   // 条件は、すべてに合うとき（AND）に当たる。ルールは上のものほど優先（見た目の項目ごとに、最初に当たったものを使う）。
   // 並べ替え・使う／使わないは共通の SortableList で、すぐ保存される。ルールの中身は、「編集」を押すとダイアログで、
-  // 写しを編集する（「保存」で反映。「キャンセル」・Esc・外を押すと、捨てる）。
+  // コピーを編集する（「保存」で反映。「キャンセル」・Esc・外を押すと、捨てる）。
 
   let { addBack }: { addBack?: (run: () => void) => () => void } = $props();
 
@@ -50,7 +50,7 @@
   $effect(() => (confirmReset && addBack ? untrack(() => dialogLayer(addBack, () => (confirmReset = false))) : undefined));
   $effect(() => (draft && addBack ? untrack(() => dialogLayer(addBack, () => (draft = null))) : undefined));
 
-  /** 色の決め方（色の設定を切っているときも、選びは一時記憶しておく） */
+  /** 色の決め方（色の設定を切っているときも、選択は一時記憶しておく） */
   let colorKind = $state<'hue' | 'color'>('hue');
 
   const DEFAULT_HUE = 0;
