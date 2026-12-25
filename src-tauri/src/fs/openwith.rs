@@ -126,7 +126,7 @@ pub fn open_with(path: &Path, app: Option<&str>) -> FsResult<()> {
     let found = gio::AppInfo::all().into_iter().find(|a| a.id().is_some_and(|x| x.as_str() == id));
     let found = found.ok_or_else(|| FsError::new("not_found", format!("アプリが見つかりません: {id}")))?;
     found
-        .launch(&[gio::File::for_path(path)], None::<&gio::AppLaunchContext>)
+        .launch(&[gio::File::for_path(path)], Some(&crate::other_apps::launch_context()))
         .map_err(|e| FsError::new("io", format!("開けませんでした: {e}")))
 }
 
