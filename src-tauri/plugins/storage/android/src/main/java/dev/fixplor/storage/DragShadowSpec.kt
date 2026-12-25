@@ -52,6 +52,8 @@ object DragShadowSpec {
     val animTotalRatio: Float = 1.25f,
     val animStartStop: Float = 0.45f,
     val animPopStop: Float = 0.80f,
+    /** Finger to the card's left edge in dp. Null keeps the finger at the center of the card. */
+    val grabXDp: Float? = null,
   ) {
     val animTotalDurationMs: Long get() = (grabMs * animTotalRatio.coerceAtLeast(0.1f)).toLong().coerceAtLeast(0L)
   }
@@ -194,6 +196,7 @@ object DragShadowSpec {
     animTotalRatio: Float? = null,
     animStartStop: Float? = null,
     animPopStop: Float? = null,
+    grabXDp: Float? = null,
   ): Style {
     val base = defaultStyle(dark)
     val startStop = animStartStop?.takeIf { it.isFinite() && it in 0.05f..0.90f } ?: base.animStartStop
@@ -229,6 +232,7 @@ object DragShadowSpec {
       animTotalRatio = animTotalRatio?.takeIf { it.isFinite() && it in 0.1f..3f } ?: base.animTotalRatio,
       animStartStop = startStop,
       animPopStop = popStop,
+      grabXDp = grabXDp?.takeIf { it.isFinite() && it in 0f..640f },
     )
   }
 
@@ -266,8 +270,8 @@ object DragShadowSpec {
   /**
    * Compute card and shadow dimensions in dp.
    * Uses CSS --ghost-w (default 240dp) x --ghost-h (default 46dp), capped at maxScreenRatio
-   * on very narrow split-screen windows. Touch point sits at the card center shifted by
-   * --ghost-y (0 = centered directly under the finger).
+   * on very narrow split-screen windows. The touch point is [Style.grabXDp] from the card's left edge
+   * (the center when null), and at the card center shifted by --ghost-y vertically.
    */
   fun computeMetrics(screenWidthDp: Float, style: Style): Metrics {
     val safeScreen = if (screenWidthDp.isFinite() && screenWidthDp > 0f) screenWidthDp else 412f
@@ -280,7 +284,7 @@ object DragShadowSpec {
     val padY = style.shadowPadDp + style.stackOffsetDp + scaleExtraY
     val shadowW = cardW + padX * 2f
     val shadowH = cardH + padY * 2f
-    val touchX = shadowW / 2f
+    val touchX = style.grabXDp?.let { padX + it.coerceIn(0f, cardW) } ?: (shadowW / 2f)
     val touchY = (shadowH / 2f - style.offsetYDp).coerceIn(0f, shadowH)
     return Metrics(
       cardWidthDp = cardW,

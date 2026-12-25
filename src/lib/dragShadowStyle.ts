@@ -38,6 +38,8 @@ export type DragShadowStylePayload = {
   cardScale?: number;
   viewportWidthCss?: number;
   cardHotXCss?: number;
+  /** 画像が無いときのカードでの、指からカードの左端までの距離（widthDp と同じ単位） */
+  cardGrabXDp?: number;
   cardHotYCss?: number;
   /** 以下は診断ログに出す数値（大きさの原因を実機で調べる） */
   cardWidthCss?: number;
@@ -147,6 +149,7 @@ export type DragCardMetricsInput = {
   fontWeight?: string;
   textZoom?: number;
   textRatio?: number;
+  card?: { width: number; height: number; grabX: number };
   image?: {
     png: string;
     scale: number;
@@ -248,6 +251,15 @@ export function readDragShadowStyle(metrics?: DragCardMetricsInput): DragShadowS
     if (out.radiusDp !== undefined) out.radiusDp *= vpScale;
     if (out.borderWidthDp !== undefined) out.borderWidthDp *= vpScale;
 
+    // タッチのカードの大きさと位置は、画像を作れないときも同じ値にする
+    const card = metrics.card;
+    if (card) {
+      out.widthDp = card.width * vpScale;
+      out.heightDp = card.height * vpScale;
+      out.cardGrabXDp = card.grabX * vpScale;
+      out.cardWidthCss = card.width;
+      out.cardHeightCss = card.height;
+    }
     const image = metrics.image;
     if (image) {
       out.cardPng = image.png;
@@ -255,10 +267,6 @@ export function readDragShadowStyle(metrics?: DragCardMetricsInput): DragShadowS
       out.viewportWidthCss = image.viewportWidth;
       out.cardHotXCss = image.hotX;
       out.cardHotYCss = image.hotY;
-      out.cardWidthCss = image.cardWidth;
-      out.cardHeightCss = image.cardHeight;
-      out.widthDp = image.cardWidth * vpScale;
-      out.heightDp = image.cardHeight * vpScale;
     }
     out.rowTextSizeCss = textSize;
     out.rowIconSizeCss = iconSize;

@@ -85,6 +85,7 @@ class DragShadowStyleArg {
   var viewportWidthCss: Float? = null
   var cardHotXCss: Float? = null
   var cardHotYCss: Float? = null
+  var cardGrabXDp: Float? = null
   var cardWidthCss: Float? = null
   var cardHeightCss: Float? = null
   var rowTextSizeCss: Float? = null
@@ -859,6 +860,7 @@ class StoragePlugin(private val activity: Activity) : Plugin(activity) {
       animTotalRatio = arg?.animTotalRatio,
       animStartStop = arg?.animStartStop,
       animPopStop = arg?.animPopStop,
+      grabXDp = arg?.cardGrabXDp,
     )
 
   private val legacyPermissions = arrayOf(android.Manifest.permission.READ_EXTERNAL_STORAGE, android.Manifest.permission.WRITE_EXTERNAL_STORAGE)

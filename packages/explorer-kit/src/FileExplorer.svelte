@@ -3111,23 +3111,28 @@
   // Shared DragAnimator renders the card + grab/into/back animations on both Android and PC.
   const dragAnim = new DragAnimator();
   let lastListRowMetrics: DragCardMetrics | null = null;
+  /** アイコン表示で、種類のアイコンの大きさ（テンプレートの glyph に渡す値。サムネイルの項目にも、カードではこの大きさを使う） */
+  const GRID_GLYPH_SIZE = 64;
+  /**
+   * カードの文字は、どの表示でも一覧の行の大きさにする。
+   * タッチ（Android）のアイコン表示は、アイコンだけ、画面のタイルに出ている大きさを使う。
+   */
+  function measureExplorerCardMetrics(sourceEl?: HTMLElement, touch = false): DragCardMetrics | undefined {
+    const m = measureListRowMetrics(sourceEl);
+    if (!m || !touch || dirView.view !== 'grid') return m;
+    const tile = sourceEl?.querySelector('.file-explorer-row') ?? bodyEl?.querySelector('.file-explorer-view-grid .file-explorer-row');
+    const r = tile?.querySelector('.file-explorer-thumb svg')?.getBoundingClientRect();
+    const iconSize = r ? Math.max(r.width, r.height) : 0;
+    return { ...m, iconSize: iconSize > 0 ? iconSize : GRID_GLYPH_SIZE };
+  }
 
   /**
    * Measure the actual rendered list-row text and icon dimensions (never hardcoded).
    * In grid view, probes a list-view copy preserving Svelte scope classes so card text
    * and icon stay the same size as the list row rather than the smaller grid caption.
    */
-  /** アイコン表示で、種類のアイコンの大きさ（テンプレートの glyph に渡す値。サムネイルの項目にも、カードではこの大きさを使う） */
-  const GRID_GLYPH_SIZE = 64;
-  /** タッチ（Android）のカードは、アイコン表示でも、画面に出ている大きさを使う */
-  function measureExplorerCardMetrics(sourceEl?: HTMLElement, touch = false): DragCardMetrics | undefined {
+  function measureListRowMetrics(sourceEl?: HTMLElement): DragCardMetrics | undefined {
     if (typeof document === 'undefined') return undefined;
-    if (touch && dirView.view === 'grid') {
-      const tile = sourceEl?.querySelector('.file-explorer-row') ?? bodyEl?.querySelector('.file-explorer-view-grid .file-explorer-row') ?? null;
-      const iconEl = tile?.querySelector('.file-explorer-thumb svg') ?? null;
-      const m = measureElementDragMetrics(tile?.querySelector('.file-explorer-name') ?? tile, iconEl);
-      return m && !iconEl ? { ...m, iconSize: GRID_GLYPH_SIZE } : m;
-    }
     if (dirView.view !== 'grid') {
       const row =
         sourceEl?.querySelector('.file-explorer-row') ??
@@ -3387,6 +3392,7 @@
         iconHtml,
         label: cardLabelText(allowed),
         many: allowed.length > 1,
+        x: pos.x,
         sourceEl: sourceEls[0],
       });
       const dragToken = dragAnim.grab({

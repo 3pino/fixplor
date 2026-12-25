@@ -20,6 +20,9 @@ export type DragDesignTokens = {
   /** タッチのカードの幅（画面の幅に対する割合）と、その上限（px） */
   ghostTouchRatio: number;
   ghostTouchMax: number;
+  /** タッチの、指からカードの左端までの距離を決める値（`computeTouchGrabX`） */
+  ghostTouchEdge: number;
+  ghostTouchGrabMin: number;
   ghostXMouse: number;
   ghostYMouse: number;
   hintGap: number;
@@ -61,6 +64,11 @@ export type DragCardMetrics = {
   textZoom?: number;
   /** 行に実際に出ている文字の幅を、textSize で描いた幅で割った値（1 が普通。違うときは、画像のカードの文字をこの倍率で描く） */
   textRatio?: number;
+  /**
+   * タッチのドラッグのカードの大きさと、指からカードの左端までの距離（CSS px）。`attachTouchDragCard` が決め、
+   * OS の影（画像を作れないときの代わりも）とアプリの中のカードが同じ値を使う
+   */
+  card?: { width: number; height: number; grabX: number };
   /** タッチのドラッグで、OS の影とアプリの中のカードの両方に使う画像（dragCardImage.ts が作る） */
   image?: DragCardImage;
 };
@@ -97,6 +105,8 @@ export type DragCardLayout = {
   gap: number;
   fontFamily?: string;
   fontWeight?: string;
+  /** タッチの、指からカードの左端までの距離。無ければ中央 */
+  grabX?: number;
 };
 
 export type DragGrabOptions = {
@@ -137,6 +147,8 @@ const DEFAULT_TOKENS: DragDesignTokens = {
   ghostY: 0,
   ghostTouchRatio: 0.8,
   ghostTouchMax: 360,
+  ghostTouchEdge: 8,
+  ghostTouchGrabMin: 24,
   ghostXMouse: 18,
   ghostYMouse: 18,
   hintGap: 48,
@@ -189,6 +201,8 @@ export function readDragDesignTokens(): DragDesignTokens {
     ghostY: parseNum(v('--ghost-y'), DEFAULT_TOKENS.ghostY),
     ghostTouchRatio: parseNum(v('--ghost-w-touch-ratio'), DEFAULT_TOKENS.ghostTouchRatio),
     ghostTouchMax: parseNum(v('--ghost-w-touch-max'), DEFAULT_TOKENS.ghostTouchMax),
+    ghostTouchEdge: parseNum(v('--ghost-touch-edge'), DEFAULT_TOKENS.ghostTouchEdge),
+    ghostTouchGrabMin: parseNum(v('--ghost-touch-grab-min'), DEFAULT_TOKENS.ghostTouchGrabMin),
     ghostXMouse: parseNum(v('--ghost-x-mouse'), DEFAULT_TOKENS.ghostXMouse),
     ghostYMouse: parseNum(v('--ghost-y-mouse'), DEFAULT_TOKENS.ghostYMouse),
     hintGap: parseNum(v('--hint-gap'), DEFAULT_TOKENS.hintGap),
@@ -458,6 +472,18 @@ async function waitAnims(anims: readonly (Animation | null)[]): Promise<void> {
 }
 
 /**
+ * タッチのカードの、指から左端までの距離（CSS px）。長押しした x で決め、左の方を押してもアイコンと名前が画面の外に出ないようにする。
+ * 左端に近いほど短く（下限は `--ghost-touch-grab-min`）、中央から右ではカードの中央に指を置く。
+ */
+export function computeTouchGrabX(x: number, cardWidth: number, tokens: DragDesignTokens): number {
+  const center = cardWidth / 2;
+  if (!Number.isFinite(x)) return center;
+  // ピンチで拡大しているときは、見えている範囲の左端から測る
+  const viewLeft = typeof window !== 'undefined' ? (window.visualViewport?.offsetLeft ?? 0) : 0;
+  return Math.min(center, Math.max(tokens.ghostTouchGrabMin, x - viewLeft - tokens.ghostTouchEdge));
+}
+
+/**
  * Compute card offset relative to cursor/finger position in CSS px.
  * In mouse mode, flips if the card would overflow the right or bottom viewport edge.
  */
@@ -468,12 +494,12 @@ export function computeCardOffset(
   tokens: DragDesignTokens,
   vw = typeof window !== 'undefined' ? window.innerWidth : 1024,
   vh = typeof window !== 'undefined' ? window.innerHeight : 768,
-  cardSize?: { width: number; height: number },
+  cardSize?: { width: number; height: number; grabX?: number },
 ): { left: number; top: number } {
   const w = cardSize?.width ?? tokens.ghostW;
   const h = cardSize?.height ?? tokens.ghostH;
   if (mode === 'touch') {
-    return { left: -w / 2, top: tokens.ghostY - h / 2 };
+    return { left: -(cardSize?.grabX ?? w / 2), top: tokens.ghostY - h / 2 };
   }
   let left = tokens.ghostXMouse;
   let top = tokens.ghostYMouse;
@@ -504,9 +530,11 @@ export class DragAnimator {
   private nativeCard = false;
   private active = false;
   private cardLayout: DragCardLayout | null = null;
+  /** 画像のカードの、左右の影の余白（要素の左端は、カードの左端よりこの分だけ左） */
+  private cardPad = 0;
   private seq = 0;
   /** 戻る動きのあいだ、手前に出している行（動きの後に、指定を元へ戻す） */
-  private lifted: { el: HTMLElement; position: string; zIndex: string }[] = [];
+  private lifted: { el: HTMLElement; position: string; zIndex: string; pointerEvents: string }[] = [];
 
   private applyCardLayout(cardEl: HTMLElement, iconEl: HTMLElement, layout: DragCardLayout): void {
     const cssTextSize = layout.textZoom > 0 ? layout.textSize / layout.textZoom : layout.textSize;
@@ -602,6 +630,7 @@ export class DragAnimator {
     for (const l of this.lifted) {
       l.el.style.position = l.position;
       l.el.style.zIndex = l.zIndex;
+      l.el.style.pointerEvents = l.pointerEvents;
     }
     this.lifted = [];
   }
@@ -619,9 +648,11 @@ export class DragAnimator {
       { duration: tokens.backMs, delay, easing: tokens.easeBack, fill: 'backwards' },
     );
     if (!anim) return null;
-    this.lifted.push({ el, position: el.style.position, zIndex: el.style.zIndex });
+    this.lifted.push({ el, position: el.style.position, zIndex: el.style.zIndex, pointerEvents: el.style.pointerEvents });
     if (getComputedStyle(el).position === 'static') el.style.position = 'relative';
     el.style.zIndex = '3';
+    // 動いている行は押せないようにする（離した直後に同じ場所を押して、戻る途中の行を選ばないように）
+    el.style.pointerEvents = 'none';
     return anim;
   }
 
@@ -680,9 +711,11 @@ export class DragAnimator {
       this.card.style.top = `${off.top}px`;
       this.card.style.translate = '0 0';
     } else {
-      this.card.style.left = '';
+      // 指がカードの左端から grabX のところに来るように置く（縦は CSS のまま中央）
+      const grab = this.cardLayout?.grabX;
+      this.card.style.left = grab === undefined ? '' : `${-(grab + this.cardPad)}px`;
       this.card.style.top = '';
-      this.card.style.translate = '';
+      this.card.style.translate = grab === undefined ? '' : '0 -50%';
     }
   }
 
@@ -787,11 +820,14 @@ export class DragAnimator {
     const myToken = ++this.dragTokenSeq;
     const tokens = readDragDesignTokens();
     const layout = computeCardLayout(tokens, opts.metrics, opts.mode);
+    const card = opts.mode === 'touch' ? opts.metrics?.card : undefined;
     const image = opts.mode === 'touch' ? opts.metrics?.image : undefined;
-    if (image) {
-      layout.width = image.cardWidth;
-      layout.height = image.cardHeight;
+    if (card) {
+      layout.width = card.width;
+      layout.height = card.height;
     }
+    if (opts.mode === 'touch') layout.grabX = card?.grabX ?? computeTouchGrabX(opts.x, layout.width, tokens);
+    this.cardPad = image ? (image.width - image.cardWidth) / 2 : 0;
     this.cardLayout = layout;
     this.mode = opts.mode;
     this.nativeCard = !!opts.nativeCard;

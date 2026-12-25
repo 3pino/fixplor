@@ -7,6 +7,7 @@
  */
 import {
   computeCardLayout,
+  computeTouchGrabX,
   readDragDesignTokens,
   visibleViewportWidth,
   type DragCardImage,
@@ -427,12 +428,16 @@ function paintCard(ctx: CanvasRenderingContext2D, p: PaintCard): void {
   ctx.fillText(label, textX, cardY + h / 2);
 }
 
-/** タッチのカードの画像の置き方（CSS px）。カードは中央で、影・後ろの 1 枚・出現の拡大が切れない余白を四方に取る */
+/**
+ * タッチのカードの画像の置き方（CSS px）。カードは画像の中央で、影・後ろの 1 枚・出現の拡大が切れない余白を四方に取る。
+ * 指の位置（hotX）は、カードの左端から `grabX` のところ
+ */
 export function computeTouchCardGeometry(
   tokens: DragDesignTokens,
   cardWidth: number,
   cardHeight: number,
   scale: number,
+  grabX = cardWidth / 2,
 ): { pixelWidth: number; pixelHeight: number; width: number; height: number; cardX: number; cardY: number; hotX: number; hotY: number } {
   const pop = Math.max(1, tokens.scalePop, tokens.scaleStart) - 1;
   const base = Math.max(0, tokens.shadowPad) + Math.max(0, tokens.stackOffset);
@@ -447,7 +452,7 @@ export function computeTouchCardGeometry(
     height,
     cardX: (width - cardWidth) / 2,
     cardY: (height - cardHeight) / 2,
-    hotX: width / 2,
+    hotX: (width - cardWidth) / 2 + grabX,
     hotY: height / 2 - tokens.ghostY,
   };
 }
@@ -456,22 +461,18 @@ type TouchCardContent = {
   iconHtml: string;
   label: string;
   many: boolean;
+  /** 長押しした位置の x（CSS px。clientX）。指からカードの左端までの距離を決める */
+  x: number;
   /** つかんだ行。読み込み済みのサムネイルは、ここから描く */
   sourceEl?: HTMLElement | null;
 };
 
-function renderTouchCard(metrics: DragCardMetrics, opts: TouchCardContent): DragCardImage | undefined {
-  if (typeof document === 'undefined') return undefined;
+function renderTouchCard(tokens: DragDesignTokens, layout: DragCardLayout, grabX: number, opts: TouchCardContent): DragCardImage | undefined {
   try {
-    const tokens = readDragDesignTokens();
-    // 行に実際に出ている大きさが computed と違うときは、実際の方で描く（計測の端数は無視する）
-    const ratio = metrics.textRatio;
-    const fix = ratio !== undefined && Math.abs(ratio - 1) > 0.03 && ratio > 0.5 && ratio < 3 ? ratio : 1;
-    const layout = computeCardLayout(tokens, { ...metrics, textSize: metrics.textSize * fix }, 'touch');
     const dpr = window.devicePixelRatio || 1;
     const zoom = window.visualViewport?.scale || 1;
     const scale = Math.min(4, Math.max(1, dpr * zoom));
-    const g = computeTouchCardGeometry(tokens, layout.width, layout.height, scale);
+    const g = computeTouchCardGeometry(tokens, layout.width, layout.height, scale, grabX);
     if (g.pixelWidth > 4096 || g.pixelHeight > 2048) return undefined;
 
     const canvas = document.createElement('canvas');
@@ -515,16 +516,27 @@ function renderTouchCard(metrics: DragCardMetrics, opts: TouchCardContent): Drag
 }
 
 /**
- * Android のタッチのドラッグ用に、行の実測値へカードの画像を足す。返した値を、`DragAnimator.grab` と `dragOut` の両方に渡す。
- * 画像を作れないときは、受け取った値をそのまま返す（OS の側が、寸法からカードを描く）。
+ * Android のタッチのドラッグ用に、行の実測値へカードの大きさ・位置・画像を足す。返した値を、`DragAnimator.grab` と `dragOut` の両方に渡す。
+ * 画像を作れないときは大きさと位置だけを足し、OS の側が同じ幅と位置でカードを描く。
  */
 export function attachTouchDragCard(
   metrics: DragCardMetrics | undefined,
   opts: TouchCardContent,
 ): DragCardMetrics | undefined {
-  if (!metrics) return undefined;
-  const image = renderTouchCard(metrics, opts);
-  return image ? { ...metrics, image } : metrics;
+  if (!metrics || typeof document === 'undefined') return metrics;
+  try {
+    const tokens = readDragDesignTokens();
+    // 行に実際に出ている大きさが computed と違うときは、実際の方で描く（計測の端数は無視する）
+    const ratio = metrics.textRatio;
+    const fix = ratio !== undefined && Math.abs(ratio - 1) > 0.03 && ratio > 0.5 && ratio < 3 ? ratio : 1;
+    const layout = computeCardLayout(tokens, { ...metrics, textSize: metrics.textSize * fix }, 'touch');
+    const grabX = computeTouchGrabX(opts.x, layout.width, tokens);
+    const card = { width: layout.width, height: layout.height, grabX };
+    const image = renderTouchCard(tokens, layout, grabX, opts);
+    return image ? { ...metrics, card, image } : { ...metrics, card };
+  } catch {
+    return metrics;
+  }
 }
 
 /**

@@ -35,6 +35,16 @@ class DragShadowSpecTest {
   }
 
   @Test
+  fun computeMetricsPutsTheFingerNearTheLeftEdgeWhenAsked() {
+    val style = DragShadowSpec.resolveStyle(dark = false, widthDp = 314f, grabXDp = 41f)
+    val metrics = DragShadowSpec.computeMetrics(screenWidthDp = 393f, style = style)
+    assertEquals(metrics.cardLeftDp + 41f, metrics.touchXDp, 0.01f)
+    // Never beyond the card, whatever was sent.
+    val beyond = DragShadowSpec.computeMetrics(393f, style.copy(grabXDp = 900f))
+    assertEquals(beyond.cardLeftDp + beyond.cardWidthDp, beyond.touchXDp, 0.01f)
+  }
+
+  @Test
   fun computeMetricsRespectsOffsetAndNarrowScreenCap() {
     val style = DragShadowSpec.resolveStyle(dark = false, offsetYDp = 12f)
     val narrow = DragShadowSpec.computeMetrics(screenWidthDp = 240f, style = style)

@@ -9,7 +9,7 @@ import {
   readDragDesignTokens,
   selectVisibleFlyerSources,
 } from './dragAnim';
-import { computeDragCardBitmapGeometry, computeTouchCardGeometry } from './dragCardImage';
+import { attachTouchDragCard, computeDragCardBitmapGeometry, computeTouchCardGeometry } from './dragCardImage';
 
 function mockRect(el: HTMLElement, r: Partial<DOMRect>): void {
   Object.defineProperty(el, 'getBoundingClientRect', {
@@ -383,9 +383,12 @@ describe('DragAnimator', () => {
       expect(back.frames[0].offset).toBe(0);
       expect(back.options.fill).toBe('backwards');
       expect(row.style.zIndex).toBe('3');
+      // 戻る途中の行は押せない
+      expect(row.style.pointerEvents).toBe('none');
       finish();
       await done;
       expect(row.style.zIndex).toBe('');
+      expect(row.style.pointerEvents).toBe('');
       expect(row.style.position).toBe('');
       expect(row.style.getPropertyValue('--entry-color')).toBe('red');
     } finally {
@@ -416,6 +419,48 @@ describe('DragAnimator', () => {
       expect(g.cardY + 46 / 2).toBeCloseTo(g.hotY + tokens.ghostY, 6);
       // 影と、出現の拡大（1.05）が切れない
       expect(g.cardX).toBeGreaterThanOrEqual(tokens.shadowPad + (314 * (tokens.scalePop - 1)) / 2);
+    }
+  });
+
+  it('keeps the icon of the touch card on the screen wherever the finger is (portrait and landscape)', () => {
+    const tokens = readDragDesignTokens();
+    const origInnerWidth = window.innerWidth;
+    const row = document.createElement('div');
+    document.body.append(row);
+    // jsdom には canvas が無い（画像を作れないときと同じ）
+    const noCanvas = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    try {
+      for (const viewport of [393, 851]) {
+        Object.defineProperty(window, 'innerWidth', { configurable: true, value: viewport });
+        for (const x of [8, viewport / 2, viewport - 8]) {
+          for (const iconSize of [18, 64]) {
+            const metrics = attachTouchDragCard({ textSize: 14, iconSize }, { iconHtml: '<svg></svg>', label: 'a.txt', many: false, x })!;
+            const { width, height, grabX } = metrics.card!;
+            expect(metrics.image).toBeUndefined();
+            expect(grabX).toBe(Math.min(width / 2, Math.max(24, x - 8)));
+            animator.grab({ x, y: 120, mode: 'touch', sources: [row], iconHtml: '<svg></svg>', labelHtml: 'a.txt', many: false, metrics });
+            const card = document.querySelector<HTMLElement>('body > div.ghost > .ghost-card')!;
+            const left = x + parseFloat(card.style.left);
+            expect(left).toBeCloseTo(x - grabX, 6);
+            const layout = computeCardLayout(tokens, metrics, 'touch');
+            const glyph = left + layout.padX + (layout.iconBox - iconSize) / 2;
+            expect(glyph).toBeGreaterThanOrEqual(0);
+            expect(glyph + iconSize).toBeLessThanOrEqual(viewport);
+
+            // OS の影とアプリの中のカードは、指から左端までが同じ
+            const g = computeTouchCardGeometry(tokens, width, height, 2.75, grabX);
+            expect(g.hotX - g.cardX).toBeCloseTo(grabX, 6);
+            const image = { canvas: document.createElement('canvas'), png: 'x', scale: 2.75, viewportWidth: viewport, width: g.width, height: g.height, hotX: g.hotX, hotY: g.hotY, cardWidth: width, cardHeight: height };
+            animator.grab({ x, y: 120, mode: 'touch', sources: [row], iconHtml: '<svg></svg>', labelHtml: 'a.txt', many: false, metrics: { ...metrics, image } });
+            const imageCard = document.querySelector<HTMLElement>('body > div.ghost > .ghost-card')!;
+            expect(x + parseFloat(imageCard.style.left) + g.cardX).toBeCloseTo(x - grabX, 6);
+            expect(imageCard.style.translate).toBe('0 -50%');
+          }
+        }
+      }
+    } finally {
+      noCanvas.mockRestore();
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: origInnerWidth });
     }
   });
 
