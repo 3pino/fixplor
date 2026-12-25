@@ -33,8 +33,22 @@
   let isNew = $state(false);
   let confirmReset = $state(false);
 
-  $effect(() => (confirmReset && addBack ? untrack(() => addBack(() => (confirmReset = false))) : undefined));
-  $effect(() => (draft && addBack ? untrack(() => addBack(() => (draft = null))) : undefined));
+  /** ダイアログの「戻る」の層を足す。返す関数で外す */
+  function dialogLayer(add: (run: () => void) => () => void, close: () => void): () => void {
+    let off: (() => void) | undefined;
+    let cancelled = false;
+    // 画面を表示し直したときも、親の画面の層より後（上）に足すため、効果の処理が終わるまで待つ
+    queueMicrotask(() => {
+      if (!cancelled) off = add(close);
+    });
+    return () => {
+      cancelled = true;
+      off?.();
+    };
+  }
+
+  $effect(() => (confirmReset && addBack ? untrack(() => dialogLayer(addBack, () => (confirmReset = false))) : undefined));
+  $effect(() => (draft && addBack ? untrack(() => dialogLayer(addBack, () => (draft = null))) : undefined));
 
   /** 色の決め方（色の設定を切っているときも、選びは一時記憶しておく） */
   let colorKind = $state<'hue' | 'color'>('hue');
