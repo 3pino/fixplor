@@ -1,5 +1,5 @@
 import { getItem, setItem } from '@3pino/app-kit-web/core/storage';
-import { parseMenuLayouts, type ColumnWidths, type MenuLayouts, type SortKey } from '@3pino/explorer-kit';
+import { DEFAULT_DIR_VIEW, parseMenuLayouts, parseView, type ColumnWidths, type MenuLayouts, type SortKey, type ViewMode } from '@3pino/explorer-kit';
 import { wslPath } from './fs/mapping';
 import { defaultRules, parseRules, withAddedDefaults, type AppearanceRule } from './rules';
 import { parseViews, type ViewSettings } from './views';
@@ -7,10 +7,13 @@ import { parseViews, type ViewSettings } from './views';
 /** 見た目のルール。保存したものが無ければ、初めから入っているルール（全部消したときは「[]」を保存するので、空のまま） */
 const initialRules = (raw: string | null): AppearanceRule[] => (raw === null ? defaultRules() : withAddedDefaults(parseRules(raw)));
 
+/** Reads the stored default view (details when there is none, or for a value it does not know) */
+export const parseDefaultView = (raw: string | null): ViewMode => parseView(raw) ?? DEFAULT_DIR_VIEW.view;
+
 // 各デバイスに保存する設定（localStorage）。隠しファイルを出すか・フォルダごとの表示方法と並び順。
 // 使うキーは localKeys.ts に登録する（試験が止める）。
 
-const KEYS = { showHidden: 'fixplor.showHidden', foldersFirst: 'fixplor.foldersFirst', dirs: 'fixplor.dirs', columns: 'fixplor.columns', menus: 'fixplor.menus', rules: 'fixplor.rules', views: 'fixplor.views', haptics: 'fixplor.haptics' } as const;
+const KEYS = { showHidden: 'fixplor.showHidden', foldersFirst: 'fixplor.foldersFirst', dirs: 'fixplor.dirs', defaultView: 'fixplor.defaultView', columns: 'fixplor.columns', menus: 'fixplor.menus', rules: 'fixplor.rules', views: 'fixplor.views', haptics: 'fixplor.haptics' } as const;
 
 /** 読む・書く（localStorage を直接は使わず、土台のストレージを通す。使えない環境や容量不足でも落ちない） */
 const writeListeners = new Set<(key: string) => void>();
@@ -92,6 +95,7 @@ class Settings {
   #showHidden = $state(read(KEYS.showHidden) === '1');
   /** フォルダごとの表示（形は共有の部品が確認する。壊れた値は既定になる） */
   #dirs = $state.raw<unknown>(savedDirViews(parse(read(KEYS.dirs))));
+  #defaultView = $state<ViewMode>(parseDefaultView(read(KEYS.defaultView)));
 
   #columns = $state.raw<ColumnWidths>(parseColumns(read(KEYS.columns)));
   #menus = $state.raw<MenuLayouts>(parseMenuLayouts(read(KEYS.menus)));
@@ -166,11 +170,21 @@ class Settings {
     write(KEYS.dirs, JSON.stringify(map));
   }
 
+  /** The view of a folder where none was chosen */
+  get defaultView(): ViewMode {
+    return this.#defaultView;
+  }
+  set defaultView(view: ViewMode) {
+    this.#defaultView = view;
+    write(KEYS.defaultView, view);
+  }
+
   /** 保存した値（JSONC 設定ファイル読み込み後など）を読み直す */
   reload(): void {
     this.#foldersFirst = parseFoldersFirst(read(KEYS.foldersFirst));
     this.#showHidden = read(KEYS.showHidden) === '1';
     this.#dirs = savedDirViews(parse(read(KEYS.dirs)));
+    this.#defaultView = parseDefaultView(read(KEYS.defaultView));
     this.#columns = parseColumns(read(KEYS.columns));
     this.#menus = parseMenuLayouts(read(KEYS.menus));
     this.#rules = initialRules(read(KEYS.rules));

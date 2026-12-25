@@ -9,6 +9,7 @@ export type LocalKey = LocalKeyEntry<'state' | 'cache'>;
 export const LOCAL_KEYS: readonly LocalKey[] = [
   { key: 'fixplor.showHidden', owner: 'lib/settings.svelte.ts', purpose: '隠しファイルを表示するか', kind: 'state' },
   { key: 'fixplor.dirs', owner: 'lib/settings.svelte.ts', purpose: 'フォルダごとの表示方法と並び順', kind: 'state' },
+  { key: 'fixplor.defaultView', owner: 'lib/settings.svelte.ts', purpose: '表示の指定が無いフォルダの表示', kind: 'state' },
   { key: 'fixplor.foldersFirst', owner: 'lib/settings.svelte.ts', purpose: '並び順ごとのフォルダ優先設定（指定した項目のみ保存。未設定の場合は名前順でフォルダを優先）', kind: 'state' },
   { key: 'fixplor.columns', owner: 'lib/settings.svelte.ts', purpose: '詳細の列の幅（見出しの境目をつまんで変えた分）', kind: 'state' },
   { key: 'fixplor.menus', owner: 'lib/settings.svelte.ts', purpose: '上端の行の部品・右クリックのメニューの並びと、非表示の項目（上端の行・項目の右クリック・空きの右クリック）', kind: 'state' },

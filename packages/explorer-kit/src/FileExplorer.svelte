@@ -59,7 +59,7 @@
   import MenuItem from '@3pino/ui-kit-web/MenuItem.svelte';
   import { applyMenuLayout, ENTRY_MENU_ITEMS, entryLayout, HEADER_ITEMS, headerLayout, headerShown, POPUP_MENU_ITEMS, popupLayout, SPACE_MENU_ITEMS, type MenuLayouts } from './menuLayout';
   import { breadcrumbs, entryAction, kindLabel, pathToText, resolveTypedPath, sortEntries, splitExt, type SortKey } from './listing';
-  import type { ViewMode } from './stores/view.svelte';
+  import { VIEW_LABELS, VIEW_MODES, type ViewMode } from './dirs';
   import { baseName, parentOf } from './path';
   import { childPath, DOUBLE_CLICK_MS, EXPLORER_DRAG_DIR_TYPE, EXPLORER_DRAG_TYPE, inSpecialDir, setExplorerDragItems, overwriteConfirm, permanentDeleteConfirm, planUpload, renameAllowed, renameTarget, ruleTexts, sameNameEntry } from './ops';
   import { runTransfer, transferFailure, type TransferItem, type TransferOp, type TransferResult } from './transfer';
@@ -635,7 +635,6 @@
     menuOpen = false;
     fn();
   }
-  const VIEW_LABEL = { details: '詳細', grid: 'アイコン' } as const;
   const KEY_LABEL = { name: '名前', kind: '種類', modified: '更新日時', created: '作成日時', size: 'サイズ' } as const;
   const kindText = (e: Entry): string => kindLabel(e, host.isImage);
   watchListChanges();
@@ -4392,8 +4391,8 @@
               {#if canCreate}<MenuItem icon={FolderPlus} onclick={() => run(() => openMkdir(true))}>新しいフォルダ</MenuItem>{/if}
             {:else if id === 'view'}
               <p class="file-explorer-menu-head muted">表示</p>
-              {#each ['details', 'grid'] as const as v (v)}
-                <MenuItem onclick={() => run(() => setView(v))}>{VIEW_LABEL[v]}{#if dirView.view === v}<Check size={14} />{/if}</MenuItem>
+              {#each VIEW_MODES as v (v)}
+                <MenuItem onclick={() => run(() => setView(v))}>{VIEW_LABELS[v]}{#if dirView.view === v}<Check size={14} />{/if}</MenuItem>
               {/each}
             {:else if id === 'sort'}
               <p class="file-explorer-menu-head muted">並び替え</p>

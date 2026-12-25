@@ -18,6 +18,7 @@
   import Toggle from '@3pino/ui-kit-web/Toggle.svelte';
   import Button from '@3pino/ui-kit-web/Button.svelte';
   import { isAndroid, isDesktopWindowsOrLinuxTauri, isTauri, osName } from '@3pino/app-kit-web/core/platform';
+  import { VIEW_LABELS, VIEW_MODES } from '@3pino/explorer-kit';
   import { settings } from '../lib/settings.svelte';
   import { openConfigFile, reloadConfigFile } from '../lib/configStore';
   import { viewShown, VIEWS } from '../lib/views';
@@ -68,6 +69,7 @@
   /** Android は、ビューを「出す・出さない」ではなく、右スワイプで引き出す画面を選ぶ */
   const android = isAndroid();
   const SWIPE_VIEW_OPTIONS = VIEWS.filter((x) => x.drawer).map((v) => ({ value: v.id, label: v.label }));
+  const FOLDER_VIEW_OPTIONS = VIEW_MODES.map((v) => ({ value: v, label: VIEW_LABELS[v] }));
   const setViewShown = (id: string, on: boolean): void => {
     const hidden = settings.views.hidden.filter((x) => x !== id);
     settings.views = { ...settings.views, hidden: on ? hidden : [...hidden, id] };
@@ -148,6 +150,11 @@
         {/if}
 
         <Section title="ビュー" class="settings-views">
+          <SettingRow name="既定の表示" class="settings-default-view">
+            {#snippet control()}
+              <Select label="既定の表示" value={settings.defaultView} options={FOLDER_VIEW_OPTIONS} onchange={(v) => (settings.defaultView = v)} />
+            {/snippet}
+          </SettingRow>
           {#if android}
             <SettingRow name="右スワイプで表示する画面" class="settings-swipe-view">
               {#snippet control()}
