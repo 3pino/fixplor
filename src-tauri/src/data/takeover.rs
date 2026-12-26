@@ -344,7 +344,7 @@ fn merge(record: &Record, name: &str, old: &Part, ours: Option<&Part>) -> Option
             (Part::Items(old), Some(Part::Items(ours))) => {
                 let mut out = ours.clone();
                 for (i, (key, value)) in old.iter().enumerate() {
-                    if !out.iter().any(|(k, _)| k == key) && !same_place(name, &out, value) {
+                    if !out.iter().any(|(k, _)| k == key) && !has_same(name, &out, value) {
                         insert_after(&mut out, old, i);
                     }
                 }
@@ -388,7 +388,7 @@ fn merge_items(name: &str, seen: &[(String, String)], old: &[(String, Value)], o
         }
         match out.iter().position(|(k, _)| k == key) {
             Some(at) => out[at].1 = value.clone(),
-            None if !same_place(name, &out, value) => insert_after(&mut out, old, i),
+            None if !has_same(name, &out, value) => insert_after(&mut out, old, i),
             None => {}
         }
     }
@@ -398,9 +398,15 @@ fn merge_items(name: &str, seen: &[(String, String)], old: &[(String, Value)], o
     (out != ours).then_some(out)
 }
 
-/// The older version may add a place we already have under another id (the fixed share): not twice
-fn same_place(name: &str, items: &[(String, Value)], value: &Value) -> bool {
-    name == "places" && items.iter().any(|(_, v)| v.get("url") == value.get("url") && v.get("name") == value.get("name"))
+/// The older version may add what we already have under another id (the fixed share, a bookmark of the
+/// same folder): not twice
+fn has_same(name: &str, items: &[(String, Value)], value: &Value) -> bool {
+    let fields = match name {
+        "places" => ["url", "name"],
+        "bookmarks" => ["place", "dir"],
+        _ => return false,
+    };
+    items.iter().any(|(_, v)| fields.iter().all(|f| v.get(f) == value.get(f)))
 }
 
 /// Put `old[i]` after the item that precedes it there, or at the end

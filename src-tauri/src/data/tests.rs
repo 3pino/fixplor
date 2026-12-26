@@ -375,6 +375,19 @@ fn files_the_old_version_creates_later_only_add() {
 }
 
 #[test]
+fn the_same_folder_bookmarked_in_both_versions_is_not_listed_twice() {
+    let env = Env::with_old_data();
+    let now = env.start().locations;
+    for (path, id) in [(&now.settings, "here"), (&env.old("settings.jsonc"), "there")] {
+        let mut bookmarks = settings(path)["bookmarks"].clone();
+        bookmarks.as_array_mut().unwrap().push(json!({"id": id, "place": "local", "dir": "/same", "name": "same"}));
+        edit_settings(path, "bookmarks", bookmarks);
+    }
+    env.start();
+    assert_eq!(ids(&settings(&now.settings)["bookmarks"]), ["b1", "b2", "here"]);
+}
+
+#[test]
 fn the_list_the_old_version_reordered_is_taken_with_its_order() {
     let env = Env::with_old_data();
     let now = env.start().locations;
