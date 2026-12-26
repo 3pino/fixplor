@@ -40,6 +40,6 @@ Fixplor は「このデバイス」を置き場所として渡しています（
 | `src/components/SettingsView.svelte`・`HotkeySettings.svelte`・`src/lib/hotkeys.ts` | 設定のタブ（ホットキーの一覧・バージョンと更新）。ホットキーの画面・決まりは、土台 `@3pino/app-kit-web`（`settings/HotkeySettings.svelte`・`core/hotkeyBook`） |
 | `src/lib/fs/search.ts`・`src-tauri/src/fs/search.rs` | 検索（ネットワークの場所は手元で上限つき、このデバイスは Rust で流して返す） |
 | `src/lib/updateBackend.ts`・`stores/updater.svelte.ts` | アプリの更新（土台 `@3pino/app-kit-web` の Updater）。Android は tauri-kit の `apk-updater` で APK を取って渡す |
-| `src-tauri/src/work.rs`・`src-tauri/plugins/storage/`（`FileOperationService.kt`） | 更新（tauri-kit の `tauri-plugin-update-restart`）。ファイル操作は Rust で作業に登録し、終了の前に中止して片付けを待つ（Android は前景サービスも動かす）。取り込みの途中のフォルダと解凍は、一時の名前（`.fixplor-*.part`）に書いてから最後の名前にする。開き直した後は、ウィンドウ（`desktop.rs`）とタブ（`App.svelte`）を戻す |
+| `src-tauri/src/work.rs`・`src-tauri/plugins/storage/`（`FileOperationService.kt`） | 更新（tauri-kit の `tauri-plugin-update-restart`）。ファイル操作は Rust で作業に登録し、終了の前に中止して片付けを待つ（Android は前景サービスも動かす）。取り込みの途中のフォルダ（WebDAV を除く）と解凍は、一時の名前（`.fixplor-*.part`）に書いてから最後の名前にする。画面の作業の一覧に実行中のものがある間は、画面からも作業に登録する（`App.svelte`）。開き直した後は、ウィンドウ（`desktop.rs`）とタブ（`App.svelte`）を戻す |
 | `plugins/fixplor/` | Disnans のプラグイン（`plugins/fixplor/README.md`） |
 | `src/App.svelte` | 外枠（タブの欄（タイトルバーを兼ねる）・左の場所の一覧（幅は、つまみで変えられる。Android の狭い画面は引き出し））。戻る・進む・上へ・パスは一覧の上端（header）、再読み込みは F5、隠しファイルは ≡ のメニュー |

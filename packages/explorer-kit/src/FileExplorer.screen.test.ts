@@ -1551,6 +1551,45 @@ describe('OS のドロップで、上書きを取り消したものだけ送ら�
   });
 });
 
+describe('OS のドロップで取り込むフォルダの一時の名前', () => {
+  beforeEach(() => {
+    explorer.api.stageFolders = true;
+    h.mkdir.mockClear();
+    h.move.mockReset();
+  });
+  afterEach(() => {
+    delete explorer.api.stageFolders;
+    h.move.mockReset();
+    h.move.mockImplementation(async () => ({}) as Entry);
+  });
+
+  const drop = async (): Promise<string> => {
+    const el = await render();
+    dropOs(el.querySelector<HTMLElement>('.file-explorer-body')!, [{ name: 'photos', dir: true }]);
+    await vi.waitFor(() => expect(h.move).toHaveBeenCalled());
+    return h.mkdir.mock.calls[0][0]!;
+  };
+  const denied = (): Error => Object.assign(new Error('アクセスできません'), { code: 'denied' });
+
+  it('一時の名前で作り、最後の名前への付け替えは、一時的な失敗ならやり直す', async () => {
+    h.move.mockImplementation(async () => ({}) as Entry);
+    h.move.mockRejectedValueOnce(denied()).mockRejectedValueOnce(denied());
+    const staging = await drop();
+    expect(staging).toMatch(/^\.fixplor-\w+\.part$/);
+    await vi.waitFor(() => expect(h.move).toHaveBeenCalledTimes(3), { timeout: 3000 });
+    expect(h.move.mock.calls[2]).toEqual([staging, 'photos', false]);
+    await vi.waitFor(() => expect(explorerTasks.list[0].status).toBe('done'));
+    expect(ui.toasts.some((t) => t.kind === 'error')).toBe(false);
+  });
+
+  it('付け替えられなければ、残った場所を通知する', async () => {
+    h.move.mockRejectedValue(Object.assign(new Error('同じ名前があります'), { code: 'exists' }));
+    const staging = await drop();
+    await vi.waitFor(() => expect(ui.toasts.map((t) => t.text)).toContain(`「photos」は隠しフォルダ「${staging}」に残っています: 同じ名前があります`));
+    expect(h.move).toHaveBeenCalledTimes(1);
+  });
+});
+
 /** PC の選択（0 件でも操作が続く）: 行の押し・ダブルクリック・Enter・F2・空きスペース */
 describe('PC の選択（0 件でも続く。ダブルクリック・Enter で開く）', () => {
   beforeEach(() => {

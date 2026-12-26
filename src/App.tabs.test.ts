@@ -70,9 +70,10 @@ const fake = vi.hoisted(() => {
 });
 vi.mock('@tauri-apps/api/core', () => ({ invoke: fake.invoke, convertFileSrc: (p: string, proto = 'asset') => `${proto}://localhost/${encodeURIComponent(p)}` }));
 // 更新の前の保存と復元（本物は app-kit-web の core/updateRestart）: 登録を受け取り、前の起動で保存した値を起動のときに渡す
-const restart = vi.hoisted(() => ({ kept: undefined as unknown, save: undefined as (() => unknown) | undefined, restore: undefined as ((v: unknown) => unknown) | undefined, interrupt: undefined as (() => unknown) | undefined }));
+const restart = vi.hoisted(() => ({ kept: undefined as unknown, save: undefined as (() => unknown) | undefined, restore: undefined as ((v: unknown) => unknown) | undefined, interrupt: undefined as (() => unknown) | undefined, work: [] as [string, boolean][] }));
 vi.mock('@3pino/app-kit-web/core/updateRestart', () => ({
   updateRestart: {
+    work: (kind: string, active: boolean) => void restart.work.push([kind, active]),
     screen: (_name: string, save: () => unknown, restore: (v: unknown) => unknown) => {
       restart.save = save;
       restart.restore = restore;
@@ -96,6 +97,7 @@ vi.mock('@3pino/explorer-kit', async (orig) => {
 });
 vi.mock('@tauri-apps/api/event', () => ({ listen: async () => () => {} }));
 
+import { explorerTasks } from '@3pino/explorer-kit';
 import App from './App.svelte';
 import { places } from './lib/places.svelte';
 import { bookmarks } from './lib/bookmarks.svelte';
@@ -128,6 +130,7 @@ beforeEach(() => {
   launch.dirs.length = 0;
   launch.run = undefined;
   restart.kept = undefined;
+  restart.work.length = 0;
   fake.device.start = '/home/me';
   fake.device.vars = {};
   fake.calls.length = 0;
@@ -206,6 +209,24 @@ function drag(type: string, types: string[], data: Record<string, string> = {}):
 
 describe('更新の前後', () => {
   const screen = (...dirs: string[]): string => JSON.stringify({ v: 1, at: Date.now(), active: dirs.length - 1, tabs: dirs.map((dir) => ({ place: 'local', dir, back: ['/home/me'] })) });
+
+  it('作業の一覧に実行中のものがある間だけ、ファイル操作を登録する', async () => {
+    await start();
+    expect(restart.work.at(-1)).toEqual(['files', false]);
+    restart.work.length = 0;
+    const first = explorerTasks.start('a', 2);
+    const second = explorerTasks.start('b');
+    await settle();
+    // 進み具合のたびには登録し直さない
+    first.progress(1);
+    first.done();
+    await settle();
+    expect(restart.work).toEqual([['files', true]]);
+    second.fail('x');
+    await settle();
+    expect(restart.work).toEqual([['files', true], ['files', false]]);
+    explorerTasks.clearFinished();
+  });
 
   it('別のウィンドウは、保存したタブで戻し、メインのタブの保存は変えない', async () => {
     localStorage.setItem('fixplor.tabs', screen('/home/me'));

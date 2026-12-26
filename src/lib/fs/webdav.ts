@@ -147,8 +147,9 @@ export function createDavFs(options: DavOptions): DavFs {
   };
 
   const api: ExplorerApi = {
-    // 更新のために途中で終わっても、取り込みの途中のフォルダを完成したものに見せない
-    stageFolders: true,
+    // 更新のために途中で終わっても、取り込みの途中のフォルダを完成したものに見せない。
+    // WebDAV は使わない: Nextcloud は `.part` の名前を拒否し、nginx は末尾に `/` の無いフォルダの移動を拒否する
+    stageFolders: proto !== 'dav',
     ...(proto === 'sftp' || proto === 'ftp' ? {
       moveStreams: async (path: string) => {
         await run<void>(`${proto}_check_cut`, { ...at, path });

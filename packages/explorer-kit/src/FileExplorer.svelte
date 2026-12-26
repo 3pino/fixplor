@@ -63,7 +63,7 @@
   import { baseName, parentOf, stagingName } from './path';
   import { childPath, DOUBLE_CLICK_MS, EXPLORER_DRAG_DIR_TYPE, EXPLORER_DRAG_TYPE, inSpecialDir, setExplorerDragItems, overwriteConfirm, permanentDeleteConfirm, planUpload, renameAllowed, renameTarget, ruleTexts, sameNameEntry } from './ops';
   import { runTransfer, transferFailure, type TransferItem, type TransferOp, type TransferResult } from './transfer';
-  import { crossTransfer, type CrossApplied, type CrossResult, type CrossSource, type ForeignPaste } from './crossPlace';
+  import { crossTransfer, renameStaged, type CrossApplied, type CrossResult, type CrossSource, type ForeignPaste } from './crossPlace';
   import { findEntry, inspectFailed, namesText, readTree, type PlaceRef, type TreeSnapshot } from './placeOps';
   import { displayEntry, entryLabel, trashItemOf, trashPlace, virtualDir, writeBlockReason } from './trashFolder';
   import { allWholeTrash, copyBlockedReason, cutBlockedReason, deleteBlockedReason, transferItemOf } from './selection';
@@ -4082,9 +4082,9 @@
         const from = placeOf(name);
         const to = childPath(destDir, name);
         try {
-          await api.move(from, to, false);
+          await renameStaged(api, from, to, () => explorerTasks.closing || scopeSource.key() !== serverUrl);
         } catch (err) {
-          host.toast(`「${name}」を送れませんでした: ${host.errorText(err)}`, 'error');
+          host.toast(`「${name}」は隠しフォルダ「${baseName(from)}」に残っています: ${host.errorText(err)}`, 'error');
         }
         dirIndex.invalidate(from);
         dirIndex.invalidate(to);

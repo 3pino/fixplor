@@ -521,6 +521,10 @@
   /** 更新の前に保存した、このウィンドウの状態 */
   let keptScreen: WindowScreen | null = null;
 
+  // 作業の一覧に実行中のものがある間は、画面からも登録する。ネットワークの場所からの受信と移動の照合は、Rust の操作を通らない
+  const tasksRunning = $derived(explorerTasks.runningCount > 0);
+  $effect(() => updateRestart.work('files', tasksRunning));
+
   // 更新の前の保存と中断、開き直した後の復元（ウィンドウごと）。下の起動の処理より先に登録する
   onMount(() => {
     const stops = [

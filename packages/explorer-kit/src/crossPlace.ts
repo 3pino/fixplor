@@ -4,6 +4,7 @@ import {
   abortError,
   canTrash,
   compareTree,
+  errorCodeOf,
   findEntry,
   holdsTree,
   isAbortError,
@@ -250,6 +251,28 @@ export async function verifyPair(
   if (a.api.moveStreams) for (const rel of expected.keys()) await a.api.moveStreams(rel ? childPath(left, rel) : left);
 }
 
+/** 付け替えを試し直す間隔と長さ。Windows では、ウイルス対策などが開いているあいだは失敗する（解凍と同じ、最長 5 秒） */
+const RENAME_RETRY_MS = 500;
+const RENAME_RETRY_FOR_MS = 5000;
+
+/** 一時の名前のフォルダを、最後の名前にする。一時的な失敗は少し待ってやり直す。`stop` なら、やり直さない */
+export async function renameStaged(api: Pick<ExplorerApi, 'move'>, from: string, to: string, stop: () => boolean): Promise<void> {
+  const deadline = Date.now() + RENAME_RETRY_FOR_MS;
+  for (;;) {
+    try {
+      await api.move(from, to, false);
+      return;
+    } catch (e) {
+      const code = errorCodeOf(e);
+      // `partial` は、付け替えは済み、結果を読めなかっただけ
+      if (code === 'partial') return;
+      if (code === 'exists' || code === 'not_found' || code === 'aborted' || Date.now() >= deadline) throw e;
+      await new Promise((resolve) => setTimeout(resolve, RENAME_RETRY_MS));
+      if (stop()) throw e;
+    }
+  }
+}
+
 /**
  * 他の置き場所の項目を、この置き場所へ運ぶ（コピー。切り取りなら、運び終えたものを元から消す）。
  * ファイルは中身を読んで送る（片方がこのデバイスのパスを知り、もう片方が putNative・getNative を持つときは、画面を通さずに運ぶ）。
@@ -404,7 +427,7 @@ export async function crossTransfer(o: CrossOptions): Promise<CrossResult> {
       let writing = target;
       const publish = async (): Promise<void> => {
         if (writing === target) return;
-        await o.to.api.move(writing, target, false);
+        await renameStaged(o.to.api, writing, target, () => explorerTasks.closing);
         writing = target;
       };
       try {

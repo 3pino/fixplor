@@ -223,6 +223,30 @@ describe('置き場所をまたぐ貼り付け', () => {
     }
   });
 
+  it('stageFolders: 最後の名前への付け替えは一時的な失敗ならやり直し、同じ名前ができていれば一時の名前のまま残して元を消さない', async () => {
+    for (const [code, failures, tries] of [['denied', 2, 3], ['partial', 1, 1], ['exists', 1, 1]] as const) {
+      const from = source({ '': [dir('d')], d: [file('d/a.txt')] });
+      const to = dest();
+      let left: number = failures;
+      const move = vi.fn(async (_from: string, target: string) => {
+        if (left-- > 0) throw Object.assign(new Error(code), { code });
+        return to.api.mkdir(target);
+      });
+      Object.assign(to.api, { stageFolders: true, move });
+      const r = await crossTransfer({ op: code === 'exists' ? 'move' : 'copy', items: [{ path: 'd', kind: 'dir' }], destDir: 'up', from, to, errorText: (e) => (e as Error).message, read });
+      const staging = to.mkdirs[0];
+      expect(move, code).toHaveBeenCalledTimes(tries);
+      if (code === 'exists') {
+        expect(r.failed).toEqual([{ path: 'd', message: 'exists' }]);
+        expect(r.leftovers).toEqual([staging]);
+        expect(from.api.remove).not.toHaveBeenCalled();
+        expect(from.api.trash).not.toHaveBeenCalled();
+      } else {
+        expect(r.done).toEqual(['d']);
+      }
+    }
+  });
+
   it('passes signal to getNative when cancelling and skips deleting source or starting queued items', async () => {
     const ctl = new AbortController();
     let seenSignal: AbortSignal | undefined;
