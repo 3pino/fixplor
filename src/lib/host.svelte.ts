@@ -366,6 +366,7 @@ export function createHost(state: HostState, fs: OpenSource): ExplorerHost {
     },
     download: {
       file: openExternally,
+      label: '既定のアプリで開く',
       intercept(ev, req) {
         ev.preventDefault();
         void openExternally(req);

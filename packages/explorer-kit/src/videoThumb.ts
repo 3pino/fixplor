@@ -1,7 +1,7 @@
 // Thumbnails of videos for the icon view. Only the start of the file is read through Range, and for MP4 its index
-// (`moov`) wherever it is, then decoded from memory (blob:). Every WebView plays blob:, while WebKitGTK (Linux)
-// cannot play the URLs of the app itself (asset:, fixdav:). Thumbnails are made a few at a time and remembered as
-// object URLs.
+// (`moov`) wherever it is, then decoded from memory (blob:), so that no more than that is read. Every WebView plays
+// blob:, while WebKitGTK (Linux) cannot play media from the fixdav: scheme. Thumbnails are made a few at a time and
+// remembered as object URLs.
 
 import { urlReader, type Reader } from './details';
 

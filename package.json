@@ -25,7 +25,7 @@
     "@3pino/design-system": "github:3pino/design-system#v0.10.0",
     "@3pino/explorer-kit": "*",
     "@3pino/ui-kit-web": "github:3pino/ui-kit-web#v0.6.0",
-    "@3pino/viewer-kit-web": "github:3pino/viewer-kit-web#b3cc14084a15a1f3a2b99585d356bbd09d2dc35b",
+    "@3pino/viewer-kit-web": "github:3pino/viewer-kit-web#v0.2.7",
     "@lucide/svelte": "^1.53.0",
     "@tauri-apps/api": "^2.13.0",
     "@tauri-apps/plugin-opener": "^2.7.3",

@@ -27,12 +27,18 @@ fn content() -> Vec<u8> {
 async fn fixture(file: Vec<u8>) -> (MockServer, Conns, Relay, String) {
     let server = MockServer::start().await;
     Mock::given(method("GET")).respond_with(Ranged(file)).mount(&server).await;
+    let (conns, relay, url) = fixture_for(&server);
+    (server, conns, relay, url)
+}
+
+/// `server` の中の 1 ファイルを開く準備
+fn fixture_for(server: &MockServer) -> (Conns, Relay, String) {
     let conns = Conns::new(Arc::new(MemoryStore::default()));
     let enc = |s: &str| percent_encoding::utf8_percent_encode(s, percent_encoding::NON_ALPHANUMERIC).to_string();
     let base = format!("{}/dav/", server.uri());
     let inner = format!("{}/{}/{}", enc("p1"), enc(&base), enc("動画 1.mp4"));
     let url = format!("fixdav://localhost/{}?v=1", enc(&inner));
-    (server, conns, Relay::default(), url)
+    (conns, Relay::default(), url)
 }
 
 fn client() -> reqwest::Client {
@@ -94,6 +100,55 @@ async fn only_the_open_file_is_readable_and_only_by_its_address() {
 
     relay.close(&local);
     assert_eq!(get(local).await, 404);
+}
+
+/// 最初の区切りには答え、続きには異常な答えを返すサーバーの代わり
+struct Breaks {
+    file: Ranged,
+    later: ResponseTemplate,
+}
+
+impl Respond for Breaks {
+    fn respond(&self, request: &wiremock::Request) -> ResponseTemplate {
+        match request.headers.get("range").and_then(|v| v.to_str().ok()).and_then(parse_range) {
+            Some((a, _)) if a >= FIRST_PART => self.later.clone(),
+            _ => self.file.respond(request),
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_later_part_that_cannot_be_used_does_not_end_as_a_success() {
+    let n = content().len();
+    let failed = ResponseTemplate::new(500);
+    // 頼んだ位置とは別の場所からの答え
+    let shifted = ResponseTemplate::new(206).insert_header("Content-Range", format!("bytes 0-99/{n}").as_str()).set_body_raw(vec![0; 100], "video/mp4");
+    for later in [failed, shifted] {
+        let server = MockServer::start().await;
+        Mock::given(method("GET")).respond_with(Breaks { file: Ranged(content()), later }).mount(&server).await;
+        let (conns, relay, url) = fixture_for(&server);
+        let local = relay.open(&conns, &url).await.unwrap();
+        let r = client().get(&local).send().await.unwrap();
+        assert_eq!(header_str(&r, "content-length"), Some(n.to_string().as_str()));
+        assert!(r.bytes().await.is_err());
+    }
+}
+
+#[tokio::test]
+async fn closing_while_sending_stops_the_reading() {
+    // 送り先が読まなければ、ソケットのバッファが埋まったところで読みが止まる。そうなるまで大きいファイルにする
+    let parts = 16;
+    let (s, conns, relay, url) = fixture(vec![1; (FIRST_PART + parts * PART) as usize]).await;
+    let local = relay.open(&conns, &url).await.unwrap();
+    let mut r = client().get(&local).send().await.unwrap();
+    assert!(r.chunk().await.unwrap().is_some());
+    relay.close(&local);
+    let rest = async {
+        while r.chunk().await?.is_some() {}
+        Ok::<_, reqwest::Error>(())
+    };
+    assert!(rest.await.is_err(), "告げた長さまで送らずに終わる");
+    assert!((s.received_requests().await.unwrap().len() as u64) < parts);
 }
 
 #[tokio::test]

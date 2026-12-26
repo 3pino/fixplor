@@ -362,6 +362,8 @@ export interface ExplorerHost {
   };
   download: {
     file(req: { url: string; name: string }): Promise<void>;
+    /** `file` を呼ぶボタンの名前（無ければ「ダウンロード」） */
+    label?: string;
     /** リンクの押しを、保存の処理に差し替える（差し替えたら true） */
     intercept(ev: MouseEvent, req: { url: string; name: string }): boolean;
   };

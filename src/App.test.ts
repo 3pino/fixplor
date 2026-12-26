@@ -178,6 +178,33 @@ describe('Fixplor の画面（このデバイスのファイル）', () => {
       }
     });
 
+    it('拡大表示を開くと、プレビューの欄の動画は停めて読み込みを手放す。閉じると再読み込みする', async () => {
+      settings.views = { hidden: ['parents'], swipe: 'places' };
+      vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {});
+      vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
+      fake.tree.delete('/home/me/docs');
+      fake.tree.delete('/home/me/docs/in.txt');
+      fake.tree.delete('/home/me/a.txt');
+      fake.tree.set('/home/me/m.mp4', 'file');
+      try {
+        app = mount(App, { target });
+        await settle();
+        await arrow('ArrowDown');
+        const paneVideo = () => target.querySelector<HTMLVideoElement>('.side-pane[aria-label="プレビュー"] video')!;
+        const src = 'asset://localhost/' + encodeURIComponent('/home/me/m.mp4');
+        await vi.waitFor(() => expect(paneVideo()?.getAttribute('src')).toBe(src));
+        row('m.mp4').querySelector('.file-explorer-row, a, button')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true, cancelable: true }));
+        await settle();
+        expect(document.querySelector('.lightbox video')!.getAttribute('src')).toBe(src);
+        expect(paneVideo().getAttribute('src')).toBeNull();
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+        await settle();
+        expect(paneVideo().getAttribute('src')).toBe(src);
+      } finally {
+        vi.restoreAllMocks();
+      }
+    });
+
   });
 
   it('隠しファイルの切り替えは、読み直して反映し、次に開いたときも保存されている', async () => {

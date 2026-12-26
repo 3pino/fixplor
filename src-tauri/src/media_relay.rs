@@ -195,7 +195,9 @@ fn stream(shared: Arc<Shared>, conns: Conns, token: String, path: String, mut fi
                 return;
             }
             let part = proxy::serve(&conns, "GET", &path, Some(&format!("bytes={next}-{}", end.min(next + PART - 1)))).await;
-            if part.status != 206 || part.body.is_empty() {
+            // 頼んだ位置からの応答でなければ、中身がずれる
+            let from = header_of(&part, "content-range").and_then(parse_content_range).map(|(a, _, _)| a);
+            if part.status != 206 || part.body.is_empty() || from != Some(next) {
                 // 長さを告げてあるので、途中で打ち切ると、受け手は失敗と分かる
                 let _ = tx.send(Err(io::Error::other(format!("read failed: {}", part.status)))).await;
                 return;

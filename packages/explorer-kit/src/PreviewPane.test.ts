@@ -24,10 +24,10 @@ afterEach(async () => {
   resetUi();
 });
 
-async function show(e: Entry): Promise<HTMLElement> {
+async function show(e: Entry, active = true): Promise<HTMLElement> {
   target = document.createElement('div');
   document.body.append(target);
-  instance = mount(PreviewPane, { target, props: { explorer, entry: e } });
+  instance = mount(PreviewPane, { target, props: { explorer, entry: e, active } });
   flushSync();
   await new Promise((r) => setTimeout(r, 0));
   flushSync();
@@ -38,6 +38,8 @@ describe('プレビュー: 動画', () => {
   const release = vi.fn();
   afterEach(() => {
     delete explorer.host.playableVideo;
+    delete explorer.host.download.label;
+    delete explorer.urls.remote;
     release.mockClear();
     downloadFile.mockClear();
     vi.restoreAllMocks();
@@ -59,14 +61,41 @@ describe('プレビュー: 動画', () => {
     expect(video.getAttribute('src')).toBeNull();
   });
 
-  it('再生できないときは、開くボタンでそのファイルを開く', async () => {
+  it.each([
+    [undefined, 'ダウンロード'],
+    ['既定のアプリで開く', '既定のアプリで開く'],
+  ])('再生できないときは、開くボタンでそのファイルを開く（名前は本体の指定 %s）', async (label, shown) => {
     stubMedia();
+    explorer.host.download.label = label;
     const el = await show(entry('a.wmv.mp4'));
     el.querySelector('video')!.dispatchEvent(new Event('error'));
     flushSync();
     expect(el.querySelector('[role="alert"]')?.textContent).toContain('再生できません');
-    [...el.querySelectorAll('button')].find((b) => b.textContent?.trim() === '開く')!.click();
+    [...el.querySelectorAll('button')].find((b) => b.textContent?.trim() === shown)!.click();
     expect(downloadFile).toHaveBeenCalledWith({ url: 'fake://place/a.wmv.mp4', name: 'a.wmv.mp4' });
+  });
+
+  it('拡大表示の間（active が偽）は、読み込まない', async () => {
+    stubMedia();
+    const el = await show(entry('a.mp4'), false);
+    expect(el.querySelector('video')!.getAttribute('src')).toBeNull();
+  });
+
+  it('ネットワークの場所の動画は、押すまで読み込まない。押すと読み込んで再生する', async () => {
+    stubMedia();
+    const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockImplementation(async () => {});
+    const playable = vi.fn(async (src: string) => ({ url: `${src}#played` }));
+    explorer.host.playableVideo = playable;
+    explorer.urls.remote = true;
+    const el = await show(entry('a.mp4'));
+    expect(el.querySelector('video')).toBeNull();
+    expect(playable).not.toHaveBeenCalled();
+    el.querySelector<HTMLButtonElement>('button[aria-label="再生"]')!.click();
+    flushSync();
+    const video = el.querySelector('video')!;
+    await vi.waitFor(() => expect(video.getAttribute('src')).toBe('fake://place/a.mp4#played'));
+    video.dispatchEvent(new Event('loadedmetadata'));
+    expect(play).toHaveBeenCalledOnce();
   });
 });
 

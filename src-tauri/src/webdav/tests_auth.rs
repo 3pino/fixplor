@@ -358,6 +358,23 @@ async fn a_read_of_a_video_without_an_end_is_answered_in_parts() {
 }
 
 #[tokio::test]
+async fn a_video_known_only_by_its_type_is_answered_in_parts_too() {
+    let (s, conns) = proxy_fixture().await;
+    let part = 4 * 1024 * 1024;
+    let size = part + 100;
+    // The name says nothing, so the range goes to the server as it is and only one part of the answer is read
+    for (name, kind) in [("v.3gp", "video/3gpp"), ("b.bin", "application/octet-stream")] {
+        Mock::given(method("GET")).and(path(format!("/dav/{name}"))).and(header("range", "bytes=50-")).respond_with(ResponseTemplate::new(206).insert_header("Content-Range", format!("bytes 50-{}/{size}", size - 1).as_str()).set_body_raw(vec![7u8; size - 50], kind)).mount(&s).await;
+    }
+    let video = serve_limited(&conns, "GET", &proxy_path("p1", &base_of(&s), "v.3gp"), Some("bytes=50-"), part as u64).await;
+    assert_eq!((video.status, video.body.len()), (206, part));
+    assert_eq!(hv(&video, "content-range"), Some(format!("bytes 50-{}/{size}", 50 + part - 1).as_str()));
+    // Other files are read as asked
+    let other = serve(&conns, "GET", &proxy_path("p1", &base_of(&s), "b.bin"), Some("bytes=50-")).await;
+    assert_eq!((other.status, other.body.len()), (206, size - 50));
+}
+
+#[tokio::test]
 async fn the_proxy_does_not_take_a_whole_file_from_a_server_that_ignores_range() {
     let (s, conns) = proxy_fixture().await;
     Mock::given(method("GET")).respond_with(ResponseTemplate::new(200).set_body_bytes(b"0123456789".to_vec())).mount(&s).await;
