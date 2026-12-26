@@ -16,11 +16,11 @@ export const parseDefaultView = (raw: string | null): ViewMode => parseView(raw)
 const KEYS = { showHidden: 'fixplor.showHidden', foldersFirst: 'fixplor.foldersFirst', dirs: 'fixplor.dirs', defaultView: 'fixplor.defaultView', columns: 'fixplor.columns', menus: 'fixplor.menus', rules: 'fixplor.rules', views: 'fixplor.views', haptics: 'fixplor.haptics' } as const;
 
 /** 読む・書く（localStorage を直接は使わず、土台のストレージを通す。使えない環境や容量不足でも落ちない） */
-const writeListeners = new Set<(key: string) => void>();
+const writeListeners = new Set<(key: string, value: string) => void>();
 let syncSuspended = 0;
 
 /** 設定の書き込み通知を購読する（JSONC ファイルへの自動保存用）。戻り値で解除 */
-export function onConfigWrite(listener: (key: string) => void): () => void {
+export function onConfigWrite(listener: (key: string, value: string) => void): () => void {
   writeListeners.add(listener);
   return () => writeListeners.delete(listener);
 }
@@ -39,7 +39,7 @@ export const read = (key: string): string | null => getItem(key);
 export const write = (key: string, value: string): void => {
   setItem(key, value);
   if (syncSuspended === 0) {
-    for (const cb of [...writeListeners]) cb(key);
+    for (const cb of [...writeListeners]) cb(key, value);
   }
 };
 

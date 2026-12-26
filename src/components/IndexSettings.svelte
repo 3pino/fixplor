@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import RefreshCw from '@lucide/svelte/icons/refresh-cw';
   import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
   import Button from '@3pino/ui-kit-web/Button.svelte';
@@ -28,6 +28,17 @@
   const edited = $derived(cleanIgnore(text.split('\n')));
   const changed = $derived(edited.join('\n') !== saved.join('\n'));
   const isDefault = $derived(edited.join('\n') === defaults.join('\n'));
+
+  // When another window or an edit of settings.jsonc changes the list, follow it unless the text was edited here
+  let shown: string | null = null;
+  $effect(() => {
+    if (!loaded) return;
+    const next = saved.join('\n');
+    untrack(() => {
+      if (shown !== null && edited.join('\n') === shown) text = next;
+      shown = next;
+    });
+  });
 
   async function refresh(): Promise<void> {
     try {

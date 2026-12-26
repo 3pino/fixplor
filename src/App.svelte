@@ -30,7 +30,6 @@
   import SettingsView from './components/SettingsView.svelte';
   import Settings from '@lucide/svelte/icons/settings';
   import { isAndroid } from '@3pino/app-kit-web/core/platform';
-  import { restoreAndTrackWindow } from './lib/windowState';
   import { uiTrace } from './lib/uiTrace';
   import { detachedStart, exitApp, hasWindowControls, onLaunchFolders, openDevtools, openTabInNewWindow, quitWindow } from './lib/windowControls';
   import { startDevCli } from './lib/devCli';
@@ -60,7 +59,7 @@
   import { hueColor } from './lib/rules';
   import { defineBrandIcons } from '@3pino/ui-kit-web/brandIcons';
   import { read, settings, write } from './lib/settings.svelte';
-  import { initConfigPersistence, openConfigFile, reloadConfigFile } from './lib/configStore';
+  import { initConfigPersistence, openConfigFile, reloadConfigFile, type SettingsField, type Shown } from './lib/configStore';
   import { APP_COMMANDS, COMMANDS, type CommandId } from './lib/hotkeys';
   import { MAX_TABS, SETTINGS_PLACE, cycleIndex, indexAfterClose, moveItem, parseSavedTabs, serializeTabs, tabLabel, leafName, type SavedTabs } from './lib/tabs';
 
@@ -572,7 +571,8 @@
   });
 
   onMount(() => {
-    void initConfigPersistence();
+    let stopConfig: (() => void) | undefined;
+    void initConfigPersistence({ onChanged: applyFileChange, onError: () => host.toast('設定ファイルを読み込めないため、変更は保存されません', 'error') }).then((stop) => (stopped ? stop() : (stopConfig = stop)));
     void checkAllFiles();
     // OS のキーチェーンに保管していた認証情報を、fixplor 独自の保管先へ移す（済んでいれば何もしない。置き場所を開くときの読み込みでも、同じことをする）
     if (saved.list.length > 0) {
@@ -588,7 +588,6 @@
     window.addEventListener('focus', onFocus);
     // いまの版を読む（更新の裏の確認と新しい版のトーストは startAppShell）
     void updater.loadVersion();
-    let stopWindowState: (() => void) | null = null;
     let stopLaunchFolders: (() => void) | undefined;
     let stopped = false;
     void (async () => {
@@ -623,8 +622,6 @@
         // 別のウィンドウで開いたタブ（?place=…&dir=…）は、そのタブ 1 つで始める。保存は、元のウィンドウのもの（上書きしない）
         const detached = detachedStart(location.search, localFs.start);
         const own = detached && exists(detached.place) ? detached : null;
-        // メインのウィンドウだけ、位置と大きさを保存・復元する
-        if (!detached && hasWindowControls()) void restoreAndTrackWindow().then((stop) => (stopped ? stop() : (stopWindowState = stop))).catch(() => {});
         const restored = own ? { tabs: [own], active: 0 } : parseSavedTabs(read(TABS_KEY), exists);
         const first: SavedTabs = restored ?? { tabs: [{ place: LOCAL, dir: localFs.start }], active: 0 };
         const made: Tab[] = [];
@@ -675,8 +672,8 @@
     return () => {
       stopped = true;
       stopLaunchFolders?.();
+      stopConfig?.();
       window.removeEventListener('focus', onFocus);
-      stopWindowState?.();
       networkIndex.setTargets([]);
     };
   });
@@ -1163,8 +1160,23 @@
     return st?.kind === 'error' ? st.message : null;
   }
 
+  /** settings.jsonc was changed by another window or by hand (the new values are already applied) */
+  function applyFileChange(changed: ReadonlySet<SettingsField>, before: Shown): void {
+    if (changed.has('places')) {
+      for (const old of before.places) {
+        const next = saved.get(old.id);
+        if (!next || next.url !== old.url || next.name !== old.name || next.jumpIndex !== old.jumpIndex) forget(old.id);
+      }
+    }
+    if (settings.showHidden !== before.showHidden) reloadListing();
+  }
+
   function toggleHidden(): void {
     settings.showHidden = !settings.showHidden;
+    reloadListing();
+  }
+
+  function reloadListing(): void {
     // 一覧のキャッシュは、隠しファイルを除いたもの。読み直す（フォルダのサイズは、数え直さない）
     if (!explorer) return;
     // 見ているフォルダ・親・カーソルのフォルダは、一覧を見せたまま読み直す（ちらつかせない。これで読み直すので、他のキャッシュは捨てる）

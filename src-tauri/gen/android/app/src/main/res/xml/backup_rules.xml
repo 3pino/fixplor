@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 11 and older. Keep in step with data_extraction_rules.xml -->
+<full-backup-content>
+    <!-- filesDir/3pino-works/fixplor: passwords and keys, this device's state, logs -->
+    <exclude domain="file" path="3pino-works/fixplor/secrets" />
+    <exclude domain="file" path="3pino-works/fixplor/local" />
+    <exclude domain="file" path="3pino-works/fixplor/logs" />
+    <!-- The files of older versions, so that a restored device does not move old values over new ones -->
+    <exclude domain="file" path="secrets" />
+    <exclude domain="root" path="settings.jsonc" />
+    <exclude domain="root" path="dav-creds.json" />
+    <exclude domain="root" path="dav-pins.json" />
+    <exclude domain="root" path="logs" />
+</full-backup-content>

@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 12 and newer. Keep in step with backup_rules.xml -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="file" path="3pino-works/fixplor/secrets" />
+        <exclude domain="file" path="3pino-works/fixplor/local" />
+        <exclude domain="file" path="3pino-works/fixplor/logs" />
+        <exclude domain="file" path="secrets" />
+        <exclude domain="root" path="settings.jsonc" />
+        <exclude domain="root" path="dav-creds.json" />
+        <exclude domain="root" path="dav-pins.json" />
+        <exclude domain="root" path="logs" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="file" path="3pino-works/fixplor/secrets" />
+        <exclude domain="file" path="3pino-works/fixplor/local" />
+        <exclude domain="file" path="3pino-works/fixplor/logs" />
+        <exclude domain="file" path="secrets" />
+        <exclude domain="root" path="settings.jsonc" />
+        <exclude domain="root" path="dav-creds.json" />
+        <exclude domain="root" path="dav-pins.json" />
+        <exclude domain="root" path="logs" />
+    </device-transfer>
+</data-extraction-rules>
