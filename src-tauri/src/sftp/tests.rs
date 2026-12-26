@@ -2,6 +2,10 @@
 //! サーバーへつなぐ部分は、実機で確認する（UTF-8 でない名前のバイトがそのまま往復することだけは、メモリの中のサーバーで確かめる）。
 
 use super::ops::{err, list, mime_of, mv, parse_range, remote, remove, Range, Wanted};
+#[cfg(target_os = "linux")]
+use super::ops::{copy, mkdir, read_range, stat};
+#[cfg(target_os = "linux")]
+use crate::webdav::commands::never;
 use crate::webdav::secret::{Creds, MemoryStore};
 use russh_sftp::client::error::Error as SftpError;
 use russh_sftp::client::SftpSession;
@@ -137,6 +141,67 @@ async fn names_that_are_not_utf8_are_operated_on_as_their_bytes() {
     let mut want = vec![format!("remove /h/d/{}", wire(b"\x83e")), "remove /h/d/new".to_string(), "remove /h/d/\u{30c6}".to_string(), "rmdir /h/d".to_string()];
     want.sort();
     assert_eq!(removed, want);
+}
+
+/// The same on the real server of OpenSSH, over a pipe (no login). Passes without doing anything where it is not installed
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn names_that_are_not_utf8_work_on_the_openssh_server() {
+    use std::ffi::OsStr;
+    use std::os::fd::OwnedFd;
+    use std::os::unix::ffi::OsStrExt;
+    use std::os::unix::net::UnixStream;
+    use std::process::Stdio;
+
+    let server = std::path::Path::new("/usr/lib/openssh/sftp-server");
+    if !server.exists() {
+        return;
+    }
+    let (ours, theirs) = UnixStream::pair().unwrap();
+    let mut child = std::process::Command::new(server).stdin(Stdio::from(OwnedFd::from(theirs.try_clone().unwrap()))).stdout(Stdio::from(OwnedFd::from(theirs))).spawn().unwrap();
+    ours.set_nonblocking(true).unwrap();
+    let sftp = SftpSession::new(tokio::net::UnixStream::from_std(ours).unwrap()).await.expect("the server answers");
+
+    let t = tempfile::tempdir().unwrap();
+    let root = t.path().to_str().unwrap();
+    // 「テスト」 in Shift_JIS
+    let sjis: &[u8] = b"\x83e\x83X\x83g";
+    let wire = crate::fs::name::from_bytes(sjis);
+    let dir = t.path().join(OsStr::from_bytes(sjis));
+    std::fs::create_dir(&dir).unwrap();
+    std::fs::write(dir.join(OsStr::from_bytes(sjis)), "sjis").unwrap();
+    std::fs::write(dir.join("テスト"), "utf8").unwrap();
+    let read = |p: std::path::PathBuf| std::fs::read_to_string(p).unwrap();
+
+    let mut names: Vec<String> = list(&sftp, root, &wire, false).await.unwrap().into_iter().map(|e| e.name).collect();
+    names.sort();
+    let mut want = vec![wire.clone(), "テスト".to_string()];
+    want.sort();
+    assert_eq!(names, want);
+    let item = format!("{wire}/{wire}");
+    assert_eq!(stat(&sftp, root, &item).await.unwrap().name, wire);
+    assert_eq!(read_range(&sftp, root, &item, Range { start: 0, end: 3 }).await.unwrap(), b"sjis");
+
+    // Copy the folder, then rename the file inside to a UTF-8 name and back, over an existing file
+    let copied = format!("{wire}-2");
+    copy(&sftp, root, &wire, &copied, false, never()).await.unwrap();
+    let copy_dir = t.path().join(OsStr::from_bytes(&[sjis, b"-2"].concat()));
+    assert_eq!([read(copy_dir.join(OsStr::from_bytes(sjis))), read(copy_dir.join("テスト"))], ["sjis", "utf8"]);
+    mv(&sftp, root, &format!("{copied}/{wire}"), &format!("{copied}/new"), false).await.unwrap();
+    assert_eq!(read(copy_dir.join("new")), "sjis");
+    mv(&sftp, root, &format!("{copied}/new"), &format!("{copied}/テスト"), true).await.unwrap();
+    assert_eq!(read(copy_dir.join("テスト")), "sjis");
+
+    let made = format!("{copied}/{wire}");
+    mkdir(&sftp, root, &made).await.unwrap();
+    assert!(copy_dir.join(OsStr::from_bytes(sjis)).is_dir());
+
+    remove(&sftp, root, &copied).await.unwrap();
+    assert!(!copy_dir.exists());
+    // The source is as it was
+    assert_eq!([read(dir.join(OsStr::from_bytes(sjis))), read(dir.join("テスト"))], ["sjis", "utf8"]);
+    child.kill().unwrap();
+    child.wait().unwrap();
 }
 
 #[test]
