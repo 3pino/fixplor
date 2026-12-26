@@ -71,6 +71,7 @@
   import { allWholeTrash, copyBlockedReason, cutBlockedReason, deleteBlockedReason, transferItemOf } from './selection';
   import { formatSize, formatStamp } from './format';
   import { isAlphaImageName, isArchiveName, isSvgName, isVideoName } from './kinds';
+  import ImageThumb from './ImageThumb.svelte';
   import VideoThumb from './VideoThumb.svelte';
   import type { Explorer } from './explorer';
   import { EXPLORER_HOTKEYS, matchesHotkey, type ExplorerHotkeyId, type Keymap } from './hotkeys';
@@ -3290,7 +3291,9 @@
   const cardIconHtml = (firstEl: HTMLElement | undefined): string => {
     const icon = firstEl?.querySelector('.file-explorer-icon, .file-explorer-thumb');
     if (icon) {
-      const img = icon.querySelector('img');
+      const svg = icon.querySelector('svg');
+      // A thumbnail that is not loaded is unseen: the card takes the icon that is shown, if there is one
+      const img = icon.querySelector(svg ? 'img:not(.image-thumb-pending)' : 'img');
       const src = img?.getAttribute('src');
       if (src && safeCardImgSrc(src)) {
         const clone = document.createElement('img');
@@ -3298,7 +3301,6 @@
         clone.alt = '';
         return clone.outerHTML;
       }
-      const svg = icon.querySelector('svg');
       if (svg) return svg.outerHTML;
     }
     return '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/></svg>';
@@ -4727,21 +4729,21 @@
                 {@const isSvg = !!(thumb && isSvgName(e.name, e.mime))}
                 {@const isAlphaImg = !!(thumb && !isSvg && isAlphaImageName(e.name, e.mime))}
                 {@const darkAlpha = !!(thumb && (isSvg || isAlphaImg) && (thumbTones.get(thumb) ?? cachedAlphaTone(thumb)) === 'dark')}
-                <span class="file-explorer-thumb" class:file-explorer-thumb-alpha={isSvg} class:file-explorer-alpha-dark={isSvg && darkAlpha}
+                <!-- SVG の市松模様は枠全体に敷く。読み込んだもの（thumbTones に入る）だけに敷き、読み込む前のアイコンの後ろには敷かない -->
+                <span class="file-explorer-thumb" class:file-explorer-thumb-alpha={isSvg && thumbTones.has(thumb!)} class:file-explorer-alpha-dark={isSvg && darkAlpha}
                   class:file-explorer-drag-out={dragOut} draggable={dragOut && !dragOutOnPointer ? true : undefined} title={dragOut ? '他のアプリへドラッグ' : undefined}>
                   {#if thumb}
-                    <img
-                      class:file-explorer-img-alpha={isAlphaImg}
-                      class:file-explorer-alpha-dark={isAlphaImg && darkAlpha}
+                    <ImageThumb
                       src={thumb}
-                      alt=""
-                      loading="lazy"
-                      decoding="async"
-                      draggable="false"
-                      onload={(ev) => {
-                        if (isSvg || isAlphaImg) thumbTones.set(thumb, probeImgTone(ev.currentTarget as HTMLImageElement));
+                      alpha={isAlphaImg}
+                      dark={darkAlpha}
+                      onload={(img) => {
+                        if (isSvg || isAlphaImg) thumbTones.set(thumb, probeImgTone(img));
                       }}
-                    />
+                      onerror={() => thumbTones.delete(thumb)}
+                    >
+                      {#snippet fallback()}{@render glyph(look, iconAction, 64)}{/snippet}
+                    </ImageThumb>
                   {:else if pdf && PdfThumb}
                     <PdfThumb url={pdf.url} key={pdf.key} />
                   {:else if video}
@@ -5778,29 +5780,17 @@
     color: var(--entry-color, var(--text-muted));
     overflow: hidden;
   }
-  /* SVG・透過 PNG などは市松模様を敷く（白要素が多い画像は灰色＋黒） */
+  /* SVG・透過 PNG などは市松模様を敷く（白要素が多い画像は灰色＋黒）。画像は ImageThumb.svelte の <img> */
   .file-explorer-thumb-alpha,
-  .file-explorer-img-alpha {
+  .file-explorer-thumb :global(img.file-explorer-img-alpha) {
     background-color: #fff;
     background-image: conic-gradient(#c8c8c8 25%, transparent 0 50%, #c8c8c8 0 75%, transparent 0);
     background-size: 16px 16px;
   }
   .file-explorer-thumb-alpha.file-explorer-alpha-dark,
-  .file-explorer-img-alpha.file-explorer-alpha-dark {
+  .file-explorer-thumb :global(img.file-explorer-img-alpha.file-explorer-alpha-dark) {
     background-color: #16161a;
     background-image: conic-gradient(#4a4a52 25%, transparent 0 50%, #4a4a52 0 75%, transparent 0);
-  }
-  /* 画像は欠けないよう、全体を枠に収める（枠に地の色は付けない） */
-  .file-explorer-thumb img {
-    width: 100%;
-    height: 100%;
-    object-fit: contain;
-  }
-  .file-explorer-thumb img.file-explorer-img-alpha {
-    width: auto;
-    height: auto;
-    max-width: 100%;
-    max-height: 100%;
   }
   .file-explorer-view-grid .file-explorer-name {
     flex: none;
