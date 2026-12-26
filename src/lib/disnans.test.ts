@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { DISNANS_KEY, disnansUrlOf, ensureShareCred, readFileServerId, shareUrlOf, smbUrlOf, syncDisnansPlace, syncFileServerPlace, type PlaceList } from './disnans';
+import type { PinohubServer } from '@3pino/app-kit-web/pinohub';
+import { DISNANS_KEY, disnansUrlOf, ensureShareCred, pinohubCover, readFileServer, readShareServer, shareUrlOf, smbUrlOf, syncDisnansPlace, syncFileServerPlace, type PlaceList } from './disnans';
 import type { DavPlace } from './places.svelte';
 
 function fakePlaces(initial: DavPlace[] = []): PlaceList & { list: DavPlace[] } {
@@ -133,6 +134,41 @@ describe('Pinohub Share の場所', () => {
   });
 });
 
+describe('Pinohub の状態の表示', () => {
+  const server = (over: Partial<PinohubServer>): PinohubServer => ({
+    phase: 'connected', installed: true, denied: false, v: 1, url: 'http://h:8100', login: '', state: '', error: '', version: '0.3.16', tailnet: 'running', serverPeer: 'online', problem: '', overridden: false, ...over,
+  });
+  const title = (s: PinohubServer | null, listing: Parameters<typeof pinohubCover>[1]) => pinohubCover(s, listing, false)?.title ?? null;
+  const failed = { kind: 'error' as const, message: 'x', at: 0 };
+
+  it('接続できない間は、読んでいないフォルダに状態を出す', () => {
+    expect(title(server({ phase: 'missing', installed: false }), undefined)).toBe('Pinohub が必要');
+    expect(title(server({ phase: 'old' }), undefined)).toBe('Pinohub の更新が必要');
+    expect(title(server({ phase: 'stopped' }), { kind: 'loading' })).toBe('Pinohub が停止中');
+    expect(title(server({ phase: 'unset', url: '' }), failed)).toBe('サーバーが未設定');
+    expect(title(server({ phase: 'stopped', settling: true }), undefined)).toBe('接続中');
+  });
+
+  it('返事が無い間、読めたフォルダ、接続できる間に読んでいるフォルダは、そのまま', () => {
+    expect(title(null, undefined)).toBeNull();
+    expect(title(server({ phase: 'stopped' }), { kind: 'ok', entries: new Map() })).toBeNull();
+    expect(title(server({ phase: 'connecting' }), { kind: 'loading' })).toBeNull();
+    expect(title(server({ serverPeer: 'offline' }), undefined)).toBeNull();
+  });
+
+  it('読めなかった理由は、Pinohub から分かるときだけ出す', () => {
+    expect(title(server({ serverPeer: 'offline' }), failed)).toBe('サーバーのデバイスがオフライン');
+    expect(title(server({}), failed)).toBeNull();
+  });
+
+  it('ゴミ箱の接続先は、最後に受け取ったものを読む', () => {
+    const store = fakeStore();
+    expect(readShareServer(store)).toBeNull();
+    syncDisnansPlace('http://h:8100/disnans', fakePlaces(), store);
+    expect(readShareServer(store)).toBe('http://h:8100/disnans');
+  });
+});
+
 describe('サーバー機の SMB（ファイルサーバー）', () => {
   const server = 'http://100.83.29.24:8100/disnans';
 
@@ -150,7 +186,7 @@ describe('サーバー機の SMB（ファイルサーバー）', () => {
     expect(places.list).toEqual([{ id: 'p1', name: 'ファイルサーバー', url: 'smb://100.83.29.24/' }]);
     expect(syncFileServerPlace(server, places, store)).toBe(id);
     expect(places.list).toHaveLength(1);
-    expect(readFileServerId(store)).toBe(id);
+    expect(readFileServer(store)).toEqual({ id, url: 'smb://100.83.29.24/' });
   });
 
   it('利用者が外したら、足し直さない', () => {
