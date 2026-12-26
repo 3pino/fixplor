@@ -331,8 +331,12 @@ describe('Fixplor の画面（このデバイスのファイル）', () => {
     await settle();
     const video = document.querySelector<HTMLVideoElement>('.lightbox video')!;
     expect(video.getAttribute('src')).toBe('asset://localhost/' + encodeURIComponent('/home/me/m.mp4'));
-    window.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true }));
+    // Opening starts it, muted, once the metadata is there
+    video.dispatchEvent(new Event('loadedmetadata'));
     expect(play).toHaveBeenCalledOnce();
+    expect(video.muted).toBe(true);
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true }));
+    expect(play).toHaveBeenCalledTimes(2);
     video.dispatchEvent(new Event('error'));
     flushSync();
     button('既定のアプリで開く').click();
