@@ -1,6 +1,6 @@
 [package]
 name = "fixplor"
-version = "0.1.77-beta.7"
+version = "0.1.77-beta.8"
 description = "fixplor: ファイルエクスプローラー"
 edition = "2021"
 publish = false
