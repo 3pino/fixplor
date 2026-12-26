@@ -4,7 +4,6 @@ mod drag_out;
 #[cfg(any(windows, target_os = "linux"))]
 mod desktop;
 mod diagnostics;
-pub mod disnans;
 pub mod fs;
 pub mod ftp;
 #[cfg(target_os = "linux")]
@@ -758,12 +757,6 @@ async fn clipboard_peek(app: tauri::AppHandle) -> FsResult<clipboard::Peek> {
     clipboard::peek(&app).await
 }
 
-/// disnans のアプリが保存したサーバーの URL（無ければ null。Android はいつも null）
-#[tauri::command]
-async fn disnans_server() -> Option<String> {
-    disnans::server()
-}
-
 /// Pinohub Share のゴミ箱の操作（`server` はサーバーの `/disnans` の URL）
 #[tauri::command]
 async fn share_trash(server: String, call: pinohub_share::TrashCall) -> FsResult<serde_json::Value> {
@@ -1024,7 +1017,6 @@ pub fn run() {
             clipboard_set_files,
             clipboard_token,
             clipboard_peek,
-            disnans_server,
             share_trash,
             exit_app,
             ftp::commands::ftp_list,

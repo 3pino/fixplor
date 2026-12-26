@@ -92,6 +92,8 @@
     statusBanner?: Snippet;
     /** `statusBanner` が、読み込めない原因を説明して直す操作も出しているとき true。一覧のエラー（読み込めませんでした: …と再読み込み）を重ねて出さない */
     bannerExplainsError?: boolean;
+    /** Stands in for the banner and the listing (the header stays), for a place that cannot be reached. While it is given, no folder is read */
+    cover?: Snippet;
     /** 一覧の操作のホットキー（`search`・`open`・`rename`・`clearSelection`）。省いたものは、既定（EXPLORER_HOTKEYS） */
     keymap?: Keymap;
     /** 詳細の列の幅（px）。見出しの境目をつまんで変えられる（省いた列は既定） */
@@ -152,7 +154,7 @@
   const inTrash = (path: string): boolean => trashDir !== null && (path === trashDir || path.startsWith(trashDir + '/'));
   function openCrumbMenu(ev: MouseEvent, path: string): void {
     ev.stopPropagation();
-    if (crumbMenu?.path === path) {
+    if (crumbMenu?.path === path || props.cover) {
       crumbMenu = null;
       return;
     }
@@ -202,7 +204,7 @@
   // 再読み込みの状態は読んでいる（無効化されて無くなったら読み直して、その結果で判定と表示を直す）。読むだけの ensure は追わない
   $effect(() => {
     const dir = fileExplorer.dir;
-    if (!trashDir || (dir !== trashDir && !dir.startsWith(trashDir + '/'))) return;
+    if (props.cover || !trashDir || (dir !== trashDir && !dir.startsWith(trashDir + '/'))) return;
     if (needsLoad(dirIndex.state(''))) untrack(() => dirIndex.ensure(''));
     if (dir !== trashDir && needsLoad(dirIndex.state(trashDir))) untrack(() => dirIndex.ensure(trashDir));
   });
@@ -211,7 +213,7 @@
 
   $effect(() => {
     const dir = fileExplorer.dir;
-    if (needsLoad(dirIndex.state(dir))) untrack(() => dirIndex.ensure(dir));
+    if (!props.cover && needsLoad(dirIndex.state(dir))) untrack(() => dirIndex.ensure(dir));
   });
 
   /** PC の Tauri（Windows・Linux）。選択の操作は常に効き、0 件でも終わらない（Android・ブラウザは、選択モードに入ってから選ぶ） */
@@ -267,7 +269,7 @@
   // ---- The reload button shows the loader in place of its icon for one turn at least after a press, and while the folder is read ----
   /** Longer than one turn of the loader (0.9s), so that the turn's own event is what ends it */
   const RELOAD_TURN_FALLBACK_MS = 1000;
-  const isDirLoading = $derived(listing === undefined || listing.kind === 'loading' || (listing.kind === 'ok' && listing.stale === true));
+  const isDirLoading = $derived(!props.cover && (listing === undefined || listing.kind === 'loading' || (listing.kind === 'ok' && listing.stale === true)));
   let reloadSpinning = $state(false);
   let reloadMustTurn = $state(false);
   let reloadFallbackTimer: ReturnType<typeof setTimeout> | undefined;
@@ -1924,7 +1926,7 @@
   }
 
   function bodyPressStart(ev: PointerEvent): void {
-    if (ev.pointerType === 'mouse' || !isEmptySpot(ev.target)) return;
+    if (props.cover || ev.pointerType === 'mouse' || !isEmptySpot(ev.target)) return;
     ctxByPress = false;
     ctxFrom = { x: ev.clientX, y: ev.clientY };
     clearTimeout(ctxTimer);
@@ -1959,7 +1961,7 @@
   function bodyContextMenu(ev: MouseEvent): void {
     if (!isEmptySpot(ev.target)) return;
     ev.preventDefault();
-    if (!ctx) openCtx(ev.clientX, ev.clientY);
+    if (!ctx && !props.cover) openCtx(ev.clientX, ev.clientY);
   }
 
   // ---- 複数選択の操作（コピー・切り取り・削除・移動）。まとめて 1 回の確認（削除・上書き） ----
@@ -2417,7 +2419,7 @@
   }
 
   function bandStart(ev: PointerEvent): void {
-    if (ev.pointerType !== 'mouse' || ev.button !== 0 || !bodyEl || !isEmptySpot(ev.target)) return;
+    if (props.cover || ev.pointerType !== 'mouse' || ev.button !== 0 || !bodyEl || !isEmptySpot(ev.target)) return;
     // スクロールバーの上は、囲みにしない
     const r = bodyEl.getBoundingClientRect();
     if (ev.clientX >= r.left + bodyEl.clientWidth || ev.clientY >= r.top + bodyEl.clientHeight) return;
@@ -4200,6 +4202,7 @@
   }
 
   function bodyDragOver(ev: DragEvent): void {
+    if (props.cover) return;
     if (isInternalDrag(ev) && dragItems) {
       if (dragItems.every((i) => isNoopDrop(i, fileExplorer.dir))) return;
       ev.preventDefault();
@@ -4557,8 +4560,10 @@
     ondragleave={bodyDragLeave}
     ondrop={(ev) => void bodyDrop(ev)}
   >
-    {@render props.statusBanner?.()}
-    {#if search.showingResults}
+    {#if !props.cover}{@render props.statusBanner?.()}{/if}
+    {#if props.cover}
+      {@render props.cover()}
+    {:else if search.showingResults}
       {#if search.mode === 'content'}
         {#if search.grepHits.length === 0}
           {@render noHits()}
@@ -5626,6 +5631,10 @@
     border-bottom: 1px solid var(--border);
     user-select: none;
     -webkit-user-select: none;
+  }
+  /* The pull-up takes back the body's top padding. Under a banner it would cover the banner's bottom (its button) */
+  .file-explorer-columns:not(:first-child) {
+    margin-top: 0;
   }
   .file-explorer-col-name {
     flex: 1;
