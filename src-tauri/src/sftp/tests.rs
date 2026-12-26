@@ -1,5 +1,5 @@
 //! SFTP の、サーバーに依らない部分の試験（パスの対応・Range・Content-Type・失敗の写し方）。
-//! サーバーへつなぐ部分は、実機で確認する（UTF-8 でない名前のバイトがそのまま往復することだけは、メモリの中のサーバーで確かめる）。
+//! サーバーへつなぐ部分は、実機で確認する（UTF-8 でない名前のバイトがそのまま往復することは、メモリの中のサーバーと OpenSSH の `sftp-server` で試験する）。
 
 use super::ops::{err, list, mime_of, mv, parse_range, remote, remove, Range, Wanted};
 #[cfg(target_os = "linux")]

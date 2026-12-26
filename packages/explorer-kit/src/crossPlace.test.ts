@@ -86,7 +86,7 @@ describe('置き場所をまたぐ貼り付け', () => {
   const SJIS = [0x83, 0x65, 0x83, 0x58, 0x83, 0x67].map((b) => String.fromCodePoint(b < 0x80 ? b : 0x10fe00 + b)).join('');
   const tree = (): Record<string, Entry[]> => ({ '': [dir(SJIS)], [SJIS]: [file(`${SJIS}/${SJIS}.txt`), file(`${SJIS}/テスト.txt`)] });
 
-  it('書けない名前は読める名前で書く。同じ名前になる 2 つは、両方運ぶ。切り取りは、揃ったことを確かめてから元を消す', async () => {
+  it('書けない名前は読める名前で書く。同じ名前になる 2 つは、両方運ぶ。切り取りは、揃ったことを確認してから元を消す', async () => {
     const from = source(tree());
     const to = dest();
     to.api.nameForm = 'utf16' as never;
