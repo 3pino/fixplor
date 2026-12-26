@@ -292,6 +292,29 @@ describe('Fixplor の画面（このデバイスのファイル）', () => {
     expect(row('p.png').classList.contains('file-explorer-item-selected')).toBe(true);
   });
 
+  it('動画は、プレビューで画像と同じ拡大表示に開く。Space は再生、再生できないときは既定のアプリで開く', async () => {
+    // jsdom は再生できないので、呼び出しを差し替えて確認する
+    const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockImplementation(async () => {});
+    vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {});
+    vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
+    fake.tree.set('/home/me/m.mp4', 'file');
+    app = mount(App, { target });
+    await settle();
+    row('m.mp4').querySelector('.file-explorer-row, a, button')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true, cancelable: true }));
+    await settle();
+    const video = document.querySelector<HTMLVideoElement>('.lightbox video')!;
+    expect(video.getAttribute('src')).toBe('asset://localhost/' + encodeURIComponent('/home/me/m.mp4'));
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true }));
+    expect(play).toHaveBeenCalledOnce();
+    video.dispatchEvent(new Event('error'));
+    flushSync();
+    button('既定のアプリで開く').click();
+    await vi.waitFor(() => expect(called('fs_open')).toEqual([{ path: '/home/me/m.mp4' }]));
+    await settle();
+    expect(document.querySelector('.lightbox')).toBeNull();
+    vi.restoreAllMocks();
+  });
+
   it('無いフォルダは、無いと出す（落ちない）', async () => {
     app = mount(App, { target });
     await settle();

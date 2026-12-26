@@ -1,5 +1,5 @@
 import { addPluginListener, invoke } from '@tauri-apps/api/core';
-import { basicPreviewKind, basicViewerKind, explorerTasks, isImageName, type ConfirmOptions, type Entry, type ExplorerHost, type ToastAction, type ToastKind, type ViewerItem } from '@3pino/explorer-kit';
+import { basicPreviewKind, basicViewerKind, explorerTasks, isImageName, isVideoName, type ConfirmOptions, type Entry, type ExplorerHost, type ToastAction, type ToastKind, type ViewerItem } from '@3pino/explorer-kit';
 import { copyText } from '@3pino/app-kit-web/core/clipboard';
 import { osName } from '@3pino/app-kit-web/core/platform';
 import { Shell } from '@3pino/app-kit-web/shell';
@@ -14,6 +14,7 @@ import { FsError } from './fs/types';
 import { canWriteFiles, fileClipboard, peekClipboard } from './osClipboard';
 import { createAndroidOsDrop, recordShadowMetrics } from './androidDrop';
 import { readDragShadowStyle } from './dragShadowStyle';
+import { playableVideo } from './media';
 
 // 共有の部品（エクスプローラー）へ貸す、本体の機能: 通知・確認・「戻る」・ファイルを開く・クリップボード・このデバイスの種類。
 // 通知・確認・戻るの状態は、土台の Shell（@3pino/app-kit-web/shell）が持つ。
@@ -330,8 +331,10 @@ export function createHost(state: HostState, fs: OpenSource): ExplorerHost {
     openViewer: (item, gallery) => state.shell.openLightbox(forViewer(item), () => gallery().map(forViewer)),
     dragOut: nativeFiles || androidFileDrag || networkFileDrag ? fileDrag(state, fs, os) : undefined,
     dragOutFilesOnly: androidFileDrag || networkFileDrag,
-    viewerKind: basicViewerKind,
+    // 動画も、画像と同じ操作で拡大表示に開く（タッチの押しで開く。PC の「開く」は、画像と同じく既定のアプリ）
+    viewerKind: (name, mime) => basicViewerKind(name, mime) ?? (isVideoName(name, mime) ? 'video' : null),
     previewKind: basicPreviewKind,
+    playableVideo,
     isImage: isImageName,
     errorText: failureText,
     log: (level, text) => console[level](text),

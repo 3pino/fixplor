@@ -1,4 +1,5 @@
 import type { Component } from 'svelte';
+import type { VideoSource } from '@3pino/viewer-kit-web/viewers/types';
 
 // 共有の部品が外とやりとりする 2 つの口（置き場所 ExplorerApi・本体から借りる機能 ExplorerHost）と、その上を流れる値。
 // 項目の形（Entry）は、置き場所が違っても同じ。置き場所が持たない欄は null（または省く）にする。
@@ -377,6 +378,8 @@ export interface ExplorerHost {
     rootsOf(dt: DataTransfer | null | undefined): FileSystemEntry[];
     entriesFromRoots(roots: FileSystemEntry[]): Promise<OsDropEntry[]>;
   };
+  /** プレビューの欄の動画の再生に使う URL の用意（任意。urls.readUrl がそのまま再生できない環境向け） */
+  playableVideo?: VideoSource;
   /** PDF のページ数と題名（任意。プロパティ）。要る分のみ読み、signal で止まる */
   pdfInfo?(url: string, signal: AbortSignal): Promise<{ pages: number; title?: string }>;
   /** PDF のサムネイルを描く部品（無ければ、アイコンを出す） */

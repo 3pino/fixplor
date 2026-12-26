@@ -344,6 +344,20 @@ async fn the_proxy_passes_range_requests_through() {
 }
 
 #[tokio::test]
+async fn a_read_of_a_video_without_an_end_is_answered_in_parts() {
+    let (s, conns) = proxy_fixture().await;
+    // 10 + MEDIA_PART - 1
+    Mock::given(method("GET")).and(header("range", "bytes=10-4194313")).respond_with(ResponseTemplate::new(206).insert_header("Content-Range", "bytes 10-13/14").set_body_raw(b"abcd".to_vec(), "video/mp4")).mount(&s).await;
+    Mock::given(method("GET")).and(header("range", "bytes=10-")).respond_with(ResponseTemplate::new(206).insert_header("Content-Range", "bytes 10-13/14").set_body_raw(b"rest".to_vec(), "application/pdf")).mount(&s).await;
+    let video = serve(&conns, "GET", &proxy_path("p1", &base_of(&s), "v.MP4"), Some("bytes=10-")).await;
+    assert_eq!((video.status, video.body.as_slice()), (206, &b"abcd"[..]));
+    assert_eq!(hv(&video, "content-range"), Some("bytes 10-13/14"));
+    // ほかのファイルは、頼まれたとおりに読む
+    let other = serve(&conns, "GET", &proxy_path("p1", &base_of(&s), "a.pdf"), Some("bytes=10-")).await;
+    assert_eq!(other.body.as_slice(), b"rest");
+}
+
+#[tokio::test]
 async fn the_proxy_does_not_take_a_whole_file_from_a_server_that_ignores_range() {
     let (s, conns) = proxy_fixture().await;
     Mock::given(method("GET")).respond_with(ResponseTemplate::new(200).set_body_bytes(b"0123456789".to_vec())).mount(&s).await;

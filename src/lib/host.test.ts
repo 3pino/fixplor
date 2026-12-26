@@ -225,10 +225,14 @@ describe('Android file drag', () => {
 });
 
 describe('拡大表示（写真・PDF）', () => {
-  it('見られる種類は image・pdf だけ。それ以外は null（既定のアプリで開く）', () => {
+  it('見られる種類は image・pdf・video。それ以外は null（既定のアプリで開く）', () => {
     const host = createHost(new HostState(), { open: vi.fn(), sources: createSources() });
     expect(host.viewerKind('a.png')).toBe('image');
     expect(host.viewerKind('a.PDF')).toBe('pdf');
+    // 動画は、タッチの押しでも画像と同じく拡大表示に開く
+    expect(host.viewerKind('a.MOV')).toBe('video');
+    expect(host.viewerKind('noext', 'video/mp4')).toBe('video');
+    expect(host.viewerKind('a.mp3')).toBeNull();
     expect(host.viewerKind('a.txt')).toBeNull();
     expect(host.viewerKind('noext', 'application/pdf')).toBe('pdf');
   });

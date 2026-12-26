@@ -13,6 +13,7 @@
   import { cachedAlphaTone, probeImgTone, type CheckerTone } from './alphaBg';
   import { formatSize, formatStamp } from './format';
   import CodeBlock from '@3pino/viewer-kit-web/viewers/CodeBlock.svelte';
+  import VideoPlayer from '@3pino/viewer-kit-web/viewers/VideoPlayer.svelte';
   import { highlightCode } from '@3pino/viewer-kit-web/viewers/highlight';
   import { isSmallImage, pixelScale } from '@3pino/viewer-kit-web/viewers/smallImage';
   import { decodeTextBytes, headOf, readHead } from '@3pino/viewer-kit-web/viewers/textDecode';
@@ -31,7 +32,7 @@
   //     一覧からドラッグしてきた項目は、フォルダの行へ落とすとその中へ、行の無いところへ落とすとこのフォルダへ移す
   //   画像（SVG・透過 PNG を含む）・PDF: 絵で（透過画像は市松模様の上に）
   //   音声（mp3 など）: ジャケット画像があれば表示し、再生プレイヤーを出す
-  //   動画（mp4 など）: 再生プレイヤーを出す
+  //   動画（mp4 など）: 再生プレイヤー（拡大表示と同じ VideoPlayer）を出す。別の項目に移ると、停めて読み込みを手放す
   //   実行ファイル（exe）: 埋め込みアイコンを表示する
   //   テキスト: 先頭の 100 行（64KB まで）。言語が分かれば色付け（キャッシュして再表示で「読み込み中」に戻さない）
   //   他: 種類・サイズ・更新日時
@@ -287,9 +288,11 @@
           {#if entry.modified}<p class="preview-note muted">{formatStamp(entry.modified, Date.now())}</p>{/if}
         </div>
       {:else if isVideo}
+        {@const video = entry}
         <div class="preview-media">
-          <!-- svelte-ignore a11y_media_has_caption -->
-          <video class="preview-video" controls preload="metadata" src={urls.readUrl(entry)}></video>
+          <div class="preview-video">
+            <VideoPlayer src={urls.readUrl(video)} label={video.name} source={host.playableVideo} openLabel="開く" onopen={() => void host.download.file({ url: urls.href(video), name: video.name })} />
+          </div>
           {#if entry.modified}<p class="preview-note muted">{formatStamp(entry.modified, Date.now())}</p>{/if}
         </div>
       {:else if isExe}
@@ -412,10 +415,17 @@
     width: 100%;
   }
   .preview-video {
+    display: flex;
+    justify-content: center;
+    width: 100%;
+  }
+  .preview-video :global(.media-player) {
     width: 100%;
     max-height: 320px;
     border-radius: var(--radius-sm);
-    background: #000;
+  }
+  .preview-video :global(.media-player[hidden]) {
+    display: none;
   }
   .preview-exe-icon {
     width: 64px;

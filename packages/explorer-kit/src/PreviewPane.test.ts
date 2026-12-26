@@ -4,7 +4,7 @@ import { flushSync, mount, unmount } from 'svelte';
 import PreviewPane from './PreviewPane.svelte';
 import type { Entry } from './types';
 import { setExplorerDragItems, EXPLORER_DRAG_TYPE } from './ops';
-import { entry, explorer, fileExplorer, h, resetUi } from './test-support/screen.svelte';
+import { downloadFile, entry, explorer, fileExplorer, h, resetUi } from './test-support/screen.svelte';
 
 let instance: ReturnType<typeof mount> | undefined;
 let target: HTMLElement | undefined;
@@ -33,6 +33,42 @@ async function show(e: Entry): Promise<HTMLElement> {
   flushSync();
   return target;
 }
+
+describe('プレビュー: 動画', () => {
+  const release = vi.fn();
+  afterEach(() => {
+    delete explorer.host.playableVideo;
+    release.mockClear();
+    downloadFile.mockClear();
+    vi.restoreAllMocks();
+  });
+  const stubMedia = () => {
+    vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {});
+    vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
+  };
+
+  it('本体の再生の URL を使い、プレビューを外したら返す', async () => {
+    stubMedia();
+    explorer.host.playableVideo = async (src) => ({ url: `${src}#played`, release });
+    const el = await show(entry('a.mp4'));
+    const video = el.querySelector('video')!;
+    await vi.waitFor(() => expect(video.getAttribute('src')).toBe('fake://place/a.mp4#played'));
+    await unmount(instance!);
+    instance = undefined;
+    expect(release).toHaveBeenCalledOnce();
+    expect(video.getAttribute('src')).toBeNull();
+  });
+
+  it('再生できないときは、開くボタンでそのファイルを開く', async () => {
+    stubMedia();
+    const el = await show(entry('a.wmv.mp4'));
+    el.querySelector('video')!.dispatchEvent(new Event('error'));
+    flushSync();
+    expect(el.querySelector('[role="alert"]')?.textContent).toContain('再生できません');
+    [...el.querySelectorAll('button')].find((b) => b.textContent?.trim() === '開く')!.click();
+    expect(downloadFile).toHaveBeenCalledWith({ url: 'fake://place/a.wmv.mp4', name: 'a.wmv.mp4' });
+  });
+});
 
 describe('プレビュー: フォルダへのショートカット', () => {
   it('開いた先のパスと、そのフォルダの中身を見せる。名前に .lnk は出さない', async () => {
