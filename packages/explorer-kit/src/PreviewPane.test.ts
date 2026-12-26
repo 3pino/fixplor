@@ -94,6 +94,7 @@ describe('プレビュー: 動画', () => {
     flushSync();
     const video = el.querySelector('video')!;
     await vi.waitFor(() => expect(video.getAttribute('src')).toBe('fake://place/a.mp4#played'));
+    video.dispatchEvent(new Event('loadedmetadata'));
     expect(play).toHaveBeenCalledOnce();
     expect(video.muted).toBe(true);
   });
@@ -104,6 +105,7 @@ describe('プレビュー: 動画', () => {
     const el = await show(entry('a.mp4'));
     const video = el.querySelector('video')!;
     expect(video.getAttribute('src')).toBe('fake://place/a.mp4');
+    video.dispatchEvent(new Event('loadedmetadata'));
     expect(video.muted).toBe(true);
     expect(play).not.toHaveBeenCalled();
   });
