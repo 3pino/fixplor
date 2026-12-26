@@ -109,6 +109,7 @@ explorer-kit（共有の部品）          packages/explorer-kit（このリポ�
 - **以前の場所のファイル**（OS の設定・データ・ログのフォルダ）: 一度だけコピーし、元は消さない。コピーできなければ、その起動は以前の場所を使う。コピーした後は、失敗があっても保存先を使う。`instance.lock` は以前の場所のまま。
 - **旧版に戻して更新し直したとき**（`data/takeover.rs`）: 起動ごとに以前の場所のファイルを、前に見た内容のハッシュと比べ、旧版が変えたものを取り込む。単位は、設定の 1 項目、またはブックマーク・場所・ルール・フォルダの表示・資格情報・固定の 1 件。両方で変えたものは旧版の値。旧版が消したものは、こちらで変えていなければ消す。前にあったものが 1 つも残っていないファイルは、何も消さない。ハッシュは、資格情報の分は `secrets/`、他は `local/state.json`。
 - **Android のバックアップ**: `secrets/`・`local/`・`logs/` と、以前の場所の設定・資格情報・固定・ログは含めない（`res/xml/backup_rules.xml`・`data_extraction_rules.xml`）。
+- **診断ログ**（`diagnostics.rs`。画面・保存・共有・サーバーへの送信は `tauri-plugin-diag` と app-kit-web の `diag`）: 書くのは `diagnostics.rs` の一覧の行のみ（他は捨てる）。ファイル・フォルダの名前とパス、検索した語、接続先のホスト名と利用者名、パスワード、鍵は、ログとレポートに入れない。panic と Android の異常終了は、本文と場所を書かない。出来事を足すときは一覧にも足す（試験が止める）。以前の版の `diagnostics.log` は、一覧の出来事の行のみをレポートに入れる。Android の記録先は、以前の場所で動く起動でも `logs/`。送信先は pinohub のサーバー。
 - **disnans の接続先**（Pinohub が持たない PC。`disnans.rs`）: `~/.3pino-works/disnans/settings.jsonc` と以前の `config.json` のうち、更新が新しい方を読む。
 
 ## 一覧の操作（共有の部品 `FileExplorer`）

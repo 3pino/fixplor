@@ -1502,7 +1502,7 @@
         <!-- 設定のタブがあるあいだは、他のタブを見ていても作ったままにする（戻ったとき、ホットキーの画面・開いた節・検索の文字が続きから見える） -->
         {#if hasSettingsTab}
           <div class="settings-host" style:display={activeSettings ? 'flex' : 'none'}>
-            <SettingsView {updater} notify={(text, kind) => host.toast(text, kind)} active={activeSettings} addBack={(run) => host.addBack(run)} index={indexFs ? { fs: indexFs } : undefined} network={{ onadd: () => void openDialog(), onedit: (p) => void openDialog(p), onremove: (p) => void removePlace(p), onopen: (p) => openAt(p.id, '', 'tab'), isFixed: (p) => p.id === disnansId }} />
+            <SettingsView {updater} notify={(text, kind, action) => host.toast(text, kind, action)} active={activeSettings} addBack={(run) => host.addBack(run)} index={indexFs ? { fs: indexFs } : undefined} network={{ onadd: () => void openDialog(), onedit: (p) => void openDialog(p), onremove: (p) => void removePlace(p), onopen: (p) => openAt(p.id, '', 'tab'), isFixed: (p) => p.id === disnansId }} />
           </div>
         {/if}
         {#if !activeSettings}
@@ -1612,7 +1612,8 @@
   }
   /* 共有の部品の上端のバーは、単独で使うときのために、自分で安全域を取る。ここでは外枠が取っているので、足さない */
   .app :global(.file-explorer-bar.top-bar),
-  .app :global(.settings-bar.top-bar) {
+  .app :global(.settings-bar.top-bar),
+  .app :global(.diag-page > .top-bar) {
     padding-top: var(--space-4);
   }
   .start-error {

@@ -39,11 +39,6 @@ class OpenFileArgs {
 }
 
 @InvokeArg
-class ShareLogArgs {
-  lateinit var text: String
-}
-
-@InvokeArg
 class SecretArgs {
   lateinit var id: String
   var value: String? = null
@@ -897,30 +892,6 @@ class StoragePlugin(private val activity: Activity) : Plugin(activity) {
       invoke.resolve()
     } catch (e: Exception) {
       invoke.reject("開けませんでした: ${e.message}")
-    }
-  }
-
-  /** 診断ログだけをキャッシュに書いて共有する（Rust からだけ呼ぶ）。 */
-  @Command
-  fun shareLog(invoke: Invoke) {
-    try {
-      val args = invoke.parseArgs(ShareLogArgs::class.java)
-      val dir = File(activity.cacheDir, "diagnostics-export").apply { mkdirs() }
-      val file = File.createTempFile("fixplor-log-${System.currentTimeMillis()}-", ".txt", dir)
-      file.writeText(args.text)
-      // 共有先が読み終わっていないこともあるので、直近の書き出しは残す。
-      dir.listFiles()?.filter { it != file }?.sortedByDescending { it.lastModified() }?.drop(3)?.forEach { it.delete() }
-      val uri = FileProvider.getUriForFile(activity, "${activity.packageName}.fileprovider", file)
-      val send = Intent(Intent.ACTION_SEND).apply {
-        type = "text/plain"
-        putExtra(Intent.EXTRA_STREAM, uri)
-        clipData = ClipData.newRawUri(file.name, uri)
-        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-      }
-      activity.startActivity(Intent.createChooser(send, "診断ログを共有"))
-      invoke.resolve()
-    } catch (_: Exception) {
-      invoke.reject("ログを共有できませんでした")
     }
   }
 

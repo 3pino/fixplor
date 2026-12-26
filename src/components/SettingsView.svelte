@@ -13,6 +13,8 @@
   import Select from '@3pino/ui-kit-web/Select.svelte';
   import SettingRow from '@3pino/ui-kit-web/SettingRow.svelte';
   import { watchSubSlide } from '@3pino/ui-kit-web/slide.svelte';
+  import DiagnosticsPage from '@3pino/app-kit-web/diag/DiagnosticsPage.svelte';
+  import DiagnosticsRow from '@3pino/app-kit-web/diag/DiagnosticsRow.svelte';
   import type { Updater } from '@3pino/app-kit-web/updater';
   import UpdateSettings from '@3pino/app-kit-web/updater/UpdateSettings.svelte';
   import Toggle from '@3pino/ui-kit-web/Toggle.svelte';
@@ -25,7 +27,6 @@
   import { desktopOs } from '../lib/dependencies';
   import AutostartSetting from './AutostartSetting.svelte';
   import DependencySettings from './DependencySettings.svelte';
-  import DiagnosticsSettings from './DiagnosticsSettings.svelte';
   import MenuSettings from './MenuSettings.svelte';
   import RuleSettings from './RuleSettings.svelte';
   import HotkeySettings from './HotkeySettings.svelte';
@@ -48,7 +49,7 @@
     notify,
   }: {
     /** 設定の操作結果の通知 */
-    notify?: (text: string, kind?: 'error') => void;
+    notify?: (text: string, kind?: 'info' | 'error', action?: { label: string; run: () => void }) => void;
     /** 「インデックス」の設定（このデバイスのドライブ全体のインデックス。デスクトップだけ）。無ければ、この項目は出さない */
     index?: ComponentProps<typeof IndexSettings>;
     /** 「ネットワークの場所」の設定（追加・直す・外すはアプリ本体のダイアログ）。無ければ、この項目は出さない */
@@ -60,10 +61,10 @@
     updater: Updater;
   } = $props();
 
-  let sub = $state<'hotkeys' | 'menus' | 'rules' | 'folders' | 'network' | 'index' | 'dependencies' | null>(null);
-  let bodyEl = $state<HTMLElement>();
-  let contentEl = $state<HTMLElement>();
-  watchSubSlide(() => sub, (s) => (s ? 1 : 0), { host: () => bodyEl, targets: () => contentEl });
+  let sub = $state<'hotkeys' | 'menus' | 'rules' | 'folders' | 'network' | 'index' | 'dependencies' | 'diag' | null>(null);
+  let viewEl = $state<HTMLElement>();
+  // 動かすのは、見出しの下の中身。「診断ログ」の画面（土台のもの）は見出しを自分で持つので、そのときは、その中身
+  watchSubSlide(() => sub, (s) => (s ? 1 : 0), { host: () => viewEl, targets: () => viewEl?.querySelector<HTMLElement>('.settings-content, .page-inner') });
   /** 外部のコマンドの「依存」は、デスクトップだけ（Android・ブラウザでは、出さない） */
   const depOs = isDesktopWindowsOrLinuxTauri() ? desktopOs(osName()) : null;
   /** Android は、ビューを「出す・出さない」ではなく、右スワイプで引き出す画面を選ぶ */
@@ -98,98 +99,102 @@
   });
 </script>
 
-<div class="settings-view" role="region" aria-label="設定">
-  <PanelBar class="settings-bar">
-    {#if sub}
-      <IconButton label="設定へ戻る" title="戻る" onclick={() => (sub = null)}><ArrowLeft size={18} /></IconButton>
-    {/if}
-    <span class="settings-title">{sub === 'hotkeys' ? 'ホットキー' : sub === 'menus' ? 'メニュー' : sub === 'rules' ? '見た目のルール' : sub === 'folders' ? 'フォルダを先に並べる' : sub === 'network' ? 'ネットワークの場所' : sub === 'index' ? 'インデックス' : sub === 'dependencies' ? '依存' : '設定'}</span>
-  </PanelBar>
-  <div class="scroll settings-body" bind:this={bodyEl}>
-    <div class="settings-content" bind:this={contentEl}>
-      {#if sub === 'hotkeys'}
-        <HotkeySettings />
-      {:else if sub === 'menus'}
-        <MenuSettings />
-      {:else if sub === 'rules'}
-        <RuleSettings addBack={active ? addBack : undefined} />
-      {:else if sub === 'folders'}
-        <SortSettings />
-      {:else if sub === 'network' && network}
-        <NetworkSettings {...network} />
-      {:else if sub === 'index' && index}
-        <IndexSettings {...index} />
-      {:else if sub === 'dependencies' && depOs}
-        <DependencySettings os={depOs} />
-      {:else}
-        <Section title="操作" class="settings-operations">
-          <SettingRow name="ホットキー" icon={Keyboard} class="settings-operation-row settings-link-hotkeys" onclick={() => (sub = 'hotkeys')} />
-          <SettingRow name="メニュー" icon={SquareMenu} class="settings-operation-row settings-link-menus" onclick={() => (sub = 'menus')} />
-          <SettingRow name="見た目のルール" icon={Palette} class="settings-operation-row settings-link-rules" onclick={() => (sub = 'rules')} />
-          <SettingRow name="フォルダを先に並べる" icon={ArrowDownUp} class="settings-operation-row settings-link-folders" onclick={() => (sub = 'folders')} />
-          {#if network}
-            <SettingRow name="ネットワークの場所" icon={Network} class="settings-operation-row settings-link-network" onclick={() => (sub = 'network')} />
-          {/if}
-          {#if index}
-            <SettingRow name="インデックス" icon={FolderSearch} class="settings-operation-row settings-link-index" onclick={() => (sub = 'index')} />
-          {/if}
-          {#if depOs}
-            <SettingRow name="依存" icon={Package} class="settings-operation-row settings-link-dependencies" onclick={() => (sub = 'dependencies')} />
-          {/if}
-          {#if depOs}<AutostartSetting {notify} />{/if}
-        </Section>
+<div class="settings-view" role="region" aria-label="設定" bind:this={viewEl}>
+  {#if sub === 'diag'}
+    <DiagnosticsPage onback={() => (sub = null)} {notify} />
+  {:else}
+    <PanelBar class="settings-bar">
+      {#if sub}
+        <IconButton label="設定へ戻る" title="戻る" onclick={() => (sub = null)}><ArrowLeft size={18} /></IconButton>
+      {/if}
+      <span class="settings-title">{sub === 'hotkeys' ? 'ホットキー' : sub === 'menus' ? 'メニュー' : sub === 'rules' ? '見た目のルール' : sub === 'folders' ? 'フォルダを先に並べる' : sub === 'network' ? 'ネットワークの場所' : sub === 'index' ? 'インデックス' : sub === 'dependencies' ? '依存' : '設定'}</span>
+    </PanelBar>
+    <div class="scroll settings-body">
+      <div class="settings-content">
+        {#if sub === 'hotkeys'}
+          <HotkeySettings />
+        {:else if sub === 'menus'}
+          <MenuSettings />
+        {:else if sub === 'rules'}
+          <RuleSettings addBack={active ? addBack : undefined} />
+        {:else if sub === 'folders'}
+          <SortSettings />
+        {:else if sub === 'network' && network}
+          <NetworkSettings {...network} />
+        {:else if sub === 'index' && index}
+          <IndexSettings {...index} />
+        {:else if sub === 'dependencies' && depOs}
+          <DependencySettings os={depOs} />
+        {:else}
+          <Section title="操作" class="settings-operations">
+            <SettingRow name="ホットキー" icon={Keyboard} class="settings-operation-row settings-link-hotkeys" onclick={() => (sub = 'hotkeys')} />
+            <SettingRow name="メニュー" icon={SquareMenu} class="settings-operation-row settings-link-menus" onclick={() => (sub = 'menus')} />
+            <SettingRow name="見た目のルール" icon={Palette} class="settings-operation-row settings-link-rules" onclick={() => (sub = 'rules')} />
+            <SettingRow name="フォルダを先に並べる" icon={ArrowDownUp} class="settings-operation-row settings-link-folders" onclick={() => (sub = 'folders')} />
+            {#if network}
+              <SettingRow name="ネットワークの場所" icon={Network} class="settings-operation-row settings-link-network" onclick={() => (sub = 'network')} />
+            {/if}
+            {#if index}
+              <SettingRow name="インデックス" icon={FolderSearch} class="settings-operation-row settings-link-index" onclick={() => (sub = 'index')} />
+            {/if}
+            {#if depOs}
+              <SettingRow name="依存" icon={Package} class="settings-operation-row settings-link-dependencies" onclick={() => (sub = 'dependencies')} />
+            {/if}
+            {#if depOs}<AutostartSetting {notify} />{/if}
+          </Section>
 
-        {#if android}
-          <Section title="振動" class="settings-haptics">
-            <SettingRow name="長押しで振動" class="settings-haptics-row">
+          {#if android}
+            <Section title="振動" class="settings-haptics">
+              <SettingRow name="長押しで振動" class="settings-haptics-row">
+                {#snippet control()}
+                  <Toggle checked={settings.haptics} label="長押しメニューの表示時に振動する" onchange={(on) => (settings.haptics = on)} />
+                {/snippet}
+              </SettingRow>
+            </Section>
+          {/if}
+
+          <Section title="ビュー" class="settings-views">
+            <SettingRow name="既定の表示" class="settings-default-view">
               {#snippet control()}
-                <Toggle checked={settings.haptics} label="長押しメニューの表示時に振動する" onchange={(on) => (settings.haptics = on)} />
+                <Select label="既定の表示" value={settings.defaultView} options={FOLDER_VIEW_OPTIONS} onchange={(v) => (settings.defaultView = v)} />
+              {/snippet}
+            </SettingRow>
+            {#if android}
+              <SettingRow name="右スワイプで表示する画面" class="settings-swipe-view">
+                {#snippet control()}
+                  <Select label="右スワイプで表示する画面" value={settings.views.swipe} options={SWIPE_VIEW_OPTIONS} onchange={(v) => (settings.views = { ...settings.views, swipe: v })} />
+                {/snippet}
+              </SettingRow>
+            {:else}
+              {#each VIEWS as v (v.id)}
+                <SettingRow name={v.label} class="settings-view-row">
+                  {#snippet control()}
+                    <Toggle checked={viewShown(settings.views, v.id)} label={`${v.label}を表示`} onchange={(on) => setViewShown(v.id, on)} />
+                  {/snippet}
+                </SettingRow>
+              {/each}
+            {/if}
+          </Section>
+
+          <Section title="設定ファイル (JSONC)" class="settings-config">
+            <SettingRow name="settings.jsonc" class="settings-config-row">
+              {#snippet control()}
+                <div class="settings-config-actions">
+                  <Button onclick={() => void handleOpenConfig()}>ファイルを開く</Button>
+                  <Button variant="ghost" onclick={() => void handleReloadConfig()}>再読み込み</Button>
+                </div>
               {/snippet}
             </SettingRow>
           </Section>
+
+          <Section title="アプリについて">
+            <UpdateSettings {updater} appName="Fixplor" {notify} />
+            {#if isTauri()}<DiagnosticsRow onclick={() => (sub = 'diag')} />{/if}
+          </Section>
         {/if}
-
-        <Section title="ビュー" class="settings-views">
-          <SettingRow name="既定の表示" class="settings-default-view">
-            {#snippet control()}
-              <Select label="既定の表示" value={settings.defaultView} options={FOLDER_VIEW_OPTIONS} onchange={(v) => (settings.defaultView = v)} />
-            {/snippet}
-          </SettingRow>
-          {#if android}
-            <SettingRow name="右スワイプで表示する画面" class="settings-swipe-view">
-              {#snippet control()}
-                <Select label="右スワイプで表示する画面" value={settings.views.swipe} options={SWIPE_VIEW_OPTIONS} onchange={(v) => (settings.views = { ...settings.views, swipe: v })} />
-              {/snippet}
-            </SettingRow>
-          {:else}
-            {#each VIEWS as v (v.id)}
-              <SettingRow name={v.label} class="settings-view-row">
-                {#snippet control()}
-                  <Toggle checked={viewShown(settings.views, v.id)} label={`${v.label}を表示`} onchange={(on) => setViewShown(v.id, on)} />
-                {/snippet}
-              </SettingRow>
-            {/each}
-          {/if}
-        </Section>
-
-        <Section title="設定ファイル (JSONC)" class="settings-config">
-          <SettingRow name="settings.jsonc" class="settings-config-row">
-            {#snippet control()}
-              <div class="settings-config-actions">
-                <Button onclick={() => void handleOpenConfig()}>ファイルを開く</Button>
-                <Button variant="ghost" onclick={() => void handleReloadConfig()}>再読み込み</Button>
-              </div>
-            {/snippet}
-          </SettingRow>
-        </Section>
-
-        <Section title="アプリについて">
-          <UpdateSettings {updater} appName="Fixplor" {notify} />
-          {#if isTauri()}<DiagnosticsSettings {android} {notify} />{/if}
-        </Section>
-      {/if}
+      </div>
     </div>
-  </div>
+  {/if}
 </div>
 
 <style>

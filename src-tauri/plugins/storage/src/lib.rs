@@ -40,13 +40,6 @@ pub fn open_file(path: &str) -> Result<(), String> {
     call("openFile", serde_json::json!({ "path": path })).map(|_| ())
 }
 
-/// 診断ログをテキストファイルとして共有シートに渡す。WebView には権限を出さない。
-#[cfg(target_os = "android")]
-pub fn share_log(text: &str) -> Result<(), String> {
-    let call = CALL.get().ok_or_else(|| "プラグインが登録されていません".to_string())?;
-    call("shareLog", serde_json::json!({ "text": text })).map(|_| ())
-}
-
 /// Start a read-only cross-app drag for the given local files (Android only).
 #[cfg(target_os = "android")]
 pub fn start_drag(

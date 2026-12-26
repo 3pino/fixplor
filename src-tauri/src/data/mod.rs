@@ -216,13 +216,19 @@ fn move_in(legacy: &Legacy, app: &AppPaths, files: &[takeover::DataFile], events
     Ok(())
 }
 
-/// The diagnostic log, so that the report still shows what happened before the move. Best effort
+/// The diagnostic log, so that the report still shows what happened before the move (also in a run that could
+/// not move). Best effort. A file already there stays: on Android the log plugin has made the folder by now
 fn copy_logs(old: &Path, new: &Path) {
-    if new.exists() || app_paths::fs::ensure_dir(new).is_err() {
+    if app_paths::fs::ensure_dir(new).is_err() {
         return;
     }
-    for name in [crate::diagnostics::PREVIOUS, crate::diagnostics::CURRENT] {
-        let _ = std::fs::copy(old.join(name), new.join(name));
+    let Ok(entries) = std::fs::read_dir(old) else { return };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let to = new.join(&name);
+        if entry.file_type().is_ok_and(|t| t.is_file()) && name.to_str().is_some_and(crate::diagnostics::is_log_file) && !to.exists() {
+            let _ = std::fs::copy(entry.path(), to);
+        }
     }
 }
 
