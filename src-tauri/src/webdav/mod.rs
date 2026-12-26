@@ -10,7 +10,7 @@ pub mod secret;
 pub mod url;
 mod xml;
 
-pub use client::{build_client, client_builder, net_error, quote_etag, status_error, Ctx, Dav, DavEntry, Progress, SIZE_DIR_LIMIT};
+pub use client::{build_client, client_builder, net_error, os_roots_only, quote_etag, status_error, Ctx, Dav, DavEntry, Progress, SIZE_DIR_LIMIT};
 pub use xml::{parse_http_date, parse_multistatus, Resource};
 
 #[cfg(test)]

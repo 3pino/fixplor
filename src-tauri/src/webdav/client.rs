@@ -127,11 +127,21 @@ pub const SIZE_DIR_LIMIT: usize = 500;
 
 /// 入れ物の共通の設定（通常のものも、証明書を固定したものも）。リダイレクトは辿らない（URL の確認を、利用者に任せる）
 pub fn client_builder() -> reqwest::ClientBuilder {
-    Client::builder()
+    os_roots_only(Client::builder())
         .redirect(reqwest::redirect::Policy::none())
         .connect_timeout(Duration::from_secs(15))
         .read_timeout(Duration::from_secs(60))
         .user_agent(concat!("fixplor/", env!("CARGO_PKG_VERSION")))
+}
+
+/// デスクトップの証明書の確認は、OS の保管庫のみにする。診断ログの部品（tauri-plugin-diag）が reqwest の同梱の証明書（Mozilla）を
+/// 有効にし、cargo の feature は足し合わされるので、ここで外す。Android は、同梱の証明書を使う
+pub fn os_roots_only(builder: reqwest::ClientBuilder) -> reqwest::ClientBuilder {
+    if cfg!(target_os = "android") {
+        builder
+    } else {
+        builder.tls_built_in_webpki_certs(false)
+    }
 }
 
 /// HTTP の入れ物を作る（通常の証明書の確認）

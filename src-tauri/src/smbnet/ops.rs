@@ -715,7 +715,8 @@ async fn copy_file(conn: &Conn, src: &At, dst: &At) -> FsResult<()> {
                     }
                     // この接続では、もう試さない（対応していないサーバーで、毎回失敗しないように）
                     off.store(true, Ordering::Relaxed);
-                    eprintln!("[smb] server-side copy が使えないので、読んで書きます: {}", e.message);
+                    // 失敗の文には共有のパスが入ることがあるので、種類のみ
+                    eprintln!("[smb] server-side copy が使えないので、読んで書きます: {}", e.code);
                     to.set_len(0).await.map_err(err)?;
                 }
             }

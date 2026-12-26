@@ -801,7 +801,8 @@ fn discard_temp(tmp: &Path) {
     let Ok(meta) = fs::symlink_metadata(tmp) else { return };
     let r = if meta.is_dir() { fs::remove_dir(tmp) } else { fs::remove_file(tmp) };
     if let Err(e) = r {
-        eprintln!("[fs] 一時のファイルを片付けられませんでした: {}: {e}", tmp.display());
+        // ログ（標準エラー）にパスを書かない
+        eprintln!("[fs] 一時のファイルを片付けられませんでした: {}", e.kind());
     }
 }
 

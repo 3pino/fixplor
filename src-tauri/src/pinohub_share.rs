@@ -77,7 +77,7 @@ fn offline(e: reqwest::Error) -> FsError {
 
 pub async fn send(server: &str, call: TrashCall) -> FsResult<Value> {
     let (method, url, body) = request(server, &call)?;
-    let client = reqwest::Client::builder()
+    let client = crate::webdav::os_roots_only(reqwest::Client::builder())
         .no_proxy()
         .connect_timeout(Duration::from_secs(10))
         .timeout(Duration::from_secs(120))

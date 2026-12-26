@@ -294,7 +294,7 @@ pub fn run(app: &AppPaths, files: &[DataFile], events: &mut Vec<(&'static str, u
             Ok(0) => {}
             Ok(parts) => events.push(("data-taken-over", parts)),
             Err(e) => {
-                eprintln!("Fixplor: could not take over the old {}: {e}", file.id());
+                eprintln!("Fixplor: could not take over the old {}: {}", file.id(), e.kind());
                 events.push(("data-take-over-failed", 0));
             }
         }

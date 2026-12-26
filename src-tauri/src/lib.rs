@@ -620,7 +620,7 @@ async fn fs_ntfs_service_run(app: tauri::AppHandle, index: tauri::State<'_, std:
         let done = run();
         index.recheck_service();
         done.map_err(|e| {
-            diagnostics::failure(&app, e.event, e.code);
+            diagnostics::record(&app, e.event, e.code);
             FsError::new("io", e.hint.unwrap_or(failed))
         })
     })
@@ -766,6 +766,7 @@ pub fn run() {
     #[cfg(any(target_os = "android", target_os = "ios"))]
     let early: Option<data::Prepared> = None;
     let window_state = early.as_ref().and_then(|p| p.locations.window_state.clone());
+    let logs = early.as_ref().map(|p| p.locations.logs.clone());
     // 前の起動で受け取った一時のファイルのうち、古いものを消す（開いている最中のものは、消さない長さ）
     std::thread::spawn(|| {
         webdav::commands::clean_temp(&webdav::commands::temp_root(), std::time::Duration::from_secs(24 * 60 * 60));
@@ -793,9 +794,9 @@ pub fn run() {
             if let Some(locations) = &locations {
                 app.manage(locations.clone());
             }
-            diagnostics::startup(app.handle());
+            diagnostics::record(app.handle(), "native-startup", 0);
             for (event, detail) in events.into_iter().flatten() {
-                diagnostics::failure(app.handle(), event, detail);
+                diagnostics::record(app.handle(), event, detail);
             }
             if let Ok(dnd_out) = webdav::commands::dnd_out_root(app.handle()) {
                 std::thread::spawn(move || {
@@ -865,6 +866,8 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         // pinohub が持つサーバーのアドレス
         .plugin(tauri_plugin_pinohub::init())
+        // 診断ログ（記録・レポート・サーバーへの送信）。書いてよい行は diagnostics.rs が決める
+        .plugin(diagnostics::plugin(logs))
         // デバイスの事実（OS・デスクトップか・Android か）。fixplor はアプリごとの方針を持たないので capabilities は null
         .with_platform(PLATFORM_GLOBAL, &PlatformInfo::detect());
     // Android の全ファイルへのアクセス（確認）と、Shizuku を通して付ける「直す」
@@ -889,9 +892,6 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             // 開発者ツール（Ctrl+Shift+I。リリースのビルドでも開く。デスクトップだけ）
             tauri_kit::commands::open_devtools,
-            diagnostics::ui_trace,
-            diagnostics::diagnostics_report,
-            diagnostics::diagnostics_export,
             fs_list,
             fs_stat,
             fs_move_streams,
