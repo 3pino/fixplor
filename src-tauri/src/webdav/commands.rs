@@ -5,6 +5,7 @@ use super::pin::{pinned_client, probe, Fingerprint, PinInfo, Pins, Probe};
 use super::secret::{CredInfo, CredSecret, Creds, Migrated, SecretStore};
 use super::{build_client, Dav, DavEntry, Progress};
 use crate::fs::{FsError, FsResult};
+use crate::work::{Operation, Operations};
 use bytes::Bytes;
 use futures_util::future::{abortable, pending, select, AbortHandle, BoxFuture, Either, FutureExt, Shared};
 use serde::Serialize;
@@ -13,21 +14,33 @@ use std::future::Future;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use tauri::{Emitter, State};
+use tauri_plugin_update_restart::WorkKind;
 
 /// 進み具合や中止の対象になる、動いている操作（画面が付けた job の名前）
 #[derive(Default)]
-pub struct Jobs(Mutex<HashMap<String, AbortHandle>>);
+pub struct Jobs {
+    handles: Mutex<HashMap<String, AbortHandle>>,
+    /// 更新のための終了は、job の名前の有無に関係なく中止する
+    work: Operations,
+}
 
 impl Jobs {
+    pub fn with_work(self, work: Operations) -> Self {
+        Self { work, ..self }
+    }
+    /// 更新のために中断する作業（ネットワークの場所の操作）を始める
+    pub fn start_work(&self, kind: WorkKind) -> FsResult<Operation> {
+        self.work.start(kind)
+    }
     pub fn add(&self, id: &str, h: AbortHandle) {
-        self.0.lock().unwrap().insert(id.to_string(), h);
+        self.handles.lock().unwrap().insert(id.to_string(), h);
     }
     pub fn done(&self, id: &str) {
-        self.0.lock().unwrap().remove(id);
+        self.handles.lock().unwrap().remove(id);
     }
     /// 中止する。動いていなければ false
     pub fn cancel(&self, id: &str) -> bool {
-        match self.0.lock().unwrap().remove(id) {
+        match self.handles.lock().unwrap().remove(id) {
             Some(h) => {
                 h.abort();
                 true
@@ -37,15 +50,23 @@ impl Jobs {
     }
     /// 動いている操作の数（試験用）
     pub fn len(&self) -> usize {
-        self.0.lock().unwrap().len()
+        self.handles.lock().unwrap().len()
     }
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
 }
 
-/// job の名前があれば、中止できる形で動かす。中止されたら `aborted`（部品の約束と同じ名前）
+/// job の名前があれば、中止できる形で動かす。中止されたら `aborted`（部品の約束と同じ名前）。
+/// 更新のための終了でも中止する
 pub async fn run_job<T>(jobs: &Jobs, job: Option<&str>, fut: impl Future<Output = FsResult<T>>) -> FsResult<T> {
+    let stopped = jobs.work.stopped();
+    let fut = async move {
+        match select(Box::pin(stopped), Box::pin(fut)).await {
+            Either::Left(_) => Err(aborted()),
+            Either::Right((r, _)) => r,
+        }
+    };
     let Some(id) = job else { return fut.await };
     let (fut, handle) = abortable(fut);
     jobs.add(id, handle);
@@ -61,13 +82,14 @@ pub fn aborted() -> FsError {
     FsError::new("aborted", "中止しました")
 }
 
-/// The stop signal of a job. The caller removes the job with `Jobs::done`. Without a job name it never fires
+/// The stop signal of a job. The caller removes the job with `Jobs::done`. Without a job name it fires only when
+/// the app is about to quit for an update
 pub fn stop_signal(jobs: &Jobs, job: Option<&str>) -> Stop {
     let (wait, handle) = abortable(pending::<()>());
     if let Some(id) = job {
         jobs.add(id, handle);
     }
-    wait.map(|_| ()).boxed().shared()
+    select(wait, Box::pin(jobs.work.stopped())).map(|_| ()).boxed().shared()
 }
 
 #[cfg(test)]
@@ -310,8 +332,26 @@ pub fn start_put(
     });
     let (fut, handle) = abortable(async move { dav.put_body(&path, size, reqwest::Body::wrap_stream(stream), if_match.as_deref()).await });
     jobs.add(&job, handle);
-    let task = tokio::spawn(async move { fut.await.unwrap_or_else(|_| Err(FsError::new("aborted", "中止しました"))) });
+    let work = jobs.start_work(WorkKind::Transfer);
+    let stopped = jobs.work.stopped();
+    let task = tokio::spawn(async move {
+        let _work = match work {
+            Ok(work) => work,
+            Err(e) => return Err(e),
+        };
+        match select(Box::pin(stopped), Box::pin(fut)).await {
+            Either::Right((Ok(r), _)) => r,
+            _ => Err(aborted()),
+        }
+    });
     (tx, task)
+}
+
+/// Runs `task` as `work`, which ends with it (not with the command that started it)
+pub async fn working<T>(work: Operation, task: impl Future<Output = T>) -> T {
+    let result = task.await;
+    drop(work);
+    result
 }
 
 /// 書き込みの中身を 1 つ送る（生のバイト列。ヘッダー `x-job`）。送れなければ失敗（本当の理由は `dav_put_finish` が返す）
@@ -341,18 +381,22 @@ pub async fn finish_put(jobs: &Jobs, puts: &Puts, job: &str) -> FsResult<DavEntr
 }
 
 #[tauri::command]
-pub async fn dav_move(conns: State<'_, Conns>, place: String, base: String, from: String, to: String, overwrite: Option<bool>) -> FsResult<DavEntry> {
+pub async fn dav_move(conns: State<'_, Conns>, jobs: State<'_, Jobs>, place: String, base: String, from: String, to: String, overwrite: Option<bool>) -> FsResult<DavEntry> {
+    // サーバーの中で 1 回で済むので中止せず、更新は終わりを待つ（移動・削除も同じ）
+    let _work = jobs.start_work(WorkKind::Transfer)?;
     conns.dav(&place, &base).await?.mv(&from, &to, overwrite.unwrap_or(false)).await
 }
 
 #[tauri::command]
-pub async fn dav_copy(conns: State<'_, Conns>, place: String, base: String, from: String, to: String, overwrite: Option<bool>) -> FsResult<DavEntry> {
+pub async fn dav_copy(conns: State<'_, Conns>, jobs: State<'_, Jobs>, place: String, base: String, from: String, to: String, overwrite: Option<bool>) -> FsResult<DavEntry> {
+    let _work = jobs.start_work(WorkKind::Transfer)?;
     conns.dav(&place, &base).await?.copy(&from, &to, overwrite.unwrap_or(false)).await
 }
 
 /// 完全に削除する（元に戻せない）
 #[tauri::command]
-pub async fn dav_remove(conns: State<'_, Conns>, place: String, base: String, path: String, expect_kind: Option<crate::fs::Kind>) -> FsResult<()> {
+pub async fn dav_remove(conns: State<'_, Conns>, jobs: State<'_, Jobs>, place: String, base: String, path: String, expect_kind: Option<crate::fs::Kind>) -> FsResult<()> {
+    let _work = jobs.start_work(WorkKind::Files)?;
     let dav = conns.dav(&place, &base).await?;
     match expect_kind {
         Some(kind) => dav.remove_empty(&path, kind == crate::fs::Kind::Dir).await,
@@ -379,6 +423,7 @@ pub async fn dav_size(conns: State<'_, Conns>, jobs: State<'_, Jobs>, place: Str
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 pub async fn dav_download(app: tauri::AppHandle, conns: State<'_, Conns>, jobs: State<'_, Jobs>, place: String, base: String, path: String, job: Option<String>, dnd_cache: Option<bool>) -> FsResult<String> {
+    let _work = jobs.start_work(WorkKind::Transfer)?;
     let dav = conns.dav(&place, &base).await?;
     let name = path.rsplit('/').next().filter(|n| !n.is_empty()).ok_or_else(|| FsError::new("invalid", "ファイルを指していません"))?.to_string();
     let for_dnd = dnd_cache.unwrap_or(false);
@@ -481,6 +526,7 @@ pub async fn net_dnd_put_local(
 ) -> FsResult<DavEntry> {
     use tokio::io::AsyncReadExt;
 
+    let _work = jobs.start_work(WorkKind::Transfer)?;
     let src = resolve_dnd_inbox_file(&app, &local)?;
     let size = tokio::fs::metadata(&src).await.map_err(|e| FsError::io(&e, &src))?.len();
     let progress = reporter(app, Some(job.clone()));

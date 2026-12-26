@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_SAVED_HISTORY, MAX_TABS, cycleIndex, indexAfterClose, moveItem, parseSavedTabs, serializeTabs, tabLabel } from './tabs';
+import { MAX_SAVED_HISTORY, MAX_TABS, cycleIndex, indexAfterClose, moveItem, newerTabs, parseSavedTabs, serializeTabs, tabLabel, windowScreen } from './tabs';
 
 const all = (): boolean => true;
 
@@ -44,6 +44,25 @@ describe('タブの保存・復元', () => {
   it('余計な欄は保存しない', () => {
     const s = serializeTabs({ tabs: [{ place: 'local', dir: 'a', extra: 1 } as never], active: 0 });
     expect(s).not.toContain('extra');
+  });
+});
+
+describe('更新の前に保存したタブ', () => {
+  const tabs = { tabs: [{ place: 'local', dir: 'a' }], active: 0 };
+
+  it('ふだんの保存より新しいときだけ使う。更新を取り消して使い続けた後は、ふだんの保存', () => {
+    const [older, newer] = [serializeTabs(tabs, 1), serializeTabs(tabs, 2)];
+    expect(newerTabs(older, newer)).toBe(newer);
+    expect(newerTabs(newer, older)).toBe(newer);
+    expect(newerTabs(null, older)).toBe(older);
+    expect(newerTabs(serializeTabs(tabs), older)).toBe(older);
+    expect(newerTabs(older, null)).toBe(older);
+    expect(parseSavedTabs(newer, all)).toEqual(tabs);
+  });
+
+  it('形の違う値は使わない', () => {
+    expect(windowScreen({ detached: true, tabs: 'x' })).toEqual({ detached: true, tabs: 'x' });
+    for (const v of [null, 'x', {}, { detached: 1, tabs: 'x' }, { detached: false, tabs: [] }]) expect(windowScreen(v)).toBeNull();
   });
 });
 

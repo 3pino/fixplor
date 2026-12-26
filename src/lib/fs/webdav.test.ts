@@ -68,6 +68,15 @@ describe('一覧', () => {
   });
 });
 
+describe('取り込みのフォルダの一時の名前', () => {
+  it('WebDAV は使わず（`.part` の名前やフォルダの移動を拒むサーバーがある）、ほかの接続方式は使う', () => {
+    expect(make().fs.api.stageFolders).toBe(false);
+    for (const base of ['sftp://nas.example/home/', 'ftp://nas.example/', 'ftps://nas.example/', 'smb://nas.example/share/']) {
+      expect(make(undefined, { base }).fs.api.stageFolders, base).toBe(true);
+    }
+  });
+});
+
 describe('SFTP（接続先が sftp:// なら、sftp_* のコマンド。書き込みの続き・中止は共通）', () => {
   const SFTP = 'sftp://nas.example:22/home/me/';
 

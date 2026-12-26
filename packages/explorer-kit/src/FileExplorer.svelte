@@ -60,10 +60,10 @@
   import { applyMenuLayout, ENTRY_MENU_ITEMS, entryLayout, HEADER_ITEMS, headerLayout, headerShown, POPUP_MENU_ITEMS, popupLayout, SPACE_MENU_ITEMS, type MenuLayouts } from './menuLayout';
   import { breadcrumbs, entryAction, kindLabel, pathToText, resolveTypedPath, sortEntries, splitExt, type SortKey } from './listing';
   import { VIEW_LABELS, VIEW_MODES, type ViewMode } from './dirs';
-  import { baseName, parentOf } from './path';
+  import { baseName, parentOf, stagingName } from './path';
   import { childPath, DOUBLE_CLICK_MS, EXPLORER_DRAG_DIR_TYPE, EXPLORER_DRAG_TYPE, inSpecialDir, setExplorerDragItems, overwriteConfirm, permanentDeleteConfirm, planUpload, renameAllowed, renameTarget, ruleTexts, sameNameEntry } from './ops';
   import { runTransfer, transferFailure, type TransferItem, type TransferOp, type TransferResult } from './transfer';
-  import { crossTransfer, type CrossApplied, type CrossResult, type CrossSource, type ForeignPaste } from './crossPlace';
+  import { crossTransfer, renameStaged, type CrossApplied, type CrossResult, type CrossSource, type ForeignPaste } from './crossPlace';
   import { findEntry, inspectFailed, namesText, readTree, type PlaceRef, type TreeSnapshot } from './placeOps';
   import { displayEntry, entryLabel, trashItemOf, trashPlace, virtualDir, writeBlockReason } from './trashFolder';
   import { allWholeTrash, copyBlockedReason, cutBlockedReason, deleteBlockedReason, transferItemOf } from './selection';
@@ -1184,7 +1184,7 @@
     const task = files.length > 0 ? explorerTasks.start(`${dropName(batch.dir, labels.root)} へ ${files.length}項目をアップロード`, files.length) : null;
     const sent: (string | null)[] = [];
     for (let idx = 0; idx < files.length; idx++) {
-      if (!batch.scope.alive()) break;
+      if (!batch.scope.alive() || explorerTasks.closing) break;
       sent.push(await sendOne(batch.dir, files[idx], batch));
       task?.progress(idx + 1, files.length, files[idx].name);
     }
@@ -2154,7 +2154,7 @@
       for (let idx = 0; idx < items.length; idx++) {
         const i = items[idx];
         // 次の項目を移す前に、置き場所が変わっていないか確認する（変わったら残りは移さない）
-        if (!scope.alive()) break;
+        if (!scope.alive() || explorerTasks.closing) break;
         try {
           if (permanent) {
             if (api.remove) await api.remove(i.path);
@@ -4068,6 +4068,29 @@
     const landedRootPaths: string[] = [];
     // Taken in from outside: nothing to go back to, so the next undo must not reach for something older.
     explorerHistory.pushBarrier(`取り込み: ${todo.length} 件`);
+    // 置き場所が対応していれば、根のフォルダは一時の名前で作り、終わってから最後の名前にする
+    const staged = new Map<string, string>(api.stageFolders ? todo.filter((e) => e.dir && !e.rel.includes('/')).map((e) => [e.rel, stagingName()]) : []);
+    const placeOf = (rel: string): string => {
+      const [root, ...rest] = rel.split('/');
+      return childPath(destDir, [staged.get(root) ?? root, ...rest].join('/'));
+    };
+    const unpublished = new Set<string>();
+    /** 作った一時の名前のフォルダを、最後の名前にする。更新のための中断では、そのままにする */
+    const publish = async (): Promise<void> => {
+      for (const name of unpublished) {
+        if (explorerTasks.closing || scopeSource.key() !== serverUrl) return;
+        const from = placeOf(name);
+        const to = childPath(destDir, name);
+        try {
+          await renameStaged(api, from, to, () => explorerTasks.closing || scopeSource.key() !== serverUrl);
+        } catch (err) {
+          host.toast(`「${name}」は隠しフォルダ「${baseName(from)}」に残っています: ${host.errorText(err)}`, 'error');
+        }
+        dirIndex.invalidate(from);
+        dirIndex.invalidate(to);
+      }
+      unpublished.clear();
+    };
     for (const e of entries) {
       if (declined.has(e.rel)) continue;
       if (uploadCtl.signal.aborted) break;
@@ -4076,17 +4099,19 @@
         host.toast(UPLOAD_SCOPE_CHANGED, 'error');
         return;
       }
-      const path = childPath(destDir, e.rel);
+      const path = placeOf(e.rel);
       if (e.dir) {
         try {
           await api.mkdir(path);
           dirIndex.invalidate(path);
-          if (!e.rel.includes('/')) landedRootPaths.push(path);
+          if (staged.has(e.rel)) unpublished.add(e.rel);
+          if (!e.rel.includes('/')) landedRootPaths.push(childPath(destDir, e.rel));
         } catch (err) {
           // 409 exists を含むすべてのエラーで中断（マージ禁止・再開禁止）
           const msg = `フォルダ「${e.rel}」を作れませんでした: ${host.errorText(err)}`;
           task?.fail(msg);
           host.toast(msg, 'error');
+          await publish();
           return;
         }
       } else {
@@ -4121,6 +4146,7 @@
       }
       task?.progress(++doneCount, todo.length, e.rel);
     }
+    await publish();
     if (uploadCtl.signal.aborted) {
       if (task) explorerTasks.dismiss(task.id);
       host.toast(cancelledText('アップロード', doneCount));
