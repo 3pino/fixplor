@@ -1,0 +1,101 @@
+// Fixplor 設定ファイル (JSONC: `//` と `/* ... */` コメント、末尾カンマが使えます)
+{
+  // 設定ファイルの形式バージョン
+  "version": 1,
+  // 隠しファイル・フォルダを表示するか
+  "showHidden": true,
+  // 並び替えキーごとにフォルダを先に並べるか
+  "foldersFirst": {
+    "size": true
+  },
+  // Android で長押しメニュー時に振動するか
+  "haptics": false,
+  // 表示の指定が無いフォルダの表示（"details": 詳細、"grid": アイコン）
+  "defaultView": "details",
+  // 表示するペイン（bookmarks / parents / preview）と Android スワイプ画面
+  "views": {
+    "hidden": [],
+    "swipe": "places"
+  },
+  // 詳細表示の列幅（px）
+  "columns": {
+    "name": 320
+  },
+  // ツールバー・右クリックメニューのレイアウト設定
+  "menus": {},
+  // 拡張子・条件ごとの見た目ルール（色・アイコンなど）
+  "rules": [
+    {
+      "id": "default-hidden",
+      "name": "隠しファイル",
+      "enabled": true,
+      "conditions": [],
+      "look": {
+        "opacity": true
+      }
+    },
+    {
+      "id": "mine",
+      "name": "mine",
+      "enabled": true,
+      "conditions": [],
+      "look": {
+        "hue": 10
+      }
+    }
+  ],
+  // 既定と異なるカスタムショートカット
+  "hotkeys": {
+    "tab.new": [
+      "Ctrl+Shift+N"
+    ]
+  },
+  // 左ペインのブックマーク一覧
+  "bookmarks": [
+    {
+      "id": "b1",
+      "place": "local",
+      "dir": "/home/u/Documents",
+      "name": "Documents"
+    },
+    {
+      "id": "b2",
+      "place": "p1",
+      "dir": "photos",
+      "name": "photos"
+    }
+  ],
+  // 追加されたネットワーク共有・クラウドの場所
+  "places": [
+    {
+      "id": "p1",
+      "name": "nas",
+      "url": "https://nas.example/dav/"
+    },
+    {
+      "id": "p2",
+      "name": "box",
+      "url": "sftp://box.example/home/u/"
+    }
+  ],
+  // ディスク検索インデックスから除外するパターン
+  "indexIgnore": [
+    "node_modules",
+    "build-*"
+  ],
+  // フォルダごとの表示形式・ソート設定（"details" の指定には "viewChosen": true。false は指定なし）
+  "dirs": {
+    "/home/u/Pictures": {
+      "view": "grid",
+      "viewChosen": true,
+      "sortKey": "modified",
+      "sortOrder": "desc"
+    },
+    "/home/u": {
+      "view": "details",
+      "viewChosen": false,
+      "sortKey": "name",
+      "sortOrder": "asc"
+    }
+  }
+}

@@ -11,35 +11,8 @@ use std::fs;
 use std::sync::Arc;
 use tempfile::TempDir;
 
-/// settings.jsonc as `formatSettingsJsonc` writes it
-const OLD_SETTINGS: &str = r#"// Fixplor 設定ファイル (JSONC: `//` と `/* ... */` コメント、末尾カンマが使えます)
-{
-  // 設定ファイルの形式バージョン
-  "version": 1,
-  // 隠しファイル・フォルダを表示するか
-  "showHidden": true,
-  // 拡張子・条件ごとの見た目ルール（色・アイコンなど）
-  "rules": [
-    { "id": "default-hidden", "name": "隠しファイル", "enabled": true, "conditions": [], "look": { "opacity": 0.5 } },
-    { "id": "mine", "name": "mine", "enabled": true, "conditions": [], "look": { "hue": 10 } }
-  ],
-  // 左ペインのブックマーク一覧
-  "bookmarks": [
-    { "id": "b1", "place": "local", "dir": "/home/u/Documents", "name": "Documents" },
-    { "id": "b2", "place": "p1", "dir": "photos", "name": "photos" }
-  ],
-  // 追加されたネットワーク共有・クラウドの場所
-  "places": [
-    { "id": "p1", "name": "nas", "url": "https://nas.example/dav/" },
-    { "id": "p2", "name": "box", "url": "sftp://box.example/home/u/" }
-  ],
-  // フォルダごとの表示形式・ソート設定
-  "dirs": {
-    "/home/u/Pictures": { "view": "grid", "viewChosen": true, "sortKey": "modified", "sortOrder": "desc" },
-    "/home/u": { "view": "details", "viewChosen": false, "sortKey": "name", "sortOrder": "asc" }
-  }
-}
-"#;
+/// The whole settings.jsonc that 0.1.77-beta.7 writes (the output of its `formatSettingsJsonc`)
+const OLD_SETTINGS: &str = include_str!("old-settings.jsonc");
 
 struct Env {
     _tmp: TempDir,
