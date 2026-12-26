@@ -96,6 +96,15 @@ describe('UTF-8 でない名前', () => {
     await vi.waitFor(() => expect(h.move).toHaveBeenCalledWith(SJIS, '新しい.txt'));
   });
 
+  it('名前の変更を元に戻すと、元の文字列の名前に戻る', async () => {
+    const el = await render();
+    enter(startRename(el, BAD81), '新しい.txt');
+    await vi.waitFor(() => expect(explorerHistory.undoLabel).toBe('名前の変更: a\uFFFD.txt'));
+    h.move.mockClear();
+    await explorerHistory.undo();
+    expect(h.move.mock.calls.map((c) => c.slice(0, 2))).toEqual([['新しい.txt', BAD81]]);
+  });
+
   it('欄の文字のまま Enter は、読める名前（UTF-8）に変える', async () => {
     const el = await render();
     enter(startRename(el, EUC));
