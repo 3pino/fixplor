@@ -344,6 +344,22 @@ async fn the_proxy_passes_range_requests_through() {
 }
 
 #[tokio::test]
+async fn the_proxy_does_not_take_a_whole_file_from_a_server_that_ignores_range() {
+    let (s, conns) = proxy_fixture().await;
+    Mock::given(method("GET")).respond_with(ResponseTemplate::new(200).set_body_bytes(b"0123456789".to_vec())).mount(&s).await;
+    let p = proxy_path("p1", &base_of(&s), "v.mp4");
+    // At most 5 bytes may be held: only the asked part of the start is read, not the whole body
+    let r = serve_limited(&conns, "GET", &p, Some("bytes=0-3"), 5).await;
+    assert_eq!((r.status, r.body.as_slice()), (206, &b"0123"[..]));
+    assert_eq!(hv(&r, "content-range"), Some("bytes 0-3/10"));
+    assert_eq!(serve(&conns, "GET", &p, Some("bytes=0-99")).await.body.len(), 10);
+    assert_eq!(serve(&conns, "GET", &p, Some("bytes=4-7")).await.status, 501);
+    // A range without an end is passed on as before
+    let r = serve(&conns, "GET", &p, Some("bytes=0-")).await;
+    assert_eq!((r.status, r.body.len()), (200, 10));
+}
+
+#[tokio::test]
 async fn the_proxy_maps_failures_to_http_statuses_and_only_reads() {
     let (s, conns) = proxy_fixture().await;
     Mock::given(method("GET")).and(path("/dav/no")).respond_with(ResponseTemplate::new(404)).mount(&s).await;

@@ -1588,6 +1588,7 @@ dependencies = [
  "keyring",
  "libc",
  "notify",
+ "open",
  "percent-encoding",
  "png",
  "quick-xml",

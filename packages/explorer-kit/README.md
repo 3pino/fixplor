@@ -79,6 +79,8 @@ npm test -w @3pino/explorer-kit        # 決まり・状態・画面の試験（
 
 プロパティ（`FileProperties.svelte`。複数は `entries`）は、置き場所と本体が次の口を持つ分だけ項目が増えます（すべて任意。無い項目は出しません）: `api.properties(path)`（所有者・権限・ドライブの空きなど）・`api.sizeLive(paths, …)`（途中の値を出して数える）・`api.size(path, signal)`（閉じたら止める）・`api.hash(path, …)`（SHA-256）・`host.pdfInfo(url, signal)`（ページ数・題名）。ファイルの中身の詳細（`details.ts`）は、`urls.readUrl` を Range で読みます。自動で読むのは `properties` が `remote: false` と答えた項目のみで、他はボタンを押したときのみ読みます。
 
+アイコン表示の動画のサムネイル（`VideoThumb.svelte`・`videoThumb.ts`）も、`urls.readUrl` を Range で読んで作ります。Range に答えて `Content-Range` を見せる URL を返してください。ネットワーク越しに読む置き場所は `urls.remote` を真にし、読むとダウンロードが始まる項目には `onlineOnly` を付けてください。`onlineOnly` の項目とゴミ箱の項目は、サムネイルを作りません。本体が CSP を付けるときは、`media-src` に `blob:` を許してください。Linux の Tauri アプリは、起動の最初に環境変数 `WEBKIT_GST_DISABLE_GL_SINK=1` を設定してください。設定しないと、GPU で読んだ動画は絵のアイコンのままになります。
+
 元に戻す・やり直しの履歴（`explorerHistory`。`history.ts`）は、アプリで 1 つ持ちます（名前の変更・移動・コピー・新しいファイル・ゴミ箱へ移す）。ゴミ箱の無い置き場所へのコピーを戻すときは、確認のうえ `api.remove` で完全に削除します。貼り付けたあとに変わったものは消しません。戻せない操作のあとの Ctrl+Z は、そのことを知らせて止まります。
 置き場所が `api.stat(path)`（1 件を読む。任意）と、`move`・`copy`・`putNative`・`getNative` の `signal`（中止。任意）を持つと、確かめが速くなり、大きなファイルの途中でも中止できます。
 

@@ -20,6 +20,8 @@ export type FsEntry = {
   broken?: boolean;
   /** Windows のショートカット（.lnk）の、リンク先の種類（ショートカットだけ） */
   linkKind?: FsKind;
+  /** A Windows cloud file whose content is not on this device: reading it downloads it (only when true) */
+  onlineOnly?: boolean;
 };
 
 /** ネットワークの置き場所の一覧の 1 行（Rust の DavEntry）。path は、接続先からの相対（区切り `/`） */
