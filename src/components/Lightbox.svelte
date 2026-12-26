@@ -4,6 +4,7 @@
   import { cachedAlphaTone, isAlphaImageName, probeAlphaUrlTone, type CheckerTone } from '@3pino/explorer-kit';
   import { failureText, type HostState } from '../lib/host.svelte';
   import FixplorPdfViewer from './FixplorPdfViewer.svelte';
+  import FixplorTextViewer from './FixplorTextViewer.svelte';
   import AudioViewer from './AudioViewer.svelte';
   import VideoViewer from './VideoViewer.svelte';
 
@@ -14,6 +15,7 @@
   const viewers = {
     ...defaultViewers,
     pdf: FixplorPdfViewer,
+    text: FixplorTextViewer,
     audio: AudioViewer,
     video: VideoViewer,
   };
@@ -79,22 +81,6 @@
   :global(.lightbox-track) { will-change: transform; }
   /* Keep preparing the next file offscreen, but do not expose its viewer until it is current. */
   :global(.lightbox-slide:not(.lightbox-slide-current) > *) { opacity: 0; }
-  /* Use the same overlay while sliding and while the current viewer is still loading. */
-  :global(.lightbox-slide:not(.lightbox-slide-current)::after),
-  :global(.lightbox-slide:has(.pdf-viewer-loading, .text-viewer-status:not([role='alert']))::after) {
-    content: '読み込み中…' / '';
-    position: absolute;
-    inset: 0;
-    display: grid;
-    place-items: center;
-    pointer-events: none;
-    color: var(--on-scrim);
-  }
-  /* Keep the viewer's status available to assistive technology without painting it twice. */
-  :global(.lightbox-slide .pdf-viewer-loading),
-  :global(.lightbox-slide .text-viewer-status:not([role='alert'])) {
-    opacity: 0;
-  }
   :global(.lightbox-alpha .image-viewer-image) {
     background-color: #ffffff;
     background-image:

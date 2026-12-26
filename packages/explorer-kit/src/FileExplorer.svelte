@@ -37,7 +37,6 @@
   import FileArchive from '@lucide/svelte/icons/file-archive';
   import FolderOutput from '@lucide/svelte/icons/folder-output';
   import ListChecks from '@lucide/svelte/icons/list-checks';
-  import LoaderCircle from '@lucide/svelte/icons/loader-circle';
   import MenuIcon from '@lucide/svelte/icons/menu';
   import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
   import RotateCw from '@lucide/svelte/icons/rotate-cw';
@@ -56,6 +55,7 @@
   import { DragAnimator, measureElementDragMetrics, type DragCardMetrics } from './dragAnim';
   import { attachTouchDragCard, renderDragCardImage } from './dragCardImage';
   import './drag.css';
+  import Loader from '@3pino/ui-kit-web/Loader.svelte';
   import Menu from '@3pino/ui-kit-web/Menu.svelte';
   import MenuItem from '@3pino/ui-kit-web/MenuItem.svelte';
   import { applyMenuLayout, ENTRY_MENU_ITEMS, entryLayout, HEADER_ITEMS, headerLayout, headerShown, POPUP_MENU_ITEMS, popupLayout, SPACE_MENU_ITEMS, type MenuLayouts } from './menuLayout';
@@ -105,7 +105,7 @@
     entryStyle?: (e: Entry) => EntryStyle | null;
     /** カーソル（PC のフォーカスのある項目）が変わったとき。無ければ null（タッチでは、いつも null）。プレビューなどの別のビューが見る */
     oncursor?: (e: Entry | null) => void;
-    /** 画面を開き直しても、戻る・進むの履歴を残す（タブのように、同じ explorer を何度も表示するとき）。省くと、開いたところから数える */
+    /** Keep the back / forward history when the screen is shown again (the same explorer shown again and again, as tabs do). Without it, the history starts where the screen opens */
     keepHistory?: boolean;
   } = $props();
   const ENTRY_IDS = ENTRY_MENU_ITEMS.map((i) => i.id);
@@ -265,7 +265,9 @@
     return fade(node, params);
   }
 
-  // ---- 再読み込みアイコンの回転（押したら最低 1 回転 + ロード中はずっと回す） ----
+  // ---- The reload button shows the loader in place of its icon for one turn at least after a press, and while the folder is read ----
+  /** Longer than one turn of the loader (0.9s), so that the turn's own event is what ends it */
+  const RELOAD_TURN_FALLBACK_MS = 1000;
   const isDirLoading = $derived(listing === undefined || listing.kind === 'loading' || (listing.kind === 'ok' && listing.stale === true));
   let reloadSpinning = $state(false);
   let reloadMustTurn = $state(false);
@@ -278,7 +280,7 @@
     reloadFallbackTimer = setTimeout(() => {
       reloadMustTurn = false;
       if (!isDirLoading) reloadSpinning = false;
-    }, 700);
+    }, RELOAD_TURN_FALLBACK_MS);
   }
   function triggerReload(): void {
     startReloadSpin(true);
@@ -304,11 +306,11 @@
         if (!reloadSpinning) startReloadSpin(false);
       });
     } else if (!reloadMustTurn && reloadSpinning) {
-      // 通常ロード完了時も最低 1 周完了（onReloadTurn / fallback）で止める
+      // A load without a press also ends after a full turn (onReloadTurn, or the fallback)
       clearTimeout(reloadFallbackTimer);
       reloadFallbackTimer = setTimeout(() => {
         if (!isDirLoading && !reloadMustTurn) reloadSpinning = false;
-      }, 700);
+      }, RELOAD_TURN_FALLBACK_MS);
     }
   });
 
@@ -528,7 +530,7 @@
   }
 
   // ---- フォルダのサイズ（詳細の「サイズ」の列）。置き場所が folderSize を持つときだけ、フォルダを 1 つずつ順に数える ----
-  // 数えた値は一時記憶しておき、フォルダの更新日時が変わっていなければ、数え直さない（開き直しても、すぐ出る）。
+  // A counted size is cached and not counted again while the folder's modification time is the same (it shows at once when the screen is shown again).
   // 更新日時は、直下の追加・削除でしか変わらない（深いところの変化は見えない）ので、再読み込み（F5）では、一時記憶した値を捨てて数え直す。
   type FolderSize = { size: number; partial: boolean } | 'loading' | 'error';
   const folderSizes = new SvelteMap<string, FolderSize>();
@@ -548,8 +550,8 @@
         folderSizes.clear();
         sizeReloads = reloads;
       }
-      // 数え直すものは、先に全部「…」にする（順に数えるので、順番を待っているものも、数えているものと同じに見せる）。
-      // 更新日時が変わったものは、古い値を出したまま数え直す
+      // Every folder to be counted shows the loader first (they are counted in turn: one still waiting looks like one being counted).
+      // A folder whose modification time changed keeps the old value while it is counted again
       const todo: Entry[] = [];
       for (const e of dirs) {
         const hit = sizeCache.get(e.path);
@@ -621,11 +623,12 @@
     props.oncolumnwidths?.({ ...rest });
   }
 
-  function sizeCell(e: Entry): string {
+  /** null: the folder is still being counted (the cell shows the loader) */
+  function sizeCell(e: Entry): string | null {
     if (e.kind === 'file') return formatSize(e.size);
     const s = e.trash ? undefined : folderSizes.get(e.path);
     if (!s || s === 'error') return '';
-    if (s === 'loading') return '…';
+    if (s === 'loading') return null;
     return `${s.partial ? '≥ ' : ''}${formatSize(s.size)}`;
   }
 
@@ -1036,7 +1039,8 @@
     if (!search.showingResults) return '';
     const n = search.mode === 'content' ? search.grepHits.length : search.hits.length;
     // 止めた理由（件数・調べる数・深さ・時間の上限）は、利用者には関係が無いので出さない。止まっていることだけを出す
-    if (search.running) return `${n} 件（検索中）`;
+    // While it runs, the loader follows the count (in the markup)
+    if (search.running) return `${n} 件`;
     const partial = search.outcome?.partial;
     return n === 0 && !partial ? '見つかりません' : `${n} 件${partial ? '（検索停止中）' : ''}`;
   });
@@ -4371,7 +4375,7 @@
           {#key tasksIcon}
             <span class="file-explorer-tasks-state" in:tasksFade={{ delay: tasksIconOutMs, duration: tasksIconInMs }} out:tasksFade={{ duration: tasksIconOutMs }}>
               {#if tasksIcon === 'running'}
-                <span class="file-explorer-spin"><LoaderCircle size={18} /></span>
+                <Loader size={18} label="" />
                 <span class="file-explorer-tasks-badge">{explorerTasks.runningCount}</span>
               {:else if tasksIcon === 'done'}
                 <span class="file-explorer-tasks-done"><CircleCheck size={18} /></span>
@@ -4400,7 +4404,7 @@
                 <li class="file-explorer-task">
                   <span class="file-explorer-task-icon" class:task-done={t.status === 'done'} class:task-err={t.status === 'error'}>
                     {#if t.status === 'running'}
-                      <span class="file-explorer-spin"><LoaderCircle size={16} /></span>
+                      <Loader size={16} label="" />
                     {:else if t.status === 'done'}
                       <CircleCheck size={16} />
                     {:else}
@@ -4506,6 +4510,7 @@
         <label class="file-explorer-search-sub"><input type="checkbox" bind:checked={search.recursive} onchange={onSearchInput} />サブフォルダも</label>
       {/if}
       <span class="file-explorer-search-status muted" role="status" aria-live="polite">{searchStatus}</span>
+      {#if search.running && search.showingResults && !search.error}<Loader size={12} label="検索中" />{/if}
       <IconButton label="検索を閉じる" title="検索を閉じる" onclick={closeSearch}><X size={14} /></IconButton>
     </div>
   {/if}
@@ -4565,7 +4570,7 @@
     {#if search.showingResults}
       {#if search.mode === 'content'}
         {#if search.grepHits.length === 0}
-          <p class="file-explorer-status muted">{search.running ? '検索しています…' : search.error ? '' : search.outcome?.partial ? '見つかりません（検索停止中）' : '見つかりません。'}</p>
+          {@render noHits()}
         {:else}
           <ul class="file-explorer-list file-explorer-hits" aria-label="内容検索の結果">
             {#each search.grepHits as hit (hit.entry.path)}
@@ -4592,7 +4597,7 @@
           </ul>
         {/if}
       {:else if search.hits.length === 0}
-        <p class="file-explorer-status muted">{search.running ? '検索しています…' : search.error ? '' : search.outcome?.partial ? '見つかりません（検索停止中）' : '見つかりません。'}</p>
+        {@render noHits()}
       {:else}
         <ul class="file-explorer-list file-explorer-hits" aria-label="検索結果">
           {#each nameSearchHits as e (e.path)}
@@ -4617,7 +4622,8 @@
         </ul>
       {/if}
     {:else if listing === undefined || listing.kind === 'loading'}
-      <p class="file-explorer-status muted">読み込み中…</p>
+      <!-- The class makes it a target of the folder slide, like the other states -->
+      <Loader center class="file-explorer-status" />
     {:else if listing.kind === 'missing'}
       <p class="file-explorer-status muted">このフォルダは見つかりません。</p>
       <div class="file-explorer-retry"><Button onclick={() => fileExplorer.open('')}>{#snippet children()}{labels.root}へ戻る{/snippet}</Button></div>
@@ -4760,7 +4766,8 @@
                 </span>
                 {@render name()}
                 <span class="file-explorer-col-kind">{kindText(e)}</span>
-                <span class="file-explorer-col-size">{sizeCell(e)}</span>
+                {@const size = sizeCell(e)}
+                <span class="file-explorer-col-size">{#if size === null}<Loader size={12} label="計算中" />{:else}{size}{/if}</span>
                 <span class="file-explorer-col-date">{formatStamp(e.modified, now)}</span>
                 {#if hasCreated}<span class="file-explorer-col-date file-explorer-col-created">{e.created ? formatStamp(e.created, now) : ''}</span>{/if}
               {/if}
@@ -4820,13 +4827,24 @@
   </footer>
 </div>
 
+<!-- What the list shows while the search has no hit -->
+{#snippet noHits()}
+  {#if search.running}
+    <Loader center label="検索中" />
+  {:else}
+    <p class="file-explorer-status muted">{search.error ? '' : search.outcome?.partial ? '見つかりません（検索停止中）' : '見つかりません。'}</p>
+  {/if}
+{/snippet}
+
 <!-- 上端の行の部品 1 つ（ID は menuLayout.ts の HEADER_ITEMS）。選んだ項目の操作は、選ぶまで押せない（貼り付けは選ばなくても押せる） -->
 {#snippet headerPart(id: string)}
   {#if id === 'back' || id === 'forward' || id === 'up' || id === 'hidden'}
     {@render props.headerItem?.(id)}
   {:else if id === 'reload'}
-    <IconButton label="再読み込み" title="再読み込み" onclick={triggerReload}>
-      <span class="file-explorer-reload-icon" class:file-explorer-reload-spin={reloadSpinning} onanimationiteration={onReloadTurn}><RotateCw size={16} /></span>
+    <!-- The loader takes the icon's place. Not IconButton's busy, which would disable it: it also turns while a folder is
+         read, and a press then reads it again. animationiteration bubbles up from the loader's turning icon -->
+    <IconButton class="file-explorer-reload" label="再読み込み" title="再読み込み" aria-busy={reloadSpinning || undefined} onclick={triggerReload} onanimationiteration={onReloadTurn}>
+      {#if reloadSpinning}<Loader size={16} label="" />{:else}<RotateCw size={16} />{/if}
     </IconButton>
   {:else if id === 'path'}
     <!-- パス欄。パンくずのボタンは、押すとその場所へ（ドロップ先でもある）。▸ を押すと、その中のフォルダの一覧。
@@ -5087,7 +5105,7 @@
       {:else if st?.kind === 'missing'}
         <p class="file-explorer-menu-head muted">フォルダが見つかりません</p>
       {:else}
-        <p class="file-explorer-menu-head muted">読み込み中…</p>
+        <p class="file-explorer-menu-head muted"><Loader /></p>
       {/if}
     </Menu>
   </div>
@@ -5915,15 +5933,9 @@
   .file-explorer {
     position: relative;
   }
-  .file-explorer-reload-icon {
-    display: inline-flex;
-  }
-  .file-explorer-reload-spin {
-    animation: file-explorer-spin 0.65s linear infinite;
-  }
-  .file-explorer-spin {
-    display: inline-flex;
-    animation: file-explorer-spin 0.9s linear infinite;
+  /* A press is answered at once: without the wait that other loaders have */
+  .file-explorer :global(.file-explorer-reload) {
+    --loader-delay: 0ms;
   }
   .file-explorer-tasks-done {
     display: inline-flex;
@@ -5938,16 +5950,6 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-  }
-  @keyframes file-explorer-spin {
-    from { transform: rotate(0deg); }
-    to { transform: rotate(360deg); }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .file-explorer-reload-spin,
-    .file-explorer-spin {
-      animation: none;
-    }
   }
   .file-explorer-tasks-wrap {
     position: relative;

@@ -7,6 +7,7 @@
   import RefreshCw from '@lucide/svelte/icons/refresh-cw';
   import Button from '@3pino/ui-kit-web/Button.svelte';
   import IconButton from '@3pino/ui-kit-web/IconButton.svelte';
+  import Loader from '@3pino/ui-kit-web/Loader.svelte';
   import Section from '@3pino/ui-kit-web/Section.svelte';
   import SettingRow from '@3pino/ui-kit-web/SettingRow.svelte';
   import StatusLine from '@3pino/ui-kit-web/StatusLine.svelte';
@@ -76,7 +77,7 @@
         {#snippet control()}
           <span class="dep-status" class:dep-status-ok={typeof s === 'object' && s.found !== null} class:dep-status-missing={isMissing(d)}>
             {#if s === undefined || s === 'checking'}
-              確認しています…
+              <Loader size={14} label="確認中" />
             {:else if s === 'error'}
               確認できませんでした
             {:else if s.found}
@@ -111,7 +112,7 @@
       </IconButton>
     </div>
   {:else if checking}
-    <StatusLine kind="muted" busy>確認しています…</StatusLine>
+    <Loader label="確認中" />
   {:else}
     <StatusLine kind="ok">すべてインストール済み</StatusLine>
   {/if}
