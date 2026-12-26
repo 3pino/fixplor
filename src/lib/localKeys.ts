@@ -18,7 +18,6 @@ export const LOCAL_KEYS: readonly LocalKey[] = [
   { key: 'fixplor.haptics', owner: 'lib/settings.svelte.ts', purpose: '長押しメニューの表示時の振動（Android。無ければする）', kind: 'state' },
   { key: 'fixplor.hotkeys', owner: 'lib/hotkeys.svelte.ts', purpose: '既定値から変更したホットキー', kind: 'state' },
   { key: 'fixplor.tabs', owner: 'App.svelte', purpose: '開いているタブ（置き場所と開いているフォルダ）と、見ているタブ。起動で戻す', kind: 'state' },
-  { key: 'fixplor.window', owner: 'lib/windowState.ts', purpose: 'ウィンドウの位置と大きさ、最大化（デスクトップの最初のウィンドウ。起動で戻す）', kind: 'state' },
   { key: 'fixplor.placesWidth', owner: 'App.svelte', purpose: 'ブックマークビューの幅（px）', kind: 'state' },
   { key: 'fixplor.parentsWidth', owner: 'App.svelte', purpose: '親フォルダのビューの幅（px）', kind: 'state' },
   { key: 'fixplor.previewWidth', owner: 'App.svelte', purpose: 'プレビューのビューの幅（px）', kind: 'state' },

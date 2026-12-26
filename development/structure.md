@@ -1,7 +1,7 @@
 
 # 構成
 
-最終更新: v0.1.71
+最終更新: v0.1.77
 
 動かし方・確認の方法・リリースは [CONTRIBUTING.md](../CONTRIBUTING.md)。設計は [design.md](design.md)。
 
@@ -13,6 +13,7 @@ Fixplor は「このデバイス」を置き場所として渡しています（
 | --- | --- |
 | `src-tauri/src/fs/` | ローカルのファイル操作（一覧・作成・書き込み・移動・コピー・ゴミ箱・大きさ・場所）。Tauri に依らない。決まりは `ops.rs` の先頭 |
 | `src-tauri/src/lib.rs` | 上を呼ぶコマンド（`fs_*`） |
+| `src-tauri/src/data/`・`settings.rs`・`src/lib/configStore.ts` | 保存先（`~/.3pino-works/fixplor/`）と以前の場所からの移行、設定ファイルの読み書きと監視 |
 | `src-tauri/src/sftp/`・`ftp/`・`smbnet/` | SFTP・FTP／FTPS・SMB の操作とコマンド |
 | `windows/index/`・`src-tauri/src/fs/ntfs_service/` | Windows の NTFS インデックスサービス（C++ と MSI。任意）と、そのクライアント・インストール。通信の形は `protocol.hpp` と `ntfs_service.rs` |
 | `src-tauri/src/clipboard/` | OS のクリップボードへのファイルの受け渡し（Windows・Linux） |
@@ -31,7 +32,7 @@ Fixplor は「このデバイス」を置き場所として渡しています（
 | `src/lib/settings.svelte.ts`・`localKeys.ts` | 設定の保存（土台のストレージを通す。キーは `fixplor.` で、`localKeys.ts` に登録。試験が止める） |
 | `src/lib/platformGlobal.ts`・`src-tauri/src/lib.rs`（`PLATFORM_GLOBAL`） | Rust（3pino/tauri-kit の `with_platform`）が `window.__APP_PLATFORM__` に入れる OS の事実の名前を、土台（`core/platform`）へ教える |
 | `src/lib/haptics.svelte.ts` | 長押しの振動（土台の `core/haptics` と、tauri-kit の `tauri-plugin-haptics`）。設定の「長押しで振動」と結ぶ |
-| `src/lib/fs/pins.ts`・`src-tauri/src/webdav/pin.rs` | 証明書の指紋の固定（Rust の検証器と、確認・信頼の画面 `CertDialog.svelte`）。保管は設定フォルダの `dav-pins.json` |
+| `src/lib/fs/pins.ts`・`src-tauri/src/webdav/pin.rs` | 証明書の指紋の固定（Rust の検証器と、確認・信頼の画面 `CertDialog.svelte`）。保管は保存先の `local/dav-pins.json` |
 | `src/lib/tabs.ts`・`src/components/TabBar.svelte`・`WindowControls.svelte`・`src/lib/windowControls.ts` | タブ（保存・復元の決まりと、タブの欄。デスクトップはタイトルバーを兼ねる。別のウィンドウで開く） |
 | `src/components/SettingsView.svelte`・`HotkeySettings.svelte`・`src/lib/hotkeys.ts` | 設定のタブ（ホットキーの一覧・バージョンと更新）。ホットキーの画面・決まりは、土台 `@3pino/app-kit-web`（`settings/HotkeySettings.svelte`・`core/hotkeyBook`） |
 | `src/lib/fs/search.ts`・`src-tauri/src/fs/search.rs` | 検索（ネットワークの場所は手元で上限つき、このデバイスは Rust で流して返す） |

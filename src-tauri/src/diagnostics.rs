@@ -6,8 +6,8 @@ use tauri::{AppHandle, Manager};
 
 // 許可したイベントだけを保存し、古いログは 1 世代だけ残す。
 const LIMIT: u64 = 64 * 1024;
-const CURRENT: &str = "diagnostics.log";
-const PREVIOUS: &str = "diagnostics.previous.log";
+pub(crate) const CURRENT: &str = "diagnostics.log";
+pub(crate) const PREVIOUS: &str = "diagnostics.previous.log";
 
 fn now_ms() -> u128 {
     UNIX_EPOCH.elapsed().map_or(0, |d| d.as_millis())
@@ -46,8 +46,12 @@ fn report(dir: &Path) -> io::Result<String> {
     Ok(out)
 }
 
+/// The log folder of this run (`data::Locations`)
 fn log_dir(app: &AppHandle) -> Result<PathBuf, String> {
-    app.path().app_log_dir().map_err(|e| e.to_string())
+    match app.try_state::<crate::data::Locations>() {
+        Some(locations) => Ok(locations.logs.clone()),
+        None => app.path().app_log_dir().map_err(|e| e.to_string()),
+    }
 }
 
 pub fn startup(app: &AppHandle) {

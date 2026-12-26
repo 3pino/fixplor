@@ -1,26 +1,36 @@
+import { subscribeConfigFile } from '@3pino/app-kit-web/core/configFile';
+import { isAndroid } from '@3pino/app-kit-web/core/platform';
+import { invoke } from '@tauri-apps/api/core';
 import { bookmarks, type Bookmark } from './bookmarks.svelte';
 import { hotkeys } from './hotkeys.svelte';
 import { indexIgnore } from './indexIgnore.svelte';
-import { formatSettingsJsonc, parseJsonc } from './jsonc';
+import { formatSettingsJsonc } from './jsonc';
 import { places, type DavPlace } from './places.svelte';
 import { onConfigWrite, parseDefaultView, read, settings, withoutConfigSync, write } from './settings.svelte';
 
-/** settings.jsonc に同期して永続化する localStorage キー群 */
-const SYNCED_KEYS = new Set<string>([
-  'fixplor.showHidden',
-  'fixplor.foldersFirst',
-  'fixplor.dirs',
-  'fixplor.defaultView',
-  'fixplor.columns',
-  'fixplor.menus',
-  'fixplor.rules',
-  'fixplor.views',
-  'fixplor.haptics',
-  'fixplor.hotkeys',
-  'fixplor.bookmarks',
-  'fixplor.places',
-  'fixplor.indexIgnore',
-]);
+// settings.jsonc is the source of truth for the synced entries; localStorage is this device's copy, read
+// before the file. A window writes only the entries it changed (comments and the others stay in the file)
+// and takes what another window or an edit by hand changed. A broken file is never written over.
+
+/** localStorage keys kept in settings.jsonc, and their entry names there */
+const FIELD_OF_KEY = {
+  'fixplor.showHidden': 'showHidden',
+  'fixplor.foldersFirst': 'foldersFirst',
+  'fixplor.dirs': 'dirs',
+  'fixplor.defaultView': 'defaultView',
+  'fixplor.columns': 'columns',
+  'fixplor.menus': 'menus',
+  'fixplor.rules': 'rules',
+  'fixplor.views': 'views',
+  'fixplor.haptics': 'haptics',
+  'fixplor.hotkeys': 'hotkeys',
+  'fixplor.bookmarks': 'bookmarks',
+  'fixplor.places': 'places',
+  'fixplor.indexIgnore': 'indexIgnore',
+} as const;
+
+export type SettingsField = (typeof FIELD_OF_KEY)[keyof typeof FIELD_OF_KEY];
+const FIELDS: readonly SettingsField[] = Object.values(FIELD_OF_KEY);
 
 export type SettingsDocument = {
   version: 1;
@@ -117,64 +127,192 @@ export function applyConfigDocument(doc: unknown): void {
   indexIgnore.reload();
 }
 
-async function tauriInvoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
-  const { invoke } = await import('@tauri-apps/api/core');
-  return invoke<T>(cmd, args);
+/** What a stored string is in the file */
+function fileValue(field: SettingsField, raw: string): unknown {
+  if (field === 'showHidden' || field === 'haptics') return raw === '1';
+  if (field === 'defaultView') return parseDefaultView(raw);
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return undefined;
+  }
 }
 
+function same(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null || Array.isArray(a) !== Array.isArray(b)) return false;
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length && keys.every((k) => Object.hasOwn(b, k) && same((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]));
+}
+
+/** What the screen showed before a change from the file was applied */
+export type Shown = { places: readonly DavPlace[]; showHidden: boolean };
+
+export type ConfigHooks = {
+  /** Entries another window or an edit by hand changed, already applied */
+  onChanged?: (changed: ReadonlySet<SettingsField>, before: Shown) => void;
+  /** The file cannot be read (broken). It is left as it is */
+  onError?: (message: string) => void;
+};
+
+type Loaded = { value: unknown; revision: number };
+
+/** What the file holds, as far as this window knows */
+let base: Record<string, unknown> = {};
+/** Entries changed here and not written yet */
+const dirty = new Map<SettingsField, unknown>();
+/** The number of the newest content taken from the file */
+let revision = 0;
+let hooks: ConfigHooks = {};
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
 let stopWriteWatch: (() => void) | null = null;
+let writing: Promise<void> = Promise.resolve();
 
-/** 現在の設定を即座に `settings.jsonc` へ書き出す */
-export async function saveConfigFileNow(): Promise<void> {
+const codeOf = (e: unknown): unknown => (e as { code?: unknown } | null)?.code;
+const messageOf = (e: unknown): string => {
+  const message = (e as { message?: unknown } | null)?.message;
+  return typeof message === 'string' ? message : String(e);
+};
+
+/** Write settings.jsonc with everything; does nothing when there is one */
+async function createFile(): Promise<SettingsDocument> {
+  const doc = exportConfigDocument();
+  await invoke('config_create', { content: formatSettingsJsonc(doc) });
+  return doc;
+}
+
+async function writeChanges(): Promise<void> {
+  if (dirty.size === 0) return;
+  const sending = new Map(dirty);
+  const before = new Map([...sending.keys()].map((field) => [field, base[field]]));
+  // Counted as the file's from now on, so that the report of this write does not undo a newer change
+  for (const [field, value] of sending) base[field] = value;
   try {
-    const content = formatSettingsJsonc(exportConfigDocument());
-    await tauriInvoke<void>('config_save', { content });
+    if (!(await invoke<boolean>('config_update', { fields: Object.fromEntries(sending) }))) base = { ...(await createFile()) };
+    for (const [field, value] of sending) if (dirty.get(field) === value) dirty.delete(field);
   } catch {
-    // テスト環境や非 Tauri 環境では無視
+    // A broken file (reported when it broke) or no Tauri: the entries are written with the next change
+    for (const [field, value] of sending) if (base[field] === value) base[field] = before.get(field);
   }
+}
+
+/** 現在の変更を、すぐに `settings.jsonc` へ書き出す */
+export function saveConfigFileNow(): Promise<void> {
+  if (saveTimer) clearTimeout(saveTimer);
+  saveTimer = null;
+  writing = writing.then(writeChanges);
+  return writing;
 }
 
 function scheduleSave(): void {
   if (saveTimer) clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => {
-    saveTimer = null;
-    void saveConfigFileNow();
-  }, 250);
+  saveTimer = setTimeout(() => void saveConfigFileNow(), 250);
+}
+
+/** Take what the file holds. An entry that did not change there keeps what is waiting to be written here */
+function receive(loaded: Loaded): void {
+  const value = loaded.value;
+  if (loaded.revision <= revision || typeof value !== 'object' || value === null || Array.isArray(value)) return;
+  revision = loaded.revision;
+  const doc = value as Record<string, unknown>;
+  const changed = new Set<SettingsField>();
+  const apply: Record<string, unknown> = {};
+  for (const field of FIELDS) {
+    if (!(field in doc) || same(doc[field], base[field])) continue;
+    dirty.delete(field);
+    apply[field] = doc[field];
+    changed.add(field);
+  }
+  base = { ...doc };
+  if (changed.size > 0) {
+    const before = { places: places.list, showHidden: settings.showHidden };
+    applyConfigDocument(apply);
+    hooks.onChanged?.(changed, before);
+  }
+  if (dirty.size > 0) scheduleSave();
+}
+
+async function load(): Promise<void> {
+  try {
+    const loaded = await invoke<Loaded | null>('config_load');
+    if (loaded) receive(loaded);
+    else base = { ...(await createFile()) };
+  } catch (e) {
+    // A broken file stays as it is; outside Tauri (tests), only localStorage is used
+    if (codeOf(e) === 'invalid') hooks.onError?.(messageOf(e));
+  }
 }
 
 /**
  * 起動時の JSONC 設定ファイル同期を開始する。
- * ファイルが存在すれば読み込み、無ければ現在の設定で初回作成する。以後、変更を自動保存する。
+ * ファイルが存在すれば読み込み、無ければ現在の設定で初回作成する。以後、変えた項目を自動保存し、ファイルの変更を反映する。
+ * 戻り値で停止する。
  */
-export async function initConfigPersistence(): Promise<void> {
-  if (!stopWriteWatch) {
-    stopWriteWatch = onConfigWrite((key) => {
-      if (SYNCED_KEYS.has(key)) scheduleSave();
-    });
-  }
+export async function initConfigPersistence(next: ConfigHooks = {}): Promise<() => void> {
+  hooks = next;
+  base = {};
+  revision = 0;
+  dirty.clear();
+  stopWriteWatch ??= onConfigWrite((key, raw) => {
+    const field: SettingsField | undefined = FIELD_OF_KEY[key as keyof typeof FIELD_OF_KEY];
+    if (!field) return;
+    const value = fileValue(field, raw);
+    if (value === undefined) return;
+    dirty.set(field, value);
+    scheduleSave();
+  });
+  const stops: (() => void)[] = [];
   try {
-    const raw = await tauriInvoke<string | null>('config_load');
-    if (raw !== null && raw.trim() !== '') {
-      applyConfigDocument(parseJsonc(raw));
-    } else if (raw === null) {
-      await saveConfigFileNow();
+    const path = await invoke<string | null>('config_path');
+    if (path) {
+      stops.push(await subscribeConfigFile<unknown>({ path, onChange: (value, payload) => receive({ value, revision: payload.revision }), onError: (message) => hooks.onError?.(message) }));
     }
   } catch {
-    // 非 Tauri 環境やテスト時は localStorage のみで動かす
+    // Outside Tauri there are no events
   }
+  // Reads and writes take turns: changes made while loading are written after it
+  const readFile = (): Promise<void> => (writing = writing.then(load));
+  await readFile();
+  // Android has no watcher: read again when the app comes back to the front
+  const onVisible = (): void => {
+    if (document.visibilityState === 'visible') void readFile();
+  };
+  const onHide = (): void => void saveConfigFileNow();
+  if (isAndroid()) document.addEventListener('visibilitychange', onVisible);
+  window.addEventListener('pagehide', onHide);
+  return () => {
+    document.removeEventListener('visibilitychange', onVisible);
+    window.removeEventListener('pagehide', onHide);
+    for (const stop of stops) stop();
+    if (saveTimer) clearTimeout(saveTimer);
+    saveTimer = null;
+    stopWriteWatch?.();
+    stopWriteWatch = null;
+  };
 }
 
 /** `settings.jsonc` を既定のエディタで開く */
 export async function openConfigFile(): Promise<void> {
-  await saveConfigFileNow();
-  await tauriInvoke<void>('config_open');
+  try {
+    await saveConfigFileNow();
+    await createFile();
+    await invoke('config_open');
+  } catch (e) {
+    throw new Error(messageOf(e));
+  }
 }
 
-/** ディスク上の `settings.jsonc` を再読み込みして反映する */
+/** ディスク上の `settings.jsonc` を再読み込みして反映する（ファイルの内容を優先する） */
 export async function reloadConfigFile(): Promise<boolean> {
-  const raw = await tauriInvoke<string | null>('config_load');
-  if (raw === null || raw.trim() === '') return false;
-  applyConfigDocument(parseJsonc(raw));
+  let loaded: Loaded | null;
+  try {
+    loaded = await invoke<Loaded | null>('config_load');
+  } catch (e) {
+    throw new Error(messageOf(e));
+  }
+  if (!loaded) return false;
+  base = {};
+  dirty.clear();
+  receive(loaded);
   return true;
 }
