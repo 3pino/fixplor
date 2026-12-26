@@ -356,6 +356,32 @@ async fn remove_empty_refuses_non_empty_directory_without_sending_delete() {
     assert!(requests(&empty).await.iter().any(|r| r.method == "DELETE"));
 }
 
+#[tokio::test]
+async fn a_folder_with_names_the_server_lost_is_not_empty_and_they_are_never_asked_for() {
+    let s = MockServer::start().await;
+    Mock::given(method("PROPFIND"))
+        .and(path("/dav/d"))
+        .and(header("Depth", "0"))
+        .respond_with(xml(multistatus(&[("/dav/d/", true, None, None)])))
+        .mount(&s)
+        .await;
+    Mock::given(method("PROPFIND"))
+        .and(path("/dav/d/"))
+        .and(header("Depth", "1"))
+        .respond_with(xml(multistatus(&[("/dav/d/", true, None, None), ("/dav/d/a\u{FFFD}", false, Some(1), None), ("/dav/d/a\u{FFFD}", false, Some(2), None)])))
+        .mount(&s)
+        .await;
+    // Both are listed, apart from each other
+    let list = dav(&s).list("d").await.unwrap();
+    assert_eq!(list.len(), 2);
+    assert_ne!(list[0].path, list[1].path);
+    assert_eq!(dav(&s).remove_empty("d", true).await.unwrap_err().code, "not_empty");
+    for item in &list {
+        assert_eq!(dav(&s).remove(&item.path).await.unwrap_err().code, "bad_name");
+    }
+    assert!(requests(&s).await.iter().all(|r| r.method == "PROPFIND"));
+}
+
 // ---- ダウンロード ----
 
 #[tokio::test]

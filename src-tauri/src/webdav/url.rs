@@ -69,18 +69,20 @@ pub fn join(base: &Url, rel: &str, dir: bool) -> FsResult<Url> {
     Ok(url)
 }
 
+/// The mark for a byte that the server lost: like the marks of `fs::name`, but one that never turns back into bytes
+pub const LOST: char = '\u{10EFFF}';
+
 /// 応答の href（符号化されたパス、または絶対 URL）を、`base` からの相対のパスにする。base の外なら None。
 /// 前に置いた中継が、パスの頭を剥がして渡すサーバー（`/app/dav/` で開くと href が `/dav/…`）のため、base の頭を削った形でも合わせる
 pub fn rel_of_href(base: &Url, href: &str) -> Option<String> {
     // A U+FFFD written as it is (not `%EF%BF%BD`) is what remains of bytes that could not be read: the item that it
-    // would name is another one, so it is not listed
-    if href.contains('\u{FFFD}') {
-        return None;
-    }
+    // would name is another one. It is still listed (a folder holding it is not empty), as a name that `join` refuses
+    // `%00` stands for it while decoding: no real name has a NUL
+    let href = &href.replace('\u{FFFD}', "%00");
     let path = if href.contains("://") { Url::parse(href).ok()?.path().to_string() } else { href.split(['?', '#']).next()?.to_string() };
     // By bytes: decoding to U+FFFD would name another file
     let decode = |s: &str| name::from_bytes(&percent_decode_str(s).collect::<Vec<u8>>());
-    let decoded = decode(&path);
+    let decoded = decode(&path).replace('\0', &LOST.to_string());
     let base_path = decode(base.path());
     let mut prefix = base_path.as_str();
     loop {
@@ -118,8 +120,14 @@ mod tests {
             assert_eq!(join(&b, rel, false).unwrap().path(), *href);
         }
         assert_eq!(rels.iter().collect::<std::collections::HashSet<_>>().len(), hrefs.len());
-        // Already replaced by the server: which item it was is unknown
-        assert_eq!(rel_of_href(&b, "/dav/a\u{FFFD}"), None);
+        // Already replaced by the server: which item it was is unknown, so it is listed but never asked for
+        let lost = rel_of_href(&b, "/dav/a\u{FFFD}").unwrap();
+        assert_eq!(lost, format!("a{LOST}"));
+        assert_eq!(join(&b, &lost, false).unwrap_err().code, "bad_name");
+        // Also at the end of an absolute URL, and next to bytes that are kept
+        assert_eq!(rel_of_href(&b, "https://h.example/dav/a\u{FFFD}"), Some(lost));
+        let mixed = rel_of_href(&b, "/dav/%83e\u{FFFD}/c").unwrap();
+        assert_eq!(join(&b, &mixed, false).unwrap_err().code, "bad_name");
     }
 
     #[test]

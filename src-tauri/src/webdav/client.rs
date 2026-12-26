@@ -8,7 +8,7 @@
 //!
 //! 書き込みの原子性（一時の名前へ書いてから付け替える）は、サーバーに任せる（PUT はふつう、そうなっている）。
 
-use super::url::{join, parse_base, rel_of_href};
+use super::url::{join, parse_base, rel_of_href, LOST};
 use super::xml::{parse_multistatus, Resource};
 use crate::fs::{FsError, FsResult, Kind};
 use bytes::Bytes;
@@ -243,7 +243,12 @@ impl Dav {
         let mut out = Vec::new();
         let mut saw_self = false;
         for r in &resources {
-            let Some(e) = self.entry(r) else { continue };
+            let Some(mut e) = self.entry(r) else { continue };
+            // Names that the server lost can read alike: each stays one item of the list
+            while e.path.ends_with(LOST) && out.iter().any(|o: &DavEntry| o.path == e.path) {
+                e.name.push(LOST);
+                e.path.push(LOST);
+            }
             if e.path == rel {
                 saw_self = true;
                 if e.kind == Kind::File {
