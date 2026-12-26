@@ -126,7 +126,7 @@ describe('settings.jsonc', () => {
     expect(fake.state.file.showHidden).toBe('x');
   });
 
-  it('never writes over a broken file, and writes the change once it is fixed', async () => {
+  it('saves nothing while the file is broken from the start, and takes the fixed file over those changes', async () => {
     fake.state.broken = true;
     const onError = vi.fn();
     await start({ onError });
@@ -135,11 +135,29 @@ describe('settings.jsonc', () => {
     await saveConfigFileNow();
     expect(fake.state.file).toBeNull();
 
+    // Fixed by hand. The file holds every entry, so it wins over what was not saved
     fake.state.broken = false;
-    fake.state.file = { version: 1, haptics: false };
-    settings.haptics = true;
+    fake.state.file = { version: 1, showHidden: false, haptics: true };
+    fake.report();
+    expect(settings.showHidden).toBe(false);
     await saveConfigFileNow();
-    expect(fake.state.file).toMatchObject({ showHidden: true, haptics: true });
+    expect(fake.state.file).toEqual({ version: 1, showHidden: false, haptics: true });
+  });
+
+  it('writes a change made while the file was broken when the fix leaves that entry as it was', async () => {
+    fake.state.file = { version: 1, showHidden: false, haptics: true };
+    await start();
+    fake.state.broken = true;
+    settings.showHidden = true;
+    await saveConfigFileNow();
+    expect(fake.state.file.showHidden).toBe(false);
+
+    fake.state.broken = false;
+    fake.state.file.haptics = false;
+    fake.report();
+    await saveConfigFileNow();
+    expect(fake.state.file).toMatchObject({ showHidden: true, haptics: false });
+    expect([settings.showHidden, settings.haptics]).toEqual([true, false]);
   });
 
   it('ignores a report older than what was read', async () => {

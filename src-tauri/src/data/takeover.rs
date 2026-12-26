@@ -121,12 +121,18 @@ fn sorted(map: &Map<String, Value>) -> Part {
     Part::Items(items)
 }
 
-/// A list whose elements all have an `id`, by `id`
-fn by_id(value: &Value) -> Option<Part> {
-    value.as_array()?.iter().map(|v| Some((v.get("id")?.as_str()?.to_string(), v.clone()))).collect::<Option<Vec<_>>>().map(Part::Items)
+/// A list by the `id` of its elements. No version reads an element without one: from an old file it is not
+/// taken (`ours` false), in ours it stays as it is, under a key that no `id` can be
+fn by_id(value: &Value, ours: bool) -> Option<Part> {
+    let items = value.as_array()?.iter().enumerate().filter_map(|(i, v)| match v.get("id").and_then(Value::as_str) {
+        Some(id) => Some((id.to_string(), v.clone())),
+        None => ours.then(|| (format!("\0{i}"), v.clone())),
+    });
+    Some(Part::Items(items.collect()))
 }
 
-fn document(kind: Kind, bytes: &[u8]) -> Option<Document> {
+/// `ours`: the file in the unified folder, not an old one
+fn document(kind: Kind, bytes: &[u8], ours: bool) -> Option<Document> {
     match kind {
         Kind::Settings => {
             let Value::Object(map) = app_paths::jsonc::parse_value(bytes).ok()? else { return None };
@@ -136,7 +142,7 @@ fn document(kind: Kind, bytes: &[u8]) -> Option<Document> {
                     .map(|(key, value)| {
                         let part = match value {
                             Value::Object(m) if MAPS.contains(&key.as_str()) => Some(keyed(m)),
-                            _ if LISTS.contains(&key.as_str()) => by_id(value),
+                            _ if LISTS.contains(&key.as_str()) => by_id(value, ours),
                             _ => None,
                         };
                         (key.clone(), part.unwrap_or_else(|| Part::Value(value.clone())))
@@ -169,9 +175,9 @@ fn document(kind: Kind, bytes: &[u8]) -> Option<Document> {
     }
 }
 
-fn read(kind: Kind, path: &Path) -> Read {
+fn read(kind: Kind, path: &Path, ours: bool) -> Read {
     match std::fs::read(path) {
-        Ok(bytes) => document(kind, &bytes).map_or(Read::Unreadable, Read::Found),
+        Ok(bytes) => document(kind, &bytes, ours).map_or(Read::Unreadable, Read::Found),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Read::Missing,
         Err(_) => Read::Unreadable,
     }
@@ -269,7 +275,7 @@ fn write_record(app: &AppPaths, file: &DataFile, record: &Record) -> io::Result<
 /// Before the move: what the old files hold
 pub fn remember(app: &AppPaths, files: &[DataFile]) -> io::Result<()> {
     for file in files {
-        match read(file.kind, &file.old) {
+        match read(file.kind, &file.old, false) {
             Read::Found(doc) => write_record(app, file, &record_of(&doc))?,
             Read::Missing => write_record(app, file, &ABSENT)?,
             // The move copies it as it is; it is remembered once it can be read
@@ -298,7 +304,7 @@ pub fn run(app: &AppPaths, files: &[DataFile], events: &mut Vec<(&'static str, u
 /// Returns the number of changed parts
 fn take_over(app: &AppPaths, file: &DataFile) -> io::Result<u32> {
     let record = read_record(app, file);
-    let old = match read(file.kind, &file.old) {
+    let old = match read(file.kind, &file.old, false) {
         Read::Found(doc) => doc,
         Read::Missing => {
             if record.is_none() {
@@ -317,7 +323,7 @@ fn take_over(app: &AppPaths, file: &DataFile) -> io::Result<u32> {
     if record == now {
         return Ok(0);
     }
-    let new = match read(file.kind, &file.new) {
+    let new = match read(file.kind, &file.new, true) {
         Read::Found(doc) => doc,
         Read::Missing => Vec::new(),
         Read::Unreadable => return Err(io::Error::other("the file in the unified folder cannot be read")),
@@ -406,7 +412,8 @@ fn has_same(name: &str, items: &[(String, Value)], value: &Value) -> bool {
         "bookmarks" => ["place", "dir"],
         _ => return false,
     };
-    items.iter().any(|(_, v)| fields.iter().all(|f| v.get(f) == value.get(f)))
+    // One without an `id` is not read: it does not stand for the item
+    items.iter().any(|(_, v)| v.get("id").is_some() && fields.iter().all(|f| v.get(f) == value.get(f)))
 }
 
 /// Put `old[i]` after the item that precedes it there, or at the end

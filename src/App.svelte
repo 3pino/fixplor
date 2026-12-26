@@ -572,7 +572,7 @@
 
   onMount(() => {
     let stopConfig: (() => void) | undefined;
-    void initConfigPersistence({ onChanged: applyFileChange, onError: () => host.toast('設定ファイルの読み込みに失敗しました', 'error') }).then((stop) => (stopped ? stop() : (stopConfig = stop)));
+    void initConfigPersistence({ onChanged: applyFileChange, onError: () => host.toast('設定ファイルを読み込めないため、変更は保存されません', 'error') }).then((stop) => (stopped ? stop() : (stopConfig = stop)));
     void checkAllFiles();
     // OS のキーチェーンに保管していた認証情報を、fixplor 独自の保管先へ移す（済んでいれば何もしない。置き場所を開くときの読み込みでも、同じことをする）
     if (saved.list.length > 0) {

@@ -242,6 +242,76 @@ fn an_unreadable_record_never_copies_over_the_unified_folder() {
 }
 
 #[test]
+fn once_moved_a_failure_does_not_go_back_to_the_old_folders() {
+    let env = Env::with_old_data();
+    let now = env.start().locations;
+    edit_settings(&now.settings, "showHidden", json!(false));
+    edit_settings(&env.old("settings.jsonc"), "haptics", json!(true));
+    // The lock cannot be taken
+    let lock = env.app.local_dir().join("data.lock");
+    fs::remove_file(&lock).unwrap();
+    fs::create_dir(&lock).unwrap();
+    let run = env.start();
+    assert_eq!(run.locations, now);
+    assert_eq!(names(&run.events), ["data-take-over-failed"]);
+    assert_eq!(settings(&now.settings)["haptics"], false);
+    // What the old version changed is taken over at a later start
+    fs::remove_dir(&lock).unwrap();
+    env.start();
+    let after = settings(&now.settings);
+    assert_eq!((&after["haptics"], &after["showHidden"]), (&json!(true), &json!(false)));
+}
+
+#[cfg(unix)]
+#[test]
+fn once_moved_a_linked_secrets_folder_does_not_go_back_to_the_old_folders() {
+    let env = Env::with_old_data();
+    let now = env.start().locations;
+    let elsewhere = env.app.root().with_file_name("elsewhere");
+    fs::rename(env.app.secrets_dir(), &elsewhere).unwrap();
+    std::os::unix::fs::symlink(&elsewhere, env.app.secrets_dir()).unwrap();
+    edit_settings(&env.old("settings.jsonc"), "haptics", json!(true));
+    let run = env.start();
+    assert_eq!(run.locations, now);
+    assert_eq!(names(&run.events), ["data-taken-over"]);
+    assert_eq!(env.creds(&now.creds).info("p1").unwrap().unwrap().user, "taro");
+}
+
+#[test]
+fn moving_one_more_file_later_keeps_what_the_old_version_changed_in_the_others() {
+    let env = Env::with_old_data();
+    // As a version that moves one file less: the window state stays
+    let now = prepare(&env.legacy, Some(env.app.clone()), false).locations;
+    edit_settings(&env.old("settings.jsonc"), "haptics", json!(true));
+    let run = env.start();
+    assert_eq!(names(&run.events), ["data-taken-over", "data-moved"]);
+    assert_eq!(settings(&now.settings)["haptics"], true);
+    assert!(run.locations.window_state.unwrap().exists());
+}
+
+#[test]
+fn an_element_without_an_id_is_skipped_and_does_not_replace_the_list() {
+    let env = Env::with_old_data();
+    let now = env.start().locations;
+    let add = |path: &Path, place: Value| {
+        let mut places = settings(path)["places"].clone();
+        places.as_array_mut().unwrap().push(place);
+        edit_settings(path, "places", places);
+    };
+    let listed = || settings(&now.settings)["places"].as_array().unwrap().iter().map(|p| p["name"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+    // Added here after the move, one of them by hand without an id
+    add(&now.settings, json!({"id": "new", "name": "new", "url": "https://new.example/"}));
+    add(&now.settings, json!({"name": "mine", "url": "https://mine.example/"}));
+    // One written by hand into the old file, also without an id
+    add(&env.old("settings.jsonc"), json!({"name": "hand", "url": "https://hand.example/"}));
+    env.start();
+    assert_eq!(listed(), ["nas", "box", "new", "mine"]);
+    add(&env.old("settings.jsonc"), json!({"id": "old", "name": "old", "url": "https://old.example/"}));
+    env.start();
+    assert_eq!(listed(), ["nas", "box", "old", "new", "mine"]);
+}
+
+#[test]
 fn takes_over_what_the_old_version_changed_item_by_item() {
     let env = Env::with_old_data();
     let now = env.start().locations;

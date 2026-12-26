@@ -126,19 +126,27 @@ fn prepare(legacy: &Legacy, app: Option<AppPaths>, desktop: bool) -> Prepared {
 }
 
 fn adopt(legacy: &Legacy, app: &AppPaths, desktop: bool, events: &mut Vec<(&'static str, u32)>) -> std::io::Result<()> {
-    app_paths::fs::ensure_dir(&app.local_dir())?;
-    // Two starts at the same time do this one after the other
-    let _lock = FileLock::acquire(&app.local_dir().join("data.lock"))?;
-    app_paths::fs::ensure_secret_dir(&app.secrets_dir())?;
-    let _ = app_paths::fs::cleanup_stale_temps(&app.secrets_dir(), Duration::from_secs(3600));
     let files = takeover::files(legacy, app, desktop);
-    let recorded = files.iter().try_fold(true, |all, f| Ok::<_, std::io::Error>(all && migrate::active_side(app, f.id())? == ActiveSide::New));
-    match recorded {
-        Ok(true) => {
-            takeover::run(app, &files, events);
+    // Asked before anything else: once the data is in the unified folder, the old folders hold what it was
+    // before the update, so the run stays on the unified folder even when what follows fails
+    match split(app, &files) {
+        Ok((moved, rest)) if rest.is_empty() => {
+            match lock(app) {
+                Ok(_lock) => {
+                    if let Err(e) = prepare_secrets(app) {
+                        eprintln!("Fixplor: {e}");
+                    }
+                    takeover::run(app, &moved, events);
+                }
+                // Nothing is lost: what an older version changed is taken over at a later start
+                Err(e) => {
+                    eprintln!("Fixplor: could not take over the old files: {e}");
+                    events.push(("data-take-over-failed", 0));
+                }
+            }
             Ok(())
         }
-        Ok(false) => move_in(legacy, app, &files, events),
+        Ok(_) => move_in(legacy, app, &files, events),
         // The record of the move cannot be read: never copy over the unified folder. Use it when it holds data
         Err(e) if app.settings_jsonc().exists() || app.secrets_dir().join(takeover::CREDS_FILE).exists() => {
             eprintln!("Fixplor: {e}");
@@ -149,10 +157,40 @@ fn adopt(legacy: &Legacy, app: &AppPaths, desktop: bool, events: &mut Vec<(&'sta
     }
 }
 
-/// Copy the old files. Nothing is recorded unless every one of them can be copied
+/// The files already moved to the unified folder, and the ones not moved yet
+fn split(app: &AppPaths, files: &[takeover::DataFile]) -> std::io::Result<(Vec<takeover::DataFile>, Vec<takeover::DataFile>)> {
+    let mut sides = (Vec::new(), Vec::new());
+    for file in files {
+        match migrate::active_side(app, file.id())? {
+            ActiveSide::New => sides.0.push(file.clone()),
+            ActiveSide::Legacy => sides.1.push(file.clone()),
+        }
+    }
+    Ok(sides)
+}
+
+/// `local/`, and the lock that makes two starts do this one after the other
+fn lock(app: &AppPaths) -> std::io::Result<FileLock> {
+    app_paths::fs::ensure_dir(&app.local_dir())?;
+    FileLock::acquire(&app.local_dir().join("data.lock"))
+}
+
+/// `secrets/`, only for the current user, without the temporary files that a stopped write left
+fn prepare_secrets(app: &AppPaths) -> std::io::Result<()> {
+    app_paths::fs::ensure_secret_dir(&app.secrets_dir())?;
+    let _ = app_paths::fs::cleanup_stale_temps(&app.secrets_dir(), Duration::from_secs(3600));
+    Ok(())
+}
+
+/// Copy the old files not moved yet. Nothing is recorded unless every one of them can be copied
 fn move_in(legacy: &Legacy, app: &AppPaths, files: &[takeover::DataFile], events: &mut Vec<(&'static str, u32)>) -> std::io::Result<()> {
-    // What the old files hold now: after going back to an older version, only what that changes is taken over
-    takeover::remember(app, files)?;
+    let _lock = lock(app)?;
+    prepare_secrets(app)?;
+    // Asked again under the lock: another start may have moved them while this one waited
+    let (moved, rest) = split(app, files)?;
+    // What the old files hold now: after going back to an older version, only what that changes is taken over.
+    // Not of the files moved before: what an older version changed in those is still to be taken over
+    takeover::remember(app, &rest)?;
     let items: Vec<_> = files.iter().map(takeover::DataFile::item).collect();
     let report = migrate::migrate_files(app, &items)?;
     if !report.completed {
@@ -172,6 +210,7 @@ fn move_in(legacy: &Legacy, app: &AppPaths, files: &[takeover::DataFile], events
             events.push(("data-kept-backup", 0));
         }
     }
+    takeover::run(app, &moved, events);
     copy_logs(&legacy.logs, &app.logs_dir());
     events.push(("data-moved", 0));
     Ok(())
