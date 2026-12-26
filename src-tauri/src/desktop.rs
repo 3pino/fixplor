@@ -188,6 +188,10 @@ pub fn second_launch(app: &AppHandle, args: Vec<String>) {
     let app = app.clone();
     std::thread::spawn(move || {
         let plain_launch = args.is_empty();
+        // The plugin sends the arguments as text: on Windows an unpaired surrogate arrives as U+FFFD, which may name
+        // another folder. (On Linux such paths are sent as `file://` URLs, `lib.rs`)
+        #[cfg(windows)]
+        let args = args.into_iter().filter(|arg| !arg.contains('\u{FFFD}')).collect::<Vec<_>>();
         if let Some(path) = crate::fs::launch_dir(args) {
             app.state::<LaunchFolders>().queue(&path);
         }
