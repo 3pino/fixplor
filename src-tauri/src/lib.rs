@@ -1,4 +1,5 @@
 pub mod clipboard;
+mod data;
 mod drag_out;
 #[cfg(any(windows, target_os = "linux"))]
 mod desktop;
@@ -346,15 +347,30 @@ async fn fs_grep(
 }
 
 #[tauri::command]
-async fn config_load(cfg: tauri::State<'_, std::sync::Arc<settings::SettingsFile>>) -> FsResult<Option<String>> {
+async fn config_load(cfg: tauri::State<'_, std::sync::Arc<settings::SettingsFile>>) -> FsResult<Option<settings::Document>> {
     let cfg = cfg.inner().clone();
-    blocking("config_load", move || cfg.load()).await
+    blocking("config_load", move || cfg.document()).await
 }
 
+/// Set the changed entries of settings.jsonc. `false`: there is no file (use `config_create`)
 #[tauri::command]
-async fn config_save(cfg: tauri::State<'_, std::sync::Arc<settings::SettingsFile>>, content: String) -> FsResult<()> {
+async fn config_update(app: tauri::AppHandle, cfg: tauri::State<'_, std::sync::Arc<settings::SettingsFile>>, fields: serde_json::Map<String, serde_json::Value>) -> FsResult<bool> {
     let cfg = cfg.inner().clone();
-    blocking("config_save", move || cfg.save(&content)).await
+    blocking("config_update", move || {
+        let written = cfg.update(&fields)?;
+        if written {
+            settings::notify(&app, &cfg);
+        }
+        Ok(written)
+    })
+    .await
+}
+
+/// Write the whole settings.jsonc, only when there is none
+#[tauri::command]
+async fn config_create(cfg: tauri::State<'_, std::sync::Arc<settings::SettingsFile>>, content: String) -> FsResult<()> {
+    let cfg = cfg.inner().clone();
+    blocking("config_create", move || cfg.create(&content)).await
 }
 
 #[tauri::command]
@@ -367,9 +383,7 @@ fn config_open(app: tauri::AppHandle, cfg: tauri::State<'_, std::sync::Arc<setti
     let Some(path) = cfg.path().cloned() else {
         return Err(FsError::new("unsupported", "設定ファイルの場所がありません"));
     };
-    if !path.exists() {
-        cfg.save("// fixplor settings (JSONC)\n{\n}\n")?;
-    }
+    cfg.create("// fixplor settings (JSONC)\n{\n}\n")?;
     #[cfg(target_os = "android")]
     {
         let _ = app;
@@ -743,7 +757,15 @@ pub fn run() {
     // Set first, before threads and WebView processes
     #[cfg(target_os = "linux")]
     other_apps::set_webview_env();
-    // 状態（資格情報・証明書の固定・一時の送信）は setup で作る（保存先を、OS の設定フォルダから取るため）
+    // 状態（資格情報・証明書の固定・一時の送信）は setup で作る
+    let context = tauri::generate_context!();
+    // Desktop: move the data to the unified folder before anything reads it (the window-state plugin reads
+    // its file as it starts). Android does this in setup, where the app's folders are known
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    let early = data::prepare_desktop(&context.config().identifier);
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    let early: Option<data::Prepared> = None;
+    let window_state = early.as_ref().and_then(|p| p.locations.window_state.clone());
     // 前の起動で受け取った一時のファイルのうち、古いものを消す（開いている最中のものは、消さない長さ）
     std::thread::spawn(|| {
         webdav::commands::clean_temp(&webdav::commands::temp_root(), std::time::Duration::from_secs(24 * 60 * 60));
@@ -758,22 +780,33 @@ pub fn run() {
         // 開発者 CLI（`3pino-works dev fixplor`）。ウィンドウは開かない
         .plugin(tauri_plugin_dev::init("fixplor"));
     let builder = builder
-        .setup(|app| {
+        .setup(move |app| {
             use tauri::Manager;
+            // Old versions hold this lock too, so it stays in the old data folder
             #[cfg(any(windows, target_os = "linux"))]
             desktop::claim_instance(&app.path().app_data_dir()?)?;
+            #[cfg(target_os = "android")]
+            let prepared = Some(data::prepare_android(app.path().app_data_dir()?, app.path().app_cache_dir()?));
+            #[cfg(not(target_os = "android"))]
+            let prepared = early;
+            let (locations, events) = prepared.map(|p| (p.locations, p.events)).unzip();
+            if let Some(locations) = &locations {
+                app.manage(locations.clone());
+            }
             diagnostics::startup(app.handle());
+            for (event, detail) in events.into_iter().flatten() {
+                diagnostics::failure(app.handle(), event, detail);
+            }
             if let Ok(dnd_out) = webdav::commands::dnd_out_root(app.handle()) {
                 std::thread::spawn(move || {
                     webdav::commands::clean_temp(&dnd_out, std::time::Duration::from_secs(24 * 60 * 60));
                 });
             }
-            // 証明書の固定の保存先: アプリの設定フォルダ（デスクトップは OS の設定の場所、Android はアプリ専用の領域）
-            let pins = app.path().app_config_dir().ok().map(|d| d.join("dav-pins.json"));
-            // 資格情報の保管先: 同じ設定フォルダの dav-creds.json（暗号化しない）。以前の OS のキーチェーンに残っているものは、読むときと起動時に移す
-            let cred_file = app.path().app_config_dir().ok().map(|d| d.join("dav-creds.json"));
-            let settings_file = app.path().app_config_dir().ok().map(|d| d.join("settings.jsonc"));
-            let config = std::sync::Arc::new(settings::SettingsFile::new(settings_file));
+            // 証明書の固定の保存先
+            let pins = locations.as_ref().map(|l| l.pins.clone());
+            // 資格情報の保管先（dav-creds.json。暗号化しない）。以前の OS のキーチェーンに残っているものは、読むときと起動時に移す
+            let cred_file = locations.as_ref().map(|l| l.creds.clone());
+            let config = std::sync::Arc::new(settings::SettingsFile::new(locations.as_ref().map(|l| l.settings.clone())));
             let creds = webdav::secret::Creds::new(std::sync::Arc::new(webdav::filestore::FileStore::load(cred_file))).with_legacy(std::sync::Arc::new(webdav::secret::OsStore));
             let (conns, jobs, puts) = webdav::commands::state(creds, webdav::pin::Pins::load(pins));
             app.manage(conns);
@@ -783,17 +816,29 @@ pub fn run() {
             #[cfg(target_os = "linux")]
             app.manage(media_relay::Relay::default());
             app.manage(Searches::default());
-            // フォルダのインデックス: データのフォルダ（OS の掃除で消えないところ）の dir-index.txt。キャッシュのフォルダにあるものも読む。起動したらすぐ、保存が古ければ裏で作り直す
+            // フォルダのインデックス。まだ無ければ、以前の場所のものを読む。起動したらすぐ、保存が古ければ裏で作り直す
             let index = std::sync::Arc::new(fs::dirindex::DirIndex::load_from(
-                app.path().app_data_dir().ok().map(|d| d.join("dir-index.txt")),
-                app.path().app_cache_dir().ok().map(|d| d.join("dir-index.txt")),
+                locations.as_ref().map(|l| l.index.clone()),
+                locations.as_ref().map(|l| l.index_old.clone()),
             ));
             // 初めて作るときは、ホームを先に読んで、読めた分から探せるようにする
             index.set_priority(dirs::home_dir().into_iter().collect());
             // ログイン時は画面を作らないため、索引を始める前に保存済みの除外設定を読む。
             #[cfg(any(windows, target_os = "linux"))]
-            if let Some(ignore) = config.load().ok().flatten().as_deref().and_then(settings::index_ignore) {
-                index.configure(&ignore);
+            {
+                if let Some(ignore) = config.read().ok().flatten().as_ref().and_then(settings::index_ignore) {
+                    index.configure(&ignore);
+                }
+                // Edits by hand reach the windows and the index
+                let (handle, store, index) = (app.handle().clone(), config.clone(), index.clone());
+                config.watch(move || {
+                    settings::notify(&handle, &store);
+                    let Ok(Some(value)) = store.read() else { return };
+                    let ignore = settings::index_ignore(&value).unwrap_or_else(fs::dirindex::default_ignore);
+                    if index.set_ignore_if_changed(&ignore) {
+                        index.request_rebuild();
+                    }
+                });
             }
             app.manage(config);
             app.manage(index.clone());
@@ -832,9 +877,12 @@ pub fn run() {
     let builder = builder.plugin(tauri_plugin_haptics::init());
     // アプリの更新（デスクトップだけ）: 公式の updater（latest.json の署名を、tauri.conf.json の公開鍵で確認する）と、入れ替えたあとの再起動
     // メインのウィンドウは、前に終わったときの大きさ・位置・最大化で開く（デスクトップだけ）。「新しいウィンドウで開く」のウィンドウは覚えない
+    let builder = builder.with_updater();
+    let builder = match window_state {
+        Some(path) => builder.with_window_state_at(path),
+        None => builder.with_window_state(),
+    };
     builder
-        .with_updater()
-        .with_window_state()
         // Windows: a quick click on the tab bar (the title bar) must not stop later window drags. Workaround for
         // tauri-apps/tao#1470; remove once a tao with tauri-apps/tao#1472 is used
         .with_window_drag_fix()
@@ -864,7 +912,8 @@ pub fn run() {
             fs_archive_extract,
             fs_grep,
             config_load,
-            config_save,
+            config_update,
+            config_create,
             config_path,
             config_open,
             fs_os_trash_restore,
@@ -970,7 +1019,7 @@ pub fn run() {
             webdav::commands::dav_pin_set,
             webdav::commands::dav_pin_clear
         ])
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("Fixplor を起動できませんでした")
         .run(|_app, _event| {
             #[cfg(any(windows, target_os = "linux"))]

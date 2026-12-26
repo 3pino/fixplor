@@ -470,6 +470,16 @@ impl DirIndex {
         self.work.check.store(true, Ordering::Relaxed);
     }
 
+    /// `configure` only when the list differs. Returns whether it did
+    #[cfg(any(windows, target_os = "linux"))]
+    pub fn set_ignore_if_changed(&self, list: &[String]) -> bool {
+        if *self.ignore.read().unwrap() == clean_ignore(list) {
+            return false;
+        }
+        self.configure(list);
+        true
+    }
+
     pub fn status(&self) -> Status {
         let building = self.building.load(Ordering::Relaxed);
         #[cfg(any(windows, target_os = "linux"))]

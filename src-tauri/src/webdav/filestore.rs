@@ -55,7 +55,8 @@ impl FileStore {
         let Some(path) = &self.path else { return Ok(()) };
         let json = serde_json::to_string_pretty(data).map_err(|e| Unavailable(e.to_string()))?;
         if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir).map_err(|e| Unavailable(format!("保存先を作れません: {e}")))?;
+            // A folder made here is the user's own (0700 on Unix)
+            app_paths::fs::ensure_dir(dir).map_err(|e| Unavailable(format!("保存先を作れません: {e}")))?;
         }
         let tmp = path.with_extension("json.tmp");
         write_private(&tmp, json.as_bytes()).and_then(|()| std::fs::rename(&tmp, path)).map_err(|e| Unavailable(format!("保存できません: {e}")))
