@@ -7,7 +7,7 @@
   import Button from '@3pino/ui-kit-web/Button.svelte';
   import { formatFull, formatSize } from './format';
   import { kindLabel } from './listing';
-  import { isEscaped, nameEncoding, shownName } from './names';
+  import { shownName } from './names';
   import { entryLabel, trashItemOf } from './trashFolder';
   import { detailKind, readDetails, urlReader, type Detail } from './details';
   import type { Entry, EntryProps, Size } from './types';
@@ -158,9 +158,8 @@
   }
 
   async function copy(text: string, what: string): Promise<void> {
-    // Text cannot carry the bytes of a name that is not UTF-8: the reading would name another file, or none
-    if (isEscaped(text)) explorer.host.toast('この名前はコピーできません', 'error');
-    else if (await explorer.host.clipboard.copyText(text)) explorer.host.toast(`${what}をコピーしました`);
+    // What is copied is what is shown
+    if (await explorer.host.clipboard.copyText(shownName(text))) explorer.host.toast(`${what}をコピーしました`);
     else explorer.host.toast(`${what}をコピーできませんでした`, 'error');
   }
 
@@ -199,7 +198,6 @@
       {#if parent}{@render copyable(explorer.api.displayPath?.(parent) ?? parent, '場所')}{/if}
     {:else}
       {@render copyable(label, '名前')}
-      {@render row('文字コード', nameEncoding(label))}
       {@render copyable(explorer.api.displayPath?.(entry.path) ?? info?.path ?? entry.path, 'パス')}
       {#if trashed}{@render copyable(trashed.original_path, '元の場所')}{/if}
       <dt>種類</dt>

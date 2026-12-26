@@ -1,5 +1,6 @@
 import { baseName, childPath, parentOf, stagingName } from './path';
 import { explorerTasks } from './stores/tasks.svelte';
+import { shownName } from './names';
 import {
   abortError,
   canTrash,
@@ -288,6 +289,8 @@ export async function crossTransfer(o: CrossOptions): Promise<CrossResult> {
   if (isAborted()) return { done: [], skipped: [], failed: [], aborted: true };
   const limit = limiter(Math.max(1, o.concurrency ?? CROSS_CONCURRENCY));
   const existing = new Set((await listAll(o.to.api, o.destDir)).map((e) => e.name));
+  // What the names there read as (those that are not UTF-8 are the names they read as to the user)
+  const readings = new Set([...existing].map(shownName).filter((n) => !n.includes('\uFFFD')));
   if (isAborted()) return { done: [], skipped: [], failed: [], aborted: true };
   /** 元のフォルダごとの一覧（項目の Entry を引く） */
   const parents = new Map<string, Promise<Entry[]>>();
@@ -417,7 +420,8 @@ export async function crossTransfer(o: CrossOptions): Promise<CrossResult> {
     o.items.map(async (item): Promise<Outcome> => {
       if (isAborted()) return { kind: 'aborted' };
       const name = item.name ?? baseName(item.path);
-      if (existing.has(name)) {
+      // An item given a name of its own is put back under exactly that name (undo): only that name is in the way
+      if (existing.has(name) || (item.name === undefined && readings.has(shownName(name)))) {
         o.onItem?.(++processed, total, name);
         return { kind: 'skipped' };
       }

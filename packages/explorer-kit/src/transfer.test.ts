@@ -15,6 +15,20 @@ const entry = (path: string, kind: 'file' | 'dir' = 'file'): Entry => ({
 });
 const entries = (...list: Entry[]) => new Map(list.map((e) => [e.name, e]));
 
+describe('UTF-8 でない名前との重複', () => {
+  // Shift_JIS の「テスト」
+  const sjis = [0x83, 0x65, 0x83, 0x58, 0x83, 0x67].map((b) => String.fromCodePoint(b < 0x80 ? b : 0x10fe00 + b)).join('');
+
+  it('同じに読める項目は上書きの対象で、書く先はその項目の名前', () => {
+    expect(planTransfer('copy', [f('x/テスト')], 'y', entries(entry(`y/${sjis}`)))[0]).toMatchObject({ kind: 'overwrite', to: `y/${sjis}` });
+  });
+
+  it('ゴミ箱から元へ戻すときは、まったく同じ名前だけが邪魔になる', () => {
+    const item: TransferItem = { path: '.trash/1', kind: 'file', name: sjis, trash: { where: 'item', restoreTo: `y/${sjis}` } };
+    expect(planTransfer('move', [item], 'y', entries(entry('y/テスト')))[0]).toMatchObject({ kind: 'create', to: `y/${sjis}` });
+  });
+});
+
 describe('checkTransfer（置き場所の決まりと同じ）', () => {
   it('いちばん上の側の移動・コピーはできる（フォルダの移動も）', () => {
     expect(checkTransfer('move', d('docs'), 'other').ok).toBe(true);

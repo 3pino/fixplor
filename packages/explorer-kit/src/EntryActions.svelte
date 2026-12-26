@@ -1,8 +1,6 @@
 <script lang="ts">
   import Ellipsis from '@lucide/svelte/icons/ellipsis';
   import Info from '@lucide/svelte/icons/info';
-  import Pencil from '@lucide/svelte/icons/pencil';
-  import Utf8RenameLabel from './Utf8RenameLabel.svelte';
   import { entryLabel } from './trashFolder';
   import type { Entry } from './types';
   import type { Explorer } from './explorer';
@@ -11,25 +9,9 @@
   import MenuItem from '@3pino/ui-kit-web/MenuItem.svelte';
   import FileProperties from './FileProperties.svelte';
 
-  // 項目の「…」: プロパティと、UTF-8 でない名前の項目だけに出す「UTF-8 の名前に変更」。他の名前の変更は一覧の名前を押して行い、
+  // 項目の「…」: プロパティだけ。名前の変更は一覧の名前を押して行い、
   // コピー・切り取り・削除は選択（長押し）して上端のバーから行う
-  let {
-    explorer,
-    entry,
-    entries,
-    placement = 'overlay',
-    utf8Name = null,
-    onutf8,
-  }: {
-    explorer: Explorer;
-    entry: Entry;
-    /** 選んだ項目の 1 つなら、その全部（プロパティはまとめて見る） */
-    entries?: Entry[];
-    placement?: 'overlay' | 'inline';
-    /** UTF-8 の名前に変えるときの名前（出さないなら null） */
-    utf8Name?: string | null;
-    onutf8?: (name: string) => void;
-  } = $props();
+  let { explorer, entry, entries, placement = 'overlay' }: { explorer: Explorer; entry: Entry; /** 選んだ項目の 1 つなら、その全部（プロパティはまとめて見る） */ entries?: Entry[]; placement?: 'overlay' | 'inline' } = $props();
 
   /** 開いたときに見る項目（開いたあとに選択が変わっても、そのまま） */
   let shown = $state.raw<Entry[] | undefined>(undefined);
@@ -56,10 +38,6 @@
   />
   {#if open}
     <Menu class="explorer-entry-menu" label="項目の操作" onclose={() => (open = false)}>
-      {#if utf8Name !== null}
-        {@const to = utf8Name}
-        <MenuItem class="explorer-entry-menu-item" icon={Pencil} onclick={() => { open = false; onutf8?.(to); }}><Utf8RenameLabel name={to} /></MenuItem>
-      {/if}
       <MenuItem class="explorer-entry-menu-item" icon={Info} onclick={openProperties}>プロパティ</MenuItem>
     </Menu>
   {/if}

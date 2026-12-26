@@ -7,7 +7,7 @@
 import type { Entry, ExplorerApi, Rules } from './types';
 import { shownName } from './names';
 import { baseName, childPath, parentOf } from './path';
-import { inSpecialDir, overwriteConfirm, ruleTexts, sameNameEntry } from './ops';
+import { exactNameEntry, inSpecialDir, overwriteConfirm, ruleTexts, sameNameEntry } from './ops';
 import { errorCodeOf, isAbortError } from './placeOps';
 
 export type TransferOp = 'move' | 'copy';
@@ -102,7 +102,8 @@ export function planTransfer(
     const bad = rules.nameError(destDir, name);
     if (bad) return blocked(bad);
     if (!destEntries) return blocked('フォルダの読み込み後に、もう一度試してください');
-    const same = sameNameEntry(rules, destEntries, destDir, name);
+    // Putting an item back from the trash keeps its own name: only an item of exactly that name is in the way
+    const same = (op === 'move' && item.trash?.where === 'item' ? exactNameEntry : sameNameEntry)(rules, destEntries, destDir, name);
     if (!same) return { item, name, to, kind: 'create' };
     // ゴミ箱から元へ戻すときは、上書きしない（同じ名前があれば戻せない。置き場所の制約）
     if (op === 'move' && item.trash?.where === 'item') return blocked(`「${name}」は元の場所に同じ名前があるため、戻せません`);

@@ -2,7 +2,7 @@
 // 置き場所ごとの違い（特別なフォルダ・名前の規則・文）は Rules で受け取る。
 
 import type { Entry, RuleTexts, Rules } from './types';
-import { shownBase } from './names';
+import { isEscaped, shownBase, shownName } from './names';
 import { childPath, parentOf } from './path';
 
 export { childPath };
@@ -109,13 +109,37 @@ export function overwriteConfirm(rules: Rules, path: string): { title: string; b
   };
 }
 
-/** 一覧の中の、同じ名前の項目。特別なフォルダの中は大文字・小文字を区別しない */
-export function sameNameEntry(rules: Rules, entries: ReadonlyMap<string, Entry>, dir: string, name: string): Entry | undefined {
+/**
+ * Items that read as `name` on the screen but are named differently (one of the two is not UTF-8): to the user it is
+ * the same name. A name that could not be read is not the same as another one
+ */
+export function readingAs(entries: ReadonlyMap<string, Entry>, name: string): Entry[] {
+  const shown = shownName(name);
+  const out: Entry[] = [];
+  if (shown.includes('\uFFFD')) return out;
+  const escaped = isEscaped(name);
+  for (const [k, v] of entries) if (k !== name && (escaped || isEscaped(k)) && shownName(k) === shown) out.push(v);
+  return out;
+}
+
+/** 一覧の中の、その名前の項目。特別なフォルダの中は大文字・小文字を区別しない */
+export function exactNameEntry(rules: Rules, entries: ReadonlyMap<string, Entry>, dir: string, name: string): Entry | undefined {
   const exact = entries.get(name);
   if (exact || !inSpecialDir(rules, dir)) return exact;
   const lower = name.toLowerCase();
   for (const [k, v] of entries) if (k.toLowerCase() === lower) return v;
   return undefined;
+}
+
+/**
+ * 一覧の中の、同じ名前の項目。Without an item of that name, the only one that reads as it. With two or more, none: it is
+ * never guessed which one to overwrite
+ */
+export function sameNameEntry(rules: Rules, entries: ReadonlyMap<string, Entry>, dir: string, name: string): Entry | undefined {
+  const exact = exactNameEntry(rules, entries, dir, name);
+  if (exact) return exact;
+  const alike = readingAs(entries, name);
+  return alike.length === 1 ? alike[0] : undefined;
 }
 
 export type UploadPlan =

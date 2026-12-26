@@ -5,7 +5,7 @@ import FileExplorer from './FileExplorer.svelte';
 import { explorerHistory } from './history';
 import { dsk, entry, explorer, explorerBuffer, explorerSelection, fileExplorer, h, dirIndex, resetUi, ui } from './test-support/screen.svelte';
 
-// UTF-8 でない名前の画面。読める形で出し、操作には、置き場所が返した文字列だけを使う
+// UTF-8 でない名前の画面。普通の名前と同じに出して同じに操作でき、置き場所へは、置き場所が返した文字列だけを渡す
 
 /** As the place sends the bytes of a name that is not UTF-8 (`fs/name.rs`): ASCII stays, the other bytes are marks */
 const raw = (bytes: number[], tail = ''): string => bytes.map((b) => String.fromCodePoint(b < 0x80 ? b : 0x10fe00 + b)).join('') + tail;
@@ -13,7 +13,7 @@ const raw = (bytes: number[], tail = ''): string => bytes.map((b) => String.from
 const SJIS = raw([0x83, 0x65, 0x83, 0x58, 0x83, 0x67], '.txt');
 const EUC = raw([0xa5, 0xc6, 0xa5, 0xb9, 0xa5, 0xc8], '.txt');
 const UTF8 = 'テスト.txt';
-/** Two names that read alike */
+/** Two names that read alike and cannot be read */
 const BAD80 = raw([0x61, 0x80], '.txt');
 const BAD81 = raw([0x61, 0x81], '.txt');
 
@@ -35,6 +35,8 @@ afterEach(async () => {
   instance = undefined;
   target = undefined;
   h.current = null;
+  h.list.mockReset();
+  h.list.mockImplementation(async () => h.current ?? []);
   dirIndex.clear();
   explorerBuffer.clear();
   h.move.mockClear();
@@ -52,8 +54,7 @@ async function render(): Promise<HTMLElement> {
 
 // jsdom's selectors do not match characters outside the BMP: compare the attribute
 const row = (el: HTMLElement, path: string): HTMLElement => [...el.querySelectorAll<HTMLElement>('.file-explorer-item')].find((li) => li.dataset.path === path)!;
-const nameText = (el: HTMLElement, path: string): string => row(el, path).querySelector('.file-explorer-name-text')!.textContent!;
-const mark = (el: HTMLElement, path: string): string | null => row(el, path).querySelector('.file-explorer-name-encoding')?.textContent ?? null;
+const nameText = (el: HTMLElement, path: string): string => row(el, path).querySelector('.file-explorer-name')!.textContent!.trim();
 
 function startRename(el: HTMLElement, path: string): HTMLTextAreaElement {
   row(el, path).querySelector<HTMLElement>('.file-explorer-name-text')!.click();
@@ -68,15 +69,35 @@ function enter(input: HTMLTextAreaElement, value?: string): void {
   input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
 }
 
+/** Opens the menu of the item: a right click on a desktop, the 「…」 of the row on a touch screen */
+function openMenu(el: HTMLElement, path: string): void {
+  if (dsk.desktop) row(el, path).querySelector('.file-explorer-row')!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+  else row(el, path).querySelector<HTMLButtonElement>('button.explorer-entry-menu-button')!.click();
+  flushSync();
+}
+const menuItems = (el: ParentNode): string[] => [...el.querySelectorAll<HTMLButtonElement>('.menu-item')].map((b) => b.textContent!.trim());
+
 describe('UTF-8 でない名前', () => {
-  it('読める形と文字コードを出す。UTF-8 の同じ名前とは、印で見分けられる', async () => {
+  it('名前は読める形だけを出す。UTF-8 の同じ名前と、見た目は同じ', async () => {
     const el = await render();
-    expect([nameText(el, SJIS), mark(el, SJIS)]).toEqual(['テスト.txt', 'Shift_JIS']);
-    expect([nameText(el, EUC), mark(el, EUC)]).toEqual(['テスト.txt', 'EUC-JP']);
-    expect([nameText(el, UTF8), mark(el, UTF8)]).toEqual(['テスト.txt', null]);
-    expect([nameText(el, BAD80), mark(el, BAD80)]).toEqual(['a\uFFFD.txt', '文字化け']);
-    expect([nameText(el, BAD81), mark(el, BAD81)]).toEqual(['a\uFFFD.txt', '文字化け']);
+    for (const path of [SJIS, EUC, UTF8]) expect(nameText(el, path)).toBe('テスト.txt');
+    for (const path of [BAD80, BAD81]) expect(nameText(el, path)).toBe('a\uFFFD.txt');
   });
+
+  for (const [where, desktop] of [['右クリックのメニュー', true], ['行の「…」のメニュー', false]] as const) {
+    it(`${where}は、UTF-8 の名前と同じ`, async () => {
+      dsk.desktop = desktop;
+      h.current = [SJIS, 'a.txt'].map((name) => entry(name));
+      const el = await render();
+      openMenu(el, 'a.txt');
+      const plain = menuItems(el);
+      el.querySelector<HTMLElement>('.menu-backdrop')!.click();
+      flushSync();
+      openMenu(el, SJIS);
+      expect(menuItems(el)).toEqual(plain);
+      expect(plain.length).toBeGreaterThan(0);
+    });
+  }
 
   it('削除は、選んだ 1 件の文字列だけを置き場所へ渡す', async () => {
     const el = await render();
@@ -89,7 +110,8 @@ describe('UTF-8 でない名前', () => {
     expect(h.trash.mock.calls.map((c) => c[0])).toEqual([BAD81]);
   });
 
-  it('名前の変更の欄は読める形。UTF-8 の名前へ変えられる', async () => {
+  it('名前を変えると、打った名前（UTF-8）になる', async () => {
+    h.current = [SJIS, 'a.txt'].map((name) => entry(name));
     const el = await render();
     const input = startRename(el, SJIS);
     expect(input.value).toBe('テスト.txt');
@@ -122,59 +144,26 @@ describe('UTF-8 でない名前', () => {
     expect(h.move).not.toHaveBeenCalled();
   });
 
-  const utf8Item = (el: ParentNode): HTMLButtonElement | undefined => [...el.querySelectorAll<HTMLButtonElement>('.menu-item')].find((b) => b.textContent!.includes('UTF-8 の名前に変更'));
-  const newName = (item: HTMLElement): string => item.querySelector('.menu-item-reason')!.textContent!;
-
-  /** Opens the menu of the item: a right click on a desktop, the 「…」 of the row on a touch screen */
-  function openMenu(el: HTMLElement, path: string): void {
-    if (dsk.desktop) row(el, path).querySelector('.file-explorer-row')!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
-    else row(el, path).querySelector<HTMLButtonElement>('button.explorer-entry-menu-button')!.click();
-    flushSync();
-  }
-
-  for (const [where, desktop] of [['右クリックのメニュー', true], ['行の「…」のメニュー', false]] as const) {
-    it(`${where}から UTF-8 の名前に変える。変える前に名前が出て、元に戻せる`, async () => {
-      dsk.desktop = desktop;
-      h.current = [SJIS, BAD80, 'a.txt'].map((name) => entry(name));
-      const el = await render();
-      openMenu(el, SJIS);
-      const item = utf8Item(el)!;
-      expect(newName(item)).toBe('テスト.txt');
-      expect(h.move).not.toHaveBeenCalled();
-      item.click();
-      await vi.waitFor(() => expect(explorerHistory.undoLabel).toBe('名前の変更: テスト.txt'));
-      expect(h.move.mock.calls.map((c) => c.slice(0, 2))).toEqual([[SJIS, 'テスト.txt']]);
-      h.move.mockClear();
-      await explorerHistory.undo();
-      expect(h.move.mock.calls.map((c) => c.slice(0, 2))).toEqual([['テスト.txt', SJIS]]);
-    });
-
-    it(`${where}には、UTF-8 の名前と文字化けの名前には出さない`, async () => {
-      dsk.desktop = desktop;
-      h.current = [SJIS, BAD80, 'a.txt'].map((name) => entry(name));
-      const el = await render();
-      for (const path of [BAD80, 'a.txt']) {
-        openMenu(el, path);
-        expect(el.querySelector('.menu-item')).not.toBeNull();
-        expect(utf8Item(el)).toBeUndefined();
-        el.querySelector<HTMLElement>('.menu-backdrop')!.click();
-        flushSync();
-      }
-    });
-  }
+  it('同じに読める別の項目の名前には、変えられない', async () => {
+    h.current = [SJIS, 'a.txt'].map((name) => entry(name));
+    const el = await render();
+    enter(startRename(el, 'a.txt'), 'テスト.txt');
+    await vi.waitFor(() => expect(el.querySelector('.file-explorer-rename-error')?.textContent).toBe('同じ名前のファイルかフォルダがあります'));
+    expect(h.move).not.toHaveBeenCalled();
+  });
 
   it('この場所で扱えないファイルは、拡大表示で読みに行かず、理由を出す。前後の項目にも入れない', async () => {
     dsk.desktop = true;
     const reason = 'この名前は、この場所では扱えません';
-    explorer.api.refusal = (path) => (path.includes('\uFFFD') ? reason : null);
+    explorer.api.refusal = (path) => (path.includes('\u{10EFFF}') ? reason : null);
     try {
-      h.current = ['a\uFFFD.png', 'b.png'].map((name) => entry(name));
+      h.current = ['a\u{10EFFF}.png', 'b.png'].map((name) => entry(name));
       const el = await render();
       const preview = (path: string): void => {
         row(el, path).querySelector('.file-explorer-row')!.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true }));
         flushSync();
       };
-      preview('a\uFFFD.png');
+      preview('a\u{10EFFF}.png');
       expect(ui.lightbox).toBeNull();
       expect(JSON.stringify(ui.toasts)).toContain(reason);
       preview('b.png');
@@ -205,14 +194,27 @@ describe('UTF-8 でない名前', () => {
     }
   });
 
-  it('UTF-8 の名前に変えられなければ、理由を出す', async () => {
-    dsk.desktop = true;
-    h.move.mockRejectedValueOnce(new Error('同じ名前があります'));
+  it('パス欄に読める形で打つと、そのフォルダを開く', async () => {
+    const folder = raw([0x83, 0x65, 0x83, 0x58, 0x83, 0x67]);
+    const inner = `${folder}/中`;
+    const tree: Record<string, ReturnType<typeof entry>[]> = {
+      '': [entry(folder, 'dir')],
+      [folder]: [{ ...entry('中', 'dir'), path: inner }],
+      [inner]: [],
+    };
+    h.list.mockImplementation(async (path?: string) => {
+      const found = tree[path ?? ''];
+      if (!found) throw Object.assign(new Error('見つかりません'), { code: 'not_found' });
+      return found;
+    });
     const el = await render();
-    openMenu(el, SJIS);
-    utf8Item(el)!.click();
-    await vi.waitFor(() => expect(ui.toasts.length).toBeGreaterThan(0));
-    expect(JSON.stringify(ui.toasts)).toContain('名前を変更できませんでした: 同じ名前があります');
-    expect(explorerHistory.undoLabel).toBeNull();
+    el.querySelector<HTMLElement>('.file-explorer-path')!.click();
+    flushSync();
+    const input = el.querySelector<HTMLInputElement>('input[aria-label="パス"]')!;
+    input.value = '/テスト/中';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await vi.waitFor(() => expect(fileExplorer.dir).toBe(inner));
+    expect(ui.toasts).toEqual([]);
   });
 });
