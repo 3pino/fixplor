@@ -7,12 +7,14 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import Music from '@lucide/svelte/icons/music';
+  import Play from '@lucide/svelte/icons/play';
   import EntryGlyph from './EntryGlyph.svelte';
   import MiniList from './MiniList.svelte';
   import { loadAudioCover } from './audioCover';
   import { cachedAlphaTone, probeImgTone, type CheckerTone } from './alphaBg';
   import { formatSize, formatStamp } from './format';
   import CodeBlock from '@3pino/viewer-kit-web/viewers/CodeBlock.svelte';
+  import VideoPlayer from '@3pino/viewer-kit-web/viewers/VideoPlayer.svelte';
   import { highlightCode } from '@3pino/viewer-kit-web/viewers/highlight';
   import { isSmallImage, pixelScale } from '@3pino/viewer-kit-web/viewers/smallImage';
   import { decodeTextBytes, headOf, readHead } from '@3pino/viewer-kit-web/viewers/textDecode';
@@ -31,11 +33,12 @@
   //     一覧からドラッグしてきた項目は、フォルダの行へ落とすとその中へ、行の無いところへ落とすとこのフォルダへ移す
   //   画像（SVG・透過 PNG を含む）・PDF: 絵で（透過画像は市松模様の上に）
   //   音声（mp3 など）: ジャケット画像があれば表示し、再生プレイヤーを出す
-  //   動画（mp4 など）: 再生プレイヤーを出す
+  //   動画（mp4 など）: 再生プレイヤー（拡大表示と同じ VideoPlayer）を出す。別の項目に移ると、停めて読み込みを手放す。
+  //     拡大表示の間（active が偽）は読み込まない。ネットワークの場所は、選ぶのみで通信しないように、押すまで読み込まない
   //   実行ファイル（exe）: 埋め込みアイコンを表示する
   //   テキスト: 先頭の 100 行（64KB まで）。言語が分かれば色付け（キャッシュして再表示で「読み込み中」に戻さない）
   //   他: 種類・サイズ・更新日時
-  let { explorer, entry, entryStyle }: { explorer: Explorer; entry: Entry | null; entryStyle?: (e: Entry) => EntryStyle | null } = $props();
+  let { explorer, entry, entryStyle, active = true }: { explorer: Explorer; entry: Entry | null; entryStyle?: (e: Entry) => EntryStyle | null; active?: boolean } = $props();
 
   // svelte-ignore state_referenced_locally
   const { api, index, host, urls, view, nav } = explorer;
@@ -65,6 +68,21 @@
   const isAudio = $derived(entry !== null && entry.kind === 'file' && !entry.trash && !isImage && pdf === null && isAudioName(entry.name, entry.mime));
   const isVideo = $derived(entry !== null && entry.kind === 'file' && !entry.trash && !isImage && pdf === null && !isAudio && isVideoName(entry.name, entry.mime));
   const isExe = $derived(entry !== null && entry.kind === 'file' && !entry.trash && isExeName(entry.name));
+
+  /** 押して読み込むことにした、ネットワークの場所の動画。別の項目に移る・拡大表示を開くと戻す */
+  let started = $state<string | null>(null);
+  let paneVideo = $state<HTMLVideoElement | null>(null);
+  $effect(() => {
+    if (started !== null && (started !== entry?.path || !active)) started = null;
+  });
+  // 押して読み込んだものは、そのまま再生する
+  $effect(() => {
+    const video = paneVideo;
+    if (!video || started === null) return;
+    const play = () => void video.play()?.catch(() => {});
+    video.addEventListener('loadedmetadata', play, { once: true });
+    return () => video.removeEventListener('loadedmetadata', play);
+  });
   const textual = $derived(entry !== null && entry.kind === 'file' && !entry.trash && !isImage && pdf === null && !isAudio && !isVideo && !isExe && !isLink && !isOpaqueName(entry.name, entry.mime));
 
   const cacheKeyOf = (e: Entry): string => `${e.path}:${e.modified}:${e.size}`;
@@ -287,9 +305,15 @@
           {#if entry.modified}<p class="preview-note muted">{formatStamp(entry.modified, Date.now())}</p>{/if}
         </div>
       {:else if isVideo}
+        {@const video = entry}
         <div class="preview-media">
-          <!-- svelte-ignore a11y_media_has_caption -->
-          <video class="preview-video" controls preload="metadata" src={urls.readUrl(entry)}></video>
+          <div class="preview-video">
+            {#if urls.remote && started !== video.path}
+              <button type="button" class="preview-play" aria-label="再生" onclick={() => (started = video.path)}><Play size={32} aria-hidden="true" /></button>
+            {:else}
+              <VideoPlayer src={urls.readUrl(video)} label={video.name} {active} source={host.playableVideo} openLabel={host.download.label} onopen={() => void host.download.file({ url: urls.href(video), name: video.name })} bind:element={paneVideo} />
+            {/if}
+          </div>
           {#if entry.modified}<p class="preview-note muted">{formatStamp(entry.modified, Date.now())}</p>{/if}
         </div>
       {:else if isExe}
@@ -412,10 +436,31 @@
     width: 100%;
   }
   .preview-video {
+    display: flex;
+    justify-content: center;
+    width: 100%;
+  }
+  .preview-video :global(.media-player) {
     width: 100%;
     max-height: 320px;
     border-radius: var(--radius-sm);
+  }
+  .preview-video :global(.media-player[hidden]) {
+    display: none;
+  }
+  .preview-play {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    max-height: 320px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-sm);
     background: #000;
+    color: #fff;
+    cursor: pointer;
   }
   .preview-exe-icon {
     width: 64px;

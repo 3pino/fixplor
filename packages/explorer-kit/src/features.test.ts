@@ -142,7 +142,7 @@ describe('PreviewPane: 拡張プレビュー', () => {
     target?.remove();
 
     const videoEl = await showPreview({ ...entry('movie.mp4'), mime: 'video/mp4', size: 2048 });
-    expect(videoEl.querySelector('video.preview-video')).not.toBeNull();
+    expect(videoEl.querySelector('.preview-video video')).not.toBeNull();
   });
 
   it('.exe の埋め込みアイコンを取り出して表示する', async () => {

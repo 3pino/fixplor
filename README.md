@@ -21,6 +21,8 @@ Windows・Linux・Android 向けのファイルエクスプローラーです。
 | Linux x86_64（Ubuntu 26.04 以降など） | `fixplor_*_amd64.deb` | `sudo apt install ./fixplor_*_amd64.deb` |
 | Android arm64 | `fixplor_*_android-arm64.apk` | APK をインストール（必要に応じて「不明なアプリのインストール」を許可）。初回は、一覧上部の「直す」で [Shizuku](https://shizuku.rikka.app/) を使い、ファイルへのアクセスを許可 |
 
+Linux で動画を再生できない場合は、`sudo apt install gstreamer1.0-libav` を試してください。
+
 Android では、選択モードで選択済みのファイルを長押しして動かすと他のアプリへドラッグでき、他のアプリからのドロップでコピーできます。
 
 NTFS インデックスサービスは署名が無いため、インストール時の発行元は「不明」と表示されます。他の人のアカウントで管理者のパスワードを入力するのは、その人を信頼できる場合のみにしてください。

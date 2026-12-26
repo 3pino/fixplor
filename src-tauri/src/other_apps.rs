@@ -12,7 +12,7 @@ pub fn open_file(app: &AppHandle, path: String) -> FsResult<()> {
     #[cfg(target_os = "linux")]
     let done = {
         let _ = app;
-        linux::open(path.as_ref())
+        linux::open_file(path.as_ref())
     };
     #[cfg(not(target_os = "linux"))]
     let done = {
@@ -39,6 +39,7 @@ mod linux {
     use std::ffi::OsStr;
     use std::io;
     use std::os::unix::process::CommandExt;
+    use std::path::Path;
     use std::process::{Command, Stdio};
     use std::time::{Duration, Instant};
 
@@ -78,6 +79,13 @@ mod linux {
             context.unsetenv(name);
         }
         context
+    }
+
+    /// Opens a file with its default app. A link whose target is gone is an error here, as with the opener plugin: the
+    /// launchers would not report it (KDE shows its dialog to choose an app)
+    pub fn open_file(path: &Path) -> io::Result<()> {
+        std::fs::metadata(path)?;
+        open(path.as_ref())
     }
 
     /// Opens a file or a link with its default app, with the launchers that the opener plugin uses (xdg-open first)
@@ -140,6 +148,14 @@ mod linux {
         fn a_launched_app_does_not_get_the_variables_left_out() {
             launch(vec![without_home()], &["HOME"], LONG).unwrap();
             assert!(launch(vec![without_home()], &[], LONG).is_err());
+        }
+
+        #[test]
+        fn a_link_whose_target_is_gone_is_not_handed_to_a_launcher() {
+            let dir = tempfile::tempdir().unwrap();
+            let link = dir.path().join("gone");
+            std::os::unix::fs::symlink(dir.path().join("missing"), &link).unwrap();
+            assert_eq!(open_file(&link).unwrap_err().kind(), io::ErrorKind::NotFound);
         }
 
         #[test]

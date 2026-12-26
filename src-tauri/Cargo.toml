@@ -90,6 +90,11 @@ notify = "8.2"
 gtk = "0.19"
 # Launches the default app for a file or link, as tauri-plugin-opener does (which brings it in), with an environment of our own (other_apps.rs)
 open = "5"
+# ネットワークの場所の動画を再生するための、127.0.0.1 の中継（media_relay.rs）。hyper は reqwest が使っているもの
+hyper = { version = "1", features = ["server", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+http-body-util = "0.1"
+tokio = { version = "1", features = ["net"] }
 [target.'cfg(windows)'.dependencies]
 # Win32_Storage_FileSystem・Win32_System_Registry はゴミ箱の設定確認にも使う（fs/recycle.rs）。
 # Win32_NetworkManagement_WNet は、SMB の共有へ資格情報つきでつなぐ（smb/）。Win32_Storage_FileSystem は、ドライブの種類（フォルダのインデックスの根）。Win32_System_Threading は、インデックスを作るスレッドの優先度。Win32_System_Com・Win32_UI_Shell は、ショートカット（.lnk）を作る。Win32_System_Environment・Win32_Graphics_Gdi・Win32_UI_WindowsAndMessaging は、「アプリを選択して開く」の一覧のアイコン。Win32_Security・Win32_System_IO・Win32_System_Pipes・Win32_System_Services は NTFS の索引サービスとの通信、Win32_System_ApplicationInstallationAndServicing・Win32_System_Registry・Win32_System_SystemInformation はそのインストール（fs/ntfs_service/）

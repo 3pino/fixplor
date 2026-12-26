@@ -7,6 +7,8 @@ mod diagnostics;
 pub mod disnans;
 pub mod fs;
 pub mod ftp;
+#[cfg(target_os = "linux")]
+mod media_relay;
 #[cfg(not(target_os = "android"))]
 mod other_apps;
 pub mod pinohub_share;
@@ -810,6 +812,9 @@ pub fn run() {
             app.manage(conns);
             app.manage(jobs);
             app.manage(puts);
+            // 待ち受けるのは、ネットワークの場所の動画を最初に開いたとき
+            #[cfg(target_os = "linux")]
+            app.manage(media_relay::Relay::default());
             app.manage(Searches::default());
             // フォルダのインデックス。まだ無ければ、以前の場所のものを読む。起動したらすぐ、保存が古ければ裏で作り直す
             let index = std::sync::Arc::new(fs::dirindex::DirIndex::load_from(
@@ -939,6 +944,10 @@ pub fn run() {
             fs_open,
             #[cfg(target_os = "linux")]
             other_apps::open_link,
+            #[cfg(target_os = "linux")]
+            media_relay::media_open,
+            #[cfg(target_os = "linux")]
+            media_relay::media_close,
             fs_drag_out,
             fs_drag_out_deferred,
             clipboard_set_files,

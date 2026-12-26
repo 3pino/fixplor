@@ -35,10 +35,20 @@
     });
   });
 
-  function onKeyCapture(ev: KeyboardEvent): void {
+  // 拡大表示を開いたら、後ろのプレビューの欄の再生は止める（音が重ならないように）
+  $effect(() => {
     if (host.shell.lightbox === null) return;
+    for (const media of document.querySelectorAll<HTMLMediaElement>('.app video, .app audio')) media.pause();
+  });
+
+  function onKeyCapture(ev: KeyboardEvent): void {
+    const item = host.shell.lightbox;
+    // 全画面の間（動画）は、キーを WebView の操作に任せる（Escape は、全画面を終える）
+    if (item === null || document.fullscreenElement) return;
     // 修飾なしの左右はビューアーに渡す。伝播を止めると Svelte が後続のキャプチャ処理を呼ばない。
     if ((ev.key === 'ArrowLeft' || ev.key === 'ArrowRight') && !ev.altKey && !ev.ctrlKey && !ev.metaKey && !ev.shiftKey && !ev.isComposing) return;
+    // 動画の Space（再生と一時停止）は、ビューアーとプレイヤーに渡す
+    if (ev.key === ' ' && item.kind === 'video') return;
     ev.preventDefault();
     ev.stopImmediatePropagation();
     if (ev.key === 'Escape' && !ev.isComposing) host.shell.lightbox = null;
@@ -53,6 +63,7 @@
   gallery={host.shell.lightboxGallery}
   {viewers}
   closeOnEscape={false}
+  openLabel="既定のアプリで開く"
   ondownload={(ev, item) => {
     ev.preventDefault();
     void open({ url: item.downloadUrl, name: item.alt });

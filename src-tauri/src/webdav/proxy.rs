@@ -5,7 +5,8 @@
 //!
 //! URL の形: `/{置き場所の id}/{接続先の URL}/{パス}` の全体を 1 つの部品として符号化したもの
 //! （id・接続先・パスの各段は、その中でさらに符号化されている）。`?` 以降（更新日時など）は無視する。
-//! Range は、そのまま渡す（PDF は、要る分だけ読める）。メモリに載せる大きさの上限は `PROXY_MAX`。
+//! Range は、そのまま渡す（PDF は、要る分だけ読める）。ただし、動画と音声の終わりの無い範囲は、`MEDIA_PART` ずつ答える。
+//! メモリに載せる大きさの上限は `PROXY_MAX`。
 
 use super::commands::Conns;
 use crate::fs::FsError;
@@ -13,6 +14,38 @@ use percent_encoding::percent_decode_str;
 
 /// 1 回の応答として、メモリに載せてよい大きさ（超えたら 413）
 pub const PROXY_MAX: u64 = 256 * 1024 * 1024;
+
+/// 動画と音声のプレイヤー（Windows・Android の WebView）は、終わりの無い範囲（`bytes=N-`）で読む。そのまま返すと、
+/// 数 GB の動画の残り全部をメモリに載せることになるので、この大きさずつ 206 で答える（プレイヤーは、続きを読み直す）
+pub const MEDIA_PART: u64 = 4 * 1024 * 1024;
+
+/// 終わりの無い範囲（`bytes=N-`）の、始める位置
+fn open_start(range: Option<&str>) -> Option<u64> {
+    range?.trim().strip_prefix("bytes=")?.strip_suffix('-')?.parse().ok()
+}
+
+/// 名前が動画・音声のファイルを `bytes=N-` で読んでいるなら、始める位置
+fn media_start(rel: &str, range: Option<&str>) -> Option<u64> {
+    let ext = rel.rsplit_once('.')?.1.to_ascii_lowercase();
+    if !matches!(ext.as_str(), "mp4" | "m4v" | "webm" | "mov" | "ogv" | "mkv" | "avi" | "mp3" | "m4a" | "flac" | "wav" | "ogg" | "opus" | "aac") {
+        return None;
+    }
+    open_start(range)
+}
+
+/// サーバーの返す種類が動画・音声か（名前では分からない `.3gp`・`.wmv` など）
+fn is_media_type(content_type: &str) -> bool {
+    let t = content_type.trim().to_ascii_lowercase();
+    t.starts_with("video/") || t.starts_with("audio/")
+}
+
+/// `bytes a-b/total` の (a, b, total)。total は `*` のこともある
+fn content_range(v: &str) -> Option<(u64, u64, &str)> {
+    let (range, total) = v.strip_prefix("bytes ")?.split_once('/')?;
+    let (a, b) = range.split_once('-')?;
+    let (a, b) = (a.parse().ok()?, b.parse().ok()?);
+    (a <= b).then_some((a, b, total))
+}
 
 pub struct ProxyResponse {
     pub status: u16,
@@ -144,6 +177,7 @@ async fn serve_remote(remote: Remote, conns: &Conns, method: &str, place: &str, 
     };
     let (status, part) = match ops::parse_range(range, total) {
         Wanted::Unsatisfiable => return ProxyResponse { status: 416, headers: cors(vec![("Content-Range", format!("bytes */{total}"))]), body: vec![] },
+        Wanted::Part(r) if media_start(rel, range).is_some() => (206, Some(Range { start: r.start, end: r.end.min(r.start.saturating_add(MEDIA_PART - 1)) })),
         Wanted::Part(r) => (206, Some(r)),
         Wanted::Full if total == 0 => (200, None),
         Wanted::Full => (200, Some(Range { start: 0, end: total - 1 })),
@@ -194,7 +228,8 @@ pub async fn serve_limited(conns: &Conns, method: &str, uri_path: &str, range: O
         Ok(d) => d,
         Err(e) => return plain(status_of(&e), &e.message),
     };
-    let mut res = match dav.get_raw(&rel, range).await {
+    let asked = media_start(&rel, range).map(|start| format!("bytes={start}-{}", start.saturating_add(MEDIA_PART - 1)));
+    let mut res = match dav.get_raw(&rel, asked.as_deref().or(range)).await {
         Ok(r) => r,
         Err(e) => return plain(status_of(&e), &e.message),
     };
@@ -224,6 +259,14 @@ pub async fn serve_limited(conns: &Conns, method: &str, uri_path: &str, range: O
         }
         return ProxyResponse { status, headers: cors(headers), body: vec![] };
     }
+    // 名前では分からない動画・音声は、範囲をそのまま送ってあるので、応答の先頭の 1 つ分のみを読む
+    let upstream_range = headers.iter().find(|(k, _)| *k == "Content-Range").map(|(_, v)| v.clone());
+    let shortened = upstream_range
+        .as_deref()
+        .filter(|_| status == 206 && asked.is_none() && open_start(range).is_some() && is_media_type(&headers[0].1))
+        .and_then(content_range)
+        .filter(|&(first, last, _)| last - first >= MEDIA_PART);
+    let cut = shortened.map(|_| MEDIA_PART).or(cut);
     if cut.unwrap_or_else(|| res.content_length().unwrap_or(0)) > max {
         return plain(413, "大きすぎて、表示できません");
     }
@@ -245,7 +288,10 @@ pub async fn serve_limited(conns: &Conns, method: &str, uri_path: &str, range: O
             }
         }
     }
-    if cut.is_some() {
+    if let Some((first, _, total)) = shortened {
+        headers.retain(|(k, _)| *k != "Content-Range");
+        headers.push(("Content-Range", format!("bytes {first}-{}/{total}", first + (body.len() as u64).saturating_sub(1))));
+    } else if cut.is_some() {
         status = 206;
         let total = total.map_or_else(|| "*".to_string(), |n| n.to_string());
         headers.push(("Content-Range", format!("bytes 0-{}/{total}", body.len().saturating_sub(1))));
