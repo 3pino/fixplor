@@ -1,7 +1,9 @@
 //! Desktop launches and background indexing while the windows are closed.
 
+use std::fs::TryLockError;
 use std::path::Path;
 use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
 use tauri::menu::{MenuBuilder, MenuItemBuilder};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{App, AppHandle, Emitter, EventTarget, Manager, WebviewWindow, WebviewWindowBuilder};
@@ -16,13 +18,29 @@ const LAUNCH_EVENT: &str = "fixplor-launch-folders";
 // 単一インスタンスの通知が使えない場合や、以前の版と同時に起動した場合も、同じ索引に書かない。
 static INSTANCE_LOCK: OnceLock<std::fs::File> = OnceLock::new();
 static OPENING: Mutex<()> = Mutex::new(());
+/// 再起動では、前のプロセスが終わる前に新しいほうが始まる。その終わりを待つ時間
+const LOCK_WAIT: Duration = Duration::from_secs(10);
 
-pub fn claim_instance(dir: &Path) -> std::io::Result<()> {
+/// このプロセスが先に動く 1 つになる。別のプロセスが動き続けていれば false（呼んだ側は何もせずに終わる）
+pub fn claim_instance(dir: &Path) -> std::io::Result<bool> {
+    let Some(file) = lock_instance(dir, LOCK_WAIT)? else { return Ok(false) };
+    let _ = INSTANCE_LOCK.set(file);
+    Ok(true)
+}
+
+/// 排他を取ったファイル。`wait` 待っても空かなければ None
+fn lock_instance(dir: &Path, wait: Duration) -> std::io::Result<Option<std::fs::File>> {
     std::fs::create_dir_all(dir)?;
     let file = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(dir.join("instance.lock"))?;
-    file.try_lock().map_err(std::io::Error::other)?;
-    let _ = INSTANCE_LOCK.set(file);
-    Ok(())
+    let deadline = Instant::now() + wait;
+    loop {
+        match file.try_lock() {
+            Ok(()) => return Ok(Some(file)),
+            Err(TryLockError::WouldBlock) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(50)),
+            Err(TryLockError::WouldBlock) => return Ok(None),
+            Err(TryLockError::Error(e)) => return Err(e),
+        }
+    }
 }
 
 #[derive(Default)]
@@ -219,6 +237,19 @@ mod tests {
         assert!(show_at_start(true, false, false));
         assert!(show_at_start(true, true, true));
         assert!(show_at_start(false, true, false));
+    }
+
+    #[test]
+    fn 他のプロセスが動いている間は待ち空けば取る() {
+        let dir = tempfile::tempdir().unwrap();
+        let first = lock_instance(dir.path(), Duration::ZERO).unwrap().unwrap();
+        assert!(lock_instance(dir.path(), Duration::from_millis(100)).unwrap().is_none());
+        let ending = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(100));
+            drop(first);
+        });
+        assert!(lock_instance(dir.path(), Duration::from_secs(5)).unwrap().is_some());
+        ending.join().unwrap();
     }
 
     #[test]

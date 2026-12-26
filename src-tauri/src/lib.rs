@@ -828,7 +828,11 @@ pub fn run() {
             use tauri::Manager;
             // Old versions hold this lock too, so it stays in the old data folder
             #[cfg(any(windows, target_os = "linux"))]
-            desktop::claim_instance(&app.path().app_data_dir()?)?;
+            if !desktop::claim_instance(&app.path().app_data_dir()?)? {
+                // 単一インスタンスの通知が届かず、先に起動したほうが動いている（別の D-Bus セッションなど）
+                eprintln!("Fixplor: すでに起動しています");
+                std::process::exit(0);
+            }
             #[cfg(target_os = "android")]
             let prepared = Some(data::prepare_android(app.path().app_data_dir()?, app.path().app_cache_dir()?));
             #[cfg(not(target_os = "android"))]
