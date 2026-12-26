@@ -141,7 +141,6 @@ mod tests {
     use super::*;
     use tauri_plugin_diag::diag_log::{LogSource, ReportInput, ReportMeta};
     use std::fs;
-    use std::sync::Arc;
     use std::time::Duration;
     use tauri_plugin_diag::writer::BackgroundWriter;
     use tauri_plugin_diag::{Level, RateLimitConfig};
