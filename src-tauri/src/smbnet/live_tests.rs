@@ -84,6 +84,20 @@ async fn サーバーの中のコピーが使えないときは_読んで書く(
     ops::remove(&c, &dir).await.unwrap();
 }
 
+/// Names go to the server as UTF-16 (`vendor/smb` `wire_name`): also the characters that take two units
+#[tokio::test(flavor = "multi_thread")]
+async fn 名前は_補助平面の文字も_そのまま往復する() {
+    let Some(c) = conn() else { return };
+    let dir = format!("fixplor/{}", unique("𠮷野家😀"));
+    ops::mkdir(&c, &dir).await.unwrap();
+    put(&c, &format!("{dir}/😀.txt"), b"name").await;
+    ops::mv(&c, &format!("{dir}/😀.txt"), &format!("{dir}/𠮷.txt"), false, never()).await.unwrap();
+    let names: Vec<String> = ops::list(&c, &dir, false).await.unwrap().into_iter().map(|e| e.name).collect();
+    assert_eq!(names, ["𠮷.txt"]);
+    assert_eq!(read_all(&c, &format!("{dir}/𠮷.txt"), 4).await, b"name");
+    ops::remove(&c, &dir).await.unwrap();
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn 共有をまたいでコピーする() {
     let Some(c) = conn() else { return };
