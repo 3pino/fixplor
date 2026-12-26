@@ -59,6 +59,7 @@ pub struct ArchiveProgress {
 
 /// アーカイブ内の相対パスを安全に分解する。空・`.` はスキップ（None）、`..` やドライブ文字は拒否
 fn clean_archive_rel(raw: &str) -> FsResult<Option<PathBuf>> {
+    let unsafe_path = || FsError::new("invalid", format!("安全でないパスを含む書庫は解凍できません: {raw}"));
     let normalized = raw.replace('\\', "/");
     let trimmed = normalized.trim_start_matches('/');
     if trimmed.is_empty() {
@@ -68,13 +69,10 @@ fn clean_archive_rel(raw: &str) -> FsResult<Option<PathBuf>> {
     for comp in Path::new(trimmed).components() {
         match comp {
             Component::CurDir => {}
-            Component::Normal(seg) => out.push(seg),
-            Component::ParentDir | Component::RootDir | Component::Prefix(_) => {
-                return Err(FsError::new(
-                    "invalid",
-                    format!("安全でないパスを含む書庫は解凍できません: {raw}"),
-                ));
-            }
+            // On Windows, a later part such as `C:` is a normal part of the whole path, but `push` takes it for a drive
+            // and drops what is before it: each part has to be a normal one by itself too
+            Component::Normal(seg) if matches!(Path::new(seg).components().next(), Some(Component::Normal(_))) => out.push(seg),
+            Component::Normal(_) | Component::ParentDir | Component::RootDir | Component::Prefix(_) => return Err(unsafe_path()),
         }
     }
     if out.as_os_str().is_empty() {
