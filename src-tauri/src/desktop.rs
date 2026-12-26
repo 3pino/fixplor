@@ -6,6 +6,7 @@ use tauri::menu::{MenuBuilder, MenuItemBuilder};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{App, AppHandle, Emitter, EventTarget, Manager, WebviewWindow, WebviewWindowBuilder};
 use tauri_plugin_autostart::ManagerExt;
+use tauri_plugin_update_restart::{RestoredWindow, UpdateRestartExt};
 
 pub const HIDDEN_ARG: &str = "--hidden";
 const MAIN: &str = "main";
@@ -94,6 +95,11 @@ fn show_at_start(hidden: bool, tray: bool, has_folder: bool) -> bool {
 pub fn setup(app: &App) {
     // Linux ではトレイに要るライブラリが無くても、ウィンドウから使えるようにする。
     let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| build_tray(app)));
+    // 更新の後の起動は、前のウィンドウを戻す。引き継がれた引数（`--hidden`・フォルダ）は使わない
+    if let Some(windows) = app.update_restart().restored() {
+        open_restored(app.handle(), restored_labels(&windows, has_tray(app.handle())));
+        return;
+    }
     let args: Vec<_> = std::env::args().skip(1).collect();
     let hidden = args.iter().any(|arg| arg == HIDDEN_ARG);
     let folder = crate::fs::launch_dir(args);
@@ -102,6 +108,56 @@ pub fn setup(app: &App) {
     }
     if show_at_start(hidden, has_tray(app.handle()), folder.is_some()) {
         open_main(app.handle());
+    }
+}
+
+/// 更新の後に作り直すウィンドウ: 表示していたもの（メインは最後に作って前に出す）。1 つも無く、トレイも使えないときはメイン
+fn restored_labels(windows: &[RestoredWindow], tray: bool) -> Vec<String> {
+    let mut labels: Vec<String> = windows.iter().filter(|w| w.visible).map(|w| w.label.clone()).collect();
+    labels.sort_by_key(|label| label == MAIN);
+    if labels.is_empty() && !tray {
+        labels.push(MAIN.to_string());
+    }
+    labels
+}
+
+fn open_restored(app: &AppHandle, labels: Vec<String>) {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let _opening = OPENING.lock().unwrap();
+        let Some(main) = app.config().app.windows.iter().find(|w| w.label == MAIN) else { return };
+        for label in labels {
+            if app.get_webview_window(&label).is_some() {
+                continue;
+            }
+            let mut config = main.clone();
+            if label != MAIN {
+                // 別のウィンドウ。タブは、画面が保存したものを戻す
+                config.label = label;
+                config.url = tauri::WebviewUrl::App("index.html?launch=new".into());
+            }
+            if let Err(e) = WebviewWindowBuilder::from_config(&app, &config).and_then(WebviewWindowBuilder::build) {
+                eprintln!("Fixplor: failed to restore a window: {e}");
+            }
+        }
+    });
+}
+
+/// 2 回目の起動で開くウィンドウの名前。更新の後に戻すウィンドウの名前は使わない（前の大きさ・位置・タブが付くため）
+#[cfg(windows)]
+fn launch_label(app: &AppHandle) -> String {
+    static NEXT_WINDOW: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let restored = app.update_restart().restored().unwrap_or_default();
+    free_label(&NEXT_WINDOW, |label| app.get_webview_window(label).is_some() || restored.iter().any(|w| w.label == label))
+}
+
+#[cfg(any(windows, test))]
+fn free_label(next: &std::sync::atomic::AtomicU64, taken: impl Fn(&str) -> bool) -> String {
+    loop {
+        let label = format!("win-launch-{}", next.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+        if !taken(&label) {
+            return label;
+        }
     }
 }
 
@@ -132,10 +188,8 @@ fn show_launch(app: &AppHandle, plain_launch: bool) {
     let main_open = app.get_webview_window(MAIN).is_some();
     #[cfg(windows)]
     if let Some(config) = main_config.filter(|_| plain_launch && main_open) {
-        static NEXT_WINDOW: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let mut config = config.clone();
-        let id = NEXT_WINDOW.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        config.label = format!("win-launch-{id}");
+        config.label = launch_label(app);
         config.url = tauri::WebviewUrl::App("index.html?launch=new".into());
         match WebviewWindowBuilder::from_config(app, &config).and_then(WebviewWindowBuilder::build) {
             Ok(_) => return,
@@ -165,6 +219,23 @@ mod tests {
         assert!(show_at_start(true, false, false));
         assert!(show_at_start(true, true, true));
         assert!(show_at_start(false, true, false));
+    }
+
+    #[test]
+    fn 更新の後は表示していたウィンドウを作る() {
+        let window = |label: &str, visible| RestoredWindow { label: label.into(), visible };
+        let windows = [window("main", true), window("win-a", true), window("win-b", false)];
+        assert_eq!(restored_labels(&windows, true), ["win-a", "main"]);
+        assert!(restored_labels(&[window("main", false)], true).is_empty());
+        assert!(restored_labels(&[], true).is_empty());
+        assert_eq!(restored_labels(&[], false), ["main"]);
+    }
+
+    #[test]
+    fn 新しいウィンドウの名前は使われているものを避ける() {
+        let next = std::sync::atomic::AtomicU64::new(0);
+        assert_eq!(free_label(&next, |label| label == "win-launch-0" || label == "win-launch-1"), "win-launch-2");
+        assert_eq!(free_label(&next, |_| false), "win-launch-3");
     }
 
     #[test]
