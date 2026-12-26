@@ -20,6 +20,52 @@ const HALF_KANA = /[\uFF61-\uFF9F]/g;
 /** Control characters and private use: not a reading */
 const NOT_TEXT = /[\u0000-\u001f\u007f-\u009f\uE000-\uF8FF]/;
 
+/** A small kana where Japanese puts one (シャ・ファ) */
+const SMALL_KANA = /[ｷｼﾁﾆﾋﾐﾘ][ｬｭｮ]|[ﾌﾃ][ｧｨｪｫ]/;
+/**
+ * Sound marks and the long vowel mark. One alone says nothing: its byte is also the second byte of common kanji in
+ * EUC-JP (図面 reads as ｿﾞﾌﾌ)
+ */
+const KANA_MARKS = /[ﾞﾟｰ]/g;
+
+/** Katakana words show themselves: two marks, or a small kana */
+const looksKana = (text: string): boolean => (text.match(KANA_MARKS)?.length ?? 0) >= 2 || SMALL_KANA.test(text);
+
+/**
+ * The text beside ASCII is half-width katakana written as words are: marks and small kana only where they can stand.
+ * Japanese in Shift_JIS written this way often reads as kanji in EUC-JP too, so the count of half-width kana does not
+ * tell which it is
+ */
+function isKanaName(text: string): boolean {
+  let prev = ' ';
+  let kana = false;
+  for (const c of text) {
+    if (c > '\u007f') {
+      if (c < '\uFF66' || c > '\uFF9F') return false;
+      if (c === 'ﾞ' && !'ｳｶｷｸｹｺｻｼｽｾｿﾀﾁﾂﾃﾄﾊﾋﾌﾍﾎﾜｦ'.includes(prev)) return false;
+      if (c === 'ﾟ' && !'ﾊﾋﾌﾍﾎ'.includes(prev)) return false;
+      if ('ｧｨｩｪｫｬｭｮｯｰ'.includes(c) && !(prev >= '\uFF66' && prev <= '\uFF9F')) return false;
+      // No word lengthens a long vowel, a small tsu or an n
+      if (c === 'ｰ' && 'ｰｯﾝ'.includes(prev)) return false;
+      if ('ｬｭｮ'.includes(c) && !'ｷｼﾁﾆﾋﾐﾘﾞﾟﾌﾃ'.includes(prev)) return false;
+      kana = true;
+    }
+    prev = c;
+  }
+  return kana;
+}
+
+/** The bytes, read as EUC-JP, have a kanji of the second level (rarely used in names) */
+function hasRareKanji(bytes: Uint8Array): boolean {
+  for (let i = 0; i < bytes.length; ) {
+    if (bytes[i] < 0x80) i += 1;
+    else if (bytes[i] === 0x8f) i += 3;
+    else if (bytes[i] >= 0xd0) return true;
+    else i += 2;
+  }
+  return false;
+}
+
 let decoders: [NameEncoding, TextDecoder][] | null = null;
 function japaneseDecoders(): [NameEncoding, TextDecoder][] {
   if (decoders) return decoders;
@@ -48,13 +94,14 @@ function bytesOf(name: string): Uint8Array | null {
 }
 
 const cache = new Map<string, Read>();
+/** More than the names of any folder that is shown: a smaller one is cleared again and again while sorting */
+const CACHE_LIMIT = 100_000;
 
 function readName(name: string): Read {
   const known = cache.get(name);
   if (known) return known;
   const bytes = bytesOf(name);
-  let best: Read | null = null;
-  let bestScore = Infinity;
+  const reads: Read[] = [];
   for (const [encoding, decoder] of bytes ? japaneseDecoders() : []) {
     let text: string;
     try {
@@ -62,14 +109,14 @@ function readName(name: string): Read {
     } catch {
       continue;
     }
-    const score = text.match(HALF_KANA)?.length ?? 0;
-    if (!NOT_TEXT.test(text) && score < bestScore) {
-      best = { text, encoding };
-      bestScore = score;
-    }
+    if (!NOT_TEXT.test(text)) reads.push({ text, encoding });
   }
+  // Shift_JIS kana when it can only be that; otherwise the reading with fewer half-width kana
+  const kana = reads.find((r) => r.encoding === 'Shift_JIS' && isKanaName(r.text) && (looksKana(r.text) || hasRareKanji(bytes!)));
+  const halfKana = (r: Read): number => r.text.match(HALF_KANA)?.length ?? 0;
+  const best: Read | undefined = kana ?? reads.sort((a, b) => halfKana(a) - halfKana(b))[0];
   const read = best ?? { text: name.replace(MARKS, (run) => '\uFFFD'.repeat([...run].length)), encoding: '文字化け' as const };
-  if (cache.size >= 5000) cache.clear();
+  if (cache.size >= CACHE_LIMIT) cache.clear();
   cache.set(name, read);
   return read;
 }

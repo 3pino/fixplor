@@ -29,6 +29,7 @@
   import TextInput from '@3pino/ui-kit-web/TextInput.svelte';
 
   import EntryActions from './EntryActions.svelte';
+  import Utf8RenameLabel from './Utf8RenameLabel.svelte';
   import FileProperties from './FileProperties.svelte';
   import Check from '@lucide/svelte/icons/check';
   import CircleAlert from '@lucide/svelte/icons/circle-alert';
@@ -657,16 +658,22 @@
 
   /** 画像・PDF・テキスト・音声・動画などの拡大表示。前後の項目は、このフォルダで拡大表示できるものを今の並び順で渡す */
   function openViewer(e: Entry, pool?: readonly Entry[]): void {
+    const why = api.refusal?.(e.path);
+    if (why) {
+      host.toast(why, 'error');
+      return;
+    }
     const item = (x: Entry): ViewerItem => {
       const src = urls.readUrl(x);
       return { src, alt: shownName(entryLabel(x)), downloadUrl: src, kind: openKindOf(x) ?? undefined };
     };
+    const shown = (x: Entry): boolean => x.kind === 'file' && previewKindOf(x) !== null && !api.refusal?.(x.path);
     const viewable = () =>
       pool
-        ? pool.filter((x) => x.kind === 'file' && previewKindOf(x) !== null).map(item)
+        ? pool.filter(shown).map(item)
         : listing?.kind === 'ok'
         ? sortEntries([...listing.entries.values()].map(displayEntry), dirView.sortKey, dirView.sortOrder, kindText, explorer.foldersFirst(dirView.sortKey))
-            .filter((x) => x.kind === 'file' && previewKindOf(x) !== null)
+            .filter(shown)
             .map(item)
         : [];
     host.openViewer(item(e), viewable);
@@ -893,7 +900,7 @@
 
   const thisPlace = (): PlaceRef => ({ api, trash: explorer.caps.trash });
   /** Names a folder of this place in a confirmation */
-  const whereText = (dir: string): string => shownPath(dir) || api.nativePath?.(dir) || (dir === '' ? labels.root : `${labels.root}/${dir}`);
+  const whereText = (dir: string): string => shownName(shownPath(dir) || api.nativePath?.(dir) || (dir === '' ? labels.root : `${labels.root}/${dir}`));
 
   /** Records an item that was just created in this place */
   async function recordCreated(path: string, kind: 'file' | 'dir', again = true): Promise<void> {
@@ -2777,7 +2784,10 @@
     if (items.length === 0) return;
     const st = dirIndex.state(fileExplorer.dir);
     compressExt = 'zip';
-    compressName = uniqueArchiveBase(defaultArchiveStem(items), 'zip', st?.kind === 'ok' ? st.entries : undefined);
+    // The field shows a name that is not UTF-8 as read. One that could not be read is not offered
+    const stem = defaultArchiveStem(items);
+    const shown = nameEncoding(stem) === '文字化け' ? 'archive' : shownName(stem);
+    compressName = uniqueArchiveBase(shown, 'zip', st?.kind === 'ok' ? st.entries : undefined);
     compressError = null;
     compressOpen = true;
   }
@@ -3009,12 +3019,43 @@
     if (path !== null) pendingFocus = { path, select: false };
   }
 
-  async function commitRename(path: string, entered = false): Promise<void> {
+  /** Renames and records it for undo. Gives back the new path */
+  async function renameItem(path: string, to: string): Promise<string> {
+    const target = renameTarget(path, to);
+    await api.move(path, target);
+    explorerHistory.push(moveEntry(api, [{ from: path, to: target }], (p) => dirIndex.invalidate(p)));
+    dirIndex.invalidate(path);
+    return target;
+  }
+
+  /**
+   * The name that 「UTF-8 の名前に変更」 would give the item. Null when it is not offered: the name is UTF-8 already,
+   * could not be read, or cannot be changed here
+   */
+  function utf8Name(e: Entry): string | null {
+    const encoding = nameEncoding(e.path);
+    if (encoding === null || encoding === '文字化け' || renameBlock(e)) return null;
+    const name = shownBase(e.path);
+    return name.includes('\uFFFD') || rules.nameError(parentOf(e.path), name) ? null : name;
+  }
+
+  async function renameToUtf8(path: string, to: string): Promise<void> {
+    if (renameBusy) return;
+    renameBusy = true;
+    try {
+      pendingFocus = { path: await renameItem(path, to), select: true };
+    } catch (err) {
+      host.toast(`名前を変更できませんでした: ${host.errorText(err)}`, 'error');
+    } finally {
+      renameBusy = false;
+    }
+  }
+
+  async function commitRename(path: string): Promise<void> {
     if (renamingPath !== path || renameBusy) return;
+    // A field left as it was changes nothing. A name that is not UTF-8 is in it as read, so this keeps its bytes
     const to = renameTo.trim();
-    // A name that is not UTF-8 is in the field as read. Enter on that text renames the item to it (in UTF-8); leaving
-    // the field, or a text that could not be read, changes nothing
-    if (to === baseName(path) || (to === shownBase(path) && (!entered || to.includes('\uFFFD')))) {
+    if (renameTo === shownBase(path) || to === baseName(path)) {
       cancelRename();
       return;
     }
@@ -3025,10 +3066,7 @@
     }
     renameBusy = true;
     try {
-      const target = renameTarget(path, to);
-      await api.move(path, target);
-      explorerHistory.push(moveEntry(api, [{ from: path, to: target }], (p) => dirIndex.invalidate(p)));
-      dirIndex.invalidate(path);
+      const target = await renameItem(path, to);
       if (renamingPath === path) {
         renamingPath = null;
         pendingFocus = { path: target, select: true };
@@ -3044,7 +3082,7 @@
     if (ev.isComposing) return;
     if (ev.key === 'Enter') {
       ev.preventDefault();
-      void commitRename(path, true);
+      void commitRename(path);
     } else if (ev.key === 'Escape') {
       // パネルの Esc（閉じるなど）まで届かせない
       ev.preventDefault();
@@ -4765,6 +4803,8 @@
                 entry={e}
                 entries={!e.trash && explorerSelection.has(e.path) && selectedEntries.length > 1 && !selectedEntries.some((x) => x.trash) ? selectedEntries : undefined}
                 placement={dirView.view === 'grid' ? 'overlay' : 'inline'}
+                utf8Name={utf8Name(e)}
+                onutf8={(to: string) => void renameToUtf8(e.path, to)}
               />
             {/if}
           </li>
@@ -4937,8 +4977,12 @@
               <MenuItem icon={ClipboardPaste} disabled={pasting} onclick={() => runCtx(() => void pasteAny(only.path))}>ここへ貼り付け</MenuItem>
             {/if}
           {:else if id === 'rename'}
+            {@const utf8 = only && !allWhole ? utf8Name(only) : null}
             {#if only && !allWhole && !renameBlock(only)}
               <MenuItem icon={Pencil} onclick={() => runCtx(() => setTimeout(() => startRename(only), 0))}>名前の変更</MenuItem>
+            {/if}
+            {#if only && utf8 !== null}
+              <MenuItem icon={Pencil} onclick={() => runCtx(() => void renameToUtf8(only.path, utf8))}><Utf8RenameLabel name={utf8} /></MenuItem>
             {/if}
           {:else if id === 'restore'}
             {#if allWhole}

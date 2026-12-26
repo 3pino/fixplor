@@ -1,7 +1,7 @@
 import { convertFileSrc } from '@tauri-apps/api/core';
 import { isAndroid } from '@3pino/app-kit-web/core/platform';
 import { PDF_THUMB_MAX_BYTES } from '@3pino/viewer-kit-web/viewers/pdfThumb';
-import { baseName, basicNameError, isEscaped, isImageName, isPdfName, parentOf, resolveTypedPath, textToPath, type Entry, type EntryProps, type EntryUrls, type ExplorerApi, type Rules } from '@3pino/explorer-kit';
+import { baseName, basicNameError, isEscaped, isImageName, isPdfName, parentOf, resolveTypedPath, shownName, textToPath, type Entry, type EntryProps, type EntryUrls, type ExplorerApi, type Rules } from '@3pino/explorer-kit';
 import { fromOs, isWindowsPath, toOs, wslInText, wslPath, wslRoot, wslText } from './mapping';
 
 /** Android: 画面のいちばん上は内部ストレージ（ここの下だけを見せる。SD カードは別の置き場所として開く） */
@@ -484,7 +484,8 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
           restoreMany: async (ids: string[]) => {
             if (ids.length === 0) return [];
             const res = await run<{ path?: string; error?: string }[]>('fs_os_trash_restore_many', { ids });
-            return res.map((r) => (r.path !== undefined ? { path: relOf(r.path) ?? undefined } : { error: r.error }));
+            // The reason quotes the name as it is on disk: show it as the list does
+            return res.map((r) => (r.path !== undefined ? { path: relOf(r.path) ?? undefined } : { error: r.error?.replace(/「([^「」]*)」/, (_, name: string) => `「${shownName(name)}」`) }));
           },
         }
       : {}),

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { flushSync, mount, unmount } from 'svelte';
+import { setExplorerDragItems } from '@3pino/explorer-kit';
 import TabBar from './TabBar.svelte';
 
 // タブの欄: 狭い画面も、広い画面と同じ表示（一覧の切り替えは無い）。最後の 1 つにも × を出す
@@ -9,14 +10,14 @@ const tabs = [
   { id: 2, label: 'Download', title: '/storage/emulated/0/Download' },
 ];
 
-function render(props: Partial<{ tabs: typeof tabs; onselect: (id: number) => void; onclose: (id: number) => void; windowControls: boolean }> = {}) {
+function render(props: Partial<{ tabs: typeof tabs; onselect: (id: number) => void; onclose: (id: number) => void; windowControls: boolean; ondropfolders: (paths: string[], at: number) => void }> = {}) {
   const target = document.createElement('div');
   document.body.appendChild(target);
   const onselect = props.onselect ?? vi.fn();
   const onclose = props.onclose ?? vi.fn();
   const component = mount(TabBar, {
     target,
-    props: { tabs: props.tabs ?? tabs, activeId: 2, onselect, onclose, onadd: vi.fn(), onduplicate: vi.fn(), onmove: vi.fn(), oncloseothers: vi.fn(), ondropfolders: vi.fn(), windowControls: props.windowControls },
+    props: { tabs: props.tabs ?? tabs, activeId: 2, onselect, onclose, onadd: vi.fn(), onduplicate: vi.fn(), onmove: vi.fn(), oncloseothers: vi.fn(), ondropfolders: props.ondropfolders ?? vi.fn(), windowControls: props.windowControls },
   });
   flushSync();
   return { target, component, onselect, onclose };
@@ -100,6 +101,23 @@ describe('TabBar', () => {
     Object.defineProperty(ev, 'dataTransfer', { value: { types: ['application/x-explorer-kit-items', 'application/x-explorer-kit-has-dir'], getData: () => '', setData: () => {}, dropEffect: '' } });
     return ev;
   };
+
+  it('名前に | を含むフォルダも、そのままのパスで新しいタブに開く', () => {
+    const paths = ['a|b', `x/${String.fromCodePoint(0x10fe83)}|`];
+    setExplorerDragItems(paths.map((path) => ({ path, kind: 'dir' })));
+    try {
+      const ondropfolders = vi.fn();
+      const { target, component } = render({ ondropfolders });
+      const ev = folderDrag('drop');
+      Object.assign((ev as DragEvent).dataTransfer!, { getData: () => paths.join('|') });
+      target.querySelector('.tabbar')!.dispatchEvent(ev);
+      flushSync();
+      expect(ondropfolders.mock.calls.map((c) => c[0])).toEqual([paths]);
+      unmount(component);
+    } finally {
+      setExplorerDragItems(null);
+    }
+  });
 
   it('フォルダのドラッグで出した点線のタブは、ウィンドウの外へ出たとき（相手なし・位置 (0, 0)）に消える', () => {
     const { target, component } = render();

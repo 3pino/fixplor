@@ -34,6 +34,25 @@ async function show(e: Entry, active = true): Promise<HTMLElement> {
   return target;
 }
 
+describe('プレビュー: この場所で扱えない項目', () => {
+  const reason = 'この名前は、この場所では扱えません';
+  afterEach(() => {
+    delete explorer.api.refusal;
+  });
+
+  it('中身の代わりに理由を出す', async () => {
+    explorer.api.refusal = (path) => (path.includes('\uFFFD') ? reason : null);
+    for (const e of [entry('a\uFFFD.png'), entry('a\uFFFD.txt'), entry('d\uFFFD', 'dir')]) {
+      const el = await show(e);
+      expect(el.querySelector('.preview-body')!.textContent!.trim()).toBe(reason);
+      expect(el.querySelector('img')).toBeNull();
+      await unmount(instance!);
+      instance = undefined;
+      el.remove();
+    }
+  });
+});
+
 describe('プレビュー: 動画', () => {
   const release = vi.fn();
   afterEach(() => {

@@ -6,6 +6,7 @@ import { HostState, createHost, failureText } from './host.svelte';
 import { openHref } from './fs/local';
 import { createSources } from './fs/sources';
 import { FsError } from './fs/types';
+import { toFsError } from './fs/call';
 
 vi.mock('@tauri-apps/api/core', () => ({
   invoke: vi.fn(),
@@ -70,6 +71,13 @@ describe('ファイルを開く（OS の既定のアプリ）', () => {
   it('失敗の文は、種類（code）から決める', () => {
     expect(failureText(new FsError('exists', 'raw os text'))).toBe('同じ名前があります');
     expect(failureText(new Error('boom'))).toBe('boom');
+  });
+
+  it('名前のせいで断ったときは、Rust から届いた理由を出す', () => {
+    for (const message of ['この名前は、この場所では扱えません', 'この名前のファイルは圧縮できません']) {
+      const e = toFsError({ code: 'bad_name', message });
+      expect([e.code, e.message, failureText(e)]).toEqual(['bad_name', message, message]);
+    }
   });
 });
 
@@ -197,6 +205,17 @@ describe('Android file drag', () => {
         }),
       );
       expect(downloadFile).toHaveBeenCalledTimes(1);
+
+      // A name that is not UTF-8 cannot be given to another app: nothing is downloaded, and the reason is shown
+      const name = `a${String.fromCodePoint(0x10fe80)}.pdf`;
+      host.dragOut?.([{ ...entry, name, path: `docs/${name}` }], () => true, { dragId: 'net-raw' });
+      await vi.waitFor(() => expect(call.mock.calls.filter((c) => c[0] === 'fs_drag_out_deferred')).toHaveLength(2));
+      const rawArgs = call.mock.calls.filter((c) => c[0] === 'fs_drag_out_deferred')[1][1] as { items: { key: string }[] };
+      emitOpen({ token: 'tok-raw', key: rawArgs.items[0].key });
+      const message = 'この名前のファイルは、他のアプリに渡せません';
+      await vi.waitFor(() => expect(call).toHaveBeenCalledWith('plugin:fixplor-storage|provide_dnd_file', { token: 'tok-raw', error: message }));
+      expect(downloadFile).toHaveBeenCalledTimes(1);
+      expect(state.shell.toasts.at(-1)).toMatchObject({ kind: 'error', text: message });
 
       // N1: ok: false from provide_dnd_file reports failure instead of done.
       call.mockImplementation(async (cmd) => {

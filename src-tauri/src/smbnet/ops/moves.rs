@@ -98,6 +98,8 @@ async fn scan(conn: &Conn, root: &At) -> FsResult<Tree> {
         if item.0 {
             for (name, ..) in read_dir(conn, &at, false).await? {
                 if name.contains(['/', '\\', ':']) { return Err(FsError::new("invalid", "項目名を確認できません")); }
+                // A name that lost bytes would read as another file: nothing is copied
+                exact(&name)?;
                 todo.push(if rel.is_empty() { name } else { format!("{rel}\\{name}") });
             }
         }

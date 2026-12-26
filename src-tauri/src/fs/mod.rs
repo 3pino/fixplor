@@ -40,6 +40,8 @@ pub use ops::{commit_new, copy_many, copy_until, mkdir, move_many, os_trash_rest
 pub use places::{places, start_dir, Place};
 pub use search::{search, Limits, Outcome, Partial};
 pub use launch::launch_dir;
+#[cfg(target_os = "linux")]
+pub use launch::textual_args;
 pub use openwith::{open_with, open_with_apps, open_with_or_fallback, OpenApp};
 pub use shortcut::create_shortcut;
 

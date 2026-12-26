@@ -169,6 +169,22 @@ pub async fn mkdir(sftp: &SftpSession, root: &str, rel: &str) -> FsResult<DavEnt
     stat(sftp, root, rel).await
 }
 
+/// Before a folder is deleted or copied: every name in it can be asked for. Otherwise nothing is started, as it would
+/// stop halfway with part of the folder gone (or a partial copy left on the server)
+fn check_names(sftp: &SftpSession, full: String) -> BoxFuture<'_, FsResult<()>> {
+    Box::pin(async move {
+        for e in sftp.read_dir(full.clone()).await.map_err(err)? {
+            let name = e.file_name();
+            let path = child(&full, exact(&name)?);
+            // The type in a listing is that of the entry itself: links are not followed
+            if e.file_type().is_dir() {
+                check_names(sftp, path).await?;
+            }
+        }
+        Ok(())
+    })
+}
+
 fn remove_path(sftp: &SftpSession, full: String) -> BoxFuture<'_, FsResult<()>> {
     Box::pin(async move {
         // リンクは、先を辿らず、リンクそのものを消す
@@ -191,6 +207,9 @@ pub async fn remove(sftp: &SftpSession, root: &str, rel: &str) -> FsResult<()> {
     }
     let full = remote(root, rel)?;
     check_parents(sftp, &full).await?;
+    if is_dir(&sftp.symlink_metadata(full.clone()).await.map_err(err)?) {
+        check_names(sftp, full.clone()).await?;
+    }
     remove_path(sftp, full).await
 }
 
@@ -448,6 +467,9 @@ pub async fn copy(sftp: &SftpSession, root: &str, from: &str, to: &str, overwrit
     }
     let (f, t) = (remote(root, from)?, remote(root, to)?);
     check_transfer(sftp, &f, &t, overwrite, false).await?;
+    if is_dir(&sftp.symlink_metadata(f.clone()).await.map_err(err)?) {
+        check_names(sftp, f.clone()).await?;
+    }
     let tmp = staging_name(&t);
     let copied = match select(stop, copy_path(sftp, f.clone(), tmp.clone())).await {
         Either::Left(_) => Err(aborted()),

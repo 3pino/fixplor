@@ -146,6 +146,9 @@ export function createDavFs(options: DavOptions): DavFs {
   };
 
   const api: ExplorerApi = {
+    // Names that lost their bytes before reaching Fixplor: which item is meant is unknown, so the server is not asked
+    // (`webdav::url::LOST`; the SFTP and SMB libraries give U+FFFD, `sftp::ops::exact`)
+    refusal: (path) => (path.includes('\u{10EFFF}') || ((proto === 'sftp' || proto === 'smbnet') && path.includes('\uFFFD')) ? 'この名前は、この場所では扱えません' : null),
     // 更新のために途中で終わっても、取り込みの途中のフォルダを完成したものに見せない。
     // WebDAV は使わない: Nextcloud は `.part` の名前を拒否し、nginx は末尾に `/` の無いフォルダの移動を拒否する
     stageFolders: proto !== 'dav',

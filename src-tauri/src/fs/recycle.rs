@@ -15,6 +15,11 @@ use std::path::Path;
 pub fn check(path: &Path) -> FsResult<()> {
     #[cfg(windows)]
     {
+        // The library cannot list the Recycle Bin at all once one item in it has a name like this (an unpaired surrogate),
+        // so nothing else could be restored either
+        if path.file_name().is_some_and(|n| n.to_str().is_none()) {
+            return Err(no_trash(path, "この名前はゴミ箱に入れられません"));
+        }
         let Some(volume) = win::volume_of(path) else {
             return Err(no_trash(path, "ドライブの種類を確認できません"));
         };
@@ -146,5 +151,18 @@ mod win {
             assert!(has_bin(&volume));
             assert!(!has_bin(&wide(OsStr::new("\\\\host\\share\\"))));
         }
+    }
+}
+
+#[cfg(all(test, windows))]
+mod name_tests {
+    use std::os::windows::ffi::OsStringExt;
+
+    #[test]
+    fn a_name_the_bin_cannot_list_is_kept_out_of_it() {
+        let name = std::ffi::OsString::from_wide(&[0x61, 0xD800]);
+        // Refused before the drive is looked at
+        let e = super::check(&std::env::temp_dir().join(name)).unwrap_err();
+        assert_eq!(e.code, "no_trash");
     }
 }

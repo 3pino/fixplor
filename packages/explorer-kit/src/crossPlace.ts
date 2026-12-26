@@ -337,6 +337,8 @@ export async function crossTransfer(o: CrossOptions): Promise<CrossResult> {
   async function carry(e: Entry, target: string, rel: string, trace: Trace): Promise<void> {
     if (isAborted()) throw abortError();
     if (e.symlink) throw new Error('リンクを含むため、別の置き場所へ運べません');
+    const refused = o.from.api.refusal?.(e.path);
+    if (refused) throw new Error(refused);
     const zone = o.op === 'move' && o.from.api.moveStreams ? await limit(() => o.from.api.moveStreams!(e.path)) : null;
     if (trace.original && trace.original.get(rel)?.kind !== e.kind) throw new Error('元の中に新しい項目が現れたため、移動をやめました');
     trace.read.set(rel, nodeOf(e));

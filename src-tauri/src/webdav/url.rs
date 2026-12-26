@@ -56,7 +56,7 @@ pub fn join(base: &Url, rel: &str, dir: bool) -> FsResult<Url> {
     let mut path = base.path().to_string();
     for s in &segs {
         // A name that is not UTF-8 goes back to its own bytes (`fs::name`)
-        let bytes = name::to_bytes(s).ok_or_else(|| FsError::new("bad_name", format!("この名前は扱えません: {rel}")))?;
+        let bytes = name::to_bytes(s).ok_or_else(|| FsError::new("bad_name", "この名前は、この場所では扱えません"))?;
         path.push_str(&percent_encode(&bytes, SEGMENT).to_string());
         path.push('/');
     }

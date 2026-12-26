@@ -369,6 +369,22 @@ async fn reject_link(conn: &Conn, at: &At) -> FsResult<()> {
     Ok(())
 }
 
+/// Before a folder is deleted or copied: every name in it can be asked for (`exact`), and it has no links. Otherwise
+/// nothing is started, as it would stop halfway
+fn check_names<'a>(conn: &'a Conn, at: At) -> BoxFuture<'a, FsResult<()>> {
+    Box::pin(async move {
+        for (name, dir, ..) in read_dir(conn, &at, false).await? {
+            exact(&name)?;
+            if dir {
+                let child = at.child(&name);
+                reject_link(conn, &child).await?;
+                check_names(conn, child).await?;
+            }
+        }
+        Ok(())
+    })
+}
+
 fn remove_path<'a>(conn: &'a Conn, at: At) -> BoxFuture<'a, FsResult<()>> {
     Box::pin(async move {
         reject_link(conn, &at).await?;
@@ -398,6 +414,10 @@ pub async fn remove(conn: &Conn, rel: &str) -> FsResult<()> {
         return Err(FsError::new("invalid", "共有は削除できません"));
     }
     check_parents(conn, &at).await?;
+    reject_link(conn, &at).await?;
+    if is_dir(conn, &at).await? {
+        check_names(conn, at.clone()).await?;
+    }
     remove_path(conn, at).await
 }
 
@@ -861,6 +881,10 @@ pub async fn copy(conn: &Conn, from: &str, to: &str, overwrite: bool, stop: Stop
     let (f, t) = (need_path(&conn.root, from)?, need_path(&conn.root, to)?);
     check_transfer(conn, &f, &t, overwrite, false).await?;
     let dir = is_dir(conn, &f).await?;
+    if dir {
+        reject_link(conn, &f).await?;
+        check_names(conn, f.clone()).await?;
+    }
     copy_into_place(conn, &f, &t, dir, overwrite, stop).await?;
     stat_done(conn, to).await
 }

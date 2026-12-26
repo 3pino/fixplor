@@ -36,6 +36,7 @@ const ERROR_TEXT: Record<FsErrorCode, string> = {
   server: 'サーバーが正常に応答しませんでした',
   aborted: '中止しました',
   keychain: '認証情報の保管先が使えません',
+  bad_name: 'この名前は扱えません',
 };
 
 export function errorText(code: FsErrorCode): string {

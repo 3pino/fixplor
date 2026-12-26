@@ -368,13 +368,16 @@ async fn a_folder_with_names_the_server_lost_is_not_empty_and_they_are_never_ask
     Mock::given(method("PROPFIND"))
         .and(path("/dav/d/"))
         .and(header("Depth", "1"))
-        .respond_with(xml(multistatus(&[("/dav/d/", true, None, None), ("/dav/d/a\u{FFFD}", false, Some(1), None), ("/dav/d/a\u{FFFD}", false, Some(2), None)])))
+        .respond_with(xml(multistatus(&[("/dav/d/", true, None, None), ("/dav/d/a\u{FFFD}", false, Some(1), None), ("/dav/d/a\u{FFFD}", false, Some(2), None), ("/dav/d/b\u{FFFD}.txt", false, Some(3), None), ("/dav/d/b\u{FFFD}.txt", false, Some(4), None)])))
         .mount(&s)
         .await;
-    // Both are listed, apart from each other
+    // All are listed, apart from each other: also where the lost byte is inside the name
     let list = dav(&s).list("d").await.unwrap();
-    assert_eq!(list.len(), 2);
-    assert_ne!(list[0].path, list[1].path);
+    assert_eq!(list.len(), 4);
+    assert_eq!(list.iter().map(|e| &e.path).collect::<std::collections::HashSet<_>>().len(), 4);
+    for item in &list {
+        assert_eq!(item.path, format!("d/{}", item.name));
+    }
     assert_eq!(dav(&s).remove_empty("d", true).await.unwrap_err().code, "not_empty");
     for item in &list {
         assert_eq!(dav(&s).remove(&item.path).await.unwrap_err().code, "bad_name");

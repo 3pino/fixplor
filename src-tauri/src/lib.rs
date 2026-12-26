@@ -799,8 +799,22 @@ fn exit_app(app: tauri::AppHandle) {
     app.exit(0);
 }
 
+/// Restarts this process with arguments that are all text, when a path among them is not UTF-8 (`fs::textual_args`).
+/// Comes back if there is nothing to change, or if it could not be restarted
+#[cfg(target_os = "linux")]
+fn restart_with_textual_args() {
+    use std::os::unix::process::CommandExt;
+    let args: Vec<_> = std::env::args_os().skip(1).collect();
+    let (Some(args), Ok(exe)) = (fs::textual_args(&args), std::env::current_exe()) else { return };
+    let e = std::process::Command::new(exe).args(args).exec();
+    eprintln!("Fixplor: could not restart with the folder as a URL: {e}");
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // Before anything reads the arguments: the running instance gets them as text
+    #[cfg(target_os = "linux")]
+    restart_with_textual_args();
     // Set first, before threads and WebView processes
     #[cfg(target_os = "linux")]
     other_apps::set_webview_env();

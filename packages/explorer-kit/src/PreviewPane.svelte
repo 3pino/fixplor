@@ -254,7 +254,9 @@
       <span class="preview-meta muted">{entry.kind === 'file' && !listPath ? `${kindLabel(entry, host.isImage)} ${formatSize(entry.size)}` : 'フォルダ'}</span>
     </header>
     <div class="preview-body scroll" bind:this={bodyEl}>
-      {#if listPath !== null}
+      {#if api.refusal?.(listPath ?? entry.path)}
+        <p class="preview-note muted">{api.refusal(listPath ?? entry.path)}</p>
+      {:else if listPath !== null}
         {#if entry.kind === 'file'}<p class="preview-note preview-path">{shownName(api.displayPath?.(listPath) ?? pathToText(listPath))}</p>{/if}
         {#if childState?.kind === 'error'}
           <p class="preview-note muted">読み込めませんでした</p>

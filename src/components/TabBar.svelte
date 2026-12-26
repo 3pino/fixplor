@@ -289,7 +289,8 @@
   function dropFolders(ev: DragEvent): void {
     const at = ghostAt ?? tabs.length;
     const raw = ev.dataTransfer?.getData(EXPLORER_DRAG_TYPE) ?? '';
-    const paths = raw === '' ? [] : raw.split('|');
+    // The dragged items themselves where known: a name may hold `|` (in Shift_JIS it is the second byte of ポ and others)
+    const paths = explorerDragItems()?.map((i) => i.path) ?? (raw === '' ? [] : raw.split('|'));
     reset();
     if (paths.length > 0) ondropfolders(paths, at);
   }

@@ -21,6 +21,25 @@ describe('shownName', () => {
     expect(shownName(raw([0x95]) + String.fromCodePoint(0x10fe5c))).toBe('表');
   });
 
+  it('Shift_JIS の半角カナは、EUC-JP の漢字にも読めるバイト列でも、カナに読む', () => {
+    const cases: [string, number[]][] = [
+      ['ﾃﾞｰﾀ', [0xc3, 0xde, 0xb0, 0xc0]],
+      ['ﾒﾓ', [0xd2, 0xd3]],
+      ['ﾌｧｲﾙ', [0xcc, 0xa7, 0xb2, 0xd9]],
+      ['ﾚﾎﾟｰﾄ', [0xda, 0xce, 0xdf, 0xb0, 0xc4]],
+    ];
+    for (const [text, bytes] of cases) expect([shownName(raw(bytes, '.csv')), nameEncoding(raw(bytes, '.csv'))]).toEqual([`${text}.csv`, 'Shift_JIS']);
+  });
+
+  it('濁点と同じバイトを持つ EUC-JP の漢字は、漢字に読む', () => {
+    const cases: [string, number[]][] = [
+      ['図面', [0xbf, 0xde, 0xcc, 0xcc]],
+      ['地図', [0xc3, 0xcf, 0xbf, 0xde]],
+      ['資料', [0xbb, 0xf1, 0xce, 0xc1]],
+    ];
+    for (const [text, bytes] of cases) expect([shownName(raw(bytes, '.txt')), nameEncoding(raw(bytes, '.txt'))]).toEqual([`${text}.txt`, 'EUC-JP']);
+  });
+
   it('読めない名前は、置き換えた文字にする', () => {
     expect(shownName(raw([0x61, 0xff, 0xfe]))).toBe('a\uFFFD\uFFFD');
     expect(nameEncoding(raw([0x61, 0xff]))).toBe('文字化け');

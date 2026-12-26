@@ -244,10 +244,14 @@ impl Dav {
         let mut saw_self = false;
         for r in &resources {
             let Some(mut e) = self.entry(r) else { continue };
-            // Names that the server lost can read alike: each stays one item of the list
-            while e.path.ends_with(LOST) && out.iter().any(|o: &DavEntry| o.path == e.path) {
-                e.name.push(LOST);
-                e.path.push(LOST);
+            // Names that the server lost can read alike: each stays one item of the list. The name is the end of the path
+            while let Some(at) = e.name.find(LOST) {
+                if !out.iter().any(|o: &DavEntry| o.path == e.path) {
+                    break;
+                }
+                let start = e.path.len() - e.name.len();
+                e.path.insert(start + at, LOST);
+                e.name.insert(at, LOST);
             }
             if e.path == rel {
                 saw_self = true;
