@@ -95,7 +95,8 @@ describe('置き場所をまたぐ貼り付け', () => {
     expect(r).toEqual({ done: [SJIS], skipped: [], failed: [] });
     expect(to.mkdirs).toEqual(['up/テスト']);
     // UTF-8 の名前はそのまま。読んで同じになる方は、同じフォルダへのコピーと同じ名前
-    expect([...to.sent]).toEqual([['up/テスト/テスト copy.txt', `src:${SJIS}/${SJIS}.txt`], ['up/テスト/テスト.txt', `src:${SJIS}/テスト.txt`]]);
+    // The two files are sent at the same time, in either order
+    expect([...to.sent].sort()).toEqual([['up/テスト/テスト copy.txt', `src:${SJIS}/${SJIS}.txt`], ['up/テスト/テスト.txt', `src:${SJIS}/テスト.txt`]]);
     expect([...applied[0].renamed!]).toEqual([[`${SJIS}.txt`, 'テスト copy.txt']]);
     expect(from.api.trash).toHaveBeenCalledWith(SJIS);
   });
