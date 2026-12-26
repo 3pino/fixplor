@@ -1,5 +1,6 @@
 import type { Component } from 'svelte';
 import type { VideoSource } from '@3pino/viewer-kit-web/viewers/types';
+import type { NameForm } from './names';
 
 // 共有の部品が外とやりとりする 2 つの口（置き場所 ExplorerApi・本体から借りる機能 ExplorerHost）と、その上を流れる値。
 // 項目の形（Entry）は、置き場所が違っても同じ。置き場所が持たない欄は null（または省く）にする。
@@ -88,6 +89,11 @@ export interface ExplorerApi {
    * アプリが途中で終わっても、途中のフォルダが完成したものに見えない。省くと、最初から最後の名前で作る
    */
   stageFolders?: boolean;
+  /**
+   * UTF-8 でない名前のうち、この置き場所がそのまま書けるもの（別の置き場所から運ぶときに、書けない名前は読める形にして書く。`names.ts` の `nameFor`）。
+   * 省くと UTF-8 の名前だけ
+   */
+  nameForm?: NameForm;
   /** Check links and named streams before a cross-place move. Reject unsafe items, return an optional download marker. */
   moveStreams?(path: string): Promise<number[] | null>;
   /** Attach a download marker to a newly created item, never replacing an existing stream. */

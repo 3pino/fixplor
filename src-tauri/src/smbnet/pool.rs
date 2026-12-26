@@ -130,7 +130,8 @@ pub fn parse_base(base: &str) -> FsResult<(String, Vec<String>)> {
         return Err(FsError::new("invalid", "smb:// の接続先ではありません"));
     }
     let host = url.host_str().filter(|h| !h.is_empty()).ok_or_else(|| FsError::new("invalid", "URL にホスト名がありません"))?.trim_start_matches('[').trim_end_matches(']').to_string();
-    let segs: Vec<String> = url.path_segments().into_iter().flatten().filter(|s| !s.is_empty()).map(|s| percent_decode_str(s).decode_utf8_lossy().into_owned()).collect();
+    // Bytes that are not UTF-8 stay bytes (`fs::name`), and are refused when used: SMB cannot name them
+    let segs: Vec<String> = url.path_segments().into_iter().flatten().filter(|s| !s.is_empty()).map(|s| crate::fs::name::from_bytes(&percent_decode_str(s).collect::<Vec<u8>>())).collect();
     if segs.iter().any(|s| s == ".." || s == "." || s.contains(['/', '\\', '\0'])) {
         return Err(FsError::new("invalid", "パスが正しくありません"));
     }

@@ -206,16 +206,14 @@ describe('Android file drag', () => {
       );
       expect(downloadFile).toHaveBeenCalledTimes(1);
 
-      // A name that is not UTF-8 cannot be given to another app: nothing is downloaded, and the reason is shown
+      // A name that is not UTF-8 is given like any other (the temporary copy is named as it reads)
       const name = `a${String.fromCodePoint(0x10fe80)}.pdf`;
       host.dragOut?.([{ ...entry, name, path: `docs/${name}` }], () => true, { dragId: 'net-raw' });
       await vi.waitFor(() => expect(call.mock.calls.filter((c) => c[0] === 'fs_drag_out_deferred')).toHaveLength(2));
       const rawArgs = call.mock.calls.filter((c) => c[0] === 'fs_drag_out_deferred')[1][1] as { items: { key: string }[] };
       emitOpen({ token: 'tok-raw', key: rawArgs.items[0].key });
-      const message = 'この名前のファイルは、他のアプリに渡せません';
-      await vi.waitFor(() => expect(call).toHaveBeenCalledWith('plugin:fixplor-storage|provide_dnd_file', { token: 'tok-raw', error: message }));
-      expect(downloadFile).toHaveBeenCalledTimes(1);
-      expect(state.shell.toasts.at(-1)).toMatchObject({ kind: 'error', text: message });
+      await vi.waitFor(() => expect(call).toHaveBeenCalledWith('plugin:fixplor-storage|provide_dnd_file', { token: 'tok-raw', path: '/cache/dnd-out/paper.pdf' }));
+      expect(downloadFile).toHaveBeenLastCalledWith(`docs/${name}`, expect.anything());
 
       // N1: ok: false from provide_dnd_file reports failure instead of done.
       call.mockImplementation(async (cmd) => {

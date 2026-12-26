@@ -327,7 +327,7 @@ fn shortcuts_point_at_the_bytes_of_the_name() {
 }
 
 #[test]
-fn archives_named_in_another_encoding_are_extracted_under_their_own_name() {
+fn an_archive_named_in_another_encoding_is_extracted_into_a_utf8_folder() {
     let t = tempdir().unwrap();
     stdfs::write(t.path().join("one.txt"), "1").unwrap();
     stdfs::write(t.path().join("two.txt"), "2").unwrap();
@@ -337,18 +337,20 @@ fn archives_named_in_another_encoding_are_extracted_under_their_own_name() {
     stdfs::rename(&zip, &named).unwrap();
     let made = archive::extract(&abs(&name::wire(&named)).unwrap(), None, &never(), |_| {}).unwrap();
     let made = abs(&made.path).unwrap();
-    assert_eq!(made, t.path().join(os(SJIS)));
+    assert_eq!(made, t.path().join("テスト"));
     assert_eq!(stdfs::read(made.join("two.txt")).unwrap(), b"2");
 
-    // A name that the archive cannot hold as it is: refused, and nothing is left behind
+    // A byte that cannot be read either is written as U+FFFD, as on the screen
     let odd = t.path().join(os(b"a\x80"));
     stdfs::write(&odd, "x").unwrap();
-    let before = tree(t.path());
-    for (dest, format) in [("p.zip", archive::ArchiveFormat::Zip), ("p.7z", archive::ArchiveFormat::SevenZ)] {
-        let err = archive::compress(std::slice::from_ref(&odd), &t.path().join(dest), format, &never(), |_| {}).unwrap_err();
-        assert_eq!(err.code, "bad_name");
+    for (file, format) in [("p.zip", archive::ArchiveFormat::Zip), ("p.7z", archive::ArchiveFormat::SevenZ)] {
+        let dest = t.path().join(file);
+        archive::compress(std::slice::from_ref(&odd), &dest, format, &never(), |_| {}).unwrap();
+        let out = t.path().join(format!("out-{file}"));
+        stdfs::create_dir(&out).unwrap();
+        let made = abs(&archive::extract(&dest, Some(&out), &never(), |_| {}).unwrap().path).unwrap();
+        assert_eq!(stdfs::read(made.join("a\u{FFFD}")).unwrap(), b"x");
     }
-    assert_eq!(tree(t.path()), before);
 }
 
 #[test]

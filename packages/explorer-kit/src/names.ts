@@ -10,6 +10,33 @@ const MARKS = /[\u{10E800}-\u{10EFFF}\u{10FE00}-\u{10FEFF}]+/gu;
 /** True when the name (or a part of the path) is not UTF-8 */
 export const isEscaped = (text: string): boolean => MARK.test(text);
 
+/**
+ * What a place can name besides UTF-8: the bytes of a name (Linux, SFTP, FTP, WebDAV), the unpaired surrogates of one
+ * (Windows, SMB) or neither (Android)
+ */
+export type NameForm = 'bytes' | 'utf16' | 'text';
+
+const CANNOT_HOLD: Record<NameForm, RegExp> = {
+  bytes: /[\u{10E800}-\u{10EFFF}]/u,
+  utf16: /[\u{10FE00}-\u{10FEFF}]/u,
+  text: MARK,
+};
+
+/**
+ * What a Windows or SMB name cannot have. `\` and `/` would make folders there (and `..` among them would leave the
+ * destination), `:` would write a stream of another file
+ */
+const NOT_IN_WINDOWS_NAMES = /[\u0000-\u001f<>:"/\\|?*]/g;
+
+/**
+ * The name that an item from another place gets in a place of this form: its own where that can be written, and the
+ * one it reads as (in UTF-8) where not. Windows and SMB get `_` for each character that no name there can have
+ */
+export function nameFor(form: NameForm, name: string): string {
+  const written = CANNOT_HOLD[form].test(name) ? shownName(name) : name;
+  return form === 'utf16' ? written.replace(NOT_IN_WINDOWS_NAMES, '_') : written;
+}
+
 type Read = { text: string; encoding: 'Shift_JIS' | 'EUC-JP' };
 
 /** Half-width katakana: what Japanese text in the other encoding mostly turns into */

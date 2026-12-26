@@ -499,14 +499,17 @@ fn temp_dest_in(root: &std::path::Path, name: &str) -> FsResult<PathBuf> {
     let dir = root.join(format!("{nanos:x}-{}", std::process::id()));
     std::fs::create_dir_all(root).map_err(|e| FsError::io(&e, &dir))?;
     std::fs::create_dir(&dir).map_err(|e| FsError::io(&e, &dir))?;
-    Ok(dir.join(local_file_name(&download_file_name(name, cfg!(windows)))))
+    Ok(dir.join(local_file_name(name)))
 }
 
-/// The temporary copy keeps the bytes of the remote name. A character that this OS cannot hold becomes `_`: this is
-/// only the name of the copy, not of the file that is read
+/// The name of the temporary copy (not of the file that is read). It keeps the bytes of the remote name where this OS
+/// can hold them; on Windows and Android, which hand the path on as text, it is the name as it reads
 fn local_file_name(wire: &str) -> std::ffi::OsString {
     use crate::fs::name;
-    name::os(wire).unwrap_or_else(|| wire.chars().map(|c| if name::is_escaped(c.encode_utf8(&mut [0; 4])) { '_' } else { c }).collect::<String>().into())
+    let read = cfg!(any(windows, target_os = "android")) || name::os(wire).is_none();
+    let safe = download_file_name(&if read { name::shown(wire) } else { wire.to_owned() }, cfg!(windows));
+    // A name that was read has no marks left, so this is the name itself
+    name::os(&safe).unwrap_or_else(|| safe.into())
 }
 
 /// 受け取り先（一時のフォルダの下に、受け取りごとの新しいフォルダ）
@@ -645,6 +648,16 @@ fn download_file_name(name: &str, windows: bool) -> String {
         }
     }
     name.to_string()
+}
+
+#[cfg(test)]
+#[test]
+fn the_temporary_copy_gets_a_name_this_os_can_hand_on() {
+    use crate::fs::name;
+    let sjis = name::from_bytes(b"\x83e\x83X\x83g.txt");
+    let want = if cfg!(windows) { "テスト.txt".into() } else { name::os(&sjis).expect("bytes are a name here") };
+    assert_eq!(local_file_name(&sjis), want);
+    assert_eq!(local_file_name(&name::from_wide(&[0x61, 0xD800])), std::ffi::OsString::from("a\u{FFFD}"));
 }
 
 #[cfg(test)]

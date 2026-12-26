@@ -348,6 +348,8 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
   const api: ExplorerApi = {
     // 更新のために途中で終わっても、取り込みの途中のフォルダを完成したものに見せない
     stageFolders: true,
+    // Android's storage takes names as text
+    nameForm: windows ? 'utf16' : android ? 'text' : 'bytes',
     ...(windows ? {
       moveStreams: (path: string) => run<number[] | null>('fs_move_streams', { path: os(path) }),
       putZone: (path: string, data: number[]) => run<void>('fs_put_zone', { path: os(path), data }),

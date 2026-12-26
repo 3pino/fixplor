@@ -1,18 +1,21 @@
 //! SFTP の、サーバーに依らない部分の試験（パスの対応・Range・Content-Type・失敗の写し方）。
-//! サーバーへつなぐ部分は、実機で確認する（削除とコピーが途中で止まらないことだけは、メモリの中のサーバーで確かめる）。
+//! サーバーへつなぐ部分は、実機で確認する（UTF-8 でない名前のバイトがそのまま往復することは、メモリの中のサーバーと OpenSSH の `sftp-server` で試験する）。
 
-use super::ops::{copy, distinct, err, mime_of, parse_range, remote, remove, Range, Wanted};
+use super::ops::{err, list, mime_of, mv, parse_range, remote, remove, Range, Wanted};
+#[cfg(target_os = "linux")]
+use super::ops::{copy, mkdir, read_range, stat};
+#[cfg(target_os = "linux")]
 use crate::webdav::commands::never;
 use crate::webdav::secret::{Creds, MemoryStore};
 use russh_sftp::client::error::Error as SftpError;
 use russh_sftp::client::SftpSession;
-use russh_sftp::protocol::{Attrs, File, FileAttributes, Handle, Name, SftpHandle, Status, StatusCode};
+use russh_sftp::protocol::{Attrs, File, FileAttributes, Handle, Name, SftpHandle, SftpString, Status, StatusCode};
 use std::collections::{BTreeMap, HashSet};
 use std::sync::{Arc, Mutex};
 
-/// An SFTP server in memory: path → is it a folder. Every request that would change it is written down
+/// An SFTP server in memory: the bytes of a path → is it a folder. Every request that would change it is written down
 struct Tree {
-    items: BTreeMap<String, bool>,
+    items: BTreeMap<Vec<u8>, bool>,
     changes: Arc<Mutex<Vec<String>>>,
     listed: HashSet<Vec<u8>>,
 }
@@ -33,16 +36,13 @@ fn attrs_of(dir: bool) -> FileAttributes {
 }
 
 impl Tree {
-    fn attrs(&self, id: u32, path: &str) -> Result<Attrs, StatusCode> {
+    fn attrs(&self, id: u32, path: &[u8]) -> Result<Attrs, StatusCode> {
         self.items.get(path).map(|&dir| Attrs { id, attrs: attrs_of(dir) }).ok_or(StatusCode::NoSuchFile)
     }
 
-    fn change(&mut self, id: u32, what: &str, path: &str) -> Result<Status, StatusCode> {
-        self.changes.lock().unwrap().push(format!("{what} {path}"));
-        match what {
-            "mkdir" => self.items.insert(path.to_string(), true),
-            _ => self.items.remove(path),
-        };
+    fn change(&mut self, id: u32, what: &str, path: &[u8]) -> Result<Status, StatusCode> {
+        self.changes.lock().unwrap().push(format!("{what} {}", crate::fs::name::from_bytes(path)));
+        self.items.remove(path).ok_or(StatusCode::NoSuchFile)?;
         Ok(done(id))
     }
 }
@@ -54,7 +54,7 @@ impl russh_sftp::server::Handler for Tree {
         StatusCode::OpUnsupported
     }
 
-    async fn opendir(&mut self, id: u32, path: String) -> Result<Handle, StatusCode> {
+    async fn opendir(&mut self, id: u32, path: SftpString) -> Result<Handle, StatusCode> {
         self.listed.remove(path.as_bytes());
         Ok(Handle { id, handle: SftpHandle::from(path) })
     }
@@ -63,13 +63,13 @@ impl russh_sftp::server::Handler for Tree {
         if !self.listed.insert(handle.as_bytes().to_vec()) {
             return Err(StatusCode::Eof);
         }
-        let prefix = format!("{}/", String::from_utf8_lossy(handle.as_bytes()));
+        let prefix = [handle.as_bytes(), b"/"].concat();
         let files = self
             .items
             .iter()
             .filter_map(|(path, &dir)| {
-                let name = path.strip_prefix(&prefix).filter(|name| !name.contains('/'))?;
-                Some(File { filename: name.to_string(), longname: String::new(), attrs: attrs_of(dir) })
+                let name = path.strip_prefix(prefix.as_slice()).filter(|name| !name.contains(&b'/'))?;
+                Some(File { filename: name.into(), longname: String::new(), attrs: attrs_of(dir) })
             })
             .collect();
         Ok(Name { id, files })
@@ -79,71 +79,139 @@ impl russh_sftp::server::Handler for Tree {
         Ok(done(id))
     }
 
-    async fn lstat(&mut self, id: u32, path: String) -> Result<Attrs, StatusCode> {
+    async fn lstat(&mut self, id: u32, path: SftpString) -> Result<Attrs, StatusCode> {
         self.attrs(id, &path)
     }
 
-    async fn stat(&mut self, id: u32, path: String) -> Result<Attrs, StatusCode> {
+    async fn stat(&mut self, id: u32, path: SftpString) -> Result<Attrs, StatusCode> {
         self.attrs(id, &path)
     }
 
-    async fn remove(&mut self, id: u32, filename: String) -> Result<Status, StatusCode> {
+    async fn remove(&mut self, id: u32, filename: SftpString) -> Result<Status, StatusCode> {
         self.change(id, "remove", &filename)
     }
 
-    async fn rmdir(&mut self, id: u32, path: String) -> Result<Status, StatusCode> {
+    async fn rmdir(&mut self, id: u32, path: SftpString) -> Result<Status, StatusCode> {
         self.change(id, "rmdir", &path)
     }
 
-    async fn mkdir(&mut self, id: u32, path: String, _attrs: FileAttributes) -> Result<Status, StatusCode> {
-        self.change(id, "mkdir", &path)
+    async fn rename(&mut self, id: u32, oldpath: SftpString, newpath: SftpString) -> Result<Status, StatusCode> {
+        let dir = *self.items.get(oldpath.as_bytes()).ok_or(StatusCode::NoSuchFile)?;
+        self.change(id, "rename", &oldpath)?;
+        self.items.insert(newpath.into_bytes(), dir);
+        Ok(done(id))
     }
 }
 
-async fn serve(items: &[(&str, bool)]) -> (SftpSession, Arc<Mutex<Vec<String>>>) {
+async fn serve(items: &[(&[u8], bool)]) -> (SftpSession, Arc<Mutex<Vec<String>>>) {
     let (client, server) = tokio::io::duplex(64 * 1024);
     let changes: Arc<Mutex<Vec<String>>> = Default::default();
-    let tree = Tree { items: items.iter().map(|&(path, dir)| (path.to_string(), dir)).collect(), changes: changes.clone(), listed: Default::default() };
+    let tree = Tree { items: items.iter().map(|&(path, dir)| (path.to_vec(), dir)).collect(), changes: changes.clone(), listed: Default::default() };
     russh_sftp::server::run(server, tree).await;
     (SftpSession::new(client).await.expect("the server answers"), changes)
 }
 
 #[tokio::test]
-async fn a_folder_holding_a_name_that_cannot_be_asked_for_is_left_as_it_is() {
+async fn names_that_are_not_utf8_are_operated_on_as_their_bytes() {
+    // Three names that read alike or would become one string with the bytes replaced
     let (sftp, changes) = serve(&[
-        ("/h", true),
-        ("/h/d", true),
-        ("/h/d/a.txt", false),
-        ("/h/d/sub", true),
-        ("/h/d/sub/z\u{FFFD}.txt", false),
-        ("/h/d/y.txt", false),
-        ("/h/ok", true),
-        ("/h/ok/a.txt", false),
+        (b"/h", true),
+        (b"/h/d", true),
+        (b"/h/d/\x83e", false),
+        (b"/h/d/\x83f", false),
+        ("/h/d/\u{30c6}".as_bytes(), false),
     ])
     .await;
-    assert_eq!(remove(&sftp, "/h", "d").await.unwrap_err().code, "bad_name");
-    assert_eq!(copy(&sftp, "/h", "d", "e", false, never()).await.unwrap_err().code, "bad_name");
-    // Nothing was deleted, and no partial copy was started
-    assert_eq!(*changes.lock().unwrap(), Vec::<String>::new());
-    // A folder of names that can be asked for is deleted as before
-    remove(&sftp, "/h", "ok").await.unwrap();
-    assert_eq!(*changes.lock().unwrap(), ["remove /h/ok/a.txt", "rmdir /h/ok"]);
+    let mut names: Vec<String> = list(&sftp, "/h", "d", false).await.unwrap().into_iter().map(|e| e.name).collect();
+    names.sort();
+    let wire = |b: &[u8]| crate::fs::name::from_bytes(b);
+    let mut want = vec![wire(b"\x83e"), wire(b"\x83f"), "\u{30c6}".to_string()];
+    want.sort();
+    assert_eq!(names, want);
+
+    // Renaming one leaves the others as they are
+    let from = format!("d/{}", wire(b"\x83f"));
+    mv(&sftp, "/h", &from, "d/new", false).await.unwrap();
+    assert_eq!(*changes.lock().unwrap(), [format!("rename /h/{from}")]);
+
+    changes.lock().unwrap().clear();
+    remove(&sftp, "/h", "d").await.unwrap();
+    let mut removed = changes.lock().unwrap().clone();
+    removed.sort();
+    let mut want = vec![format!("remove /h/d/{}", wire(b"\x83e")), "remove /h/d/new".to_string(), "remove /h/d/\u{30c6}".to_string(), "rmdir /h/d".to_string()];
+    want.sort();
+    assert_eq!(removed, want);
 }
 
-#[test]
-fn a_name_that_lost_its_bytes_is_never_sent_to_the_server() {
-    // U+FFFD is what is left of bytes that could not be read: the path may name another file
-    for rel in ["a\u{FFFD}.txt".to_string(), "\u{FFFD}/b".to_string(), crate::fs::name::from_bytes(b"a\x80")] {
-        assert_eq!(remote("/home/me", &rel).unwrap_err().code, "bad_name", "{rel}");
+/// The same on the real server of OpenSSH, over a pipe (no login). Passes without doing anything where it is not installed
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn names_that_are_not_utf8_work_on_the_openssh_server() {
+    use std::ffi::OsStr;
+    use std::os::fd::OwnedFd;
+    use std::os::unix::ffi::OsStrExt;
+    use std::os::unix::net::UnixStream;
+    use std::process::Stdio;
+
+    let server = std::path::Path::new("/usr/lib/openssh/sftp-server");
+    if !server.exists() {
+        return;
     }
-    assert_eq!(remote("/h\u{FFFD}", "a").unwrap_err().code, "bad_name");
+    let (ours, theirs) = UnixStream::pair().unwrap();
+    let mut child = std::process::Command::new(server).stdin(Stdio::from(OwnedFd::from(theirs.try_clone().unwrap()))).stdout(Stdio::from(OwnedFd::from(theirs))).spawn().unwrap();
+    ours.set_nonblocking(true).unwrap();
+    let sftp = SftpSession::new(tokio::net::UnixStream::from_std(ours).unwrap()).await.expect("the server answers");
+
+    let t = tempfile::tempdir().unwrap();
+    let root = t.path().to_str().unwrap();
+    // 「テスト」 in Shift_JIS
+    let sjis: &[u8] = b"\x83e\x83X\x83g";
+    let wire = crate::fs::name::from_bytes(sjis);
+    let dir = t.path().join(OsStr::from_bytes(sjis));
+    std::fs::create_dir(&dir).unwrap();
+    std::fs::write(dir.join(OsStr::from_bytes(sjis)), "sjis").unwrap();
+    std::fs::write(dir.join("テスト"), "utf8").unwrap();
+    let read = |p: std::path::PathBuf| std::fs::read_to_string(p).unwrap();
+
+    let mut names: Vec<String> = list(&sftp, root, &wire, false).await.unwrap().into_iter().map(|e| e.name).collect();
+    names.sort();
+    let mut want = vec![wire.clone(), "テスト".to_string()];
+    want.sort();
+    assert_eq!(names, want);
+    let item = format!("{wire}/{wire}");
+    assert_eq!(stat(&sftp, root, &item).await.unwrap().name, wire);
+    assert_eq!(read_range(&sftp, root, &item, Range { start: 0, end: 3 }).await.unwrap(), b"sjis");
+
+    // Copy the folder, then rename the file inside to a UTF-8 name and back, over an existing file
+    let copied = format!("{wire}-2");
+    copy(&sftp, root, &wire, &copied, false, never()).await.unwrap();
+    let copy_dir = t.path().join(OsStr::from_bytes(&[sjis, b"-2"].concat()));
+    assert_eq!([read(copy_dir.join(OsStr::from_bytes(sjis))), read(copy_dir.join("テスト"))], ["sjis", "utf8"]);
+    mv(&sftp, root, &format!("{copied}/{wire}"), &format!("{copied}/new"), false).await.unwrap();
+    assert_eq!(read(copy_dir.join("new")), "sjis");
+    mv(&sftp, root, &format!("{copied}/new"), &format!("{copied}/テスト"), true).await.unwrap();
+    assert_eq!(read(copy_dir.join("テスト")), "sjis");
+
+    let made = format!("{copied}/{wire}");
+    mkdir(&sftp, root, &made).await.unwrap();
+    assert!(copy_dir.join(OsStr::from_bytes(sjis)).is_dir());
+
+    remove(&sftp, root, &copied).await.unwrap();
+    assert!(!copy_dir.exists());
+    // The source is as it was
+    assert_eq!([read(dir.join(OsStr::from_bytes(sjis))), read(dir.join("テスト"))], ["sjis", "utf8"]);
+    child.kill().unwrap();
+    child.wait().unwrap();
 }
 
 #[test]
-fn names_that_arrive_as_one_string_stay_separate_items() {
-    let mut seen = Default::default();
-    let names = ["a\u{FFFD}", "a\u{FFFD}", "a\u{FFFD}", "b"].map(|n| distinct(&mut seen, n.to_string()));
-    assert_eq!(names, ["a\u{FFFD}", "a\u{FFFD}\u{FFFD}", "a\u{FFFD}\u{FFFD}\u{FFFD}", "b"]);
+fn a_path_that_is_not_a_byte_name_is_never_sent_to_the_server() {
+    // The mark of an unpaired surrogate (a Windows or SMB name) has no bytes
+    let surrogate = crate::fs::name::from_wide(&[0x61, 0xD800]);
+    assert_eq!(remote("/home/me", &surrogate).unwrap_err().code, "bad_name");
+    assert_eq!(remote(&surrogate, "a").unwrap_err().code, "bad_name");
+    let bytes = crate::fs::name::from_bytes(b"a\x80");
+    assert_eq!(remote("/home/me", &bytes).unwrap(), format!("/home/me/{bytes}"));
 }
 
 #[test]

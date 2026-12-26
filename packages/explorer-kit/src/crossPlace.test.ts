@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest';
-import { crossTransfer, verifyDigests, type CrossSource } from './crossPlace';
+import { crossTransfer, verifyDigests, type CrossApplied, type CrossSource } from './crossPlace';
 import { explorerTasks } from './stores/tasks.svelte';
 import type { DirIndexLike, Entry, ExplorerApi } from './types';
 
-const file = (path: string): Entry => ({ name: path.split('/').pop()!, path, kind: 'file', size: `src:${path}`.length, modified: 1, mime: null });
+const file = (path: string): Entry => ({ name: path.split('/').pop()!, path, kind: 'file', size: new Blob([`src:${path}`]).size, modified: 1, mime: null });
 const dir = (path: string): Entry => ({ name: path.split('/').pop()!, path, kind: 'dir', size: 0, modified: 1, mime: null });
 
 type Spy = ReturnType<typeof vi.fn>;
@@ -41,7 +41,7 @@ function dest(existing: Entry[] = []): { urls: CrossSource['urls']; api: SpyApi;
     upload: vi.fn((p: string, f: Blob) => ({
       promise: f.text().then((t) => {
         sent.set(p, t);
-        made.push({ ...file(p), size: t.length });
+        made.push({ ...file(p), size: f.size });
       }),
       abort: () => {},
     })),
@@ -82,6 +82,54 @@ describe('照合の読み取り', () => {
 });
 
 describe('置き場所をまたぐ貼り付け', () => {
+  // Shift_JIS の「テスト」
+  const SJIS = [0x83, 0x65, 0x83, 0x58, 0x83, 0x67].map((b) => String.fromCodePoint(b < 0x80 ? b : 0x10fe00 + b)).join('');
+  const tree = (): Record<string, Entry[]> => ({ '': [dir(SJIS)], [SJIS]: [file(`${SJIS}/${SJIS}.txt`), file(`${SJIS}/テスト.txt`)] });
+
+  it('書けない名前は読める名前で書く。同じ名前になる 2 つは、両方運ぶ。切り取りは、揃ったことを確認してから元を消す', async () => {
+    const from = source(tree());
+    const to = dest();
+    to.api.nameForm = 'utf16' as never;
+    let applied: CrossApplied[] = [];
+    const r = await crossTransfer({ op: 'move', items: [{ path: SJIS, kind: 'dir' }], destDir: 'up', from, to, errorText: String, read, onApplied: (list) => (applied = list) });
+    expect(r).toEqual({ done: [SJIS], skipped: [], failed: [] });
+    expect(to.mkdirs).toEqual(['up/テスト']);
+    // UTF-8 の名前はそのまま。読んで同じになる方は、同じフォルダへのコピーと同じ名前
+    expect([...to.sent]).toEqual([['up/テスト/テスト copy.txt', `src:${SJIS}/${SJIS}.txt`], ['up/テスト/テスト.txt', `src:${SJIS}/テスト.txt`]]);
+    expect([...applied[0].renamed!]).toEqual([[`${SJIS}.txt`, 'テスト copy.txt']]);
+    expect(from.api.trash).toHaveBeenCalledWith(SJIS);
+  });
+
+  it('Windows・SMB へは、区切りになる `\\` などを置き換えて書く（貼り付け先の外に書かない）', async () => {
+    // Shift_JIS の「あ」と本物の `\`。UTF-8 でない名前の `\` も、印にして運ばれる（`fs/name.rs`）
+    const mark = (bytes: number[]): string => bytes.map((b) => String.fromCodePoint(0x10fe00 + b)).join('');
+    const odd = `${mark([0x82, 0xa0, 0x5c])}..${mark([0x5c])}..${mark([0x5c])}evil.txt`;
+    const from = source({ '': [file(odd), file('b\\..\\c:d'), dir('d')], d: [file(`d/${odd}`)] });
+    const to = dest();
+    to.api.nameForm = 'utf16' as never;
+    const items = [{ path: odd, kind: 'file' as const }, { path: 'b\\..\\c:d', kind: 'file' as const }, { path: 'd', kind: 'dir' as const }];
+    const r = await crossTransfer({ op: 'copy', items, destDir: 'up', from, to, errorText: String, read });
+    expect(r.failed).toEqual([]);
+    expect([...to.sent.keys()].sort()).toEqual(['up/b_.._c_d', 'up/d/あ_.._.._evil.txt', 'up/あ_.._.._evil.txt']);
+  });
+
+  it('バイトを書ける場所へは、元の名前のまま運ぶ', async () => {
+    const to = dest();
+    to.api.nameForm = 'bytes' as never;
+    await crossTransfer({ op: 'copy', items: [{ path: SJIS, kind: 'dir' }], destDir: 'up', from: source(tree()), to, errorText: String, read });
+    expect(to.mkdirs).toEqual([`up/${SJIS}`]);
+    expect([...to.sent.keys()].sort()).toEqual([`up/${SJIS}/${SJIS}.txt`, `up/${SJIS}/テスト.txt`].sort());
+  });
+
+  it('名前を指定すると、中の項目もその名前で書く（元に戻す）', async () => {
+    const from = source({ '': [dir('テスト')], 'テスト': [file('テスト/テスト copy.txt')] });
+    const to = dest();
+    to.api.nameForm = 'bytes' as never;
+    const renamed = new Map([['テスト copy.txt', `${SJIS}.txt`]]);
+    await crossTransfer({ op: 'copy', items: [{ path: 'テスト', kind: 'dir', name: SJIS }], destDir: '', from, to, errorText: String, read, renamed });
+    expect([...to.sent.keys()]).toEqual([`${SJIS}/${SJIS}.txt`]);
+  });
+
   it('宛先に同じに読める名前があれば運ばない。名前を指定した戻しは、まったく同じ名前だけが邪魔になる', async () => {
     // Shift_JIS の「テスト」
     const sjis = [0x83, 0x65, 0x83, 0x58, 0x83, 0x67].map((b) => String.fromCodePoint(b < 0x80 ? b : 0x10fe00 + b)).join('');

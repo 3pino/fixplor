@@ -8,13 +8,14 @@ fn root(s: &str) -> Vec<String> {
 }
 
 #[test]
-fn a_name_that_is_not_utf8_is_refused_rather_than_sent_as_another_name() {
+fn names_go_as_utf16_and_the_bytes_of_another_place_are_refused() {
     let rel = crate::fs::name::from_bytes(b"share/a\x80");
     assert_eq!(locate(&[], &rel).unwrap_err().code, "bad_name");
-    // What the library gives for an unpaired surrogate
-    assert_eq!(locate(&[], "share/a\u{FFFD}").unwrap_err().code, "bad_name");
-    assert_eq!(locate(&["a\u{FFFD}".to_string()], "b").unwrap_err().code, "bad_name");
-    assert!(locate(&[], "share/a").is_ok());
+    assert_eq!(locate(std::slice::from_ref(&rel), "b").unwrap_err().code, "bad_name");
+    // An unpaired surrogate and a real U+FFFD are names on the server
+    let surrogate = crate::fs::name::from_wide(&[0x61, 0xD800]);
+    assert_eq!(locate(&[], &format!("share/{surrogate}")).unwrap().unwrap().path, surrogate);
+    assert_eq!(locate(&[], "share/a\u{FFFD}").unwrap().unwrap().path, "a\u{FFFD}");
 }
 
 #[test]
