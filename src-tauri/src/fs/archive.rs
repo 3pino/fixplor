@@ -496,7 +496,7 @@ fn extract_zip(
     let mut zr = zip::ZipArchive::new(file)
         .map_err(|e| FsError::new("io", format!("zip を読めませんでした: {e}")))?;
     let len = zr.len();
-    // The bytes of each name, how the library reads them, and whether it is a folder
+    // The bytes of each name, and how the library reads them
     let mut listed = Vec::with_capacity(len);
     for i in 0..len {
         let e = zr
@@ -506,13 +506,15 @@ fn extract_zip(
             .name()
             .map_err(|e| FsError::new("io", format!("zip の項目名を読めませんでした: {e}")))?
             .into_owned();
-        listed.push((e.name_raw().to_vec(), fallback, e.is_dir()));
+        listed.push((e.name_raw().to_vec(), fallback));
     }
-    let names = zip_names(listed.iter().map(|(raw, fallback, _)| (raw.as_slice(), fallback.as_str())));
+    let names = zip_names(listed.iter().map(|(raw, fallback)| (raw.as_slice(), fallback.as_str())));
     let mut parsed = Vec::with_capacity(len);
-    for (i, (name, (.., is_dir))) in names.iter().zip(&listed).enumerate() {
+    for (i, name) in names.iter().enumerate() {
         if let Some(rel) = clean_archive_rel(name)? {
-            parsed.push((i, rel, *is_dir));
+            // A folder ends with a separator. The name as read tells that: in Shift_JIS, the second byte of characters
+            // such as 表, 能 and ソ is that of `\`, so the bytes of a file name can end in it
+            parsed.push((i, rel, name.ends_with(['/', '\\'])));
         }
     }
     let rels: Vec<(PathBuf, bool)> = parsed.iter().map(|(_, r, d)| (r.clone(), *d)).collect();
@@ -758,6 +760,17 @@ mod tests {
     }
 
     #[test]
+    fn a_name_that_ends_in_the_byte_of_a_backslash_is_a_file() {
+        let tmp = tempdir().unwrap();
+        let zip_path = tmp.path().join("list.zip");
+        // 「一覧表」「性能」「ソ」 in Shift_JIS (each ends in 5C), the folder 「表」, and 「能」 in it
+        old_zip(&zip_path, &[b"\x88\xea\x97\x97\x95\x5c", b"\x90\xab\x94\x5c", b"\x83\x5c", b"\x95\x5c/", b"\x95\x5c/\x94\x5c"]);
+        extract(&zip_path, None, &AtomicBool::new(false), |_| {}).unwrap();
+        let want = [("ソ", "2"), ("一覧表", "0"), ("性能", "1"), ("表/能", "4")].map(|(n, c)| (n.to_string(), c.to_string()));
+        assert_eq!(files_below(&tmp.path().join("list")), want);
+    }
+
+    #[test]
     fn names_that_are_not_japanese_are_read_as_the_zip_format_says() {
         let tmp = tempdir().unwrap();
         let zip_path = tmp.path().join("west.zip");
@@ -812,6 +825,32 @@ mod tests {
     fn rejects_zip_slip_paths() {
         assert_eq!(clean_archive_rel("../etc/passwd").unwrap_err().code, "invalid");
         assert_eq!(clean_archive_rel("a/../../b").unwrap_err().code, "invalid");
+    }
+
+    /// `C:` in the middle of a name is a drive on Windows: pushed onto the folders before it, it would replace them
+    #[test]
+    fn a_drive_letter_in_the_middle_of_a_name_never_leads_outside() {
+        let tmp = tempdir().unwrap();
+        // On Windows, `X:name` is below the current folder of drive X: with the drive of this process's current folder,
+        // a file written outside shows up there
+        let cwd = std::env::current_dir().unwrap();
+        let drive = cwd.to_str().filter(|p| p.get(1..2) == Some(":")).map_or("C:", |p| &p[..2]).to_string();
+        let name = format!("fixplor-outside-{}", std::process::id());
+        let zip_path = tmp.path().join("z.zip");
+        old_zip(&zip_path, &[format!("a/{drive}/{name}").as_bytes()]);
+        let got = extract(&zip_path, None, &AtomicBool::new(false), |_| {});
+        let outside = cwd.join(&name);
+        let escaped = outside.exists();
+        let _ = fs::remove_file(&outside);
+        assert!(!escaped, "written outside the destination: {}", outside.display());
+        if cfg!(windows) {
+            assert_eq!(got.unwrap_err().code, "invalid");
+            assert_eq!(fs::read_dir(tmp.path()).unwrap().count(), 1, "only the archive is left");
+        } else {
+            // An ordinary folder name elsewhere
+            got.unwrap();
+            assert_eq!(files_below(&tmp.path().join("a")), [(format!("{drive}/{name}"), "0".to_string())]);
+        }
     }
 
     #[test]

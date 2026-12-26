@@ -100,6 +100,19 @@ describe('置き場所をまたぐ貼り付け', () => {
     expect(from.api.trash).toHaveBeenCalledWith(SJIS);
   });
 
+  it('Windows・SMB へは、区切りになる `\\` などを置き換えて書く（貼り付け先の外に書かない）', async () => {
+    // Shift_JIS の「あ」と本物の `\`。UTF-8 でない名前の `\` も、印にして運ばれる（`fs/name.rs`）
+    const mark = (bytes: number[]): string => bytes.map((b) => String.fromCodePoint(0x10fe00 + b)).join('');
+    const odd = `${mark([0x82, 0xa0, 0x5c])}..${mark([0x5c])}..${mark([0x5c])}evil.txt`;
+    const from = source({ '': [file(odd), file('b\\..\\c:d'), dir('d')], d: [file(`d/${odd}`)] });
+    const to = dest();
+    to.api.nameForm = 'utf16' as never;
+    const items = [{ path: odd, kind: 'file' as const }, { path: 'b\\..\\c:d', kind: 'file' as const }, { path: 'd', kind: 'dir' as const }];
+    const r = await crossTransfer({ op: 'copy', items, destDir: 'up', from, to, errorText: String, read });
+    expect(r.failed).toEqual([]);
+    expect([...to.sent.keys()].sort()).toEqual(['up/b_.._c_d', 'up/d/あ_.._.._evil.txt', 'up/あ_.._.._evil.txt']);
+  });
+
   it('バイトを書ける場所へは、元の名前のまま運ぶ', async () => {
     const to = dest();
     to.api.nameForm = 'bytes' as never;

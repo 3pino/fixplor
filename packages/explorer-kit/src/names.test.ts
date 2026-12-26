@@ -13,6 +13,11 @@ describe('nameFor', () => {
     expect([nameFor('bytes', surrogate), nameFor('utf16', surrogate), nameFor('text', surrogate)]).toEqual(['a\uFFFD', surrogate, 'a\uFFFD']);
     for (const form of ['bytes', 'utf16', 'text'] as const) expect(nameFor(form, '日本.txt')).toBe('日本.txt');
   });
+
+  it('Windows・SMB の名前に使えない文字は `_` にする。他の場所ではそのまま', () => {
+    const name = 'a\\..\\b:c*?"<>|\u0001';
+    expect([nameFor('utf16', name), nameFor('bytes', name), nameFor('text', name)]).toEqual(['a_.._b_c_______', name, name]);
+  });
 });
 
 describe('shownName', () => {
