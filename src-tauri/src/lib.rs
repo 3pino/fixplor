@@ -15,6 +15,7 @@ pub mod pinohub_share;
 pub mod settings;
 pub mod sftp;
 pub mod smbnet;
+mod video_sound;
 pub mod webdav;
 
 use fs::{Entry, FsError, FsResult, Place, Size};
@@ -771,7 +772,7 @@ pub fn run() {
     std::thread::spawn(|| {
         webdav::commands::clean_temp(&webdav::commands::temp_root(), std::time::Duration::from_secs(24 * 60 * 60));
     });
-    let builder = tauri::Builder::default();
+    let builder = tauri::Builder::default().manage(video_sound::KeptVideoSound::default());
     // 2 回目の起動は、先に動いているほうに渡す。別のウィンドウは同じプロセスで開く。
     #[cfg(any(windows, target_os = "linux"))]
     let builder = builder
@@ -948,6 +949,8 @@ pub fn run() {
             media_relay::media_open,
             #[cfg(target_os = "linux")]
             media_relay::media_close,
+            video_sound::video_sound,
+            video_sound::video_sound_set,
             fs_drag_out,
             fs_drag_out_deferred,
             clipboard_set_files,

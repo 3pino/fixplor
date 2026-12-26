@@ -94,8 +94,18 @@ describe('プレビュー: 動画', () => {
     flushSync();
     const video = el.querySelector('video')!;
     await vi.waitFor(() => expect(video.getAttribute('src')).toBe('fake://place/a.mp4#played'));
-    video.dispatchEvent(new Event('loadedmetadata'));
     expect(play).toHaveBeenCalledOnce();
+    expect(video.muted).toBe(true);
+  });
+
+  it('does not start a selected video by itself; it is muted when played', async () => {
+    stubMedia();
+    const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockImplementation(async () => {});
+    const el = await show(entry('a.mp4'));
+    const video = el.querySelector('video')!;
+    expect(video.getAttribute('src')).toBe('fake://place/a.mp4');
+    expect(video.muted).toBe(true);
+    expect(play).not.toHaveBeenCalled();
   });
 });
 

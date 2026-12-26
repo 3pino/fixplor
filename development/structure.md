@@ -27,6 +27,7 @@ Fixplor は「このデバイス」を置き場所として渡しています（
 | `src/lib/fs/creds.ts`・`sources.ts` | 資格情報の関数（パスワードは Rust へ渡すのみ）・表示の URL から項目のパスをたどる |
 | `src/components/Lightbox.svelte` | 拡大表示（土台の `@3pino/viewer-kit-web`）への、本体のつなぎ |
 | `src/lib/media.ts`・`src-tauri/src/media_relay.rs` | 動画の再生に使う URL。Linux のネットワークの場所は、127.0.0.1 の中継を通す |
+| `src/lib/videoSound.ts`・`src-tauri/src/video_sound.rs` | 動画のミュートと音量。アプリを終了するまで本体が持ち、すべてのウィンドウで共通にする |
 | `src/lib/places.svelte.ts` | 追加したネットワークの場所（名前と URL）の保存 |
 | `src/lib/bookmarks.svelte.ts`・`src/components/PlacesNav.svelte` | ブックマーク（置き場所とフォルダの保存）と、左の欄（ブックマーク・ドライブ。右クリックのメニュー） |
 | `src/lib/fs/local.ts` | このデバイスを、共有の部品の置き場所（`ExplorerApi`）として見せる |

@@ -69,19 +69,10 @@
   const isVideo = $derived(entry !== null && entry.kind === 'file' && !entry.trash && !isImage && pdf === null && !isAudio && isVideoName(entry.name, entry.mime));
   const isExe = $derived(entry !== null && entry.kind === 'file' && !entry.trash && isExeName(entry.name));
 
-  /** 押して読み込むことにした、ネットワークの場所の動画。別の項目に移る・拡大表示を開くと戻す */
+  /** A video of a network place that was pressed to load. Cleared when another entry is shown or the lightbox opens */
   let started = $state<string | null>(null);
-  let paneVideo = $state<HTMLVideoElement | null>(null);
   $effect(() => {
     if (started !== null && (started !== entry?.path || !active)) started = null;
-  });
-  // 押して読み込んだものは、そのまま再生する
-  $effect(() => {
-    const video = paneVideo;
-    if (!video || started === null) return;
-    const play = () => void video.play()?.catch(() => {});
-    video.addEventListener('loadedmetadata', play, { once: true });
-    return () => video.removeEventListener('loadedmetadata', play);
   });
   const textual = $derived(entry !== null && entry.kind === 'file' && !entry.trash && !isImage && pdf === null && !isAudio && !isVideo && !isExe && !isLink && !isOpaqueName(entry.name, entry.mime));
 
@@ -311,7 +302,8 @@
             {#if urls.remote && started !== video.path}
               <button type="button" class="preview-play" aria-label="再生" onclick={() => (started = video.path)}><Play size={32} aria-hidden="true" /></button>
             {:else}
-              <VideoPlayer src={urls.readUrl(video)} label={video.name} {active} source={host.playableVideo} openLabel={host.download.label} onopen={() => void host.download.file({ url: urls.href(video), name: video.name })} bind:element={paneVideo} />
+              <!-- Only a video pressed to load starts by itself -->
+              <VideoPlayer src={urls.readUrl(video)} label={video.name} {active} autoplay={urls.remote} source={host.playableVideo} openLabel={host.download.label} onopen={() => void host.download.file({ url: urls.href(video), name: video.name })} />
             {/if}
           </div>
           {#if entry.modified}<p class="preview-note muted">{formatStamp(entry.modified, Date.now())}</p>{/if}
