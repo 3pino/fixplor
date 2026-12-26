@@ -264,17 +264,20 @@ describe('サブフォルダも探す', () => {
     expect(p.status()).toBe('1 件（検索停止中）');
   });
 
-  it('検索中は「検索中」。失敗したら理由を出す', async () => {
+  it('while searching, the loader follows the count. A failure says why', async () => {
     let release: (o: SearchOutcome) => void = () => {};
     const t = open({ search: (_q, on) => new Promise((r) => ((release = r), on.hits([file('x.txt')]))) });
     await tick();
     await t.openBar();
     await t.recursive();
     await t.type('x');
-    expect(t.status()).toBe('1 件（検索中）');
+    const loader = (): Element | null => t.target.querySelector('.file-explorer-search > .loader');
+    expect(t.status()).toBe('1 件');
+    expect(loader()?.textContent).toBe('検索中');
     release({ partial: null });
     await tick();
     expect(t.status()).toBe('1 件');
+    expect(loader()).toBeNull();
     cleanup?.();
     document.body.innerHTML = '';
     const f = open({ search: async () => Promise.reject(new Error('読めませんでした')) });

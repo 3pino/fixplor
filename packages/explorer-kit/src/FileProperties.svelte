@@ -2,6 +2,7 @@
   import { untrack } from 'svelte';
   import Copy from '@lucide/svelte/icons/copy';
   import RefreshCw from '@lucide/svelte/icons/refresh-cw';
+  import Loader from '@3pino/ui-kit-web/Loader.svelte';
   import Modal from '@3pino/ui-kit-web/Modal.svelte';
   import Button from '@3pino/ui-kit-web/Button.svelte';
   import { formatFull, formatSize } from './format';
@@ -218,16 +219,17 @@
         {:else if count.kind === 'error'}
           <span class="file-properties-size-error">{count.message}</span>
           <button type="button" class="file-properties-retry" title="再試行" onclick={() => void loadCount(job.signal)}><RefreshCw size={12} /></button>
-        {:else if count.now}
-          {bytes(count.now.size)}<span class="muted">…</span>
         {:else}
-          <span class="muted">計算中…</span>
+          <!-- One loader from the start to the end of the count: it does not wait and blink again at the first size -->
+          {#if count.now}{bytes(count.now.size)}{/if}
+          <Loader size={count.now ? 12 : 16} label="計算中" />
         {/if}
       </dd>
       {#if count.kind === 'ok'}
         {@render row('項目', counts(count.result))}
       {:else if count.kind === 'loading' && count.now}
-        {@render row('項目', `${counts(count.now)}…`)}
+        <dt>項目</dt>
+        <dd>{counts(count.now)} <Loader size={12} label="" /></dd>
       {/if}
     {/if}
 

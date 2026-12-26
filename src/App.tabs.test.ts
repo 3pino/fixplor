@@ -70,15 +70,23 @@ const fake = vi.hoisted(() => {
 });
 vi.mock('@tauri-apps/api/core', () => ({ invoke: fake.invoke, convertFileSrc: (p: string, proto = 'asset') => `${proto}://localhost/${encodeURIComponent(p)}` }));
 // 更新の前の保存と復元（本物は app-kit-web の core/updateRestart）: 登録を受け取り、前の起動で保存した値を起動のときに渡す
-const restart = vi.hoisted(() => ({ kept: undefined as unknown, save: undefined as (() => unknown) | undefined, restore: undefined as ((v: unknown) => unknown) | undefined, interrupt: undefined as (() => unknown) | undefined, work: [] as [string, boolean][] }));
+const restart = vi.hoisted(() => ({ kept: undefined as unknown, save: undefined as (() => unknown) | undefined, background: undefined as (() => unknown) | undefined, restore: undefined as ((v: unknown) => unknown) | undefined, interrupt: undefined as (() => unknown) | undefined, work: [] as [string, boolean][], changes: 0, keptPage: undefined as unknown, page: undefined as (() => unknown) | undefined }));
 vi.mock('@3pino/app-kit-web/core/updateRestart', () => ({
   updateRestart: {
     work: (kind: string, active: boolean) => void restart.work.push([kind, active]),
-    screen: (_name: string, save: () => unknown, restore: (v: unknown) => unknown) => {
+    screen: (name: string, save: () => unknown, restore: (v: unknown) => unknown, background?: () => unknown) => {
+      // The settings' open sub-page: like the real one, what was saved is restored when the part is added
+      if (name === 'settings') {
+        restart.page = background;
+        if (restart.keptPage !== undefined) restore(restart.keptPage);
+        return () => {};
+      }
       restart.save = save;
       restart.restore = restore;
+      restart.background = background;
       return () => {};
     },
+    changed: () => void restart.changes++,
     interrupt: (run: () => unknown) => {
       restart.interrupt = run;
       return () => {};
@@ -130,6 +138,7 @@ beforeEach(() => {
   launch.dirs.length = 0;
   launch.run = undefined;
   restart.kept = undefined;
+  restart.keptPage = undefined;
   restart.work.length = 0;
   fake.device.start = '/home/me';
   fake.device.vars = {};
@@ -246,6 +255,35 @@ describe('更新の前後', () => {
     expect(tabLabels()).toEqual(['docs']);
     expect(savedTabs().tabs).toMatchObject([{ dir: '/home/me/docs' }]);
     expect(restart.save!()).toMatchObject({ detached: false });
+  });
+
+  it('what a background window hands over is what it would save, without starting to close, and follows the tabs', async () => {
+    await start();
+    // The saves of the tests above started to close
+    explorerTasks.closing = false;
+    const before = restart.changes;
+    await goTo('/home/me/docs');
+    expect(restart.changes).toBeGreaterThan(before);
+    expect(restart.background!()).toMatchObject({ detached: false, tabs: expect.stringContaining('"dir":"home/me/docs"') });
+    expect(explorerTasks.closing).toBe(false);
+  });
+
+  it('the open settings page comes back, and is handed over in the background', async () => {
+    restart.keptPage = 'hotkeys';
+    await start();
+    const before = restart.changes;
+    await key(',');
+    expect(target.querySelector('.hotkey-group-toggle')).not.toBeNull();
+    expect(restart.page!()).toBe('hotkeys');
+    expect(restart.changes).toBeGreaterThan(before);
+  });
+
+  it('a saved settings page that does not exist is ignored', async () => {
+    restart.keptPage = 'nope';
+    await start();
+    await key(',');
+    expect(target.querySelector('.settings-link-hotkeys')).not.toBeNull();
+    expect(restart.page!()).toBeNull();
   });
 });
 

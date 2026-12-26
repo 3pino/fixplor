@@ -2,6 +2,7 @@
   import { onMount, untrack } from 'svelte';
   import ArrowLeft from '@lucide/svelte/icons/arrow-left';
   import Keyboard from '@lucide/svelte/icons/keyboard';
+  import { updateRestart } from '@3pino/app-kit-web/core/updateRestart';
   import Palette from '@lucide/svelte/icons/palette';
   import SquareMenu from '@lucide/svelte/icons/square-menu';
   import Package from '@lucide/svelte/icons/package';
@@ -61,7 +62,9 @@
     updater: Updater;
   } = $props();
 
-  let sub = $state<'hotkeys' | 'menus' | 'rules' | 'folders' | 'network' | 'index' | 'dependencies' | 'diag' | null>(null);
+  const SUB_PAGES = ['hotkeys', 'menus', 'rules', 'folders', 'network', 'index', 'dependencies', 'diag'] as const;
+  type SubPage = (typeof SUB_PAGES)[number];
+  let sub = $state<SubPage | null>(null);
   let viewEl = $state<HTMLElement>();
   let bodyEl = $state<HTMLElement>();
   // 「診断ログ」の画面の間も、一覧は作ったまま隠す（作り直すと、後から出る行の分、位置がずれる）。隠すと位置は失われるので、戻ったら設定する
@@ -104,6 +107,17 @@
   }
 
   onMount(() => void updater.loadVersion());
+  // The open sub-page comes back after an update. It is handed over in the background too
+  onMount(() => {
+    const page = (): SubPage | null => sub;
+    return updateRestart.screen<SubPage>('settings', page, (value) => {
+      if (SUB_PAGES.includes(value)) sub = value;
+    }, page);
+  });
+  $effect(() => {
+    void sub;
+    untrack(() => updateRestart.changed());
+  });
   $effect(() => {
     if (sub === null || !active || !addBack) return;
     // 層を足す処理は、状態を読み書きするので、この効果の依存にしない

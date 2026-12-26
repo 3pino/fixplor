@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import Modal from '@3pino/ui-kit-web/Modal.svelte';
   import Button from '@3pino/ui-kit-web/Button.svelte';
+  import Loader from '@3pino/ui-kit-web/Loader.svelte';
   import { copyText } from '@3pino/app-kit-web/core/clipboard';
   import { expiryText, formatFingerprint, type Probe } from '../lib/fs/pins';
   import type { DavPlace } from '../lib/places.svelte';
@@ -57,7 +58,7 @@
   <div class="cert">
     <p class="cert-target">{place.name}（{place.url}）</p>
     {#if phase.kind === 'loading'}
-      <p class="cert-note" role="status">確認しています…</p>
+      <Loader center label="{subject}を確認中" />
     {:else if phase.kind === 'error'}
       <p class="cert-error" role="alert">確認できませんでした: {phase.text}</p>
     {:else if phase.kind === 'trusted'}

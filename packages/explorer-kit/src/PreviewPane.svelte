@@ -8,6 +8,7 @@
   import { untrack } from 'svelte';
   import Music from '@lucide/svelte/icons/music';
   import Play from '@lucide/svelte/icons/play';
+  import Loader from '@3pino/ui-kit-web/Loader.svelte';
   import EntryGlyph from './EntryGlyph.svelte';
   import MiniList from './MiniList.svelte';
   import { loadAudioCover } from './audioCover';
@@ -263,7 +264,7 @@
         {:else if childState?.kind === 'missing'}
           <p class="preview-note muted">フォルダが見つかりません</p>
         {:else if childState?.kind === 'loading'}
-          <p class="preview-note muted">読み込み中…</p>
+          <Loader center />
         {:else if childState?.kind === 'ok' && children.length === 0}
           <p class="preview-note muted">空のフォルダです</p>
         {/if}
@@ -329,7 +330,7 @@
           {#if text.truncated}<p class="preview-note muted">…（先頭部分を表示しています）</p>{/if}
         {/if}
       {:else if textState === 'loading'}
-        <p class="preview-note muted">読み込み中…</p>
+        <Loader center />
       {:else if textState === 'error'}
         <p class="preview-note muted">読み込めませんでした</p>
       {:else}

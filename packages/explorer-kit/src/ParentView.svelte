@@ -1,5 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte';
+  import Loader from '@3pino/ui-kit-web/Loader.svelte';
   import MiniList from './MiniList.svelte';
   import { kindLabel, sortEntries } from './listing';
   import { parentOf } from './path';
@@ -66,7 +67,7 @@
   {:else if listed?.kind === 'missing'}
     <p class="parent-note muted">フォルダが見つかりません</p>
   {:else if listed?.kind === 'loading'}
-    <p class="parent-note muted">読み込み中…</p>
+    <Loader center />
   {/if}
   <MiniList {explorer} entries={rows} current={dir} dropAll={atTop ? null : parent} listKey={parent} label="親フォルダ内の項目" {entryStyle} onpress={press} />
 </nav>

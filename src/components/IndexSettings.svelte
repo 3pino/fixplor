@@ -128,6 +128,8 @@
         return s.building.length > 0 ? '作成中' : s.drives.length > 0 ? '使用中' : '';
     }
   };
+  /** The service is starting or building its index (the states the line reads as in progress) */
+  const serviceBusy = (s: NtfsServiceStatus): boolean => s.state === 'starting' || (s.state === 'active' && s.building.length > 0);
   /** 全部をサービスが受け持ち、こちらにはまだ何も無い */
   const unused = $derived((ntfs?.drives.length ?? 0) + (ntfs?.building.length ?? 0) > 0 && status?.count === 0 && !status.building);
 </script>
@@ -135,7 +137,7 @@
 <Section title="インデックス" class="index-settings">
   <p class="muted index-hint">ジャンプで使うこのデバイスのフォルダとファイルの一覧です。</p>
   {#if status && !unused}
-    <StatusLine kind={status.building ? 'accent' : 'ok'} class="index-status">
+    <StatusLine kind={status.building ? 'accent' : 'ok'} busy={status.building} class="index-status">
       {status.building ? '作成中' : `${status.count} 件`}
     </StatusLine>
   {/if}
@@ -144,7 +146,7 @@
       <p class="field-label">NTFS インデックスサービス</p>
       <p class="muted index-hint">ジャンプの検索を速くします</p>
       {#if serviceLabel(ntfs)}
-        <StatusLine kind={serviceKind(ntfs)} class="ntfs-status">{serviceLabel(ntfs)}</StatusLine>
+        <StatusLine kind={serviceKind(ntfs)} busy={serviceBusy(ntfs)} class="ntfs-status">{serviceLabel(ntfs)}</StatusLine>
       {/if}
       {#if ntfsMessage}
         <p class="muted index-hint ntfs-message">{ntfsMessage}</p>

@@ -1,6 +1,6 @@
 # Fixplor
 
-最終更新: v0.1.77
+最終更新: v0.1.78-beta.1
 
 Windows・Linux・Android 向けのファイルエクスプローラーです。ローカルのファイルの閲覧・操作にアカウントやサーバーは不要です。
 
@@ -19,7 +19,7 @@ Windows・Linux・Android 向けのファイルエクスプローラーです。
 |---|---|---|
 | Windows x64 | `fixplor_*_x64-setup.exe` | インストーラーを実行。「Windows によって PC が保護されました」と出たら「詳細情報」→「実行」 |
 | Linux x86_64（Ubuntu 26.04 以降など） | `fixplor_*_amd64.deb` | `sudo apt install ./fixplor_*_amd64.deb` |
-| Android arm64 | `fixplor_*_android-arm64.apk` | APK をインストール（必要に応じて「不明なアプリのインストール」を許可）。初回は、一覧上部の「直す」で [Shizuku](https://shizuku.rikka.app/) を使い、ファイルへのアクセスを許可 |
+| Android arm64 | `fixplor_*_android-arm64.apk` | APK をインストール（必要に応じて「不明なアプリのインストール」を許可）。初回は、一覧上部の「許可」で [Shizuku](https://shizuku.rikka.app/) を使い、ファイルへのアクセスを許可 |
 
 Linux で動画を再生できない場合は、`sudo apt install gstreamer1.0-libav` を試してください。
 
@@ -43,7 +43,7 @@ Windows・Linux では「設定」→「操作」→「ログイン時に起動�
 
 ## 不具合を報告する
 
-「設定」→「アプリについて」→「診断ログ」から、デスクトップでは保存、Android では共有ができます。どちらでもコピーできます。Pinohub に 3pino Works Server を設定している場合は、「サーバーに送信」もできます。画面が操作できなくなった場合は、Fixplor を開き直してから書き出してください。
+「設定」→「アプリについて」→「診断ログ」から、デスクトップでは保存、Android では共有ができます。どちらでもコピーできます。Pinohub に 3pino Works Server を設定している場合は、「サーバーに送信」もできます。画面が操作できなくなった場合は、Fixplor を再起動してから書き出してください。
 
 ## Disnans のプラグイン
 

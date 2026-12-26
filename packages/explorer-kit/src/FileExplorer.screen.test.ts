@@ -1286,6 +1286,21 @@ describe('戻る（前に開いていたフォルダへ）', () => {
   });
 });
 
+describe('the reload button', () => {
+  it('shows the loader in place of its icon for a turn, and stays pressable', async () => {
+    const el = await render();
+    const button = el.querySelector<HTMLButtonElement>('button[aria-label="再読み込み"]')!;
+    await vi.waitFor(() => expect(button.querySelector('.loader')).toBeNull(), { timeout: 2000 });
+    button.click();
+    flushSync();
+    expect(button.querySelector('.loader')).not.toBeNull();
+    expect(button.querySelectorAll('svg')).toHaveLength(1);
+    expect(button.disabled).toBe(false);
+    await vi.waitFor(() => expect(button.querySelector('.loader')).toBeNull(), { timeout: 2000 });
+    expect(button.querySelectorAll('svg')).toHaveLength(1);
+  });
+});
+
 describe('選択モードの解除', () => {
   it('最後の 1 件を外すと、すぐ選択モードを終える', async () => {
     const el = await render();
@@ -3290,7 +3305,7 @@ describe('PC の操作（右クリックのメニュー・名前を押して書�
     expect(explorerSelection.count).toBe(0);
   });
 
-  it('詳細の「サイズ」の列に、フォルダの大きさも出す（数えているあいだは …、上限で止めたら ≥）', async () => {
+  it('the size column of the details also shows folder sizes (≥ when the count stopped at its limit)', async () => {
     h.folderSize.mockResolvedValueOnce({ size: 2048, partial: true });
     const el = await render();
     await vi.waitFor(() => expect(rowOf(el, 'docs').querySelector('.file-explorer-col-size')?.textContent).toBe('≥ 2.0 KB'));
@@ -3425,7 +3440,7 @@ describe('キーボードの操作（PC）: 矢印で項目を移る・ホット
     h.current = listing.filter((x) => x.name !== 'a.txt');
     dirIndex.invalidate('a.txt');
     flushSync();
-    expect(el.querySelector('.file-explorer-loading, .file-explorer-status')?.textContent ?? '').not.toMatch(/読み込んで/);
+    expect(el.querySelector('.file-explorer-body .loader')).toBeNull();
     expect(el.querySelectorAll('.file-explorer-item').length).toBe(3);
     await vi.waitFor(() => expect(el.querySelectorAll('.file-explorer-item').length).toBe(2));
     await vi.waitFor(() => expect(el.querySelector('.file-explorer-item-cursor')?.getAttribute('data-path')).toBe('pic.png'));
@@ -4428,11 +4443,12 @@ describe('列の幅・待つカーソル・戻ったときのフォーカス・�
     expect(document.activeElement?.closest('.file-explorer-item')?.getAttribute('data-path')).toBe('pic.png');
   });
 
-  it('数えたフォルダのサイズは、タブを切り替えて（画面を作り直して）も数え直さない。数え待ちのフォルダは、みな「…」を出す', async () => {
+  it('counted folder sizes are not counted again after a tab switch (a new screen). A folder still being counted shows the loader', async () => {
     h.folderSize.mockClear();
     h.folderSize.mockImplementation(() => new Promise(() => {})); // 数え終わらない
     const el = await render();
-    await vi.waitFor(() => expect(rowOf(el, 'docs').querySelector('.file-explorer-col-size')?.textContent).toBe('…'));
+    // No words on screen: only the loader's name for a screen reader
+    await vi.waitFor(() => expect(rowOf(el, 'docs').querySelector('.file-explorer-col-size .loader')?.textContent).toBe('計算中'));
     h.folderSize.mockReset();
     h.folderSize.mockImplementation(async () => ({ size: 2048, partial: false }));
     await unmount(instance!);
