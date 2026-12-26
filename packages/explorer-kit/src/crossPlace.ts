@@ -1,8 +1,10 @@
-import { baseName, childPath, parentOf } from './path';
+import { baseName, childPath, parentOf, stagingName } from './path';
+import { explorerTasks } from './stores/tasks.svelte';
 import {
   abortError,
   canTrash,
   compareTree,
+  errorCodeOf,
   findEntry,
   holdsTree,
   isAbortError,
@@ -249,6 +251,28 @@ export async function verifyPair(
   if (a.api.moveStreams) for (const rel of expected.keys()) await a.api.moveStreams(rel ? childPath(left, rel) : left);
 }
 
+/** 付け替えを試し直す間隔と長さ。Windows では、ウイルス対策などが開いているあいだは失敗する（解凍と同じ、最長 5 秒） */
+const RENAME_RETRY_MS = 500;
+const RENAME_RETRY_FOR_MS = 5000;
+
+/** 一時の名前のフォルダを、最後の名前にする。一時的な失敗は少し待ってやり直す。`stop` なら、やり直さない */
+export async function renameStaged(api: Pick<ExplorerApi, 'move'>, from: string, to: string, stop: () => boolean): Promise<void> {
+  const deadline = Date.now() + RENAME_RETRY_FOR_MS;
+  for (;;) {
+    try {
+      await api.move(from, to, false);
+      return;
+    } catch (e) {
+      const code = errorCodeOf(e);
+      // `partial` は、付け替えは済み、結果を読めなかっただけ
+      if (code === 'partial') return;
+      if (code === 'exists' || code === 'not_found' || code === 'aborted' || Date.now() >= deadline) throw e;
+      await new Promise((resolve) => setTimeout(resolve, RENAME_RETRY_MS));
+      if (stop()) throw e;
+    }
+  }
+}
+
 /**
  * 他の置き場所の項目を、この置き場所へ運ぶ（コピー。切り取りなら、運び終えたものを元から消す）。
  * ファイルは中身を読んで送る（片方がこのデバイスのパスを知り、もう片方が putNative・getNative を持つときは、画面を通さずに運ぶ）。
@@ -399,6 +423,13 @@ export async function crossTransfer(o: CrossOptions): Promise<CrossResult> {
       existing.add(name);
       const target = childPath(o.destDir, name);
       const trace: Trace = { read: new Map(), attempted: false, plannedTrash: canTrash(o.from, item.path), digests: new Map() };
+      /** いま書いている場所。一時の名前に書くフォルダは、最後の名前にするまで違う */
+      let writing = target;
+      const publish = async (): Promise<void> => {
+        if (writing === target) return;
+        await renameStaged(o.to.api, writing, target, () => explorerTasks.closing);
+        writing = target;
+      };
       try {
         const root = await entryOf(item.path);
         if (o.op === 'move' && root.kind === 'dir' && !root.symlink && (o.from.api.moveStreams || o.to.api.moveStreams)) {
@@ -407,7 +438,15 @@ export async function crossTransfer(o: CrossOptions): Promise<CrossResult> {
           if (!original) throw new Error('元を確認できません');
           trace.original = original;
         }
-        await carry(root, target, '', trace);
+        if (o.to.api.stageFolders && root.kind === 'dir' && !root.symlink) writing = childPath(o.destDir, stagingName());
+        try {
+          await carry(root, writing, '', trace);
+        } catch (e) {
+          // 失敗・中止で途中までのものは、今までどおり名前の付いた場所に残す。更新のための中断は、一時の名前のままにする
+          if (trace.attempted && !explorerTasks.closing) await publish().catch(() => {});
+          throw e;
+        }
+        await publish();
         if (isAborted()) throw abortError();
         const applied: CrossApplied = { item, name, to: target, sourceSnapshot: trace.read, ...(trace.digests.size > 0 ? { digests: trace.digests } : {}) };
         if (o.op === 'move') {
@@ -424,10 +463,11 @@ export async function crossTransfer(o: CrossOptions): Promise<CrossResult> {
           const copied: CrossCopied = { item, name, to: target, sourceSnapshot: trace.read, snapshot: e.snapshot, sourceIntact: e.sourceIntact };
           return { kind: 'failed', message: e.message, copied };
         }
-        const left = trace.attempted && (await findEntry(o.to.api, target).catch(() => true)) ? { left: target } : {};
+        const left = trace.attempted && (await findEntry(o.to.api, writing).catch(() => true)) ? { left: writing } : {};
         if (isAborted() || isAbortError(e)) return { kind: 'aborted', ...left };
         return { kind: 'failed', message: o.errorText(e), ...left };
       } finally {
+        if (writing !== target) o.to.index.invalidate(writing);
         o.to.index.invalidate(target);
         if (!isAborted()) o.onItem?.(++processed, total, name);
       }

@@ -14,8 +14,35 @@ export type SavedTabs = { tabs: SavedTab[]; active: number };
 
 const tail = (list: readonly string[] | undefined): string[] | undefined => (list && list.length > 0 ? list.slice(-MAX_SAVED_HISTORY) : undefined);
 
-export function serializeTabs(s: SavedTabs): string {
-  return JSON.stringify({ v: 1, active: s.active, tabs: s.tabs.map((t) => ({ place: t.place, dir: t.dir, back: tail(t.back), forward: tail(t.forward) })) });
+/** `at` は保存した時刻（ms）。更新の前に保存したものと、どちらが新しいかの判定に使う */
+export function serializeTabs(s: SavedTabs, at?: number): string {
+  return JSON.stringify({ v: 1, at, active: s.active, tabs: s.tabs.map((t) => ({ place: t.place, dir: t.dir, back: tail(t.back), forward: tail(t.forward) })) });
+}
+
+/** 更新の前に、ウィンドウごとに保存する画面の状態。`detached` は別のウィンドウ（タブの保存を上書きしない）、`tabs` は `serializeTabs` の文字 */
+export type WindowScreen = { detached: boolean; tabs: string };
+
+export function windowScreen(v: unknown): WindowScreen | null {
+  if (typeof v !== 'object' || v === null) return null;
+  const { detached, tabs } = v as { detached?: unknown; tabs?: unknown };
+  return typeof detached === 'boolean' && typeof tabs === 'string' ? { detached, tabs } : null;
+}
+
+function savedAt(raw: string | null): number {
+  try {
+    const at = (JSON.parse(raw ?? 'null') as { at?: unknown } | null)?.at;
+    return typeof at === 'number' ? at : 0;
+  } catch {
+    return 0;
+  }
+}
+
+/**
+ * メインのウィンドウのタブ: 更新の前に保存したもの（`restored`）と、ふだんの保存（`stored`）の新しいほう。
+ * 変えた直後に終わると、ふだんの保存は書き込まれていないことがある。更新を取り消して使い続けた（Android）後は、ふだんの保存のほうが新しい
+ */
+export function newerTabs(stored: string | null, restored: string | null): string | null {
+  return restored !== null && savedAt(restored) >= savedAt(stored) ? restored : stored;
 }
 
 /** 文字だけの並び。それ以外が混ざる・配列でないときは、無いものとして扱う */

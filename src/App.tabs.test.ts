@@ -69,6 +69,26 @@ const fake = vi.hoisted(() => {
   return { tree, dav, calls, invoke, index, device };
 });
 vi.mock('@tauri-apps/api/core', () => ({ invoke: fake.invoke, convertFileSrc: (p: string, proto = 'asset') => `${proto}://localhost/${encodeURIComponent(p)}` }));
+// 更新の前の保存と復元（本物は app-kit-web の core/updateRestart）: 登録を受け取り、前の起動で保存した値を起動のときに渡す
+const restart = vi.hoisted(() => ({ kept: undefined as unknown, save: undefined as (() => unknown) | undefined, restore: undefined as ((v: unknown) => unknown) | undefined, interrupt: undefined as (() => unknown) | undefined, work: [] as [string, boolean][] }));
+vi.mock('@3pino/app-kit-web/core/updateRestart', () => ({
+  updateRestart: {
+    work: (kind: string, active: boolean) => void restart.work.push([kind, active]),
+    screen: (_name: string, save: () => unknown, restore: (v: unknown) => unknown) => {
+      restart.save = save;
+      restart.restore = restore;
+      return () => {};
+    },
+    interrupt: (run: () => unknown) => {
+      restart.interrupt = run;
+      return () => {};
+    },
+    start: async () => {
+      if (restart.kept !== undefined) restart.restore!(restart.kept);
+      return restart.kept !== undefined;
+    },
+  },
+}));
 // 作ったエクスプローラーが受け取ったバッファを記録する（タブのあいだで共有されるかを見る）
 const made = vi.hoisted(() => ({ buffers: [] as { place: string; buffer: unknown }[] }));
 vi.mock('@3pino/explorer-kit', async (orig) => {
@@ -77,6 +97,7 @@ vi.mock('@3pino/explorer-kit', async (orig) => {
 });
 vi.mock('@tauri-apps/api/event', () => ({ listen: async () => () => {} }));
 
+import { explorerTasks } from '@3pino/explorer-kit';
 import App from './App.svelte';
 import { places } from './lib/places.svelte';
 import { bookmarks } from './lib/bookmarks.svelte';
@@ -108,6 +129,8 @@ beforeEach(() => {
   fake.index.building = false;
   launch.dirs.length = 0;
   launch.run = undefined;
+  restart.kept = undefined;
+  restart.work.length = 0;
   fake.device.start = '/home/me';
   fake.device.vars = {};
   fake.calls.length = 0;
@@ -183,6 +206,48 @@ function drag(type: string, types: string[], data: Record<string, string> = {}):
   Object.defineProperty(ev, 'dataTransfer', { value: { types, getData: (t: string) => data[t] ?? '', setData: () => {}, effectAllowed: '' } });
   return ev;
 }
+
+describe('更新の前後', () => {
+  const screen = (...dirs: string[]): string => JSON.stringify({ v: 1, at: Date.now(), active: dirs.length - 1, tabs: dirs.map((dir) => ({ place: 'local', dir, back: ['/home/me'] })) });
+
+  it('作業の一覧に実行中のものがある間だけ、ファイル操作を登録する', async () => {
+    await start();
+    expect(restart.work.at(-1)).toEqual(['files', false]);
+    restart.work.length = 0;
+    const first = explorerTasks.start('a', 2);
+    const second = explorerTasks.start('b');
+    await settle();
+    // 進み具合のたびには登録し直さない
+    first.progress(1);
+    first.done();
+    await settle();
+    expect(restart.work).toEqual([['files', true]]);
+    second.fail('x');
+    await settle();
+    expect(restart.work).toEqual([['files', true], ['files', false]]);
+    explorerTasks.clearFinished();
+  });
+
+  it('別のウィンドウは、保存したタブで戻し、メインのタブの保存は変えない', async () => {
+    localStorage.setItem('fixplor.tabs', screen('/home/me'));
+    const before = localStorage.getItem('fixplor.tabs');
+    restart.kept = { detached: true, tabs: screen('/home/me/docs', '/home/me/pics') };
+    await start();
+    expect(tabLabels()).toEqual(['docs', 'pics']);
+    expect(activeLabel()).toBe('pics');
+    expect(localStorage.getItem('fixplor.tabs')).toBe(before);
+    expect(restart.save!()).toMatchObject({ detached: true, tabs: expect.stringContaining('"back":["/home/me"]') });
+  });
+
+  it('メインのウィンドウは、書き込まれていない変更も戻す', async () => {
+    localStorage.setItem('fixplor.tabs', JSON.stringify({ v: 1, at: 1, active: 0, tabs: [{ place: 'local', dir: '/home/me' }] }));
+    restart.kept = { detached: false, tabs: screen('/home/me/docs') };
+    await start();
+    expect(tabLabels()).toEqual(['docs']);
+    expect(savedTabs().tabs).toMatchObject([{ dir: '/home/me/docs' }]);
+    expect(restart.save!()).toMatchObject({ detached: false });
+  });
+});
 
 describe('タブ', () => {
   it('起動前と起動後に渡されたフォルダを、メインの新しいタブで開く', async () => {
@@ -576,7 +641,7 @@ describe('タブ', () => {
     const saved = savedTabs() as { tabs: { place: string; dir: string; back?: string[] }[] };
     const history = saved.tabs[0].back!;
     expect(history.length).toBeGreaterThan(0);
-    expect(savedTabs()).toEqual({ v: 1, tabs: [{ place: 'local', dir: 'home/me/docs', back: history }, { place: p.place.id, dir: '' }], active: 0 });
+    expect(savedTabs()).toEqual({ v: 1, at: expect.any(Number), tabs: [{ place: 'local', dir: 'home/me/docs', back: history }, { place: p.place.id, dir: '' }], active: 0 });
     void unmount(app!);
     app = undefined;
     document.body.innerHTML = '';

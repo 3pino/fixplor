@@ -39,6 +39,11 @@ class OpenFileArgs {
 }
 
 @InvokeArg
+class FileOperationsArgs {
+  var active: Boolean = false
+}
+
+@InvokeArg
 class SecretArgs {
   lateinit var id: String
   var value: String? = null
@@ -866,6 +871,14 @@ class StoragePlugin(private val activity: Activity) : Plugin(activity) {
     } else {
       legacyPermissions.all { ContextCompat.checkSelfPermission(activity, it) == PackageManager.PERMISSION_GRANTED }
     }
+
+  /** ファイル操作の始まり（active）と終わり。前景サービスを動かす。Rust からだけ呼ぶ */
+  @Command
+  fun fileOperations(invoke: Invoke) {
+    val args = invoke.parseArgs(FileOperationsArgs::class.java)
+    FileOperationService.set(activity.applicationContext, args.active)
+    invoke.resolve()
+  }
 
   @Command
   fun check(invoke: Invoke) {

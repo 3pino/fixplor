@@ -11,7 +11,7 @@
   import TabBar from './components/TabBar.svelte';
   import IconButton from '@3pino/ui-kit-web/IconButton.svelte';
   import MenuItem from '@3pino/ui-kit-web/MenuItem.svelte';
-  import { baseName, createExplorer, parentOf, ExplorerBuffer, VIEW_LABELS, VIEW_MODES, type ExplorerHotkeyId, type ForeignPaste, type Entry, type EntryStyle, type Explorer, type FolderSizeCache, type ExplorerApi, type EntryUrls, type Rules } from '@3pino/explorer-kit';
+  import { baseName, createExplorer, explorerTasks, parentOf, ExplorerBuffer, VIEW_LABELS, VIEW_MODES, type ExplorerHotkeyId, type ForeignPaste, type Entry, type EntryStyle, type Explorer, type FolderSizeCache, type ExplorerApi, type EntryUrls, type Rules } from '@3pino/explorer-kit';
   import Toasts from '@3pino/app-kit-web/shell/Toasts.svelte';
   import ConfirmDialog from '@3pino/app-kit-web/shell/ConfirmDialog.svelte';
   import { hotkeys } from './lib/hotkeys.svelte';
@@ -36,6 +36,7 @@
   import { showUpdateBadge, UPDATE_BADGE_LABEL } from '@3pino/app-kit-web/updater';
   import { updater } from './lib/stores/updater.svelte';
   import { startAppShell } from '@3pino/app-kit-web/shell';
+  import { updateRestart } from '@3pino/app-kit-web/core/updateRestart';
   import Lightbox from './components/Lightbox.svelte';
   import FileProperties from '@3pino/explorer-kit/FileProperties.svelte';
   import { createLocalFs, type LocalFs } from './lib/fs/local';
@@ -61,11 +62,13 @@
   import { read, settings, write } from './lib/settings.svelte';
   import { initConfigPersistence, openConfigFile, reloadConfigFile, type SettingsField, type Shown } from './lib/configStore';
   import { APP_COMMANDS, COMMANDS, type CommandId } from './lib/hotkeys';
-  import { MAX_TABS, SETTINGS_PLACE, cycleIndex, indexAfterClose, moveItem, parseSavedTabs, serializeTabs, tabLabel, leafName, type SavedTabs } from './lib/tabs';
+  import { MAX_TABS, SETTINGS_PLACE, cycleIndex, indexAfterClose, moveItem, newerTabs, parseSavedTabs, serializeTabs, tabLabel, leafName, windowScreen, type SavedTabs, type WindowScreen } from './lib/tabs';
 
   // 外枠（上のバー・左の場所の一覧）と、エクスプローラーの本体。
   // 本体は共有の部品（@3pino/explorer-kit）に、置き場所（このデバイス、または追加したネットワークの場所）を渡したもの。
   const host = new HostState();
+  // 作業の途中の更新は、確認してから中断する
+  updater.confirm = (o) => host.confirm(o);
   // 画面の枠の起動（app-kit-web の startAppShell）: 画面の高さと拡大の止め、右クリックの既定のメニューを出さない、外部リンク、更新の確認。
   // 戻る操作: 層（ライトボックス・パネルの戻る）の深さを WebView の履歴に合わせる（Android の戻るボタン、マウスの戻るボタン）。
   // Alt+← と開発者ツールのキーは、設定で変えられる（hotkeys.ts。土台は扱わない）
@@ -494,15 +497,52 @@
     }),
   );
 
-  $effect(() => {
-    if (!tabsReady) return;
+  /** このウィンドウのタブ（保存する文字）。まだ無ければ null */
+  function currentTabs(): string | null {
     const list = tabs.flatMap((t) => {
       const b = t.bundles.get(t.currentId);
       if (t.settings) return [{ place: SETTINGS_PLACE, dir: '' }];
       return b ? [{ place: t.currentId, dir: b.explorer.nav.dir, back: b.explorer.nav.history, forward: b.explorer.nav.future }] : [];
     });
-    if (list.length === 0) return;
-    write(TABS_KEY, serializeTabs({ tabs: list, active: Math.max(0, tabs.findIndex((t) => t.id === activeId)) }));
+    if (list.length === 0) return null;
+    return serializeTabs({ tabs: list, active: Math.max(0, tabs.findIndex((t) => t.id === activeId)) }, Date.now());
+  }
+
+  $effect(() => {
+    if (!tabsReady) return;
+    const text = currentTabs();
+    if (text !== null) write(TABS_KEY, text);
+  });
+
+  /** 別のウィンドウ（タブの保存を上書きしない） */
+  let windowDetached = false;
+  /** タブを作り終えた */
+  let windowShown = false;
+  /** 更新の前に保存した、このウィンドウの状態 */
+  let keptScreen: WindowScreen | null = null;
+
+  // 作業の一覧に実行中のものがある間は、画面からも登録する。ネットワークの場所からの受信と移動の照合は、Rust の操作を通らない
+  const tasksRunning = $derived(explorerTasks.runningCount > 0);
+  $effect(() => updateRestart.work('files', tasksRunning));
+
+  // 更新の前の保存と中断、開き直した後の復元（ウィンドウごと）。下の起動の処理より先に登録する
+  onMount(() => {
+    const stops = [
+      updateRestart.screen<WindowScreen>(
+        'window',
+        () => {
+          // 保存の後の中断で、取り込みの途中のフォルダを最後の名前にしない
+          explorerTasks.closing = true;
+          if (!windowShown) return keptScreen;
+          const text = currentTabs();
+          return text === null ? null : { detached: windowDetached, tabs: text };
+        },
+        (value) => (keptScreen = windowScreen(value)),
+      ),
+      // 続きのある作業を止める（個々の操作は、Rust が中止する）
+      updateRestart.interrupt(() => explorerTasks.interrupt()),
+    ];
+    return () => stops.forEach((stop) => stop());
   });
 
   // 「ジャンプ」の履歴に、開いたフォルダを記録する。一覧がフォルダを開く操作（ダブルクリック・パス欄・戻る・進む・ブックマークなど）で、見ているフォルダが変わったときだけ。
@@ -618,11 +658,18 @@
           sdList = [...sdList, { id: uuid, name: v.name }];
         }
         // 前回のタブを戻す（外した置き場所のタブは捨てる）。無ければ、このデバイスのホームで 1 つ
-        const exists = (id: string): boolean => id === LOCAL || id === SETTINGS_PLACE || saved.get(id) !== undefined;
+        const exists = (id: string): boolean => id === LOCAL || id === SETTINGS_PLACE || sdFsOf.has(id) || saved.get(id) !== undefined;
+        // 更新の前に保存した状態を受け取る（無ければ、ふだんの起動）
+        await updateRestart.start();
         // 別のウィンドウで開いたタブ（?place=…&dir=…）は、そのタブ 1 つで始める。保存は、元のウィンドウのもの（上書きしない）
         const detached = detachedStart(location.search, localFs.start);
-        const own = detached && exists(detached.place) ? detached : null;
-        const restored = own ? { tabs: [own], active: 0 } : parseSavedTabs(read(TABS_KEY), exists);
+        const own = !keptScreen && detached && exists(detached.place) ? detached : null;
+        windowDetached = keptScreen ? keptScreen.detached : own !== null;
+        const restored = keptScreen?.detached
+          ? parseSavedTabs(keptScreen.tabs, exists)
+          : own
+            ? { tabs: [own], active: 0 }
+            : parseSavedTabs(newerTabs(read(TABS_KEY), keptScreen?.tabs ?? null), exists);
         const first: SavedTabs = restored ?? { tabs: [{ place: LOCAL, dir: localFs.start }], active: 0 };
         const made: Tab[] = [];
         for (const s of first.tabs) {
@@ -644,7 +691,8 @@
         }
         tabs = made;
         activate(made[Math.min(first.active, made.length - 1)].id);
-        if (!own) tabsReady = true;
+        windowShown = true;
+        if (!windowDetached) tabsReady = true;
         // Pinohub Share は、起動したときにつないでおく（いちばん上の一覧を読む。つながらなければ、ブックマークビューに印が出る）
         if (disnansId) bundleIn(activeTab(), disnansId)?.explorer.index.ensure('');
         // 初回起動でも、すでに動いているときでも、指定されたフォルダはメインのタブで開く。

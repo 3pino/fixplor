@@ -26,6 +26,8 @@ app-paths = { git = "https://github.com/3pino/tauri-kit", tag = "v0.15.0" }
 tauri-plugin-pinohub = { git = "https://github.com/3pino/tauri-kit", tag = "v0.15.0" }
 # 診断ログ（記録・レポート・保存と共有・サーバーへの送信。Android の異常終了の記録を含む）
 tauri-plugin-diag = { git = "https://github.com/3pino/tauri-kit", tag = "v0.15.0" }
+# 更新の前の作業の確認・保存・終了と、開き直した後の復元
+tauri-plugin-update-restart = { git = "https://github.com/3pino/tauri-kit", tag = "v0.15.0" }
 # ファイルを既定のアプリで開く
 tauri-plugin-opener = "2"
 serde = { version = "1", features = ["derive"] }

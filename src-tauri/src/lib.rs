@@ -17,9 +17,11 @@ pub mod sftp;
 pub mod smbnet;
 mod video_sound;
 pub mod webdav;
+pub mod work;
 
 use fs::{Entry, FsError, FsResult, Place, Size};
 use tauri_kit::{platform::PlatformInfo, BuilderExt};
+use tauri_plugin_update_restart::{UpdateRestartExt, WorkKind};
 
 /// Rust が WebView に入れるデバイスの事実の、グローバルの名前（src/lib/platformGlobal.ts と同じ）
 const PLATFORM_GLOBAL: &str = "__APP_PLATFORM__";
@@ -50,6 +52,22 @@ where
     };
     trace(name, &result);
     result
+}
+
+type Work<'a> = tauri::State<'a, work::Operations>;
+
+/// ファイル操作を別のスレッドで動かす。終わるまで、更新のための終了は待つ（途中で止められない操作用）
+async fn operate<T, F>(work: &work::Operations, name: &'static str, f: F) -> FsResult<T>
+where
+    T: Send + 'static,
+    F: FnOnce() -> FsResult<T> + Send + 'static,
+{
+    let operation = work.start(WorkKind::Files)?;
+    blocking(name, move || {
+        let _operation = operation;
+        f()
+    })
+    .await
 }
 
 #[tauri::command]
@@ -113,7 +131,7 @@ type Index = std::sync::Arc<fs::dirindex::DirIndex>;
 /// ファイルを書く。中身は生のバイト列で受ける（JSON にしない）。パスはヘッダー `x-path`（URL の形に符号化）。
 /// With the header `x-create`, an existing file is not replaced (`exists`)
 #[tauri::command]
-async fn fs_write(index: tauri::State<'_, Index>, request: tauri::ipc::Request<'_>) -> FsResult<Entry> {
+async fn fs_write(work: Work<'_>, index: tauri::State<'_, Index>, request: tauri::ipc::Request<'_>) -> FsResult<Entry> {
     let tauri::ipc::InvokeBody::Raw(body) = request.body() else {
         return Err(FsError::new("invalid", "データがバイト列ではありません"));
     };
@@ -129,7 +147,7 @@ async fn fs_write(index: tauri::State<'_, Index>, request: tauri::ipc::Request<'
     let create = request.headers().contains_key("x-create");
     let body = body.clone();
     let index = index.inner().clone();
-    blocking("fs_write", move || {
+    operate(&work, "fs_write", move || {
         let path = fs::abs(&path)?;
         let entry = if create { fs::write_new_file(&path, &body)? } else { fs::write_file(&path, &body)? };
         index.changed(&path);
@@ -137,8 +155,9 @@ async fn fs_write(index: tauri::State<'_, Index>, request: tauri::ipc::Request<'
     }).await
 }
 
-/// Runs a move or copy that `fs_search_cancel` can stop when it has a job name
-async fn cancellable<T, F>(jobs: &Searches, name: &'static str, job: Option<String>, f: F) -> FsResult<T>
+/// Runs something that `fs_search_cancel` can stop when it has a job name. A file `operation` (move, copy) is
+/// also stopped before the app quits for an update
+async fn cancellable<T, F>(jobs: &Searches, operation: Option<work::Operation>, name: &'static str, job: Option<String>, f: F) -> FsResult<T>
 where
     T: Send + 'static,
     F: FnOnce(&std::sync::atomic::AtomicBool) -> FsResult<T> + Send + 'static,
@@ -147,7 +166,14 @@ where
     if let Some(job) = &job {
         jobs.0.lock().unwrap().insert(job.clone(), cancel.clone());
     }
-    let result = blocking(name, move || f(&cancel)).await;
+    if let Some(operation) = &operation {
+        operation.cancel_with(&cancel);
+    }
+    let result = blocking(name, move || {
+        let _operation = operation;
+        f(&cancel)
+    })
+    .await;
     if let Some(job) = &job {
         jobs.0.lock().unwrap().remove(job);
     }
@@ -155,9 +181,9 @@ where
 }
 
 #[tauri::command]
-async fn fs_move(jobs: tauri::State<'_, Searches>, index: tauri::State<'_, Index>, from: String, to: String, overwrite: Option<bool>, job: Option<String>) -> FsResult<Entry> {
+async fn fs_move(work: Work<'_>, jobs: tauri::State<'_, Searches>, index: tauri::State<'_, Index>, from: String, to: String, overwrite: Option<bool>, job: Option<String>) -> FsResult<Entry> {
     let index = index.inner().clone();
-    cancellable(&jobs, "fs_move", job, move |cancel| {
+    cancellable(&jobs, Some(work.start(WorkKind::Files)?), "fs_move", job, move |cancel| {
         let (from, to) = (fs::abs(&from)?, fs::abs(&to)?);
         let result = fs::rename_until(&from, &to, overwrite.unwrap_or(false), cancel);
         index.changed(&from);
@@ -168,9 +194,9 @@ async fn fs_move(jobs: tauri::State<'_, Searches>, index: tauri::State<'_, Index
 }
 
 #[tauri::command]
-async fn fs_copy(jobs: tauri::State<'_, Searches>, index: tauri::State<'_, Index>, from: String, to: String, overwrite: Option<bool>, job: Option<String>) -> FsResult<Entry> {
+async fn fs_copy(work: Work<'_>, jobs: tauri::State<'_, Searches>, index: tauri::State<'_, Index>, from: String, to: String, overwrite: Option<bool>, job: Option<String>) -> FsResult<Entry> {
     let index = index.inner().clone();
-    cancellable(&jobs, "fs_copy", job, move |cancel| {
+    cancellable(&jobs, Some(work.start(WorkKind::Files)?), "fs_copy", job, move |cancel| {
         let to = fs::abs(&to)?;
         let result = fs::copy_until(&fs::abs(&from)?, &to, overwrite.unwrap_or(false), cancel);
         index.changed(&to);
@@ -194,9 +220,9 @@ struct FsBatchPair {
 }
 
 #[tauri::command]
-async fn fs_move_many(jobs: tauri::State<'_, Searches>, index: tauri::State<'_, Index>, pairs: Vec<FsBatchPair>, job: Option<String>) -> FsResult<Vec<fs::BatchEntryResult>> {
+async fn fs_move_many(work: Work<'_>, jobs: tauri::State<'_, Searches>, index: tauri::State<'_, Index>, pairs: Vec<FsBatchPair>, job: Option<String>) -> FsResult<Vec<fs::BatchEntryResult>> {
     let index = index.inner().clone();
-    cancellable(&jobs, "fs_move_many", job, move |cancel| {
+    cancellable(&jobs, Some(work.start(WorkKind::Files)?), "fs_move_many", job, move |cancel| {
         let resolved: Vec<(std::path::PathBuf, std::path::PathBuf, bool)> = pairs
             .into_iter()
             .map(|p| Ok((fs::abs(&p.from)?, fs::abs(&p.to)?, p.overwrite)))
@@ -212,9 +238,9 @@ async fn fs_move_many(jobs: tauri::State<'_, Searches>, index: tauri::State<'_, 
 }
 
 #[tauri::command]
-async fn fs_copy_many(jobs: tauri::State<'_, Searches>, index: tauri::State<'_, Index>, pairs: Vec<FsBatchPair>, job: Option<String>) -> FsResult<Vec<fs::BatchEntryResult>> {
+async fn fs_copy_many(work: Work<'_>, jobs: tauri::State<'_, Searches>, index: tauri::State<'_, Index>, pairs: Vec<FsBatchPair>, job: Option<String>) -> FsResult<Vec<fs::BatchEntryResult>> {
     let index = index.inner().clone();
-    cancellable(&jobs, "fs_copy_many", job, move |cancel| {
+    cancellable(&jobs, Some(work.start(WorkKind::Files)?), "fs_copy_many", job, move |cancel| {
         let resolved: Vec<(std::path::PathBuf, std::path::PathBuf, bool)> = pairs
             .into_iter()
             .map(|p| Ok((fs::abs(&p.from)?, fs::abs(&p.to)?, p.overwrite)))
@@ -230,9 +256,9 @@ async fn fs_copy_many(jobs: tauri::State<'_, Searches>, index: tauri::State<'_, 
 
 /// ゴミ箱へ入れる。戻すときの印（OS のゴミ箱の id。Android は、アプリ内のゴミ箱を `fs_trash_list` で見るので無し）
 #[tauri::command]
-async fn fs_trash(index: tauri::State<'_, Index>, path: String) -> FsResult<Option<String>> {
+async fn fs_trash(work: Work<'_>, index: tauri::State<'_, Index>, path: String) -> FsResult<Option<String>> {
     let index = index.inner().clone();
-    blocking("fs_trash", move || {
+    operate(&work, "fs_trash", move || {
         let path = fs::abs(&path)?;
         let result = fs::trash(&path);
         index.changed(&path);
@@ -243,9 +269,9 @@ async fn fs_trash(index: tauri::State<'_, Index>, path: String) -> FsResult<Opti
 
 /// 複数の項目をまとめてゴミ箱へ入れる（高速な一括操作）。各項目の戻す用 id（見つけられなければ null）を同じ順で返す
 #[tauri::command]
-async fn fs_trash_many(index: tauri::State<'_, Index>, paths: Vec<String>) -> FsResult<Vec<Option<String>>> {
+async fn fs_trash_many(work: Work<'_>, index: tauri::State<'_, Index>, paths: Vec<String>) -> FsResult<Vec<Option<String>>> {
     let index = index.inner().clone();
-    blocking("fs_trash_many", move || {
+    operate(&work, "fs_trash_many", move || {
         let abs_paths: Vec<std::path::PathBuf> = paths.iter().map(|p| fs::abs(p)).collect::<FsResult<_>>()?;
         let result = fs::trash_many(&abs_paths);
         for path in abs_paths {
@@ -264,6 +290,7 @@ async fn fs_exe_icon(path: String) -> FsResult<Option<String>> {
 
 #[tauri::command]
 async fn fs_archive_compress(
+    work: Work<'_>,
     jobs: tauri::State<'_, Searches>,
     sources: Vec<String>,
     dest: String,
@@ -275,20 +302,17 @@ async fn fs_archive_compress(
         .ok_or_else(|| FsError::new("unsupported", "zip・7z 以外の形式には対応していません"))?;
     let abs_sources: Vec<std::path::PathBuf> = sources.iter().map(|s| fs::abs(s)).collect::<FsResult<_>>()?;
     let abs_dest = fs::abs(&dest)?;
-    let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-    jobs.0.lock().unwrap().insert(job.clone(), cancel.clone());
-    let result = blocking("fs_archive_compress", move || {
-        fs::archive::compress(&abs_sources, &abs_dest, fmt, &cancel, |p| {
+    cancellable(&jobs, Some(work.start(WorkKind::Files)?), "fs_archive_compress", Some(job), move |cancel| {
+        fs::archive::compress(&abs_sources, &abs_dest, fmt, cancel, |p| {
             let _ = on_progress.send(p);
         })
     })
-    .await;
-    jobs.0.lock().unwrap().remove(&job);
-    result
+    .await
 }
 
 #[tauri::command]
 async fn fs_archive_extract(
+    work: Work<'_>,
     jobs: tauri::State<'_, Searches>,
     index: tauri::State<'_, Index>,
     archive: String,
@@ -298,11 +322,9 @@ async fn fs_archive_extract(
 ) -> FsResult<Entry> {
     let abs_archive = fs::abs(&archive)?;
     let abs_parent = dest_parent.as_deref().map(fs::abs).transpose()?;
-    let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-    jobs.0.lock().unwrap().insert(job.clone(), cancel.clone());
     let index = index.inner().clone();
-    let result = blocking("fs_archive_extract", move || {
-        let result = fs::archive::extract(&abs_archive, abs_parent.as_deref(), &cancel, |p| {
+    cancellable(&jobs, Some(work.start(WorkKind::Files)?), "fs_archive_extract", Some(job), move |cancel| {
+        let result = fs::archive::extract(&abs_archive, abs_parent.as_deref(), cancel, |p| {
             let _ = on_progress.send(p);
         });
         if let Ok(entry) = &result {
@@ -310,9 +332,7 @@ async fn fs_archive_extract(
         }
         result
     })
-    .await;
-    jobs.0.lock().unwrap().remove(&job);
-    result
+    .await
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -396,9 +416,9 @@ fn config_open(app: tauri::AppHandle, cfg: tauri::State<'_, std::sync::Arc<setti
 
 /// OS のゴミ箱から、元の場所へ戻す（元に戻す・Ctrl+Z）。戻したパスを返す
 #[tauri::command]
-async fn fs_os_trash_restore(index: tauri::State<'_, Index>, id: String) -> FsResult<String> {
+async fn fs_os_trash_restore(work: Work<'_>, index: tauri::State<'_, Index>, id: String) -> FsResult<String> {
     let index = index.inner().clone();
-    blocking("fs_os_trash_restore", move || {
+    operate(&work, "fs_os_trash_restore", move || {
         let path = fs::os_trash_restore(&id)?;
         index.changed(std::path::Path::new(&path));
         Ok(path)
@@ -407,9 +427,9 @@ async fn fs_os_trash_restore(index: tauri::State<'_, Index>, id: String) -> FsRe
 }
 
 #[tauri::command]
-async fn fs_os_trash_restore_many(index: tauri::State<'_, Index>, ids: Vec<String>) -> FsResult<Vec<fs::BatchPathResult>> {
+async fn fs_os_trash_restore_many(work: Work<'_>, index: tauri::State<'_, Index>, ids: Vec<String>) -> FsResult<Vec<fs::BatchPathResult>> {
     let index = index.inner().clone();
-    blocking("fs_os_trash_restore_many", move || {
+    operate(&work, "fs_os_trash_restore_many", move || {
         let result = fs::os_trash_restore_many(&ids)?;
         for path in result.iter().filter_map(|entry| entry.path.as_deref()) {
             index.changed(std::path::Path::new(path));
@@ -421,9 +441,9 @@ async fn fs_os_trash_restore_many(index: tauri::State<'_, Index>, ids: Vec<Strin
 
 /// 完全に削除する（Android だけ。ゴミ箱の無い場所の確認つきの削除）
 #[tauri::command]
-async fn fs_remove(index: tauri::State<'_, Index>, path: String, expect_kind: Option<fs::Kind>) -> FsResult<()> {
+async fn fs_remove(work: Work<'_>, index: tauri::State<'_, Index>, path: String, expect_kind: Option<fs::Kind>) -> FsResult<()> {
     let index = index.inner().clone();
-    blocking("fs_remove", move || {
+    operate(&work, "fs_remove", move || {
         let path = fs::abs(&path)?;
         let result = match expect_kind {
             Some(kind) => fs::remove_empty(&path, kind == fs::Kind::Dir),
@@ -436,9 +456,9 @@ async fn fs_remove(index: tauri::State<'_, Index>, path: String, expect_kind: Op
 }
 
 #[tauri::command]
-async fn fs_remove_many(index: tauri::State<'_, Index>, paths: Vec<String>) -> FsResult<Vec<fs::BatchUnitResult>> {
+async fn fs_remove_many(work: Work<'_>, index: tauri::State<'_, Index>, paths: Vec<String>) -> FsResult<Vec<fs::BatchUnitResult>> {
     let index = index.inner().clone();
-    blocking("fs_remove_many", move || {
+    operate(&work, "fs_remove_many", move || {
         let abs_paths: Vec<std::path::PathBuf> = paths.iter().map(|p| fs::abs(p)).collect::<FsResult<_>>()?;
         let result = fs::remove_many(&abs_paths);
         for path in abs_paths {
@@ -464,13 +484,13 @@ async fn fs_trash_list(volume: String) -> FsResult<Vec<fs::trash::TrashItem>> {
 }
 
 #[tauri::command]
-async fn fs_trash_restore(volume: String, id: String) -> FsResult<String> {
-    blocking("fs_trash_restore", move || fs::trash::trash_restore(&trash_volume(&volume)?, &id)).await
+async fn fs_trash_restore(work: Work<'_>, volume: String, id: String) -> FsResult<String> {
+    operate(&work, "fs_trash_restore", move || fs::trash::trash_restore(&trash_volume(&volume)?, &id)).await
 }
 
 #[tauri::command]
-async fn fs_trash_purge(volume: String, id: String) -> FsResult<()> {
-    blocking("fs_trash_purge", move || fs::trash::trash_purge(&trash_volume(&volume)?, &id)).await
+async fn fs_trash_purge(work: Work<'_>, volume: String, id: String) -> FsResult<()> {
+    operate(&work, "fs_trash_purge", move || fs::trash::trash_purge(&trash_volume(&volume)?, &id)).await
 }
 
 #[tauri::command]
@@ -488,7 +508,7 @@ async fn fs_props(path: String) -> FsResult<fs::Props> {
 /// 複数の項目の大きさ（プロパティ）。途中の値を `on_progress` へ流し、`fs_search_cancel` で止める
 #[tauri::command]
 async fn fs_size_live(jobs: tauri::State<'_, Searches>, paths: Vec<String>, job: String, on_progress: tauri::ipc::Channel<fs::Size>) -> FsResult<fs::Size> {
-    cancellable(&jobs, "fs_size_live", Some(job), move |cancel| {
+    cancellable(&jobs, None, "fs_size_live", Some(job), move |cancel| {
         let paths = paths.iter().map(|p| fs::abs(p)).collect::<FsResult<Vec<_>>>()?;
         fs::size_live(&paths, cancel, |now| {
             let _ = on_progress.send(*now);
@@ -500,7 +520,7 @@ async fn fs_size_live(jobs: tauri::State<'_, Searches>, paths: Vec<String>, job:
 /// ファイルの SHA-256。読んだバイト数を `on_progress` へ流し、`fs_search_cancel` で止める
 #[tauri::command]
 async fn fs_hash(jobs: tauri::State<'_, Searches>, path: String, job: String, on_progress: tauri::ipc::Channel<u64>) -> FsResult<String> {
-    cancellable(&jobs, "fs_hash", Some(job), move |cancel| {
+    cancellable(&jobs, None, "fs_hash", Some(job), move |cancel| {
         fs::sha256(&fs::abs(&path)?, cancel, |done| {
             let _ = on_progress.send(done);
         })
@@ -747,6 +767,29 @@ async fn share_trash(server: String, call: pinohub_share::TrashCall) -> FsResult
     pinohub_share::send(&server, call).await
 }
 
+/// ファイル操作を作業として登録し、更新の前に中止して片付けを待つようにする
+fn register_operations(app: &tauri::AppHandle) -> work::Operations {
+    let operations = work::Operations::default();
+    let handle = app.clone();
+    operations.set_register(move |kind| {
+        let work = handle.update_restart().begin(kind);
+        // Android は、アプリを離れても操作が続くように、前景サービスも動かす
+        #[cfg(target_os = "android")]
+        let work = (work, tauri_plugin_fixplor_storage::ForegroundOperation::start());
+        Box::new(work)
+    });
+    let interrupted = operations.clone();
+    app.update_restart().on_interrupt(move |_app| {
+        // プラグインが待つのは 10 秒まで。Android はアプリが動き続けるので、中断の後はまた操作できる
+        if interrupted.interrupt(std::time::Duration::from_secs(8), cfg!(target_os = "android")) {
+            Ok(())
+        } else {
+            Err("a file operation did not stop in time".into())
+        }
+    });
+    operations
+}
+
 /// アプリを終える（Android で、最後のタブを閉じたとき。デスクトップは、ウィンドウを閉じる）
 #[tauri::command]
 fn exit_app(app: tauri::AppHandle) {
@@ -786,7 +829,11 @@ pub fn run() {
             use tauri::Manager;
             // Old versions hold this lock too, so it stays in the old data folder
             #[cfg(any(windows, target_os = "linux"))]
-            desktop::claim_instance(&app.path().app_data_dir()?)?;
+            if !desktop::claim_instance(&app.path().app_data_dir()?)? {
+                // 単一インスタンスの通知が届かず、先に起動したほうが動いている（別の D-Bus セッションなど）
+                eprintln!("Fixplor: すでに起動しています");
+                std::process::exit(0);
+            }
             #[cfg(target_os = "android")]
             let prepared = Some(data::prepare_android(app.path().app_data_dir()?, app.path().app_cache_dir()?));
             #[cfg(not(target_os = "android"))]
@@ -811,9 +858,11 @@ pub fn run() {
             let config = std::sync::Arc::new(settings::SettingsFile::new(locations.as_ref().map(|l| l.settings.clone())));
             let creds = webdav::secret::Creds::new(std::sync::Arc::new(webdav::filestore::FileStore::load(cred_file))).with_legacy(std::sync::Arc::new(webdav::secret::OsStore));
             let (conns, jobs, puts) = webdav::commands::state(creds, webdav::pin::Pins::load(pins));
+            let operations = register_operations(app.handle());
             app.manage(conns);
-            app.manage(jobs);
+            app.manage(jobs.with_work(operations.clone()));
             app.manage(puts);
+            app.manage(operations);
             // 待ち受けるのは、ネットワークの場所の動画を最初に開いたとき
             #[cfg(target_os = "linux")]
             app.manage(media_relay::Relay::default());
@@ -887,6 +936,8 @@ pub fn run() {
         None => builder.with_window_state(),
     };
     builder
+        // 更新のための保存と終了、開き直し（ウィンドウの状態のプラグインの後に置く）
+        .plugin(tauri_plugin_update_restart::init("fixplor"))
         // Windows: a quick click on the tab bar (the title bar) must not stop later window drags. Workaround for
         // tauri-apps/tao#1470; remove once a tao with tauri-apps/tao#1472 is used
         .with_window_drag_fix()

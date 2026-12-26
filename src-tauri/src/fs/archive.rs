@@ -5,9 +5,12 @@
 //!   二重フォルダ（`~/a/a/`）にせず `~/a/` 内にアイテムを揃える（`~/a` が既にあれば `~/a (2)/`）。
 //! - 先頭階層に複数の項目がある、またはファイル 1 つだけなら、書庫名から拡張子を除いたフォルダ（`~/a/`）を作ってその中に展開する（親フォルダを散らかさない）。
 //! - `..` や絶対パスを含む不正なエントリは展開しない（Zip Slip 対策）。
+//!
+//! 圧縮も解凍も一時の名前（`.part`）へ書き、完了してから最後の名前へ付け替える。中止・失敗のときは一時のものを削除する。
 
 use super::entry::{entry_of, Entry};
 use super::error::{FsError, FsResult};
+use super::ops::publish;
 use serde::Serialize;
 use std::collections::HashSet;
 use std::fs::{self, File};
@@ -270,6 +273,25 @@ pub fn compress(
     entry_of(dest)
 }
 
+fn aborted() -> FsError {
+    FsError::new("aborted", "中止しました")
+}
+
+/// 中止の旗が立ったら、読み手を失敗させる（1 つの大きな項目の途中でも止める）
+struct Cancellable<'a, R> {
+    inner: R,
+    cancel: &'a AtomicBool,
+}
+
+impl<R: Read> Read for Cancellable<'_, R> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        if self.cancel.load(Ordering::Relaxed) {
+            return Err(io::Error::other("cancelled"));
+        }
+        self.inner.read(buf)
+    }
+}
+
 fn slash_string(p: &Path) -> String {
     p.components()
         .filter_map(|c| match c {
@@ -349,10 +371,10 @@ fn compress_7z(
                 .push_archive_entry::<File>(entry, None)
                 .map_err(|e| FsError::new("io", format!("7z に書けませんでした: {e}")))?;
         } else {
-            let reader = File::open(src).map_err(|e| FsError::io(&e, src))?;
+            let reader = Cancellable { inner: File::open(src).map_err(|e| FsError::io(&e, src))?, cancel };
             writer
                 .push_archive_entry(entry, Some(reader))
-                .map_err(|e| FsError::new("io", format!("7z に書けませんでした: {e}")))?;
+                .map_err(|e| if cancel.load(Ordering::Relaxed) { aborted() } else { FsError::new("io", format!("7z に書けませんでした: {e}")) })?;
         }
         on_progress(ArchiveProgress {
             done: idx + 1,
@@ -390,20 +412,49 @@ pub fn extract(
         .file_stem()
         .and_then(|s| s.to_str())
         .unwrap_or("extracted");
-    let dest_dir = match fmt {
-        ArchiveFormat::Zip => extract_zip(archive, stem, parent, cancel, &mut on_progress)?,
-        ArchiveFormat::SevenZ => extract_7z(archive, stem, parent, cancel, &mut on_progress)?,
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.subsec_nanos())
+        .unwrap_or(0);
+    let staging = parent.join(format!(".fixplor-extract-{}-{nanos}.part", std::process::id()));
+    fs::create_dir(&staging).map_err(|e| FsError::io(&e, &staging))?;
+    let written = match fmt {
+        ArchiveFormat::Zip => extract_zip(archive, stem, parent, &staging, cancel, &mut on_progress),
+        ArchiveFormat::SevenZ => extract_7z(archive, stem, parent, &staging, cancel, &mut on_progress),
     };
-    entry_of(&dest_dir)
+    let published = written.and_then(|name| publish_dir(&staging, parent, &name));
+    if published.is_err() {
+        let _ = fs::remove_dir_all(&staging);
+    }
+    entry_of(&published?)
 }
 
+/// 解凍し終えたフォルダを、既存と重ならない名前へ付け替える
+fn publish_dir(staging: &Path, parent: &Path, name: &str) -> FsResult<PathBuf> {
+    let mut tries = 0;
+    loop {
+        let dest = unique_dest_dir(parent, name);
+        match publish(staging, &dest, false) {
+            Ok(()) => return Ok(dest),
+            // ウイルス対策などが開いているあいだは、付け替えられないことがある
+            Err(e) if tries < 50 && (e.kind() == io::ErrorKind::AlreadyExists || cfg!(windows) && e.kind() == io::ErrorKind::PermissionDenied) => {
+                tries += 1;
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+            Err(e) => return Err(FsError::io(&e, &dest)),
+        }
+    }
+}
+
+/// `staging` へ解凍して、最後に付ける名前を返す
 fn extract_zip(
     archive: &Path,
     stem: &str,
     parent: &Path,
+    staging: &Path,
     cancel: &AtomicBool,
     on_progress: &mut impl FnMut(ArchiveProgress),
-) -> FsResult<PathBuf> {
+) -> FsResult<String> {
     let file = File::open(archive).map_err(|e| FsError::io(&e, archive))?;
     let mut zr = zip::ZipArchive::new(file)
         .map_err(|e| FsError::new("io", format!("zip を読めませんでした: {e}")))?;
@@ -421,14 +472,13 @@ fn extract_zip(
         }
     }
     let rels: Vec<(PathBuf, bool)> = parsed.iter().map(|(_, r, d)| (r.clone(), *d)).collect();
-    let plan = plan_extract(&rels, stem, parent);
-    fs::create_dir_all(&plan.dest_dir).map_err(|e| FsError::io(&e, &plan.dest_dir))?;
+    let (name, plan) = stage(plan_extract(&rels, stem, parent), stem, staging);
 
     let total = parsed.len().max(1);
     on_progress(ArchiveProgress { done: 0, total });
     for (step, (idx, rel, is_dir)) in parsed.iter().enumerate() {
         if cancel.load(Ordering::Relaxed) {
-            return Err(FsError::new("aborted", "中止しました"));
+            return Err(aborted());
         }
         let Some(target) = map_entry_dest(rel, &plan) else {
             on_progress(ArchiveProgress {
@@ -443,27 +493,35 @@ fn extract_zip(
             if let Some(p) = target.parent() {
                 fs::create_dir_all(p).map_err(|e| FsError::io(&e, p))?;
             }
-            let mut entry = zr
+            let entry = zr
                 .by_index(*idx)
                 .map_err(|e| FsError::new("io", format!("zip の項目を読めませんでした: {e}")))?;
             let mut out = File::create(&target).map_err(|e| FsError::io(&e, &target))?;
-            io::copy(&mut entry, &mut out).map_err(|e| FsError::io(&e, &target))?;
+            io::copy(&mut Cancellable { inner: entry, cancel }, &mut out)
+                .map_err(|e| if cancel.load(Ordering::Relaxed) { aborted() } else { FsError::io(&e, &target) })?;
         }
         on_progress(ArchiveProgress {
             done: step + 1,
             total,
         });
     }
-    Ok(plan.dest_dir)
+    Ok(name)
+}
+
+/// 計画の解凍先を一時のフォルダへ差し替えて、最後に付ける名前と分ける
+fn stage(plan: ExtractPlan, stem: &str, staging: &Path) -> (String, ExtractPlan) {
+    let name = plan.strip_top.clone().unwrap_or_else(|| stem.to_string());
+    (name, ExtractPlan { dest_dir: staging.to_owned(), ..plan })
 }
 
 fn extract_7z(
     archive: &Path,
     stem: &str,
     parent: &Path,
+    staging: &Path,
     cancel: &AtomicBool,
     on_progress: &mut impl FnMut(ArchiveProgress),
-) -> FsResult<PathBuf> {
+) -> FsResult<String> {
     let file = File::open(archive).map_err(|e| FsError::io(&e, archive))?;
     let mut reader = sevenz_rust2::ArchiveReader::new(file, sevenz_rust2::Password::empty())
         .map_err(|e| FsError::new("io", format!("7z を読めませんでした: {e}")))?;
@@ -473,8 +531,7 @@ fn extract_7z(
             parsed.push((rel, e.is_directory()));
         }
     }
-    let plan = plan_extract(&parsed, stem, parent);
-    fs::create_dir_all(&plan.dest_dir).map_err(|e| FsError::io(&e, &plan.dest_dir))?;
+    let (name, plan) = stage(plan_extract(&parsed, stem, parent), stem, staging);
 
     let total = reader.archive().files.len().max(1);
     on_progress(ArchiveProgress { done: 0, total });
@@ -482,7 +539,7 @@ fn extract_7z(
     let mut err_seen: Option<FsError> = None;
     let res = reader.for_each_entries(|entry, data| {
         if cancel.load(Ordering::Relaxed) {
-            err_seen = Some(FsError::new("aborted", "中止しました"));
+            err_seen = Some(aborted());
             return Ok(false);
         }
         done += 1;
@@ -520,8 +577,8 @@ fn extract_7z(
                     return Ok(false);
                 }
             };
-            if let Err(e) = io::copy(data, &mut out) {
-                err_seen = Some(FsError::io(&e, &target));
+            if let Err(e) = io::copy(&mut Cancellable { inner: data, cancel }, &mut out) {
+                err_seen = Some(if cancel.load(Ordering::Relaxed) { aborted() } else { FsError::io(&e, &target) });
                 return Ok(false);
             }
         }
@@ -532,7 +589,7 @@ fn extract_7z(
         return Err(e);
     }
     res.map_err(|e| FsError::new("io", format!("7z を解凍できませんでした: {e}")))?;
-    Ok(plan.dest_dir)
+    Ok(name)
 }
 
 #[cfg(test)]
@@ -619,6 +676,30 @@ mod tests {
                 fs::read_to_string(out_parent.join("bundle/pkg/sub/nested.txt")).unwrap(),
                 "nested"
             );
+        }
+    }
+
+    #[test]
+    fn interrupted_extract_leaves_nothing() {
+        let tmp = tempdir().unwrap();
+        let folder = tmp.path().join("a");
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join("one.txt"), "one").unwrap();
+        fs::write(folder.join("two.txt"), "two").unwrap();
+        for fmt in [ArchiveFormat::Zip, ArchiveFormat::SevenZ] {
+            let arch = tmp.path().join(format!("b.{}", fmt.ext()));
+            compress(std::slice::from_ref(&folder), &arch, fmt, &AtomicBool::new(false), |_| {}).unwrap();
+            let out = tmp.path().join(format!("out-{}", fmt.ext()));
+            fs::create_dir(&out).unwrap();
+            let cancel = AtomicBool::new(false);
+            // 最初の項目の後に中止する
+            let err = extract(&arch, Some(&out), &cancel, |p| cancel.store(p.done > 0, Ordering::Relaxed)).unwrap_err();
+            assert_eq!(err.code, "aborted");
+            assert_eq!(fs::read_dir(&out).unwrap().count(), 0, "途中のフォルダを残さない");
+            // 同じ名前があれば別の名前へ、一時の名前は残らない
+            fs::create_dir(out.join("a")).unwrap();
+            assert_eq!(extract(&arch, Some(&out), &AtomicBool::new(false), |_| {}).unwrap().name, "a (2)");
+            assert_eq!(fs::read_dir(&out).unwrap().count(), 2);
         }
     }
 

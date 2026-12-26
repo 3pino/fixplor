@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest';
 import { crossTransfer, verifyDigests, type CrossSource } from './crossPlace';
+import { explorerTasks } from './stores/tasks.svelte';
 import type { DirIndexLike, Entry, ExplorerApi } from './types';
 
 const file = (path: string): Entry => ({ name: path.split('/').pop()!, path, kind: 'file', size: `src:${path}`.length, modified: 1, mime: null });
@@ -196,6 +197,54 @@ describe('置き場所をまたぐ貼り付け', () => {
     // The half-copied folder is taken back.
     expect(to.api.remove).not.toHaveBeenCalled();
     expect(r.leftovers).toEqual(['up/d']);
+  });
+
+  it('stageFolders: フォルダは一時の名前に運んでから最後の名前にする。失敗したら今までどおり最後の名前に残し、更新のための中断では一時の名前のまま', async () => {
+    for (const [fail, closing] of [[false, false], [true, false], [true, true]]) {
+      const from = source({ '': [dir('d')], d: [file('d/a.txt')] });
+      const to = dest();
+      Object.assign(to.api, { stageFolders: true, move: vi.fn(async (_from: string, target: string) => to.api.mkdir(target)) });
+      const carry = async (url: string): Promise<Blob> => {
+        if (!fail) return new Blob([url]);
+        if (closing) explorerTasks.interrupt();
+        throw new Error('読めませんでした');
+      };
+      const r = await crossTransfer({ op: 'copy', items: [{ path: 'd', kind: 'dir' }], destDir: 'up', from, to, errorText: (e) => (e as Error).message, read: carry });
+      const staging = to.mkdirs[0];
+      expect(staging).toMatch(/^up\/\.fixplor-\w+\.part$/);
+      if (closing) {
+        expect(to.api.move).not.toHaveBeenCalled();
+        expect(r.leftovers).toEqual([staging]);
+      } else {
+        expect(to.api.move).toHaveBeenCalledWith(staging, 'up/d', false);
+        expect(r.leftovers).toEqual(fail ? ['up/d'] : undefined);
+      }
+      explorerTasks.closing = false;
+    }
+  });
+
+  it('stageFolders: 最後の名前への付け替えは一時的な失敗ならやり直し、同じ名前ができていれば一時の名前のまま残して元を消さない', async () => {
+    for (const [code, failures, tries] of [['denied', 2, 3], ['partial', 1, 1], ['exists', 1, 1]] as const) {
+      const from = source({ '': [dir('d')], d: [file('d/a.txt')] });
+      const to = dest();
+      let left: number = failures;
+      const move = vi.fn(async (_from: string, target: string) => {
+        if (left-- > 0) throw Object.assign(new Error(code), { code });
+        return to.api.mkdir(target);
+      });
+      Object.assign(to.api, { stageFolders: true, move });
+      const r = await crossTransfer({ op: code === 'exists' ? 'move' : 'copy', items: [{ path: 'd', kind: 'dir' }], destDir: 'up', from, to, errorText: (e) => (e as Error).message, read });
+      const staging = to.mkdirs[0];
+      expect(move, code).toHaveBeenCalledTimes(tries);
+      if (code === 'exists') {
+        expect(r.failed).toEqual([{ path: 'd', message: 'exists' }]);
+        expect(r.leftovers).toEqual([staging]);
+        expect(from.api.remove).not.toHaveBeenCalled();
+        expect(from.api.trash).not.toHaveBeenCalled();
+      } else {
+        expect(r.done).toEqual(['d']);
+      }
+    }
   });
 
   it('passes signal to getNative when cancelling and skips deleting source or starting queued items', async () => {
