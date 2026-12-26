@@ -5654,6 +5654,10 @@
     user-select: none;
     -webkit-user-select: none;
   }
+  /* The pull-up takes back the body's top padding. Under a banner it would cover the banner's bottom (its button) */
+  .file-explorer-columns:not(:first-child) {
+    margin-top: 0;
+  }
   .file-explorer-col-name {
     flex: 1;
     min-width: 0;
