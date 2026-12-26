@@ -1,5 +1,5 @@
 import { addPluginListener, invoke } from '@tauri-apps/api/core';
-import { basicPreviewKind, basicViewerKind, explorerTasks, isEscaped, isImageName, isVideoName, shownName, type ConfirmOptions, type Entry, type ExplorerHost, type ToastAction, type ToastKind, type ViewerItem } from '@3pino/explorer-kit';
+import { basicPreviewKind, basicViewerKind, explorerTasks, isImageName, isVideoName, shownName, type ConfirmOptions, type Entry, type ExplorerHost, type ToastAction, type ToastKind, type ViewerItem } from '@3pino/explorer-kit';
 import { copyText } from '@3pino/app-kit-web/core/clipboard';
 import { osName } from '@3pino/app-kit-web/core/platform';
 import { Shell } from '@3pino/app-kit-web/shell';
@@ -118,13 +118,6 @@ function ensureDeferredListener(state: HostState): Promise<void> {
       const reg = key ? deferredEntries.get(key) : undefined;
       if (!reg) {
         void provideDeferredFile(token, null, '期限切れです');
-        return;
-      }
-      // Android takes the path of the temporary file as text: a name that is not UTF-8 would not be found
-      if (isEscaped(reg.entry.name)) {
-        const msg = 'この名前のファイルは、他のアプリに渡せません';
-        deferredStateRef?.toast(msg, 'error');
-        void provideDeferredFile(token, null, msg);
         return;
       }
       const ctl = new AbortController();

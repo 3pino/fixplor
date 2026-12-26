@@ -4,7 +4,7 @@ use std::sync::{
 };
 
 use maybe_async::*;
-use smb_dtyp::SecurityDescriptor;
+use smb_dtyp::{SecurityDescriptor, binrw_util::sized_string::SizedWideString};
 use smb_fscc::*;
 use smb_msg::*;
 use time::PrimitiveDateTime;
@@ -105,6 +105,19 @@ pub enum Resource {
     Pipe(Pipe),
 }
 
+/// Fixplor: SMB names are UTF-16 and may hold an unpaired surrogate, which a `str` cannot. It comes as the private use
+/// character U+10E800 + (unit - 0xD800) (Fixplor's `fs/name.rs`, which also sends real characters of that range so)
+fn wire_name(name: &str) -> SizedWideString {
+    let mut units = Vec::with_capacity(name.len());
+    for c in name.chars() {
+        match u32::from(c) {
+            mark @ 0x10E800..=0x10EFFF => units.push(0xD800 + (mark - 0x10E800) as u16),
+            _ => units.extend_from_slice(c.encode_utf16(&mut [0; 2])),
+        }
+    }
+    units.into_iter().collect()
+}
+
 impl Resource {
     #[maybe_async]
     pub(crate) async fn create(
@@ -147,7 +160,7 @@ impl Resource {
                 share_access,
                 create_disposition: create_args.disposition,
                 create_options: create_args.options,
-                name: name.into(),
+                name: wire_name(name),
                 contexts: vec![
                     QueryMaximalAccessRequest::default().into(),
                     QueryOnDiskIdReq.into(),

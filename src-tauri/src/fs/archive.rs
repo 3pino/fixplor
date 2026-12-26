@@ -6,10 +6,15 @@
 //! - 先頭階層に複数の項目がある、またはファイル 1 つだけなら、書庫名から拡張子を除いたフォルダ（`~/a/`）を作ってその中に展開する（親フォルダを散らかさない）。
 //! - `..` や絶対パスを含む不正なエントリは展開しない（Zip Slip 対策）。
 //!
+//! 名前の仕様: 書庫の中にも、展開して作るものにも、UTF-8（7z は UTF-16）の名前を書く。
+//! - 圧縮: UTF-8 でない名前は、画面と同じ読み（`name::shown`）で書く。7z はバイトを持てず、zip でも他の道具が別の文字に読む。
+//! - 展開: UTF-8 の印の無い古い zip の名前は、日本語として読めれば読み（Shift_JIS など）、読めなければ zip の仕様（CP437）。
+//!
 //! 圧縮も解凍も一時の名前（`.part`）へ書き、完了してから最後の名前へ付け替える。中止・失敗のときは一時のものを削除する。
 
 use super::entry::{entry_of, Entry};
 use super::error::{FsError, FsResult};
+use super::name;
 use super::ops::publish;
 use serde::Serialize;
 use std::collections::HashSet;
@@ -100,13 +105,24 @@ pub fn unique_dest_dir(parent: &Path, desired_name: impl AsRef<OsStr>) -> PathBu
         name.push(suffix);
         parent.join(name)
     };
+    // A name there that is not UTF-8 is, to the user, the name it reads as
+    let readings: HashSet<String> = fs::read_dir(parent)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.file_name())
+        .filter(|n| n.to_str().is_none())
+        .map(|n| name::shown(&name::wire(n)))
+        .filter(|n| !n.contains('\u{FFFD}'))
+        .collect();
+    let taken = |p: &Path| p.exists() || p.file_name().and_then(OsStr::to_str).is_some_and(|n| readings.contains(n));
     let first = parent.join(base);
-    if !first.exists() {
+    if !taken(&first) {
         return first;
     }
     for n in 2..10_000 {
         let cand = with(&format!(" ({n})"));
-        if !cand.exists() {
+        if !taken(&cand) {
             return cand;
         }
     }
@@ -182,48 +198,73 @@ fn map_entry_dest(rel: &Path, plan: &ExtractPlan) -> Option<PathBuf> {
     Some(plan.dest_dir.join(stripped))
 }
 
-fn collect_sources(sources: &[PathBuf]) -> FsResult<Vec<(PathBuf, PathBuf, bool)>> {
-    let mut items = Vec::new();
+/// The names that the items of one folder get inside the archive (their names, and whether each is a folder). An
+/// archive holds text names: a name that is not UTF-8 is written as it reads, told apart like a copy when a sibling has
+/// that name
+fn archive_names(items: &[(OsString, bool)]) -> Vec<String> {
+    let mut taken: HashSet<String> = items.iter().filter_map(|(n, _)| n.to_str().map(str::to_owned)).collect();
+    items
+        .iter()
+        .map(|(n, is_dir)| match n.to_str() {
+            Some(s) => s.to_owned(),
+            None => {
+                let free = name::free_name(&name::shown(&name::wire(n)), *is_dir, |c| taken.contains(c));
+                taken.insert(free.clone());
+                free
+            }
+        })
+        .collect()
+}
+
+/// A file or folder to compress: where it is, its name inside the archive (separated by `/`), and whether it is a folder
+type Source = (PathBuf, String, bool);
+
+fn collect_sources(sources: &[PathBuf]) -> FsResult<Vec<Source>> {
+    let mut roots = Vec::new();
     for src in sources {
         let meta = fs::symlink_metadata(src).map_err(|e| FsError::io(&e, src))?;
         let name = src
             .file_name()
             .ok_or_else(|| FsError::new("invalid", "ルートは圧縮できません"))?;
-        let base_rel = PathBuf::from(name);
-        if meta.is_dir() {
-            items.push((src.clone(), base_rel.clone(), true));
-            collect_dir_rec(src, &base_rel, &mut items)?;
-        } else if meta.is_file() {
-            items.push((src.clone(), base_rel, false));
-        } else {
+        if !meta.is_dir() && !meta.is_file() {
             return Err(FsError::new(
                 "unsupported",
                 format!("この種類の項目は圧縮できません: {}", src.display()),
             ));
         }
+        roots.push((src.clone(), name.to_os_string(), meta.is_dir()));
     }
+    let mut items = Vec::new();
+    add_sources(roots, "", &mut items)?;
     Ok(items)
 }
 
-fn collect_dir_rec(
-    dir: &Path,
-    rel: &Path,
-    out: &mut Vec<(PathBuf, PathBuf, bool)>,
-) -> FsResult<()> {
-    let rd = fs::read_dir(dir).map_err(|e| FsError::io(&e, dir))?;
-    for entry in rd {
-        let entry = entry.map_err(|e| FsError::io(&e, dir))?;
-        let path = entry.path();
-        let meta = fs::symlink_metadata(&path).map_err(|e| FsError::io(&e, &path))?;
-        let child_rel = rel.join(entry.file_name());
-        if meta.is_dir() {
-            out.push((path.clone(), child_rel.clone(), true));
-            collect_dir_rec(&path, &child_rel, out)?;
-        } else if meta.is_file() {
-            out.push((path, child_rel, false));
+/// The items of one folder of the archive (`prefix` ends with `/`), and what is below them
+fn add_sources(found: Vec<(PathBuf, OsString, bool)>, prefix: &str, out: &mut Vec<Source>) -> FsResult<()> {
+    let names = archive_names(&found.iter().map(|(_, n, d)| (n.clone(), *d)).collect::<Vec<_>>());
+    for ((path, _, is_dir), name) in found.into_iter().zip(names) {
+        let rel = format!("{prefix}{name}");
+        out.push((path.clone(), rel.clone(), is_dir));
+        if is_dir {
+            add_sources(children(&path)?, &format!("{rel}/"), out)?;
         }
     }
     Ok(())
+}
+
+/// The files and folders in `dir` (links are left out), in the order of their names
+fn children(dir: &Path) -> FsResult<Vec<(PathBuf, OsString, bool)>> {
+    let mut found = Vec::new();
+    for entry in fs::read_dir(dir).map_err(|e| FsError::io(&e, dir))? {
+        let entry = entry.map_err(|e| FsError::io(&e, dir))?;
+        let path = entry.path();
+        let meta = fs::symlink_metadata(&path).map_err(|e| FsError::io(&e, &path))?;
+        if meta.is_dir() || meta.is_file() {
+            found.push((path, entry.file_name(), meta.is_dir()));
+        }
+    }
+    found.sort_by(|a, b| a.1.cmp(&b.1));
+    Ok(found)
 }
 
 fn temp_archive_path(dest: &Path) -> FsResult<PathBuf> {
@@ -300,21 +341,8 @@ impl<R: Read> Read for Cancellable<'_, R> {
     }
 }
 
-/// The name inside the archive. An archive holds text names, so a name that is not UTF-8 is refused rather than
-/// changed (7z cannot hold the bytes at all)
-fn slash_string(p: &Path) -> FsResult<String> {
-    let parts = p
-        .components()
-        .filter_map(|c| match c {
-            Component::Normal(s) => Some(s.to_str()),
-            _ => None,
-        })
-        .collect::<Option<Vec<_>>>();
-    parts.map(|parts| parts.join("/")).ok_or_else(|| FsError::new("bad_name", "この名前のファイルは圧縮できません"))
-}
-
 fn compress_zip(
-    items: &[(PathBuf, PathBuf, bool)],
+    items: &[Source],
     tmp: &Path,
     cancel: &AtomicBool,
     on_progress: &mut impl FnMut(ArchiveProgress),
@@ -324,18 +352,17 @@ fn compress_zip(
     let opts = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
     let total = items.len().max(1);
     let mut buf = vec![0u8; 64 * 1024];
-    for (idx, (src, rel, is_dir)) in items.iter().enumerate() {
+    for (idx, (src, name, is_dir)) in items.iter().enumerate() {
         if cancel.load(Ordering::Relaxed) {
             return Err(FsError::new("aborted", "中止しました"));
         }
-        let name = slash_string(rel)?;
         if *is_dir {
             writer
                 .add_directory(format!("{name}/"), opts)
                 .map_err(|e| FsError::new("io", format!("zip に書けませんでした: {e}")))?;
         } else {
             writer
-                .start_file(&name, opts)
+                .start_file(name, opts)
                 .map_err(|e| FsError::new("io", format!("zip に書けませんでした: {e}")))?;
             let mut f = File::open(src).map_err(|e| FsError::io(&e, src))?;
             loop {
@@ -363,7 +390,7 @@ fn compress_zip(
 }
 
 fn compress_7z(
-    items: &[(PathBuf, PathBuf, bool)],
+    items: &[Source],
     tmp: &Path,
     cancel: &AtomicBool,
     on_progress: &mut impl FnMut(ArchiveProgress),
@@ -371,12 +398,11 @@ fn compress_7z(
     let mut writer = sevenz_rust2::ArchiveWriter::create(tmp)
         .map_err(|e| FsError::new("io", format!("7z を作れませんでした: {e}")))?;
     let total = items.len().max(1);
-    for (idx, (src, rel, is_dir)) in items.iter().enumerate() {
+    for (idx, (src, name, is_dir)) in items.iter().enumerate() {
         if cancel.load(Ordering::Relaxed) {
             return Err(FsError::new("aborted", "中止しました"));
         }
-        let name = slash_string(rel)?;
-        let entry = sevenz_rust2::ArchiveEntry::from_path(src, name);
+        let entry = sevenz_rust2::ArchiveEntry::from_path(src, name.clone());
         if *is_dir {
             writer
                 .push_archive_entry::<File>(entry, None)
@@ -419,7 +445,10 @@ pub fn extract(
     if !parent.is_dir() {
         return Err(FsError::new("parent_missing", "解凍先のフォルダがありません"));
     }
+    // The folder made for the archive is a new name: in UTF-8 even when the archive's own name is not
     let stem = archive.file_stem().unwrap_or(OsStr::new("extracted"));
+    let read = stem.to_str().is_none().then(|| OsString::from(name::shown(&name::wire(stem))));
+    let stem = read.as_deref().unwrap_or(stem);
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.subsec_nanos())
@@ -467,16 +496,23 @@ fn extract_zip(
     let mut zr = zip::ZipArchive::new(file)
         .map_err(|e| FsError::new("io", format!("zip を読めませんでした: {e}")))?;
     let len = zr.len();
-    let mut parsed = Vec::with_capacity(len);
+    // The bytes of each name, how the library reads them, and whether it is a folder
+    let mut listed = Vec::with_capacity(len);
     for i in 0..len {
         let e = zr
             .by_index_raw(i)
             .map_err(|e| FsError::new("io", format!("zip を読めませんでした: {e}")))?;
-        let raw_name = e
+        let fallback = e
             .name()
-            .map_err(|e| FsError::new("io", format!("zip の項目名を読めませんでした: {e}")))?;
-        if let Some(rel) = clean_archive_rel(&raw_name)? {
-            parsed.push((i, rel, e.is_dir()));
+            .map_err(|e| FsError::new("io", format!("zip の項目名を読めませんでした: {e}")))?
+            .into_owned();
+        listed.push((e.name_raw().to_vec(), fallback, e.is_dir()));
+    }
+    let names = zip_names(listed.iter().map(|(raw, fallback, _)| (raw.as_slice(), fallback.as_str())));
+    let mut parsed = Vec::with_capacity(len);
+    for (i, (name, (.., is_dir))) in names.iter().zip(&listed).enumerate() {
+        if let Some(rel) = clean_archive_rel(name)? {
+            parsed.push((i, rel, *is_dir));
         }
     }
     let rels: Vec<(PathBuf, bool)> = parsed.iter().map(|(_, r, d)| (r.clone(), *d)).collect();
@@ -504,7 +540,7 @@ fn extract_zip(
             let entry = zr
                 .by_index(*idx)
                 .map_err(|e| FsError::new("io", format!("zip の項目を読めませんでした: {e}")))?;
-            let mut out = File::create(&target).map_err(|e| FsError::io(&e, &target))?;
+            let mut out = create_new(&target).map_err(|e| FsError::io(&e, &target))?;
             io::copy(&mut Cancellable { inner: entry, cancel }, &mut out)
                 .map_err(|e| if cancel.load(Ordering::Relaxed) { aborted() } else { FsError::io(&e, &target) })?;
         }
@@ -514,6 +550,39 @@ fn extract_zip(
         });
     }
     Ok(name)
+}
+
+/// The names of a zip's items. Those of an old zip have no UTF-8 flag: they are read as Japanese when they can be
+/// (one encoding for the whole archive, so that short names have the others to go by), otherwise as the format says
+/// (CP437, which `fallback` is)
+fn zip_names<'a>(listed: impl Iterator<Item = (&'a [u8], &'a str)> + Clone) -> Vec<String> {
+    let unflagged: Vec<&[u8]> = listed.clone().map(|(raw, _)| raw).filter(|raw| std::str::from_utf8(raw).is_err()).collect();
+    let whole = name::japanese(&unflagged.join(&b'/')).map(|(_, encoding)| encoding);
+    listed
+        .map(|(raw, fallback)| {
+            if std::str::from_utf8(raw).is_ok() {
+                return fallback.to_owned();
+            }
+            whole
+                .and_then(|e| e.decode_without_bom_handling_and_without_replacement(raw).map(std::borrow::Cow::into_owned))
+                .or_else(|| name::japanese(raw).map(|(text, _)| text))
+                .unwrap_or_else(|| fallback.to_owned())
+        })
+        .collect()
+}
+
+/// Creates a file of the extraction. Two items can come to the same name (read anew, or names that differ only in case
+/// on a disk that does not tell them apart): the later one gets another name instead of replacing the first
+fn create_new(target: &Path) -> io::Result<File> {
+    let new = |p: &Path| fs::OpenOptions::new().write(true).create_new(true).open(p);
+    match new(target) {
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+            let name = target.file_name().and_then(OsStr::to_str).unwrap_or("file");
+            let free = name::free_name(name, false, |c| target.with_file_name(c).symlink_metadata().is_ok());
+            new(&target.with_file_name(free))
+        }
+        done => done,
+    }
 }
 
 /// 計画の解凍先を一時のフォルダへ差し替えて、最後に付ける名前と分ける
@@ -578,7 +647,7 @@ fn extract_7z(
                     return Ok(false);
                 }
             }
-            let mut out = match File::create(&target) {
+            let mut out = match create_new(&target) {
                 Ok(f) => f,
                 Err(e) => {
                     err_seen = Some(FsError::io(&e, &target));
@@ -636,6 +705,107 @@ mod tests {
         let p3 = plan_extract(&[(PathBuf::from("one.txt"), false)], "a", tmp.path());
         assert_eq!(p3.dest_dir, tmp.path().join("a"));
         assert_eq!(p3.strip_top, None);
+    }
+
+    /// A zip whose names are these bytes, without the UTF-8 flag (as old tools write them). Each holds its own number
+    fn old_zip(path: &Path, names: &[&[u8]]) {
+        // The library writes text only: write ASCII names of the same length, then put the bytes in their place
+        let placeholders: Vec<String> = names.iter().enumerate().map(|(i, n)| format!("{i:0>width$}", width = n.len())).collect();
+        let mut writer = zip::ZipWriter::new(File::create(path).unwrap());
+        for (i, p) in placeholders.iter().enumerate() {
+            writer.start_file(p.as_str(), SimpleFileOptions::default()).unwrap();
+            writer.write_all(i.to_string().as_bytes()).unwrap();
+        }
+        writer.finish().unwrap();
+        let mut data = fs::read(path).unwrap();
+        for (name, p) in names.iter().zip(&placeholders) {
+            while let Some(at) = data.windows(p.len()).position(|w| w == p.as_bytes()) {
+                data[at..at + name.len()].copy_from_slice(name);
+            }
+        }
+        fs::write(path, data).unwrap();
+    }
+
+    /// The paths of the files below `dir`, with their contents, in order
+    fn files_below(dir: &Path) -> Vec<(String, String)> {
+        let mut out = Vec::new();
+        let mut todo = vec![dir.to_owned()];
+        while let Some(d) = todo.pop() {
+            for e in fs::read_dir(d).unwrap() {
+                let path = e.unwrap().path();
+                if path.is_dir() {
+                    todo.push(path);
+                } else {
+                    let rel = path.strip_prefix(dir).unwrap().components().map(|c| c.as_os_str().to_str().expect("UTF-8").to_owned()).collect::<Vec<_>>().join("/");
+                    out.push((rel, fs::read_to_string(&path).unwrap()));
+                }
+            }
+        }
+        out.sort();
+        out
+    }
+
+    #[test]
+    fn the_japanese_names_of_an_old_zip_are_written_in_utf8() {
+        let tmp = tempdir().unwrap();
+        let zip_path = tmp.path().join("old.zip");
+        // 「表」(95 5C: its second byte is `\`), 「テスト.txt」, 「ﶾ﷞.txt」 in half-width kana
+        old_zip(&zip_path, &[b"\x95\x5c/\x83e\x83X\x83g.txt", b"\x95\x5c/a.txt", b"\x95\x5c/\xd2\xd3.txt"]);
+        let out = extract(&zip_path, None, &AtomicBool::new(false), |_| {}).unwrap();
+        assert_eq!(out.name, "表");
+        let want = [("a.txt", "1"), ("テスト.txt", "0"), ("ﾒﾓ.txt", "2")].map(|(n, c)| (n.to_string(), c.to_string()));
+        assert_eq!(files_below(&tmp.path().join("表")), want);
+    }
+
+    #[test]
+    fn names_that_are_not_japanese_are_read_as_the_zip_format_says() {
+        let tmp = tempdir().unwrap();
+        let zip_path = tmp.path().join("west.zip");
+        // é in CP437
+        old_zip(&zip_path, &[b"caf\x82.txt", b"b.txt"]);
+        extract(&zip_path, None, &AtomicBool::new(false), |_| {}).unwrap();
+        let names: Vec<String> = files_below(&tmp.path().join("west")).into_iter().map(|(n, _)| n).collect();
+        assert_eq!(names, ["b.txt", "café.txt"]);
+    }
+
+    #[test]
+    fn two_items_that_come_to_one_name_are_both_extracted() {
+        let tmp = tempdir().unwrap();
+        let zip_path = tmp.path().join("two.zip");
+        // 「テスト」 in UTF-8 and in Shift_JIS
+        old_zip(&zip_path, &["テスト.txt".as_bytes(), b"\x83e\x83X\x83g.txt"]);
+        extract(&zip_path, None, &AtomicBool::new(false), |_| {}).unwrap();
+        let want = [("テスト copy.txt", "1"), ("テスト.txt", "0")].map(|(n, c)| (n.to_string(), c.to_string()));
+        assert_eq!(files_below(&tmp.path().join("two")), want);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn names_that_are_not_utf8_are_compressed_as_they_read() {
+        use std::os::unix::ffi::OsStrExt;
+        let tmp = tempdir().unwrap();
+        // 「テスト」 in Shift_JIS
+        let sjis = OsStr::from_bytes(b"\x83e\x83X\x83g");
+        let dir = tmp.path().join(sjis);
+        fs::create_dir(&dir).unwrap();
+        fs::write(dir.join(sjis), "sjis").unwrap();
+        fs::write(dir.join("テスト"), "utf8").unwrap();
+        for fmt in [ArchiveFormat::Zip, ArchiveFormat::SevenZ] {
+            let arch = tmp.path().join(format!("a.{}", fmt.ext()));
+            compress(std::slice::from_ref(&dir), &arch, fmt, &AtomicBool::new(false), |_| {}).unwrap();
+            let out = tmp.path().join(format!("out-{}", fmt.ext()));
+            fs::create_dir(&out).unwrap();
+            assert_eq!(extract(&arch, Some(&out), &AtomicBool::new(false), |_| {}).unwrap().name, "テスト");
+            let want = [("テスト", "utf8"), ("テスト copy", "sjis")].map(|(n, c)| (n.to_string(), c.to_string()));
+            assert_eq!(files_below(&out.join("テスト")), want);
+        }
+        // The folder for an archive whose own name is not UTF-8 is named in UTF-8, beside a folder that reads alike
+        let arch = tmp.path().join(OsStr::from_bytes(b"\x83e\x83X\x83g.zip"));
+        old_zip(&arch, &[b"a.txt", b"b.txt"]);
+        let out = tmp.path().join("beside");
+        fs::create_dir(&out).unwrap();
+        fs::create_dir(out.join(sjis)).unwrap();
+        assert_eq!(extract(&arch, Some(&out), &AtomicBool::new(false), |_| {}).unwrap().name, "テスト (2)");
     }
 
     #[test]

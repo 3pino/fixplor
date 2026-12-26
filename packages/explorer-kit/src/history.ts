@@ -1,4 +1,4 @@
-import { crossTransfer, verifyDigests, verifyPair, type CrossApplied, type CrossSource } from './crossPlace';
+import { crossTransfer, rekey, verifyDigests, verifyPair, type CrossApplied, type CrossSource, type Renamed } from './crossPlace';
 import { undoPasteConfirm } from './ops';
 import { shownBase, shownName } from './names';
 import { baseName, childPath, parentOf } from './path';
@@ -485,7 +485,7 @@ export function crossCopyEntry(ctx: CrossHistoryContext, copies: readonly CrossA
     where: ctx.where ?? defaultWhere,
     onChange: (p) => ctx.to.index.invalidate(p),
     items: copies.map((c) => {
-      let digests: ReadonlyMap<string, Uint8Array[]> | undefined = c.digests;
+      let digests: ReadonlyMap<string, Uint8Array[]> | undefined = c.digests && rekey(c.digests, c.renamed);
       return {
         path: c.to,
         snapshot: c.snapshot,
@@ -521,7 +521,7 @@ export function crossCopyEntry(ctx: CrossHistoryContext, copies: readonly CrossA
           });
           if (r.skipped.length > 0) throw new Error(`「${name}」は同じ名前があるため、やり直せません`); // check-typos:ignore (redo)
           if (r.failed.length > 0) throw new Error(leftoverText(r.failed[0].message, r.leftovers));
-          digests = applied?.digests;
+          digests = applied?.digests && rekey(applied.digests, applied.renamed);
           return applied?.snapshot;
         },
       };
@@ -551,7 +551,12 @@ export function crossMoveEntry(ctx: CrossHistoryContext, moves: readonly CrossAp
     ] as [Side, Side],
     at: 1 as 0 | 1,
     stale: false,
+    // Relative paths below the item that are named differently on the destination side (original → destination)
+    renamed: m.renamed,
   }));
+  /** The relative paths of side `from`, as the other side names them */
+  const across = (renamed: Renamed | undefined, from: 0 | 1): Renamed | undefined =>
+    from === 0 || !renamed ? renamed : new Map([...renamed].map(([original, there]) => [there, original]));
   const words = {
     0: { missing: (n: string) => `「${n}」が移動先に見つからないため、戻せません`, taken: (n: string) => `「${n}」は元の場所に同じ名前があるため、戻せません`, left: (n: string) => `「${n}」は元の場所へ戻しましたが、移動先を取り除けませんでした` },
     1: { missing: (n: string) => `「${n}」が元の場所に見つからないため、やり直せません`, taken: (n: string) => `「${n}」は同じ名前があるため、やり直せません`, left: (n: string) => `「${n}」はやり直しましたが、元の場所を取り除けませんでした` }, // check-typos:ignore (redo)
@@ -559,7 +564,9 @@ export function crossMoveEntry(ctx: CrossHistoryContext, moves: readonly CrossAp
 
   /** Removes the copy on the side the item just left. Never removes a copy that changed meanwhile. */
   const removeStale = async (m: (typeof state)[number], env?: HistoryEnv): Promise<void> => {
-    const old = m.sides[m.at === 0 ? 1 : 0];
+    const oldAt = m.at === 0 ? 1 : 0;
+    const old = m.sides[oldAt];
+    const names = across(m.renamed, oldAt);
     const text = words[m.at].left(shownBase(m.sides[m.at].path));
     const plannedTrash = canTrash(old.place, old.path);
     try {
@@ -572,13 +579,14 @@ export function crossMoveEntry(ctx: CrossHistoryContext, moves: readonly CrossAp
           return tree && side.snapshot ? compareTree(side.snapshot, tree) : null;
         };
         const keepState = await unchanged(keep);
-        if (!keep.snapshot || !holdsTree(keep.snapshot, now) || !holdsTree(now, keep.snapshot) || keepState === null || keepState === 'changed') throw new Error('残す側を確認できません');
-        await verifyPair(old.place, old.path, keep.place, keep.path, now, ctx.read);
+        const there = rekey(now, names);
+        if (!keep.snapshot || !holdsTree(keep.snapshot, there) || !holdsTree(there, keep.snapshot) || keepState === null || keepState === 'changed') throw new Error('残す側を確認できません');
+        await verifyPair(old.place, old.path, keep.place, keep.path, now, ctx.read, undefined, names);
         const oldAfter = await unchanged(old);
         const keepAfter = await unchanged(keep);
         if (oldAfter === null || oldAfter === 'changed' || keepAfter === null || keepAfter === 'changed') throw new Error('確認中に内容が変わりました');
         if (oldAfter === 'unknown' || keepAfter === 'unknown') {
-          await verifyPair(old.place, old.path, keep.place, keep.path, now, ctx.read);
+          await verifyPair(old.place, old.path, keep.place, keep.path, now, ctx.read, undefined, names);
           const oldAgain = await unchanged(old);
           const keepAgain = await unchanged(keep);
           if (oldAgain === null || oldAgain === 'changed' || keepAgain === null || keepAgain === 'changed') throw new Error('確認中に内容が変わりました');
@@ -635,6 +643,7 @@ export function crossMoveEntry(ctx: CrossHistoryContext, moves: readonly CrossAp
       to: dst.place,
       errorText: ctx.errorText,
       read: ctx.read,
+      renamed: across(m.renamed, to === 0 ? 1 : 0),
       onApplied: (list) => (applied = list[0]),
     });
     if (r.skipped.length > 0) throw new Error(words[to].taken(shownName(dstName)));
@@ -643,6 +652,7 @@ export function crossMoveEntry(ctx: CrossHistoryContext, moves: readonly CrossAp
     dst.trashId = '';
     dst.snapshot = arrived.snapshot;
     src.snapshot = arrived.sourceSnapshot;
+    m.renamed = across(arrived.renamed, to === 0 ? 1 : 0);
     src.trashId = arrived.trashId ?? '';
     m.at = to;
     if (!applied) {

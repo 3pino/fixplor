@@ -102,7 +102,7 @@ fn connect_error(e: russh::Error, want: Option<Fingerprint>, seen: &Mutex<Option
 
 /// サーバーのパスの根（`sftp://h/home/me/` → `/home/me`）
 fn root_of(url: &reqwest::Url) -> String {
-    let decoded = percent_decode_str(url.path()).decode_utf8_lossy().into_owned();
+    let decoded = crate::fs::name::from_bytes(&percent_decode_str(url.path()).collect::<Vec<u8>>());
     decoded.trim_end_matches('/').to_string()
 }
 

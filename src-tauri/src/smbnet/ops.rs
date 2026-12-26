@@ -16,7 +16,6 @@
 
 use super::pool::Conn;
 use crate::fs::{FsError, FsResult, Kind};
-use crate::sftp::ops::{distinct, exact};
 use crate::webdav::url::segments;
 use crate::webdav::commands::{aborted, until_stopped, Stop};
 use crate::webdav::{DavEntry, Progress, SIZE_DIR_LIMIT};
@@ -24,7 +23,7 @@ use futures_util::future::{select, Either};
 use bytes::Bytes;
 use futures_util::future::BoxFuture;
 use futures_util::{stream, StreamExt};
-use smbrs::binrw_util::prelude::FileTime;
+use smbrs::binrw_util::prelude::{FileTime, SizedWideString};
 use smbrs::resource::SetLen;
 use smbrs::{
     CreateOptions, DirAccessMask, Directory, Error as SmbError, FileAccessMask, FileAttributes, FileCreateArgs, FileDirectoryInformation, FileDispositionInformation, FileRenameInformation, GetLen, ReadAt, Resource,
@@ -120,14 +119,18 @@ impl At {
     }
 }
 
+/// SMB names are UTF-16. A name travels as the wire string of `fs::name` (an unpaired surrogate as a mark, which the
+/// library turns back). The marks of bytes are not a name here: they must not become part of one on the server
+fn utf16(path: &str) -> FsResult<Vec<u16>> {
+    crate::fs::name::to_wide(path).ok_or_else(|| FsError::new("bad_name", "この名前は、この場所では扱えません"))
+}
+
 /// 画面のパス（接続先からの相対）を、共有の中の場所にする。いちばん上（共有の一覧）は `None`。`..` などは断る
 pub fn locate(root: &[String], rel: &str) -> FsResult<Option<At>> {
-    // SMB names are UTF-16, and the library gives an unpaired surrogate as U+FFFD: such a path may name another file.
-    // The marks of `fs::name` must not become part of a name on the server either
     for part in root {
-        exact(part)?;
+        utf16(part)?;
     }
-    exact(rel)?;
+    utf16(rel)?;
     let mut segs: Vec<String> = root.to_vec();
     segs.extend(segments(rel)?.into_iter().map(str::to_string));
     let mut it = segs.into_iter();
@@ -263,7 +266,7 @@ async fn read_dir(conn: &Conn, at: &At, index_only: bool) -> FsResult<Vec<(Strin
         let mut stream = Directory::query::<FileDirectoryInformation>(&dir, "*").await.map_err(err)?;
         while let Some(item) = stream.next().await {
             let i = item.map_err(err)?;
-            let name = i.file_name.to_string();
+            let name = crate::fs::name::from_wide(&i.file_name);
             if name == "." || name == ".." || (index_only && (i.file_attributes.hidden() || i.file_attributes.reparse_point())) {
                 continue;
             }
@@ -280,11 +283,7 @@ async fn read_dir(conn: &Conn, at: &At, index_only: bool) -> FsResult<Vec<(Strin
 /// フォルダの中身（並び順は決めない）。フォルダ自身は含めない。いちばん上（共有名なし）は、共有の一覧
 pub async fn list(conn: &Conn, rel: &str, index_only: bool) -> FsResult<Vec<DavEntry>> {
     let Some(at) = locate(&conn.root, rel)? else { return list_shares(conn).await };
-    let mut seen = std::collections::HashSet::new();
-    Ok(read_dir(conn, &at, index_only).await?.into_iter().map(|(name, dir, size, modified, hidden)| {
-        let name = distinct(&mut seen, name);
-        entry(&join_rel(rel, &name), &name, dir, size, modified, hidden)
-    }).collect())
+    Ok(read_dir(conn, &at, index_only).await?.into_iter().map(|(name, dir, size, modified, hidden)| entry(&join_rel(rel, &name), &name, dir, size, modified, hidden)).collect())
 }
 
 pub async fn stat(conn: &Conn, rel: &str) -> FsResult<DavEntry> {
@@ -369,16 +368,14 @@ async fn reject_link(conn: &Conn, at: &At) -> FsResult<()> {
     Ok(())
 }
 
-/// Before a folder is deleted or copied: every name in it can be asked for (`exact`), and it has no links. Otherwise
-/// nothing is started, as it would stop halfway
-fn check_names<'a>(conn: &'a Conn, at: At) -> BoxFuture<'a, FsResult<()>> {
+/// Before a folder is deleted or copied: it has no links. Otherwise nothing is started, as it would stop halfway
+fn check_links<'a>(conn: &'a Conn, at: At) -> BoxFuture<'a, FsResult<()>> {
     Box::pin(async move {
         for (name, dir, ..) in read_dir(conn, &at, false).await? {
-            exact(&name)?;
             if dir {
                 let child = at.child(&name);
                 reject_link(conn, &child).await?;
-                check_names(conn, child).await?;
+                check_links(conn, child).await?;
             }
         }
         Ok(())
@@ -416,7 +413,7 @@ pub async fn remove(conn: &Conn, rel: &str) -> FsResult<()> {
     check_parents(conn, &at).await?;
     reject_link(conn, &at).await?;
     if is_dir(conn, &at).await? {
-        check_names(conn, at.clone()).await?;
+        check_links(conn, at.clone()).await?;
     }
     remove_path(conn, at).await
 }
@@ -466,8 +463,6 @@ async fn size_within(conn: &Conn, rel: &str, dir_limit: usize) -> FsResult<(u64,
         visited += 1;
         for e in list(conn, &dir, false).await? {
             match e.kind {
-                // A folder that cannot be asked for by its name is not counted
-                Kind::Dir if exact(&e.path).is_err() => return Ok((size, files, dirs, true)),
                 Kind::Dir => {
                     dirs += 1;
                     queue.push(e.path);
@@ -498,9 +493,10 @@ async fn rename(conn: &Conn, from: &At, to: &At, replace: bool) -> FsResult<()> 
 
 /// `rename`（フォルダかどうかが分かっているとき。聞き直さない）
 async fn rename_known(conn: &Conn, from: &At, to: &At, replace: bool, dir: bool) -> FsResult<()> {
+    let file_name = utf16(&to.path)?.into_iter().collect::<SizedWideString>();
     let r = open(conn, from, &delete_access(dir)).await?;
     let res = match handle(&r) {
-        Some(h) => h.set_info(FileRenameInformation { replace_if_exists: replace.into(), root_directory: 0, file_name: to.path.as_str().into() }).await.map_err(err),
+        Some(h) => h.set_info(FileRenameInformation { replace_if_exists: replace.into(), root_directory: 0, file_name }).await.map_err(err),
         None => Ok(()),
     };
     close(&r).await;
@@ -780,10 +776,6 @@ fn copy_path<'a>(conn: &'a Conn, src: At, dst: At, dir: bool, gate: &'a Semaphor
         make_dir(conn, &dst).await?;
         let children = read_dir(conn, &src, false).await?;
         drop(permit);
-        // Never copy another file in place of one whose name was lost
-        for (name, ..) in &children {
-            exact(name)?;
-        }
         let results = futures_util::future::join_all(children.into_iter().map(|(name, child_dir, ..)| copy_path(conn, src.child(&name), dst.child(&name), child_dir, gate))).await;
         results.into_iter().collect::<FsResult<Vec<()>>>().map(|_| ())
     })
@@ -883,7 +875,7 @@ pub async fn copy(conn: &Conn, from: &str, to: &str, overwrite: bool, stop: Stop
     let dir = is_dir(conn, &f).await?;
     if dir {
         reject_link(conn, &f).await?;
-        check_names(conn, f.clone()).await?;
+        check_links(conn, f.clone()).await?;
     }
     copy_into_place(conn, &f, &t, dir, overwrite, stop).await?;
     stat_done(conn, to).await

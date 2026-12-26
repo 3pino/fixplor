@@ -1,11 +1,25 @@
 import { describe, expect, it } from 'vitest';
-import { isEscaped, shownBase, shownName, typedRealPath } from './names';
+import { isEscaped, nameFor, shownBase, shownName, typedRealPath } from './names';
+import readings from './test-support/name-readings.json';
 
 const raw = (bytes: number[], tail = ''): string => bytes.map((b) => String.fromCodePoint(b < 0x80 ? b : 0x10fe00 + b)).join('') + tail;
 const SJIS = raw([0x83, 0x65, 0x83, 0x58, 0x83, 0x67]);
 const EUC = raw([0xa5, 0xc6, 0xa5, 0xb9, 0xa5, 0xc8]);
 
+describe('nameFor', () => {
+  it('書ける場所では元の名前のまま。書けない場所では読める名前', () => {
+    const surrogate = `a${String.fromCodePoint(0x10e800)}`;
+    expect([nameFor('bytes', SJIS), nameFor('utf16', SJIS), nameFor('text', SJIS)]).toEqual([SJIS, 'テスト', 'テスト']);
+    expect([nameFor('bytes', surrogate), nameFor('utf16', surrogate), nameFor('text', surrogate)]).toEqual(['a\uFFFD', surrogate, 'a\uFFFD']);
+    for (const form of ['bytes', 'utf16', 'text'] as const) expect(nameFor(form, '日本.txt')).toBe('日本.txt');
+  });
+});
+
 describe('shownName', () => {
+  it('Rust（`fs/name.rs` の `shown`）と同じ読みになる', () => {
+    for (const [hex, text] of readings as [string, string][]) expect(shownName(raw(hex.match(/../g)!.map((h) => parseInt(h, 16)))), hex).toBe(text);
+  });
+
   it('UTF-8 の名前は、何も変えない', () => {
     for (const name of ['a.txt', 'テスト/a\\b', '\uFFFD', '%83e', '\uF8FF', '😀', '']) {
       expect(shownName(name)).toBe(name);

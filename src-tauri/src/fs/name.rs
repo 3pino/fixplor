@@ -1,6 +1,7 @@
 //! 画面とやり取りする名前・パス。UTF-8 の名前はそのまま。UTF-8 でない部分（Linux などの任意のバイト列・Windows の対になって
 //! いないサロゲート）は、1 つずつ私用領域の文字にして運ぶ。往復で元に戻り、2 つの名前が同じ文字列になることは無い。
-//! **操作には、この文字列だけを使う**。読める形（Shift_JIS などの推定）は表示と検索だけに使う（画面は `explorer-kit` の `names.ts`）。
+//! **操作には、この文字列だけを使う**。読める形（Shift_JIS などの推定）は、表示・検索と、バイトを書けない相手に名前を書き直す
+//! ときに使う（`shown`。画面は `explorer-kit` の `names.ts`）。
 //!
 //! - バイト `b` → U+10FE00 + b。UTF-8 として読めないバイトと、その名前の `\`（区切りと取り違えるため。Shift_JIS の 2 バイト目に来る）
 //! - サロゲート `u`（0xD800〜0xDFFF）→ U+10E800 + (u - 0xD800)
@@ -169,7 +170,7 @@ fn read_as(wire: &str, encoding: &'static Encoding) -> String {
 
 /// 段ごとに、合いそうな方で読む（半角カナが少ない方。親と子で文字コードが違うパスのため）
 fn read_each(wire: &str) -> String {
-    let half_kana = |s: &str| s.chars().filter(|c| ('\u{FF61}'..='\u{FF9F}').contains(c)).count();
+    let half_kana = |s: &str| s.chars().filter(|&c| is_half_kana(c)).count();
     wire.split('/')
         .map(|part| [EUC_JP, SHIFT_JIS].into_iter().map(|e| read_as(part, e)).filter(|read| read != part).min_by_key(|read| half_kana(read)).unwrap_or_else(|| part.to_owned()))
         .collect::<Vec<_>>()
@@ -189,6 +190,103 @@ pub fn readings(wire: &str) -> Vec<String> {
 /// `needle`（小文字）を含むか。UTF-8 でない名前は、日本語としての読みでも比べる
 pub fn matches(wire: &str, needle: &str) -> bool {
     wire.to_lowercase().contains(needle) || readings(wire).iter().any(|read| read.to_lowercase().contains(needle))
+}
+
+fn is_half_kana(c: char) -> bool {
+    ('\u{FF61}'..='\u{FF9F}').contains(&c)
+}
+
+/// 制御文字と私用領域を含むものは、読めたことにしない
+fn not_text(c: char) -> bool {
+    c <= '\u{1F}' || ('\u{7F}'..='\u{9F}').contains(&c) || ('\u{E000}'..='\u{F8FF}').contains(&c)
+}
+
+/// 英数字の他が、語として書かれた半角カタカナか（濁点・小書きの仮名が、立ちうる所にだけある）
+fn is_kana_name(text: &str) -> bool {
+    let kana_letter = |c: char| ('\u{FF66}'..='\u{FF9F}').contains(&c);
+    let mut prev = ' ';
+    let mut kana = false;
+    for c in text.chars() {
+        if c > '\u{7F}' {
+            if !kana_letter(c)
+                || (c == 'ﾞ' && !"ｳｶｷｸｹｺｻｼｽｾｿﾀﾁﾂﾃﾄﾊﾋﾌﾍﾎﾜｦ".contains(prev))
+                || (c == 'ﾟ' && !"ﾊﾋﾌﾍﾎ".contains(prev))
+                || ("ｧｨｩｪｫｬｭｮｯｰ".contains(c) && !kana_letter(prev))
+                // No word lengthens a long vowel, a small tsu or an n
+                || (c == 'ｰ' && "ｰｯﾝ".contains(prev))
+                || ("ｬｭｮ".contains(c) && !"ｷｼﾁﾆﾋﾐﾘﾞﾟﾌﾃ".contains(prev))
+            {
+                return false;
+            }
+            kana = true;
+        }
+        prev = c;
+    }
+    kana
+}
+
+/// カタカナ語の形: 濁点・半濁点・長音が 2 つ以上、または拗音
+fn looks_kana(text: &str) -> bool {
+    text.chars().filter(|&c| matches!(c, 'ﾞ' | 'ﾟ' | 'ｰ')).count() >= 2
+        || text.chars().zip(text.chars().skip(1)).any(|(a, b)| ("ｷｼﾁﾆﾋﾐﾘ".contains(a) && "ｬｭｮ".contains(b)) || ("ﾌﾃ".contains(a) && "ｧｨｪｫ".contains(b)))
+}
+
+/// EUC-JP として読むと、第 2 水準の漢字（名前にはめったに使わない）がある
+fn has_rare_kanji(bytes: &[u8]) -> bool {
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            0..=0x7F => i += 1,
+            0x8F => i += 3,
+            0xD0.. => return true,
+            _ => i += 2,
+        }
+    }
+    false
+}
+
+/// 日本語（EUC-JP か Shift_JIS）として読む。どちらでも読めなければ None。半角カナが少ない方。ただし、Shift_JIS で読むと
+/// カタカナ語の形になるもの（または EUC-JP では第 2 水準の漢字になるカナの名前）は Shift_JIS
+pub fn japanese(bytes: &[u8]) -> Option<(String, &'static Encoding)> {
+    let mut reads: Vec<(String, &'static Encoding)> = [EUC_JP, SHIFT_JIS]
+        .into_iter()
+        .filter_map(|e| e.decode_without_bom_handling_and_without_replacement(bytes).map(|text| (text.into_owned(), e)))
+        .filter(|(text, _)| !text.chars().any(not_text))
+        .collect();
+    let kana = reads.iter().position(|(text, e)| *e == SHIFT_JIS && is_kana_name(text) && (looks_kana(text) || has_rare_kanji(bytes)));
+    let best = kana.or_else(|| (0..reads.len()).min_by_key(|&i| reads[i].0.chars().filter(|&c| is_half_kana(c)).count()))?;
+    Some(reads.swap_remove(best))
+}
+
+/// 画面が出すのと同じ読み（`explorer-kit` の `names.ts` の `shownName` と同じ仕様。同じ例で試験する）。バイトを書けない相手に
+/// 名前を書き直すときに使う。読めないバイトは U+FFFD
+pub fn shown(wire: &str) -> String {
+    if !is_escaped(wire) {
+        return wire.to_owned();
+    }
+    wire.split('/')
+        .map(|part| {
+            if !is_escaped(part) {
+                return part.to_owned();
+            }
+            to_bytes(part)
+                .and_then(|bytes| japanese(&bytes))
+                .map_or_else(|| part.chars().map(|c| if reserved(c) { '\u{FFFD}' } else { c }).collect(), |(text, _)| text)
+        })
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
+/// `name`。使われていれば、同じフォルダへのコピーと同じ形（`名前 copy.ext`・`名前 copy 2.ext`）
+pub fn free_name(name: &str, is_dir: bool, taken: impl Fn(&str) -> bool) -> String {
+    if !taken(name) {
+        return name.to_owned();
+    }
+    let (stem, ext) = match name.rfind('.') {
+        Some(dot) if !is_dir && dot > 0 => name.split_at(dot),
+        _ => (name, ""),
+    };
+    (1u32..).map(|n| if n == 1 { format!("{stem} copy{ext}") } else { format!("{stem} copy {n}{ext}") }).find(|c| !taken(c)).expect("a free name")
 }
 
 /// 日本語の語を、UTF-8 と、Shift_JIS・EUC-JP のバイト列のどれにも当てる正規表現（`fd` 用）。ASCII だけの語は None
@@ -302,6 +400,26 @@ mod tests {
         // Shift_JIS のフォルダの中の EUC-JP
         assert!(matches(&from_bytes(&[b"/\x83e\x83X\x83g/", EUC].concat()), "テスト/テスト"));
         assert!(matches("テスト", "テス"));
+    }
+
+    #[test]
+    fn shown_reads_names_as_the_screen_does() {
+        // The same examples as `names.test.ts`
+        let cases: Vec<(String, String)> = serde_json::from_str(include_str!("../../../packages/explorer-kit/src/test-support/name-readings.json")).unwrap();
+        for (hex, text) in cases {
+            let bytes: Vec<u8> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect();
+            assert_eq!(shown(&from_bytes(&bytes)), text, "{hex}");
+        }
+        assert_eq!(shown("/a/日本/b\\c"), "/a/日本/b\\c");
+        assert_eq!(shown(&format!("/x/{}", from_bytes(SJIS))), "/x/テスト.txt");
+        assert_eq!(shown(&from_wide(&[0x61, 0xD800])), "a\u{FFFD}");
+    }
+
+    #[test]
+    fn a_taken_name_gets_the_name_of_a_copy() {
+        let taken = ["a.txt", "a copy.txt", "d.x", ".env"];
+        let free = |name, dir| free_name(name, dir, |c| taken.contains(&c));
+        assert_eq!([free("b.txt", false), free("a.txt", false), free("d.x", true), free(".env", false)], ["b.txt", "a copy 2.txt", "d.x copy", ".env copy"]);
     }
 
     #[test]
