@@ -3,11 +3,11 @@ import type { DirIndexLike, DirState } from '../types';
 
 /**
  * いま開いているフォルダ。中身は一覧のキャッシュ（DirIndexLike。変わったら読み直される）から引く。
- * 画面を開き直しても、最後に見ていたフォルダに戻る。
+ * When the screen is shown again, it is at the folder seen last.
  */
 export class ExplorerNav {
   dir = $state('');
-  /** 一覧が出たら選ぶファイル。同じフォルダを開き直したときにも使う。 */
+  /** The file to select once the listing is there. Also used when the same folder is opened again. */
   selectFile = $state<string | null>(null);
   /** 前に開いていたフォルダ（古い順）。「戻る」で 1 つずつ戻る（ブラウザの戻ると同じ） */
   history = $state.raw<string[]>([]);
@@ -45,7 +45,7 @@ export class ExplorerNav {
     return true;
   }
 
-  /** 戻るの履歴を捨てる（画面を開き直したとき） */
+  /** Drops the back history (when the screen is opened anew) */
   forgetHistory(): void {
     this.history = [];
     this.future = [];

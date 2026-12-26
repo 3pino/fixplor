@@ -953,7 +953,7 @@ pub fn run() {
         None => builder.with_window_state(),
     };
     builder
-        // 更新のための保存と終了、開き直し（ウィンドウの状態のプラグインの後に置く）
+        // Saving, quitting and restarting for an update (placed after the window-state plugin)
         .plugin(tauri_plugin_update_restart::init("fixplor"))
         // Windows: a quick click on the tab bar (the title bar) must not stop later window drags. Workaround for
         // tauri-apps/tao#1470; remove once a tao with tauri-apps/tao#1472 is used
