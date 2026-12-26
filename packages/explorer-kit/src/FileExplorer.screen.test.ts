@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { flushSync, mount, tick, unmount } from 'svelte';
 import { LONG_PRESS_MS } from '@3pino/ui-kit-web/sortable';
 import { defineBuiltinIcon } from '@3pino/ui-kit-web/icons';
@@ -617,6 +617,38 @@ describe('表示方法と並び順', () => {
     expect(el.querySelector('.file-explorer-thumb svg')).not.toBeNull();
   });
 
+  it('shows the icon on an image tile until the image is loaded, and gives the drag card what the tile shows', async () => {
+    explorerView.setView('', 'grid');
+    // An address the drag card takes (`fake://` is not one)
+    const urls = { ...explorer.urls, thumbUrl: (e: Entry) => (e.name === 'pic.svg' ? 'asset://localhost/pic.svg' : null) };
+    h.current = [entry('pic.svg')];
+    onTestFinished(() => void (h.current = null));
+    const el = await render({ explorer: { ...explorer, urls } });
+    const tile = rowOf(el, 'pic.svg').querySelector('.file-explorer-thumb')!;
+    const img = tile.querySelector('img')!;
+    expect(img.getAttribute('loading')).toBe('lazy');
+    await vi.waitFor(() => expect(tile.querySelector('svg.lucide-image')).not.toBeNull());
+    // No checkerboard behind the icon
+    expect(tile.classList.contains('file-explorer-thumb-alpha')).toBe(false);
+    const cardIcon = () => {
+      const start = new Event('dragstart', { bubbles: true, cancelable: true });
+      Object.defineProperty(start, 'dataTransfer', { value: { types: [], setData: () => {} } });
+      rowOf(el, 'pic.svg').dispatchEvent(start);
+      const icon = [...document.querySelectorAll('.ghost-card .ghost-icon')].at(-1)!;
+      const shown = [...icon.children];
+      rowOf(el, 'pic.svg').dispatchEvent(new Event('dragend', { bubbles: true }));
+      return shown.map((c) => (c.matches('img') ? c.getAttribute('src') : c.classList.contains('lucide-image') ? 'icon' : c.outerHTML));
+    };
+    expect(cardIcon()).toEqual(['icon']);
+
+    img.dispatchEvent(new Event('load'));
+    flushSync();
+    // Loaded: the <img> alone, a direct child of the box
+    expect([...tile.children]).toEqual([img]);
+    expect(tile.classList.contains('file-explorer-thumb-alpha')).toBe(true);
+    expect(cardIcon()).toEqual(['asset://localhost/pic.svg']);
+  });
+
   it('アイコン表示では、PDF はサムネイルの部品（1 ページ目）を出す。大きすぎる PDF とほかのファイルは絵のアイコン', async () => {
     h.current = [
       { ...entry('doc.pdf'), mime: 'application/pdf' },
@@ -696,7 +728,7 @@ describe('表示方法と並び順', () => {
 
   it('サムネイルは欠けないよう、全体を枠に収める（object-fit: contain）', async () => {
     const { readFileSync } = await import('node:fs');
-    for (const file of [KIT + 'FileExplorer.svelte']) {
+    for (const file of [KIT + 'ImageThumb.svelte']) {
       const css = readFileSync(file, 'utf8').split('<style>')[1] ?? '';
       expect(css, file).toMatch(/object-fit:\s*contain/);
       expect(css, file).not.toMatch(/object-fit:\s*cover/);
