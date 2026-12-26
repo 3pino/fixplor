@@ -30,13 +30,15 @@ jobs:
         uses: 3pino/works/.github/actions/release-create@v0.28.0
         with:
           app: fixplor
+          # ベータ版（タグに - がある）は、アプリの更新の確認に出ないので、入れ方の文を分ける
           body: |-
-            配布物:
+            ## インストール
+
             - Windows: `fixplor_*_x64-setup.exe`（署名していないので、SmartScreen の警告が出ます）
             - Linux: `.deb`（Debian・Ubuntu）
             - Android: `fixplor_*_android-arm64.apk`
 
-            インストール済みのアプリは、手で更新を確認して入れ替えます（左下の「fixplor v…」→ 設定タブの「バージョン」→「アップデートを確認」）。
+            ${{ contains(github.ref_name, '-') && 'ベータ版は、アプリ内の「アップデートを確認」には表示されません。Pinohub で「ベータ版」をオンにするか、このページの配布物からインストールします。' || 'インストール済みのアプリは、新しい版を自動で確認し、見つかると通知します。手で確認するには、場所の欄の「Fixplor v…」→「バージョン」→「アップデートを確認」を選びます。' }}
 
   bundle:
     needs: create-release
