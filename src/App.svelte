@@ -56,7 +56,9 @@
   import { allFilesGranted, fixAllFiles } from './lib/allFiles';
   import { places as saved, type DavPlace } from './lib/places.svelte';
   import { withShareTrash } from './lib/shareTrash';
-  import { SHARE_HUE, ensureShareCred, readDisnansId, syncDisnansPlace, syncFileServerPlace } from './lib/disnans';
+  import { FILE_SERVER_NAME, SHARE_HUE, disnansUrlOf, ensureShareCred, pinohubCover, readDisnansId, readFileServer, readShareServer, syncDisnansPlace, syncFileServerPlace } from './lib/disnans';
+  import { blockedView, causeView, openPinohub, watchPinohubServer, type PinohubServer, type PinohubWatch } from '@3pino/app-kit-web/pinohub';
+  import ConnectionState from '@3pino/app-kit-web/pinohub/ConnectionState.svelte';
   import { hueColor } from './lib/rules';
   import { defineBrandIcons } from '@3pino/ui-kit-web/brandIcons';
   import { read, settings, write } from './lib/settings.svelte';
@@ -150,8 +152,23 @@
   let certIssue = $state.raw<Record<string, 'tls' | 'cert_changed'>>({});
   /** アプリ側で固定する Pinohub Share の id */
   let disnansId = $state<string | null>(readDisnansId({ read }));
-  /** Pinohub Share のゴミ箱の API の接続先（起動で読む。無ければゴミ箱は付かない） */
-  let shareServer: string | null = null;
+  /** Pinohub Share のゴミ箱の API の接続先（最後に Pinohub から受け取ったもの。無ければゴミ箱は付かない） */
+  let shareServer = readShareServer({ read });
+  /** The file server's place as it was added from Pinohub */
+  let fileServer = $state.raw(readFileServer({ read }));
+  /** What Pinohub says. null until its first answer, and outside the app */
+  let pinohub = $state.raw<PinohubServer | null>(null);
+  let pinohubWatch: PinohubWatch | undefined;
+  /** One of the two places added from Pinohub: only they show its state. A file server that was renamed or points elsewhere is the user's own */
+  function fromPinohub(id: string): boolean {
+    if (id === disnansId) return true;
+    if (id !== fileServer?.id) return false;
+    const p = saved.get(id);
+    return p?.url === fileServer.url && p?.name === FILE_SERVER_NAME;
+  }
+  const pinohubBlocked = $derived(pinohub !== null && blockedView(pinohub) !== null);
+  /** Nothing Pinohub knows of stands between this device and the server */
+  const pinohubReachable = $derived(pinohub !== null && blockedView(pinohub) === null && causeView(pinohub) === null);
   defineBrandIcons();
   /** 狭い画面（Android）の、左から出す場所の欄。開いているあいだは、「戻る」でも閉じる（ダイアログも同じく host.addBack で層を登録する） */
   let navOpen = $state(false);
@@ -222,8 +239,105 @@
   /** 「ジャンプ」を開いているか */
   let jumpOpen = $state(false);
   const networkJumpEnabled = (p: DavPlace): boolean => p.jumpIndex ?? (p.id === disnansId);
+  /** What stands in place of the listing on screen (null: the listing) */
+  const cover = $derived(current && !activeSettings && fromPinohub(current.id) ? pinohubCover(pinohub, explorer?.index.state(explorer.nav.dir)) : null);
+  /** Right after the start nothing is shown there: the connection usually comes at once */
+  const PINOHUB_QUIET_MS = 1500;
+  let pinohubQuiet = $state(true);
+  onMount(() => {
+    const timer = setTimeout(() => (pinohubQuiet = false), PINOHUB_QUIET_MS);
+    return () => clearTimeout(timer);
+  });
+
+  // In use, what was read stays on screen; a break that lasts is told once. It is over once the connection has held
+  const PINOHUB_NOTICE_MS = 15_000;
+  const PINOHUB_HELD_MS = 30_000;
+  let breakTold = false;
+  /** Time in the background does not count towards the notice */
+  let inFront = $state(document.visibilityState !== 'hidden');
+  const readingPinohubPlace = $derived(!activeSettings && current !== null && fromPinohub(current.id) && explorer?.index.state(explorer.nav.dir)?.kind === 'ok');
   $effect(() => {
-    const targets = saved.list.filter((p) => networkJumpEnabled(p) && p.id !== networkSaving && !authFailed[p.id] && !certIssue[p.id]);
+    if (!pinohubBlocked) {
+      const held = setTimeout(() => (breakTold = false), PINOHUB_HELD_MS);
+      return () => clearTimeout(held);
+    }
+    if (!readingPinohubPlace || !inFront) return;
+    const notice = setTimeout(() => {
+      const view = pinohub && blockedView(pinohub);
+      if (breakTold || !view || view.busy) return;
+      breakTold = true;
+      host.toast(view.title, 'error', view.action ? { label: view.action, run: () => void startPinohub() } : undefined);
+    }, PINOHUB_NOTICE_MS);
+    return () => clearTimeout(notice);
+  });
+
+  /** Opens Pinohub (a PC starts it; not installed: its download page) */
+  async function startPinohub(): Promise<void> {
+    try {
+      await openPinohub();
+    } catch (e) {
+      host.toast(failureText(e), 'error');
+    }
+  }
+
+  /** The server the two places were last matched to in this window */
+  let followed: string | null = null;
+  /** The share's account is being saved: it is connected to after that */
+  let shareCred: Promise<void> = Promise.resolve();
+  /** The two places follow the server Pinohub holds. Without one from it (starting, updating, not set) they stay as they are */
+  async function followPinohub(server: PinohubServer): Promise<void> {
+    const url = disnansUrlOf(server);
+    if (!url || url === followed) return;
+    followed = url;
+    const before = saved.list;
+    const trashMoved = shareServer !== url;
+    shareServer = url;
+    disnansId = syncDisnansPlace(url, saved, { read, write });
+    syncFileServerPlace(url, saved, { read, write });
+    fileServer = readFileServer({ read });
+    const share = disnansId ? saved.get(disnansId) : undefined;
+    if (share) shareCred = ensureShareCred(creds, share, { read, write });
+    await shareCred;
+    // What is open of a place whose server changed is of the old one
+    for (const old of before) {
+      const next = saved.get(old.id);
+      if (next && (next.url !== old.url || (trashMoved && old.id === disnansId))) rebuild(old.id);
+    }
+    await readShare();
+  }
+
+  /** Pinohub Share is read once at the start, so that a failure marks it in the bookmarks. Not while Pinohub holds it back */
+  let shareRead = false;
+  async function readShare(): Promise<void> {
+    if (shareRead || tabs.length === 0 || !disnansId || pinohubBlocked) return;
+    shareRead = true;
+    await shareCred;
+    bundleIn(activeTab(), disnansId)?.explorer.index.ensure('');
+  }
+
+  // The connection is there: what failed meanwhile is read again. After a break, also what is still being read (it was
+  // asked over the broken way, and may take long to fail)
+  let wasReachable: boolean | null = null;
+  $effect(() => {
+    if (!pinohub) return;
+    const reachable = pinohubReachable;
+    if (reachable && !wasReachable) {
+      const afterBreak = wasReachable === false;
+      untrack(() => {
+        for (const t of tabs) {
+          for (const b of t.bundles.values()) {
+            const kind = b.explorer.index.state(b.explorer.nav.dir)?.kind;
+            if (fromPinohub(b.id) && (kind === 'error' || (afterBreak && kind === 'loading'))) b.explorer.nav.reload();
+          }
+        }
+        void readShare();
+      });
+    }
+    wasReachable = reachable;
+  });
+
+  $effect(() => {
+    const targets = saved.list.filter((p) => networkJumpEnabled(p) && p.id !== networkSaving && !authFailed[p.id] && !certIssue[p.id] && !(pinohubBlocked && fromPinohub(p.id)));
     const open = jumpOpen;
     untrack(() => {
       networkIndex.setTargets(targets);
@@ -331,7 +445,10 @@
         networkIndex.forget(p.id);
       },
       onOffline: () => {
-        if (currentConnection()) networkIndex.suspend(p.id);
+        if (!currentConnection()) return;
+        networkIndex.suspend(p.id);
+        // Pinohub may know why
+        if (fromPinohub(p.id)) void pinohubWatch?.refresh();
       },
     });
     davFsOf.set(p.id, fs);
@@ -651,15 +768,14 @@
         }
         places = await localFs.places();
         seedBookmarks();
-        // Pinohub Share を、ネットワークの場所に揃える（このデバイスの Pinohub などの接続先から）
-        const server = await localFs.disnansServer();
-        shareServer = server;
-        disnansId = syncDisnansPlace(server, saved, { read, write });
-        const share = disnansId ? saved.get(disnansId) : undefined;
-        // つなぐ前に、共有のアカウントを入れる
-        if (share) await ensureShareCred(creds, share, { read, write });
-        // 同じサーバー機の SMB（巨大・大量のファイル用）も、初めてだけ足す
-        syncFileServerPlace(server, saved, { read, write });
+        // Pinohub Share and the file server follow the server Pinohub holds. Not awaited: the saved places are there from
+        // the start, also while Pinohub starts or is updated
+        if (!stopped) {
+          pinohubWatch = watchPinohubServer((server) => {
+            pinohub = server;
+            void followPinohub(server).catch((e) => host.toast(failureText(e), 'error'));
+          });
+        }
         const vols = await localFs.volumes();
         sdList = [];
         for (const v of vols) {
@@ -705,7 +821,7 @@
         windowShown = true;
         if (!windowDetached) tabsReady = true;
         // Pinohub Share は、起動したときにつないでおく（いちばん上の一覧を読む。つながらなければ、ブックマークビューに印が出る）
-        if (disnansId) bundleIn(activeTab(), disnansId)?.explorer.index.ensure('');
+        void readShare();
         // 初回起動でも、すでに動いているときでも、指定されたフォルダはメインのタブで開く。
         if (!detached && !isAndroid()) {
           const fs = localFs;
@@ -733,6 +849,7 @@
       stopLaunchFolders?.();
       stopConfig?.();
       window.removeEventListener('focus', onFocus);
+      pinohubWatch?.stop();
       networkIndex.setTargets([]);
     };
   });
@@ -1067,12 +1184,40 @@
     if (initial.length > 0) bookmarks.seed(initial);
   }
 
-  /** 置き場所の保存内容を変えたとき、作ってあった置き場所を捨てる（URL・名前が変わったので、作り直す） */
-  function forget(id: string): void {
+  /** What was made for a place */
+  function dropCaches(id: string): void {
     networkIndex.forget(id);
     davFsOf.delete(id);
     bufferOf.delete(id);
     sizeCacheOf.delete(id);
+    const { [id]: _gone, ...rest } = known;
+    known = rest;
+    const { [id]: _ok, ...stillFailed } = authFailed;
+    authFailed = stillFailed;
+    const { [id]: _cert, ...stillUntrusted } = certIssue;
+    certIssue = stillUntrusted;
+  }
+
+  /** A place from Pinohub whose server changed: made again where it is open (the tabs stay on it) */
+  function rebuild(id: string): void {
+    const open = tabs.flatMap((t) => {
+      const b = t.bundles.get(id);
+      return b ? [{ t, dir: b.explorer.nav.dir }] : [];
+    });
+    dropCaches(id);
+    for (const { t, dir } of open) {
+      t.bundles.delete(id);
+      if (t.currentId !== id) continue;
+      const b = bundleIn(t, id);
+      if (!b) continue;
+      b.explorer.nav.dir = dir;
+      if (t.id === activeId) current = b;
+    }
+  }
+
+  /** 置き場所の保存内容を変えたとき、作ってあった置き場所を捨てる（URL・名前が変わったので、作り直す） */
+  function forget(id: string): void {
+    dropCaches(id);
     // どのタブでも、その置き場所を捨てる。見ていたタブは、このデバイスへ戻す
     for (const t of tabs) {
       t.bundles.delete(id);
@@ -1085,12 +1230,6 @@
         }
       }
     }
-    const { [id]: _gone, ...rest } = known;
-    known = rest;
-    const { [id]: _ok, ...stillFailed } = authFailed;
-    authFailed = stillFailed;
-    const { [id]: _cert, ...stillUntrusted } = certIssue;
-    certIssue = stillUntrusted;
   }
 
   /** ネットワークの場所のダイアログを開く。編集するときは、保管している資格情報（パスワード・秘密鍵を含む）を先に読む（読めなくても開く） */
@@ -1493,6 +1632,7 @@
 </script>
 
 <svelte:window onkeydown={onKey} onmouseup={onMouseUp} ontouchstart={swipeStart} ontouchmove={swipeMove} ontouchend={swipeEnd} ontouchcancel={swipeEnd} />
+<svelte:document onvisibilitychange={() => (inFront = document.visibilityState !== 'hidden')} />
 
 <div class="app" class:app-android={android} inert={host.shell.lightbox !== null}>
   {#if failed}
@@ -1571,7 +1711,10 @@
         {/if}
         {#if !activeSettings}
         {#key current}
-          <FileExplorer bind:this={explorerView} {explorer} keepHistory keymap={hotkeys.keymap} columnWidths={settings.columns} oncolumnwidths={(w) => (settings.columns = w)} menuLayout={settings.menus} entryStyle={(e) => entryStyleOf(e, settings.rules)} oncursor={(e) => (cursorEntry = e)} bannerExplainsError={needAllFiles || (!!current && (!!certIssue[current.id] || !!authFailed[current.id]))}>
+          {#snippet pinohubState()}
+            {#if cover && !pinohubQuiet}<ConnectionState view={cover} onaction={() => void startPinohub()} />{/if}
+          {/snippet}
+          <FileExplorer bind:this={explorerView} {explorer} cover={cover ? pinohubState : undefined} keepHistory keymap={hotkeys.keymap} columnWidths={settings.columns} oncolumnwidths={(w) => (settings.columns = w)} menuLayout={settings.menus} entryStyle={(e) => entryStyleOf(e, settings.rules)} oncursor={(e) => (cursorEntry = e)} bannerExplainsError={needAllFiles || (!!current && (!!certIssue[current.id] || !!authFailed[current.id]))}>
             {#snippet statusBanner()}
               {#if needAllFiles}
                 <div class="file-explorer-status file-explorer-error auth-banner" role="alert">

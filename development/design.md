@@ -1,6 +1,6 @@
 # 設計
 
-最終更新: v0.1.77
+最終更新: v0.1.78-beta.1
 
 ## 形
 
@@ -74,8 +74,9 @@ explorer-kit（共有の部品）          packages/explorer-kit（このリポ�
   - ダイアログ（`PlaceDialog.svelte`）: URL の頭（プロトコル）を選び（`https://`・`http://`・`sftp://`・`ftp://`・`ftps://`・`smb://`）、URL ごと貼り付けると頭を選びに移す。`smb://` のときはユーザー名欄に「ゲストの場合は空」のプレースホルダーを出す。編集で開くと、保管してあるユーザー名・パスワード・秘密鍵が入っている（`dav_cred_all` で読む。パスワードを画面へ返すのはこの関数のみ）。パスワード・秘密鍵は伏せ字で、目のボタンで見える・伏せるを切り替える。保存するときは、入っている値をそのまま渡す（接続先を変えても、入れ直さなくてよい）。
   - 保管した接続先と違う接続先には、資格情報を使わない（`auth`）。暗号化されていない `http://` へは送らない（保存も断る）。このデバイスの中の `http://`（localhost・127.0.0.1・::1）のみは許す。リダイレクトは辿らないので、別のサーバーへ転送もされない。
   - 認証が通らない（`auth`）と、画面は「認証情報を入れ直す」の案内を出す（`smb://` のときは、ユーザー名とパスワードを確かめるか、ゲストで開く場合はユーザー名を削除するよう案内する）。置き場所を編集・外すときに、保管した資格情報も更新・消す。
-  - **Pinohub Share**（`lib/disnans.ts`、Rust `disnans.rs`）: 起動で、Pinohub が持つサーバー（Android も PC も `plugin:pinohub|server`。tauri-kit の `tauri-plugin-pinohub`。PC は Pinohub の設定ファイル `<設定のフォルダ>/pinohub/config.json` の `server_url`）と同じホストの `smb://<ホスト>/pinohub-share/` を、ネットワークの場所「Pinohub Share」として足して（PC で Pinohub の設定が無いときは、前の Disnans のアプリが保存した接続先 `<設定のフォルダ>/disnans/config.json` の `server_url`、Linux は `$XDG_CONFIG_HOME`、Windows は `%APPDATA%` を読む。移行のあいだのみ）、いちばん上の一覧を読んでおく。足した場所の id とサーバーの URL を `fixplor.disnans` に保存し、接続先が変われば URL も変える（前の URL も、id を保って書き換える。アカウントは決まっている（`pinohub` / `pinohub`）ので、つなぐ前に入れる（前のものは一度だけ置き換える））。この場所は固定で、接続先の編集・外すことはできない（消えていても、接続先があれば起動で付け直す）。Pinohub が無い Android では足さない。
-  - **Pinohub Share のゴミ箱**（`lib/shareTrash.ts`、Rust `pinohub_share.rs`）: ファイルは SMB で扱い、ゴミ箱に入れる・戻す・消すは、サーバーの API（`<サーバー>/disnans/api/shared-trash`）に頼む。利用者はサーバーが Tailscale の接続元で特定する。Android の配布版は WebView の平文の HTTP を止めるので、Rust から呼ぶ。一覧は部品の仮想のフォルダ `.trash/`（`Rules.trashDir`）として共有の直下に見せる。SMB のパス `public/…` は、API では `…`。Shift+Delete は、ゴミ箱に入れてから消す（SMB で消すとゴミ箱に残る）。ゴミ箱の中のファイルは開かない。接続先が無ければ、他の場所と同じくゴミ箱なし。
+  - **Pinohub Share**（`lib/disnans.ts`）: Pinohub が持つサーバー（Android も PC も `plugin:pinohub|server`。app-kit-web の `watchPinohubServer` で変更を受け取る）と同じホストの `smb://<ホスト>/pinohub-share/` を、ネットワークの場所「Pinohub Share」として足し、起動でいちばん上の一覧を読んでおく。アドレスを受け取るのは Pinohub のみ。足した場所の id とサーバーの URL を `fixplor.disnans` に保存し、接続先が変われば URL も変える（前の URL も、id を保って書き換える。アカウントは決まっている（`pinohub` / `pinohub`）ので、つなぐ前に入れる（前のものは一度だけ置き換える））。この場所は固定で、接続先の編集・外すことはできない（消えていても、接続先があれば起動で付け直す）。Pinohub がアドレスを返さない間は、保存してある場所を変えない。
+  - **Pinohub の状態の表示**（`App.svelte`、app-kit-web の `pinohub`）: 表示するのは、「Pinohub Share」と「ファイルサーバー」のみ。名前かアドレスを変えた「ファイルサーバー」は、利用者の場所として扱う。接続できない状態（未インストール・古い版・停止中・未設定など）の間は接続せず、読み込んでいないフォルダの位置に原因と操作を表示する（`FileExplorer` の `cover`。起動から 1.5 秒は何も表示しない）。読み込んだ一覧は残し、停止などが 15 秒続いた場合は通知する（接続が 30 秒続くまで 1 回）。Pinohub の最初の返事までは、保存してある場所をそのまま読む。接続できるようになると、読めなかった一覧を読み直す。
+  - **Pinohub Share のゴミ箱**（`lib/shareTrash.ts`、Rust `pinohub_share.rs`）: ファイルは SMB で扱い、ゴミ箱に入れる・戻す・消すは、サーバーの API（`<サーバー>/disnans/api/shared-trash`）に頼む。利用者はサーバーが Tailscale の接続元で特定する。Android の配布版は WebView の平文の HTTP を止めるので、Rust から呼ぶ。一覧は部品の仮想のフォルダ `.trash/`（`Rules.trashDir`）として共有の直下に見せる。SMB のパス `public/…` は、API では `…`。Shift+Delete は、ゴミ箱に入れてから消す（SMB で消すとゴミ箱に残る）。ゴミ箱の中のファイルは開かない。接続先は、最後に Pinohub から受け取ったもの。無ければ、他の場所と同じくゴミ箱なし。
   - **サーバー機のファイルサーバー（SMB）**（`lib/disnans.ts` の `syncFileServerPlace`）: 同じサーバーのホストの `smb://<ホスト>/` を、ネットワークの場所「ファイルサーバー」として、初回のみ足す（巨大なファイル・大量のファイルは、Pinohub Share でなく、サーバー機の他の共有に置く）。SMB のサーバーは、サーバー機の Samba（3pino Works Server は関与しない）。資格情報は共有のアカウント 1 組で、初めて開くときに、認証の案内から入れる。足した場所の id とサーバーの URL を `fixplor.fileserver` に保存し、サーバーのホストが変われば URL も変える（名前は利用者が変えたまま）。利用者が外したら、足し直さない。Disnans の場所と違い、固定にはしない（編集・外すことができる）。
   - 応答の href は、base の頭を削った形でも合わせる（`rel_of_href`。Disnans の統合サーバーは、`/disnans/dav/` を開いても href が `/dav/…`）。
 - **画像・PDF は Rust の中継で読む**（`fixdav://localhost/…`、Windows・Android は `http://fixdav.localhost/…`）。WebView は認証のヘッダーを付けられず、サーバーの CORS にも頼れないので、Rust が資格情報つきで取りに行く。GET・HEAD・OPTIONS のみ。Range をそのまま渡す（PDF・動画のサムネイルは要る分のみ読む）。Range を無視して全体を返す相手には、先頭からの範囲はその分のみを読んで 206 にし、途中からの範囲は 501 で断る（移動・コピーの照合は、これを受けて全体を読む。`crossPlace.ts`）。メモリに載せるのは 1 回 256 MiB まで。URL に更新日時と大きさを付けて、WebView のキャッシュが古くならないようにする。
@@ -122,7 +123,6 @@ explorer-kit（共有の部品）          packages/explorer-kit（このリポ�
 - **旧版に戻して更新し直したとき**（`data/takeover.rs`）: 起動ごとに以前の場所のファイルを、前に見た内容のハッシュと比べ、旧版が変えたものを取り込む。単位は、設定の 1 項目、またはブックマーク・場所・ルール・フォルダの表示・資格情報・固定の 1 件。両方で変えたものは旧版の値。旧版が消したものは、こちらで変えていなければ消す。前にあったものが 1 つも残っていないファイルは、何も消さない。ハッシュは、資格情報の分は `secrets/`、他は `local/state.json`。
 - **Android のバックアップ**: `secrets/`・`local/`・`logs/` と、以前の場所の設定・資格情報・固定・ログは含めない（`res/xml/backup_rules.xml`・`data_extraction_rules.xml`）。
 - **診断ログ**（`diagnostics.rs`。画面・保存・共有・サーバーへの送信は `tauri-plugin-diag` と app-kit-web の `diag`）: 書くのは `diagnostics.rs` の一覧の行のみ（他は捨てる）。全部のプロセスが `app.log`・`app.1.log`（各 512 KiB）に書き、行に PID を入れる。ファイル・フォルダの名前とパス、検索した語、接続先のホスト名と利用者名、パスワード、鍵は、ログとレポートに入れない。panic と Android の異常終了は、本文と場所を書かない。出来事を足すときは一覧にも足す（試験が止める）。以前の版の `diagnostics.log` は、一覧の出来事の行のみをレポートに入れる。Android の記録先は、以前の場所で動く起動でも `logs/`。送信先は pinohub のサーバー。
-- **disnans の接続先**（Pinohub が持たない PC。`disnans.rs`）: `~/.3pino-works/disnans/settings.jsonc` と以前の `config.json` のうち、更新が新しい方を読む。
 
 ## 一覧の操作（共有の部品 `FileExplorer`）
 

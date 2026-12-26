@@ -7,7 +7,9 @@ import { flushSync, mount, unmount } from 'svelte';
 const fake = vi.hoisted(() => {
   const dav = new Map<string, { kind: 'file' | 'dir'; etag: string }>();
   const calls: [string, unknown, Record<string, string> | undefined][] = [];
-  const state = { disnans: null as string | null, offline: false, auth: false, credFail: false, cert: null as { fingerprint: string; not_after: string | null } | null, probeFail: false, smbFail: false, migrated: 0, migrateFail: null as string | null };
+  // What Pinohub says (null: no answer yet), the listeners of its changes, and how often it was opened
+  const pinohub = { server: null as null | Record<string, unknown>, listeners: [] as ((s: never) => void)[], opened: 0 };
+  const state = { offline: false, auth: false, credFail: false, cert: null as { fingerprint: string; not_after: string | null } | null, probeFail: false, smbFail: false, migrated: 0, migrateFail: null as string | null };
   const pins = new Map<string, { base: string; fingerprint: string }>();
   const creds = new Map<string, { user: string; base: string; password?: string; key?: string | null }>();
   const rawOf = (path: string) => ({
@@ -19,7 +21,6 @@ const fake = vi.hoisted(() => {
     calls.push([cmd, args, opt?.headers]);
     switch (cmd) {
       case 'fs_start_dir': return '/home/me';
-      case 'disnans_server': return state.disnans;
       case 'fs_jump_search': {
         const { req: { items } } = args as unknown as { req: { items: { key: string }[] } };
         return { index: { state: 'ready', count: 0 }, hits: items.map((e) => ({ key: e.key, path: '', score: 0 })) };
@@ -79,8 +80,17 @@ const fake = vi.hoisted(() => {
       default: throw { code: 'unsupported', message: cmd };
     }
   };
-  return { dav, calls, state, creds, pins, invoke };
+  return { dav, calls, state, creds, pins, pinohub, invoke };
 });
+vi.mock('@3pino/app-kit-web/pinohub', async (orig) => ({
+  ...(await orig<typeof import('@3pino/app-kit-web/pinohub')>()),
+  watchPinohubServer: (onChange: (s: never) => void) => {
+    fake.pinohub.listeners.push(onChange);
+    if (fake.pinohub.server) queueMicrotask(() => onChange(fake.pinohub.server as never));
+    return { refresh: async () => {}, stop: () => {} };
+  },
+  openPinohub: async () => void fake.pinohub.opened++,
+}));
 vi.mock('@tauri-apps/api/core', () => ({ invoke: fake.invoke, convertFileSrc: (p: string, proto = 'asset') => `${proto}://localhost/${encodeURIComponent(p)}` }));
 vi.mock('@tauri-apps/api/event', () => ({ listen: async () => () => {} }));
 
@@ -107,7 +117,9 @@ beforeEach(() => {
   settings.dirs = {};
   localStorage.clear();
   fake.calls.length = 0;
-  fake.state.disnans = null;
+  fake.pinohub.server = null;
+  fake.pinohub.listeners.length = 0;
+  fake.pinohub.opened = 0;
   fake.state.offline = false;
   fake.state.auth = false;
   fake.state.credFail = false;
@@ -148,6 +160,16 @@ const submit = (): void => {
 const sideNames = (): string[] => [...target.querySelectorAll('.places .menu-item')].map((b) => b.textContent?.replace('!', '').trim() ?? '');
 const key = (k: string, ctrlKey = false) => window.dispatchEvent(new KeyboardEvent('keydown', { key: k, ctrlKey, bubbles: true, cancelable: true }));
 const openJump = () => key('j', true);
+const DISNANS = 'http://100.1.2.3:8100/disnans';
+/** What `plugin:pinohub|server` returns */
+const server = (phase: string, over: Record<string, unknown> = {}): Record<string, unknown> => ({
+  phase, installed: true, denied: false, v: 1, url: 'http://100.1.2.3:8100', login: '', state: '', error: '', version: '0.3.16', tailnet: 'running', serverPeer: 'online', problem: '', overridden: false, ...over,
+});
+const tell = (s: Record<string, unknown>): void => {
+  fake.pinohub.server = s;
+  for (const listener of fake.pinohub.listeners) listener(s as never);
+  flushSync();
+};
 const query = (text: string) => {
   const input = document.querySelector<HTMLInputElement>('input[aria-label="フォルダやファイルにジャンプ"]')!;
   input.value = text;
@@ -382,8 +404,8 @@ describe('ネットワークの場所（WebDAV）', () => {
 });
 
 describe('Pinohub Share の場所', () => {
-  it('Disnans のアプリの接続先があれば、起動でネットワークの場所に足して固定し、つないでおく（編集ボタンは出さない）', async () => {
-    fake.state.disnans = 'http://100.1.2.3:8100/disnans';
+  it('Pinohub にサーバーがあれば、起動でネットワークの場所に足して固定し、つないでおく（編集ボタンは出さない）', async () => {
+    fake.pinohub.server = server('connected');
     app = mount(App, { target });
     await settle();
     // 同じサーバー機の SMB（ファイルサーバー）も、初めてだけ足す
@@ -406,9 +428,9 @@ describe('Pinohub Share の場所', () => {
   });
 
   it('以前に保存した Disnans も既定で検索対象にし、オフにした設定は保存する', async () => {
-    fake.state.disnans = 'http://100.1.2.3:8100/disnans';
-    places.add('Disnans', `${fake.state.disnans}/dav/`);
-    localStorage.setItem('fixplor.disnans', JSON.stringify({ id: places.list[0].id, server: fake.state.disnans }));
+    fake.pinohub.server = server('connected');
+    places.add('Disnans', `${DISNANS}/dav/`);
+    localStorage.setItem('fixplor.disnans', JSON.stringify({ id: places.list[0].id, server: DISNANS }));
     app = mount(App, { target });
     await settle();
     const [place] = places.list;
@@ -438,11 +460,108 @@ describe('Pinohub Share の場所', () => {
     expect(called('dav_list')).toEqual([]);
   });
 
-  it('Disnans のアプリが無ければ、何も足さない', async () => {
+  it('Pinohub にサーバーが無ければ、何も足さない', async () => {
+    fake.pinohub.server = server('unset', { url: '' });
     app = mount(App, { target });
     await settle();
     expect(sideNames()).toEqual(['me']);
     expect(called('dav_list')).toEqual([]);
+  });
+
+  /** The two places as a run with a connected Pinohub left them */
+  const addedBefore = (): void => {
+    places.add('Pinohub Share', 'smb://100.1.2.3/pinohub-share/');
+    places.add('ファイルサーバー', 'smb://100.1.2.3/');
+    localStorage.setItem('fixplor.disnans', JSON.stringify({ id: places.list[0].id, server: DISNANS }));
+    localStorage.setItem('fixplor.fileserver', JSON.stringify({ id: places.list[1].id, server: DISNANS }));
+  };
+  const centre = (): string => target.querySelector('.connection-state')?.textContent?.replace(/\s+/g, ' ').trim() ?? '';
+  const shareLists = (): unknown[] => called('smbnet_list').filter((a) => (a as { base: string }).base.endsWith('/pinohub-share/'));
+
+  it('Pinohub の返事がまだ無い起動の直後は、保存してある場所をそのまま読む', async () => {
+    addedBefore();
+    app = mount(App, { target });
+    await settle();
+    expect(sideNames()).toEqual(['me', 'Pinohub Share', 'ファイルサーバー']);
+    button('Pinohub Share').click();
+    await settle();
+    expect(names()).toContain('a.txt');
+    expect(centre()).toBe('');
+  });
+
+  it('Pinohub が停止中なら、場所は残して2 つの場所に状態を出し、つながったら一覧を読む', async () => {
+    addedBefore();
+    fake.pinohub.server = server('stopped');
+    app = mount(App, { target });
+    await settle();
+    expect(sideNames()).toEqual(['me', 'Pinohub Share', 'ファイルサーバー']);
+    button('Pinohub Share').click();
+    await settle();
+    // Nothing is connected to, and the first moment shows nothing
+    expect(shareLists()).toEqual([]);
+    expect(centre()).toBe('');
+    await vi.waitFor(() => expect(centre()).toContain('Pinohub が停止中'), { timeout: 3000 });
+    button('Pinohub を起動').click();
+    await settle();
+    expect(fake.pinohub.opened).toBe(1);
+    button('ファイルサーバー').click();
+    await settle();
+    expect(centre()).toContain('Pinohub が停止中');
+    expect(called('smbnet_list')).toEqual([]);
+
+    tell(server('connected'));
+    await settle();
+    expect(centre()).toBe('');
+    expect(names()).toEqual(['public']);
+    button('Pinohub Share').click();
+    await settle();
+    expect(names()).toContain('a.txt');
+  });
+
+  it('状態は 2 つの場所だけに出す。利用者が足した場所と、名前を変えたファイルサーバーは、そのままつなぐ', async () => {
+    addedBefore();
+    places.add('NAS', 'smb://nas/');
+    places.update(places.list[1].id, '自宅の NAS', places.list[1].url);
+    fake.pinohub.server = server('missing', { installed: false, url: '' });
+    app = mount(App, { target });
+    await settle();
+    for (const name of ['NAS', '自宅の NAS']) {
+      button(name).click();
+      await settle();
+      expect(names()).toEqual(['public']);
+      expect(target.querySelector('.connection-state')).toBeNull();
+    }
+    button('Pinohub Share').click();
+    await vi.waitFor(() => expect(centre()).toContain('Pinohub が必要'), { timeout: 3000 });
+  });
+
+  it('読んだ一覧は、Pinohub が停止しても残す', async () => {
+    addedBefore();
+    fake.pinohub.server = server('connected');
+    app = mount(App, { target });
+    await settle();
+    button('Pinohub Share').click();
+    await settle();
+    tell(server('stopped'));
+    await new Promise((r) => setTimeout(r, 1700));
+    flushSync();
+    expect(names()).toContain('a.txt');
+    expect(centre()).toBe('');
+  });
+
+  it('Pinohub のサーバーが変われば、2 つの場所のアドレスを変え、開いているフォルダを読み直す', async () => {
+    addedBefore();
+    places.add('NAS', 'smb://nas/');
+    fake.pinohub.server = server('connected');
+    app = mount(App, { target });
+    await settle();
+    button('Pinohub Share').click();
+    await settle();
+    tell(server('connected', { url: 'http://100.9.9.9:8100' }));
+    await settle();
+    expect(places.list.map((p) => p.url)).toEqual(['smb://100.9.9.9/pinohub-share/', 'smb://100.9.9.9/', 'smb://nas/']);
+    expect(shareLists().at(-1)).toEqual({ place: places.list[0].id, base: 'smb://100.9.9.9/pinohub-share/', path: '' });
+    expect(names()).toContain('a.txt');
   });
 });
 

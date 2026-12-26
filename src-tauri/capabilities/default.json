@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/mobile-schema.json",
   "identifier": "default",
-  "description": "メインウィンドウと、タブを別のウィンドウで開いたもの（win-…）の権限（すべての OS）。ファイルの操作は本体のコマンド（fs_*）だけで行う（fs プラグインは入れない）。opener は既定のアプリでファイルを開く・リリースページを開く。diag は診断ログ。update-restart は更新の前後の保存と復元",
+  "description": "メインウィンドウと、タブを別のウィンドウで開いたもの（win-…）の権限（すべての OS）。ファイルの操作は本体のコマンド（fs_*）だけで行う（fs プラグインは入れない）。opener は既定のアプリでファイルを開く・リリースページを開く。pinohub は Pinohub の状態を読む・開く。diag は診断ログ。update-restart は更新の前後の保存と復元",
   "windows": [
     "main",
     "win-*"
@@ -9,7 +9,7 @@
   "permissions": [
     "core:default",
     "opener:default",
-    "pinohub:allow-server",
+    "pinohub:default",
     "diag:default",
     "update-restart:default"
   ]
