@@ -23,6 +23,7 @@
   import { jumpQuery, type JumpAnchor, type JumpItem } from './lib/jump';
   import { createJumpSearcher } from './lib/jumpSearcher';
   import { createNetworkJumpIndex } from './lib/networkJumpIndex';
+  import { openLink } from './lib/openLink';
   import BookmarkSearch, { type TypedSearch } from './components/BookmarkSearch.svelte';
   import CommandPalette, { type PaletteAction } from './components/CommandPalette.svelte';
   import CertDialog from './components/CertDialog.svelte';
@@ -75,6 +76,7 @@
     backNav: 'always',
     backKey: 'none',
     devtools: false,
+    openExternal: (href) => void openLink(href).catch(() => {}),
     update: {
       updater,
       keyPrefix: 'fixplor',

@@ -55,7 +55,4 @@ export async function checkDependency(dep: Dependency): Promise<{ command: strin
   return invoke<{ command: string; version: string } | null>('fs_which', { candidates: [...dep.commands] });
 }
 
-export async function openLink(url: string): Promise<void> {
-  const { openUrl } = await import('@tauri-apps/plugin-opener');
-  await openUrl(url);
-}
+export { openLink } from './openLink';

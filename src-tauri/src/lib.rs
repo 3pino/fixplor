@@ -7,6 +7,8 @@ mod diagnostics;
 pub mod disnans;
 pub mod fs;
 pub mod ftp;
+#[cfg(not(target_os = "android"))]
+mod other_apps;
 pub mod pinohub_share;
 pub mod settings;
 pub mod sftp;
@@ -15,8 +17,6 @@ pub mod webdav;
 
 use fs::{Entry, FsError, FsResult, Place, Size};
 use tauri_kit::{platform::PlatformInfo, BuilderExt};
-#[cfg(not(target_os = "android"))]
-use tauri_plugin_opener::OpenerExt;
 
 /// Rust が WebView に入れるデバイスの事実の、グローバルの名前（src/lib/platformGlobal.ts と同じ）
 const PLATFORM_GLOBAL: &str = "__APP_PLATFORM__";
@@ -388,9 +388,7 @@ fn config_open(app: tauri::AppHandle, cfg: tauri::State<'_, std::sync::Arc<setti
         tauri_plugin_fixplor_storage::open_file(&path.to_string_lossy()).map_err(|e| FsError::new("io", e))
     }
     #[cfg(not(target_os = "android"))]
-    app.opener()
-        .open_path(path.to_string_lossy().into_owned(), None::<&str>)
-        .map_err(|e| FsError::new("io", format!("開けませんでした: {e}")))
+    other_apps::open_file(&app, path.to_string_lossy().into_owned())
 }
 
 /// OS のゴミ箱から、元の場所へ戻す（元に戻す・Ctrl+Z）。戻したパスを返す
@@ -670,10 +668,7 @@ async fn fs_open_with(app_handle: tauri::AppHandle, path: String, app: Option<St
     let fallback = blocking("fs_open_with", move || fs::open_with_or_fallback(&abs, app.as_deref())).await?;
     if fallback {
         #[cfg(not(target_os = "android"))]
-        app_handle
-            .opener()
-            .open_path(path, None::<&str>)
-            .map_err(|e| FsError::new("io", format!("開けませんでした: {e}")))?;
+        other_apps::open_file(&app_handle, path)?;
         #[cfg(target_os = "android")]
         let _ = app_handle;
     }
@@ -691,9 +686,7 @@ fn fs_open(app: tauri::AppHandle, path: String) -> FsResult<()> {
         tauri_plugin_fixplor_storage::open_file(&path).map_err(|e| FsError::new("io", e))
     }
     #[cfg(not(target_os = "android"))]
-    app.opener()
-        .open_path(path, None::<&str>)
-        .map_err(|e| FsError::new("io", format!("開けませんでした: {e}")))
+    other_apps::open_file(&app, path)
 }
 
 #[tauri::command]
@@ -759,6 +752,9 @@ fn exit_app(app: tauri::AppHandle) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // Set first, before threads and WebView processes
+    #[cfg(target_os = "linux")]
+    other_apps::set_webview_env();
     // 状態（資格情報・証明書の固定・一時の送信）は setup で作る
     let context = tauri::generate_context!();
     // Desktop: move the data to the unified folder before anything reads it (the window-state plugin reads
@@ -941,6 +937,8 @@ pub fn run() {
             fs_open_with_list,
             fs_open_with,
             fs_open,
+            #[cfg(target_os = "linux")]
+            other_apps::open_link,
             fs_drag_out,
             fs_drag_out_deferred,
             clipboard_set_files,
