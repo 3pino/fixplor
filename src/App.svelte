@@ -514,6 +514,12 @@
     if (text !== null) write(TABS_KEY, text);
   });
 
+  // What was handed over in the background (for an update) follows the tabs, also in a detached window
+  $effect(() => {
+    currentTabs();
+    untrack(() => updateRestart.changed());
+  });
+
   /** 別のウィンドウ（タブの保存を上書きしない） */
   let windowDetached = false;
   /** タブを作り終えた */
@@ -525,19 +531,24 @@
   const tasksRunning = $derived(explorerTasks.runningCount > 0);
   $effect(() => updateRestart.work('files', tasksRunning));
 
-  // 更新の前の保存と中断、開き直した後の復元（ウィンドウごと）。下の起動の処理より先に登録する
+  // Saving and interrupting before an update, and restoring after the restart (per window). Registered before the startup below
   onMount(() => {
+    const windowState = (): WindowScreen | null => {
+      if (!windowShown) return keptScreen;
+      const text = currentTabs();
+      return text === null ? null : { detached: windowDetached, tabs: text };
+    };
     const stops = [
       updateRestart.screen<WindowScreen>(
         'window',
         () => {
           // 保存の後の中断で、取り込みの途中のフォルダを最後の名前にしない
           explorerTasks.closing = true;
-          if (!windowShown) return keptScreen;
-          const text = currentTabs();
-          return text === null ? null : { detached: windowDetached, tabs: text };
+          return windowState();
         },
         (value) => (keptScreen = windowScreen(value)),
+        // Handed over in the background, where the WebView may not run to answer. It changes nothing (no `closing`)
+        windowState,
       ),
       // 続きのある作業を止める（個々の操作は、Rust が中止する）
       updateRestart.interrupt(() => explorerTasks.interrupt()),
@@ -1565,7 +1576,7 @@
               {#if needAllFiles}
                 <div class="file-explorer-status file-explorer-error auth-banner" role="alert">
                   <p class="auth-banner-text">このデバイスのファイルを見るには、「すべてのファイルへのアクセス」の許可が必要です。</p>
-                  <div class="banner-actions"><Button variant="primary" disabled={fixingAllFiles} onclick={() => void fixAllFilesNow()}>{fixingAllFiles ? '設定中…' : '許可'}</Button></div>
+                  <div class="banner-actions"><Button variant="primary" busy={fixingAllFiles} onclick={() => void fixAllFilesNow()}>許可</Button></div>
                 </div>
               {/if}
               {#if current && certIssue[current.id] && saved.get(current.id)}
