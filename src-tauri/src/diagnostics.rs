@@ -33,18 +33,14 @@ const EVENTS: &[&str] = &[
     "ntfs-msi-missing", "ntfs-system-dir", "ntfs-msiexec-launch", "ntfs-msiexec", "ntfs-sc-launch", "ntfs-sc-wait", "ntfs-sc",
 ];
 
-/// The fixed lines of `installDiagCapture`, besides `script-error line=N`
-const PAGE_LINES: &[&str] = &[
-    "unhandled-rejection", "visibility=visible", "visibility=hidden", "freeze", "resume", "pagehide persisted=true",
-    "pagehide persisted=false", "online", "offline",
-];
-
 /// The line to write, built again from the parts of what is asked for; `None` to drop it
 fn allowed(message: &str) -> Option<String> {
-    // Tells apart the same event happening again: the plugin collapses identical lines into a count
+    // Tells apart the same event happening again: the plugin collapses identical lines into a count.
+    // The page's errors are left to be collapsed, so that a repeating one does not push the rest out
     static SERIAL: AtomicU64 = AtomicU64::new(1);
-    if let Some(line) = PAGE_LINES.iter().find(|line| **line == message) {
-        return Some(format!("{line} v{VERSION}"));
+    // The lines of `installDiagCapture` in allowlist mode
+    if message == "unhandled-rejection" {
+        return Some(format!("{message} v{VERSION}"));
     }
     if let Some(line) = message.strip_prefix("script-error line=") {
         return Some(format!("script-error line={} v{VERSION}", line.parse::<u32>().ok()?));
@@ -155,7 +151,7 @@ mod tests {
         "settings-close nas.example",
         "script-error line=3 /home/taro/a.js",
         "unhandled-rejection: password=hunter2",
-        "visibility=hidden taro",
+        "unhandled rejection: taro",
         "suppressed taro repeated or excessive log lines",
         "data-moved 0 -----BEGIN OPENSSH PRIVATE KEY-----",
     ];
@@ -182,14 +178,14 @@ mod tests {
         writer.enqueue(Level::Info, "ui", "settings-close 2");
         writer.enqueue(Level::Info, "fixplor", "ntfs-msiexec 4294967295");
         writer.enqueue(Level::Error, "ui", "script-error line=12");
-        writer.enqueue(Level::Info, "lifecycle", "visibility=hidden");
+        writer.enqueue(Level::Error, "ui", "unhandled-rejection");
         writer.flush(Duration::from_secs(10));
 
         let text = report(tmp.path(), Vec::new());
         for private in ["taro", "秘密", "secret", "nas.example", "hunter2", "PRIVATE KEY"] {
             assert!(!text.contains(private), "{private}: {text}");
         }
-        for line in ["native-startup 0 v", "ntfs-msiexec 4294967295 v", "script-error line=12 v", "visibility=hidden v"] {
+        for line in ["native-startup 0 v", "ntfs-msiexec 4294967295 v", "script-error line=12 v", "unhandled-rejection v"] {
             assert!(text.contains(line), "{line}: {text}");
         }
         assert_eq!(text.matches("settings-close 2 v").count(), 2, "{text}");

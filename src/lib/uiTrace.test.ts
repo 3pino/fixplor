@@ -19,7 +19,8 @@ it('起動・設定・画面のエラーを、決まった名前と番号のみ�
   window.dispatchEvent(new ErrorEvent('error', { message: error.message, filename: 'http://localhost/taro.js', lineno: 12, error }));
   window.dispatchEvent(Object.assign(new Event('unhandledrejection'), { reason: new Error('password=hunter2') }));
   console.error(error.message);
-  await vi.waitFor(() => expect(sent()).toEqual(expect.arrayContaining(['startup 0', 'settings-close 2', 'script-error line=12', 'unhandled-rejection'])));
+  window.dispatchEvent(new Event('pagehide'));
+  await vi.waitFor(() => expect(sent().sort()).toEqual(['script-error line=12', 'settings-close 2', 'startup 0', 'unhandled-rejection']));
   expect(JSON.stringify(mock.invoke.mock.calls)).not.toMatch(/taro|hunter2/);
   consoleError.mockRestore();
 });

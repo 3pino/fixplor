@@ -14,7 +14,7 @@ export function uiTrace(event: UiEvent, detail = 0): void {
 
 export function startUiTrace(): void {
   if (!isTauri()) return;
-  // 画面のエラーは、起きたことと行番号のみを送る（allowlist は、例外の本文と console を取らない）
-  installDiagCapture({ mode: 'allowlist' });
+  // 画面のエラーは、起きたことと行番号のみを送る（allowlist は、例外の本文と console を取らない）。前面・背面などは送らない
+  installDiagCapture({ mode: 'allowlist', captureLifecycle: false });
   uiTrace('startup');
 }
