@@ -132,8 +132,13 @@ fn posix_line(name: &str, dir: bool, size: usize) -> String {
     format!("{}rwxr-xr-x 1 user group {size} Jan  1  2024 {name}", if dir { "d" } else { "-" })
 }
 
+/// 木のキー（`fs::name` の形）を、回線へ流すバイト列にする
+fn sent(text: &str) -> Vec<u8> {
+    crate::fs::name::to_bytes(text).unwrap()
+}
+
 async fn reply(w: &mut tokio::net::tcp::OwnedWriteHalf, text: &str) {
-    w.write_all(format!("{text}\r\n").as_bytes()).await.unwrap();
+    w.write_all(&sent(&format!("{text}\r\n"))).await.unwrap();
 }
 
 async fn session(sock: TcpStream, store: Shared, features: Features) {
@@ -145,11 +150,15 @@ async fn session(sock: TcpStream, store: Shared, features: Features) {
     let mut rest = 0usize;
     let mut user = String::new();
     loop {
-        let mut line = String::new();
-        if r.read_line(&mut line).await.unwrap_or(0) == 0 {
+        let mut raw = Vec::new();
+        if r.read_until(b'\n', &mut raw).await.unwrap_or(0) == 0 {
             return;
         }
-        let line = line.trim_end().to_string();
+        // 名前はバイト列のまま受ける（UTF-8 でなくてもよい）
+        while matches!(raw.last(), Some(b'\r' | b'\n')) {
+            raw.pop();
+        }
+        let line = crate::fs::name::from_bytes(&raw);
         let (cmd, arg) = line.split_once(' ').unwrap_or((line.as_str(), ""));
         let cmd = cmd.to_uppercase();
         match cmd.as_str() {
@@ -203,7 +212,7 @@ async fn session(sock: TcpStream, store: Shared, features: Features) {
                     }
                 };
                 match entry {
-                    Some(e) => w.write_all(format!("250-Listing {p}\r\n {e}\r\n250 End\r\n").as_bytes()).await.unwrap(),
+                    Some(e) => w.write_all(&sent(&format!("250-Listing {p}\r\n {e}\r\n250 End\r\n"))).await.unwrap(),
                     None => reply(&mut w, "550 No such file").await,
                 }
             }
@@ -238,7 +247,7 @@ async fn session(sock: TcpStream, store: Shared, features: Features) {
                         text.push_str(&format!("{}\r\n", posix_line(&n, d, s)));
                     }
                 }
-                data.write_all(text.as_bytes()).await.unwrap();
+                data.write_all(&sent(&text)).await.unwrap();
                 drop(data);
                 reply(&mut w, "226 done").await;
             }
@@ -400,6 +409,64 @@ async fn put(conns: &Conns, base: &str, rel: &str, body: &[u8], if_match: Option
 }
 
 // ---- 試験 ----
+
+/// Shift_JIS・EUC-JP・読めないバイトの名前と、見た目が同じ 2 つの名前。指したものだけが変わり、バイト列はそのまま
+#[tokio::test]
+async fn names_that_are_not_utf8_keep_their_bytes() {
+    use crate::fs::name::from_bytes;
+    let raws: [&[u8]; 5] = [b"\x83e\x83X\x83g.txt", b"\xa5\xc6\xa5\xb9\xa5\xc8.txt", b"a\x80.txt", b"a\x81.txt", b"\x95\x5c.txt"];
+    for features in [FULL, Features { mlst: false, rest: true }] {
+        let fake = start(features).await;
+        let dir = from_bytes(b"/\x83t\x83H");
+        {
+            let mut s = fake.store.lock().unwrap();
+            s.dirs.insert(dir.clone());
+            for raw in raws {
+                s.files.insert(format!("{dir}/{}", from_bytes(raw)), raw.to_vec());
+            }
+        }
+        let conns = conns_with(&fake.base(), None);
+        let base = fake.base();
+        let folder = dir[1..].to_string();
+        let mut listed = names_in(&conns, &base, &folder).await.into_iter().map(|(name, _)| name).collect::<Vec<_>>();
+        let mut expected = raws.map(from_bytes).to_vec();
+        listed.sort();
+        expected.sort();
+        assert_eq!(listed, expected);
+        let at = |raw: &[u8]| format!("{folder}/{}", from_bytes(raw));
+        let key = |raw: &[u8]| format!("{dir}/{}", from_bytes(raw));
+
+        let read = with(&conns, "p", &base, |c| {
+            let rel = at(raws[4]);
+            async move { ops::read_range(&c, &rel, Range { start: 0, end: 5 }, 6).await }
+        })
+        .await
+        .unwrap();
+        assert_eq!(read, raws[4]);
+
+        with(&conns, "p", &base, |c| {
+            let rel = at(raws[2]);
+            async move { ops::remove(&c, &rel).await }
+        })
+        .await
+        .unwrap();
+        assert_eq!(fake.file(&key(raws[2])), None);
+        for other in [raws[0], raws[1], raws[3], raws[4]] {
+            assert_eq!(fake.file(&key(other)).as_deref(), Some(other), "{other:?}");
+        }
+
+        // 名前を UTF-8 へ変える
+        with(&conns, "p", &base, |c| {
+            let (from, to) = (at(raws[0]), format!("{folder}/テスト.txt"));
+            async move { ops::mv(&c, &from, &to, false).await }
+        })
+        .await
+        .unwrap();
+        assert_eq!(fake.file(&key(raws[0])), None);
+        assert_eq!(fake.file(&format!("{dir}/テスト.txt")).as_deref(), Some(raws[0]));
+        assert_eq!(fake.file(&key(raws[1])).as_deref(), Some(raws[1]));
+    }
+}
 
 #[tokio::test]
 async fn 一覧は_機械で読める形_から種類と大きさを読む() {

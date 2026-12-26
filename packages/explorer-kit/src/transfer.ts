@@ -5,6 +5,7 @@
 // - 同名があれば上書き（必ず確認する）。同名のフォルダがあれば止める（sharedOps の共通規則）
 
 import type { Entry, ExplorerApi, Rules } from './types';
+import { shownName } from './names';
 import { baseName, childPath, parentOf } from './path';
 import { inSpecialDir, overwriteConfirm, ruleTexts, sameNameEntry } from './ops';
 import { errorCodeOf, isAbortError } from './placeOps';
@@ -263,5 +264,5 @@ export async function runTransfer(input: TransferInput): Promise<TransferResult>
 /** 結果の一言（トースト用）。失敗がなければ null */
 export function transferFailure(result: TransferResult): string | null {
   if (result.failed.length === 0) return null;
-  return result.failed.map(({ item, message }) => `「${item.name ?? baseName(item.path)}」: ${message}`).join('。');
+  return result.failed.map(({ item, message }) => `「${shownName(item.name ?? baseName(item.path))}」: ${message}`).join('。');
 }

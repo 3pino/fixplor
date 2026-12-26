@@ -8,16 +8,19 @@ use tauri::AppHandle;
 pub use linux::{launch_context, set_webview_env};
 
 /// Opens a file with its default app
-pub fn open_file(app: &AppHandle, path: String) -> FsResult<()> {
+pub fn open_file(app: &AppHandle, path: std::path::PathBuf) -> FsResult<()> {
+    // Linux hands the bytes of the name over as they are
     #[cfg(target_os = "linux")]
     let done = {
         let _ = app;
-        linux::open_file(path.as_ref())
+        linux::open_file(&path)
     };
     #[cfg(not(target_os = "linux"))]
     let done = {
         use tauri_plugin_opener::OpenerExt;
-        app.opener().open_path(path, None::<&str>)
+        // The plugin takes a string: never hand it a different name
+        let text = path.to_str().ok_or_else(|| FsError::new("bad_name", "この名前のファイルは、他のアプリに渡せません"))?;
+        app.opener().open_path(text, None::<&str>)
     };
     done.map_err(|e| FsError::new("io", format!("開けませんでした: {e}")))
 }

@@ -10,6 +10,7 @@ mod fzf;
 pub mod grep;
 pub mod jump;
 mod lnk;
+pub mod name;
 pub mod ntfs_service;
 mod ops;
 #[cfg(windows)]
@@ -44,3 +45,5 @@ pub use shortcut::create_shortcut;
 
 #[cfg(test)]
 mod tests;
+#[cfg(all(test, target_os = "linux"))]
+mod tests_names;

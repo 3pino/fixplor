@@ -22,7 +22,7 @@ pub fn places() -> Vec<Place> {
             if let Some(p) = path.filter(|p| p.is_dir()) {
                 out.push(Place {
                     kind,
-                    path: p.to_string_lossy().into_owned(),
+                    path: super::name::wire(&p),
                     name: String::new(),
                 });
             }
@@ -47,7 +47,7 @@ pub fn start_dir() -> String {
     {
         dirs::home_dir()
             .filter(|p| p.is_dir())
-            .map(|p| p.to_string_lossy().into_owned())
+            .map(super::name::wire)
             .unwrap_or_else(|| root_path().to_string())
     }
 }

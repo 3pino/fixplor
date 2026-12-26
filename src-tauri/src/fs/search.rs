@@ -10,6 +10,7 @@
 use super::dirindex::Ignore;
 use super::entry::{entry_of, Entry};
 use super::error::{FsError, FsResult};
+use super::name as names;
 use serde::Serialize;
 use std::collections::VecDeque;
 use std::fs;
@@ -112,6 +113,9 @@ pub fn search_fd(root: &Path, text: &str, show_hidden: bool, ignore: &Ignore, li
         }
     });
     let started = Instant::now();
+    let needle = text.trim().to_lowercase();
+    // 日本語の語は正規表現で探すので、バイトの並びがたまたま合ったものを、名前で照らし直す
+    let by_bytes = fd_pattern(text.trim()).is_some();
     let (mut hits, mut killed) = (0usize, false);
     let mut batch: Vec<Entry> = Vec::new();
     let mut partial: Option<Partial> = None;
@@ -130,6 +134,9 @@ pub fn search_fd(root: &Path, text: &str, show_hidden: bool, ignore: &Ignore, li
             Ok(bytes) => {
                 let hit_path = path_of(&bytes);
                 if ignore.skips_under(root, &hit_path) {
+                    continue;
+                }
+                if by_bytes && !hit_path.file_name().is_some_and(|n| names::matches(&names::wire(n), &needle)) {
                     continue;
                 }
                 // 消えた・読めない項目は出さない
@@ -171,7 +178,12 @@ fn spawn_fd(root: &Path, text: &str, show_hidden: bool, ignore: &Ignore, limits:
     let rel_excludes = ignore.rel_excludes(root);
     for name in ["fd", "fdfind"] {
         let mut cmd = Command::new(name);
-        cmd.args(["--color", "never", "--print0", "--fixed-strings", "--ignore-case", "--no-ignore", "--absolute-path"]);
+        cmd.args(["--color", "never", "--print0", "--ignore-case", "--no-ignore", "--absolute-path"]);
+        // 日本語の語は、Shift_JIS・EUC-JP の名前にも当てる正規表現にする
+        let pattern = fd_pattern(text);
+        if pattern.is_none() {
+            cmd.arg("--fixed-strings");
+        }
         if show_hidden {
             cmd.arg("--hidden");
         }
@@ -185,7 +197,7 @@ fn spawn_fd(root: &Path, text: &str, show_hidden: bool, ignore: &Ignore, limits:
             cmd.args(["--exclude", rel]);
         }
         cmd.args(["--max-results", max_hits.as_str(), "--max-depth", max_depth.as_str()]);
-        cmd.arg("--").arg(text).arg(root);
+        cmd.arg("--").arg(pattern.as_deref().unwrap_or(text)).arg(root);
         cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
         #[cfg(windows)]
         {
@@ -198,6 +210,15 @@ fn spawn_fd(root: &Path, text: &str, show_hidden: bool, ignore: &Ignore, limits:
         }
     }
     None
+}
+
+/// `fd` に渡す正規表現。名前がバイト列の OS だけ（Windows の名前は UTF-16）
+fn fd_pattern(text: &str) -> Option<String> {
+    if cfg!(unix) {
+        names::search_pattern(text)
+    } else {
+        None
+    }
 }
 
 /// fd が出力したパス（バイト列）をパスにする
@@ -256,9 +277,9 @@ pub fn search_builtin(root: &Path, text: &str, show_hidden: bool, ignore: &Ignor
             let Ok(ft) = item.file_type() else { continue };
             let path = item.path();
             let matched = if match_path {
-                path.strip_prefix(root).unwrap_or(&path).to_string_lossy().replace('\\', "/").to_lowercase().contains(&needle)
+                names::matches(&names::wire(path.strip_prefix(root).unwrap_or(&path)).replace('\\', "/"), &needle)
             } else {
-                name.to_lowercase().contains(&needle)
+                names::matches(&names::wire(item.file_name()), &needle)
             };
             if matched && (!limits.dirs_only || ft.is_dir()) {
                 // 消えた・読めない項目は出さない

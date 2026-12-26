@@ -24,8 +24,11 @@ pub fn shortcut_name(name: &str, windows: bool, taken: impl Fn(&str) -> bool) ->
 /// `target` へのショートカットを、同じフォルダに作る。作ったもののパスを返す
 pub fn create_shortcut(target: &Path) -> FsResult<PathBuf> {
     let parent = target.parent().ok_or_else(|| FsError::new("invalid", "ここにはショートカットを作れません"))?;
-    let name = target.file_name().ok_or_else(|| FsError::new("invalid", "ここにはショートカットを作れません"))?.to_string_lossy().into_owned();
-    let made = parent.join(shortcut_name(&name, cfg!(windows), |n| parent.join(n).symlink_metadata().is_ok()));
+    // UTF-8 でない名前は印の形で組み立てて、元のバイトに戻して作る
+    let name = super::name::wire(target.file_name().ok_or_else(|| FsError::new("invalid", "ここにはショートカットを作れません"))?);
+    let at = |n: &str| super::name::os(n).map(|n| parent.join(n));
+    let made = shortcut_name(&name, cfg!(windows), |n| at(n).is_some_and(|p| p.symlink_metadata().is_ok()));
+    let made = at(&made).ok_or_else(|| FsError::new("invalid", "ここにはショートカットを作れません"))?;
     make(target, &made)?;
     Ok(made)
 }

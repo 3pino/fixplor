@@ -3,6 +3,7 @@
 
 export * from './types';
 export * from './path';
+export * from './names';
 export * from './format';
 export * from './listing';
 export * from './kinds';

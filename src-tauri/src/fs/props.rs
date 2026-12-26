@@ -58,11 +58,11 @@ pub fn props(path: &Path) -> FsResult<Props> {
     // リンクは先を見る。切れていたらリンクそのもの
     let meta = if symlink { fs::metadata(path).unwrap_or(link) } else { link };
     let mut out = Props {
-        path: path.to_string_lossy().into_owned(),
+        path: super::name::wire(path),
         accessed: meta.accessed().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).and_then(|d| i64::try_from(d.as_millis()).ok()),
         readonly: meta.permissions().readonly() && !meta.is_dir(),
         hidden: path.file_name().is_some_and(|n| n.to_string_lossy().starts_with('.')),
-        link_target: if symlink { fs::read_link(path).ok().map(|t| t.to_string_lossy().into_owned()) } else { super::lnk::target(path) },
+        link_target: if symlink { fs::read_link(path).ok().map(super::name::wire) } else { super::lnk::target(path) },
         ..Props::default()
     };
     platform(path, &meta, &mut out);

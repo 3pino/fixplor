@@ -27,8 +27,9 @@ const GNOME: u32 = 1;
 const KDE_CUT: u32 = 2;
 const TOKEN: u32 = 3;
 
-fn write(paths: Vec<String>, mv: bool, token: String) -> bool {
-    let uris: Vec<String> = paths.iter().map(|p| file_uri(p)).collect();
+fn write(paths: Vec<std::path::PathBuf>, mv: bool, token: String) -> bool {
+    // The URI carries the bytes of each name, so the other app gets the same file
+    let uris: Vec<String> = paths.iter().map(file_uri).collect();
     let list = uri_list(&uris);
     let gnome = gnome_list(&uris, mv);
     let kde = if mv { "1" } else { "0" };
@@ -57,7 +58,7 @@ fn read_token() -> Option<String> {
 }
 
 pub async fn set_files(app: &tauri::AppHandle, paths: Vec<String>, mv: bool, token: String) -> FsResult<()> {
-    check(&paths)?;
+    let paths = check(&paths)?;
     if on_main(app, move || write(paths, mv, token)).await? {
         Ok(())
     } else {

@@ -146,5 +146,5 @@ pub async fn sftp_download(app: tauri::AppHandle, conns: State<'_, Conns>, jobs:
         crate::webdav::commands::cleanup_download_dest(&dest, for_dnd);
         return Err(err);
     }
-    Ok(dest.to_string_lossy().into_owned())
+    Ok(crate::fs::name::wire(&dest))
 }

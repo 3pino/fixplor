@@ -23,6 +23,7 @@
   import { kindLabel, pathToText, sortEntries } from './listing';
   import { watchDirSlide } from './slideAnim.svelte';
   import { noteVerdict } from './textVerdict';
+  import { nameEncoding, shownName } from './names';
   import { displayEntry, entryLabel } from './trashFolder';
   import type { Explorer } from './explorer';
   import type { Entry, EntryStyle } from './types';
@@ -248,12 +249,13 @@
 <section class="preview" aria-label="プレビュー">
   {#if entry}
     <header class="preview-head">
-      <span class="preview-title" title={entry.label ?? entry.name}>{entryLabel(entry)}</span>
+      <span class="preview-title" title={shownName(entry.label ?? entry.name)}>{shownName(entryLabel(entry))}</span>
+      {#if nameEncoding(entryLabel(entry))}<span class="preview-meta muted">{nameEncoding(entryLabel(entry))}</span>{/if}
       <span class="preview-meta muted">{entry.kind === 'file' && !listPath ? `${kindLabel(entry, host.isImage)} ${formatSize(entry.size)}` : 'フォルダ'}</span>
     </header>
     <div class="preview-body scroll" bind:this={bodyEl}>
       {#if listPath !== null}
-        {#if entry.kind === 'file'}<p class="preview-note preview-path">{api.displayPath?.(listPath) ?? pathToText(listPath)}</p>{/if}
+        {#if entry.kind === 'file'}<p class="preview-note preview-path">{shownName(api.displayPath?.(listPath) ?? pathToText(listPath))}</p>{/if}
         {#if childState?.kind === 'error'}
           <p class="preview-note muted">読み込めませんでした</p>
         {:else if childState?.kind === 'missing'}
@@ -272,7 +274,7 @@
             class:preview-alpha-dark={isAlpha && alphaTone === 'dark'}
             class:preview-pixelated={smallImage}
             src={imgSrc}
-            alt={entry.name}
+            alt={shownName(entry.name)}
             style:width={smallImage && naturalSize && imageScale > 1 ? `${naturalSize.w * imageScale}px` : undefined}
             style:height={smallImage && naturalSize && imageScale > 1 ? `${naturalSize.h * imageScale}px` : undefined}
             onload={(ev) => {
@@ -287,7 +289,7 @@
       {:else if isAudio}
         <div class="preview-media">
           {#if audioCover}
-            <img class="preview-cover" src={audioCover} alt={entry.name} />
+            <img class="preview-cover" src={audioCover} alt={shownName(entry.name)} />
           {:else}
             <span class="preview-big"><Music size={48} /></span>
           {/if}
@@ -303,7 +305,7 @@
               <button type="button" class="preview-play" aria-label="再生" onclick={() => (started = video.path)}><Play size={32} aria-hidden="true" /></button>
             {:else}
               <!-- Only a video pressed to load starts by itself -->
-              <VideoPlayer src={urls.readUrl(video)} label={video.name} {active} autoplay={urls.remote} source={host.playableVideo} openLabel={host.download.label} onopen={() => void host.download.file({ url: urls.href(video), name: video.name })} />
+              <VideoPlayer src={urls.readUrl(video)} label={shownName(video.name)} {active} autoplay={urls.remote} source={host.playableVideo} openLabel={host.download.label} onopen={() => void host.download.file({ url: urls.href(video), name: video.name })} />
             {/if}
           </div>
           {#if entry.modified}<p class="preview-note muted">{formatStamp(entry.modified, Date.now())}</p>{/if}
@@ -311,7 +313,7 @@
       {:else if isExe}
         <div class="preview-info" style:--entry-color={look?.color}>
           {#if exeIcon}
-            <img class="preview-exe-icon" src={exeIcon} alt={entry.name} width="64" height="64" />
+            <img class="preview-exe-icon" src={exeIcon} alt={shownName(entry.name)} width="64" height="64" />
           {:else}
             <span class="preview-big"><EntryGlyph {look} kind={glyphKind(entry)} size={48} /></span>
           {/if}

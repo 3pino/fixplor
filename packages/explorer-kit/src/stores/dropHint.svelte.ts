@@ -1,3 +1,5 @@
+import { shownName } from '../names';
+
 /**
  * ドラッグ中、ドロップ先の近くに出す一言（「Desktop にコピー」など）。ドロップ先ごとに、over のたびに出し、leave・落としたとき・ドラッグが終わったときに消す。
  * 画面に出すのは `DropHint.svelte`（アプリ全体で 1 つ）
@@ -93,5 +95,5 @@ export function clampTouchHintPos(
 export function dropName(path: string, root: string, shown?: (path: string) => string | null): string {
   if (path === '') return root;
   const i = path.lastIndexOf('/');
-  return i < 0 ? (shown?.(path) ?? path) : path.slice(i + 1);
+  return shownName(i < 0 ? (shown?.(path) ?? path) : path.slice(i + 1));
 }

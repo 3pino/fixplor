@@ -172,6 +172,21 @@ fn tls_failure(seen: &SeenSlot, want: Option<Fingerprint>, e: impl std::fmt::Dis
     FsError::new("offline", format!("TLS で接続できません: {e}"))
 }
 
+/// Names on the server are bytes. Those that are not UTF-8 are carried as the marks of `fs::name`, so that a command
+/// names the same file as the listing (the default decoding replaces them with U+FFFD, which names another file)
+#[derive(Debug)]
+struct RawNames;
+
+impl suppaftp::Encoding for RawNames {
+    fn decode(&self, bytes: &[u8]) -> String {
+        crate::fs::name::from_bytes(bytes)
+    }
+
+    fn encode(&self, text: &str) -> std::io::Result<Vec<u8>> {
+        crate::fs::name::to_bytes(text).ok_or_else(|| std::io::ErrorKind::InvalidInput.into())
+    }
+}
+
 /// つないで、（FTPS なら TLS にして）、制御接続を返す。ログインはしない
 async fn connect(url: &reqwest::Url, pin: Option<Fingerprint>, seen: &SeenSlot) -> FsResult<Ftp> {
     let host = bare_host(url)?;
@@ -192,12 +207,13 @@ async fn connect(url: &reqwest::Url, pin: Option<Fingerprint>, seen: &SeenSlot) 
             Ok(Ok(f)) => f,
         };
     }
+    ftp.set_encoding(RawNames).await;
     Ok(ftp)
 }
 
 /// サーバーの絶対パスの根（`ftp://h/pub/` → `/pub`）
 fn root_of(url: &reqwest::Url) -> String {
-    percent_decode_str(url.path()).decode_utf8_lossy().trim_end_matches('/').to_string()
+    crate::fs::name::from_bytes(&percent_decode_str(url.path()).collect::<Vec<u8>>()).trim_end_matches('/').to_string()
 }
 
 /// 新しくつなぐ（ログインまで）

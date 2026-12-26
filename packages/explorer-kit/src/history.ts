@@ -1,5 +1,6 @@
 import { crossTransfer, verifyDigests, verifyPair, type CrossApplied, type CrossSource } from './crossPlace';
 import { undoPasteConfirm } from './ops';
+import { shownBase, shownName } from './names';
 import { baseName, childPath, parentOf } from './path';
 import { canTrash, compareTree, errorCodeOf, findEntry, holdsTree, namesText, readTree, removeTreeForGood, takeAwayTree, type PlaceRef, type TreeSnapshot, type TreeState } from './placeOps';
 import type { ConfirmOptions, ExplorerApi, TrashEntry } from './types';
@@ -213,13 +214,13 @@ type Api = Pick<ExplorerApi, 'move' | 'moveMany' | 'copy' | 'copyMany' | 'trash'
 
 /** 失敗の理由に、項目の名前を入れる（同名がある・見つからない） */
 function named(path: string, way: 'undo' | 'redo', e: { code?: unknown; message: string }): string {
-  if (e.code === 'exists') return way === 'undo' ? `「${baseName(path)}」は元の場所に同じ名前があるため、戻せません` : `「${baseName(path)}」は同じ名前があるため、やり直せません`;
-  if (e.code === 'not_found') return `「${baseName(path)}」が見つからないため、${way === 'undo' ? '戻せません' : 'やり直せません'}`;
+  if (e.code === 'exists') return way === 'undo' ? `「${shownBase(path)}」は元の場所に同じ名前があるため、戻せません` : `「${shownBase(path)}」は同じ名前があるため、やり直せません`;
+  if (e.code === 'not_found') return `「${shownBase(path)}」が見つからないため、${way === 'undo' ? '戻せません' : 'やり直せません'}`;
   return e.message;
 }
 
 export function moveEntry(api: Pick<Api, 'move' | 'moveMany'>, moves: readonly { from: string; to: string }[], onChange: (path: string) => void = () => {}): HistoryEntry {
-  const label = moves.length === 1 ? `${parentOf(moves[0].from) === parentOf(moves[0].to) ? '名前の変更' : '移動'}: ${baseName(moves[0].from)}` : `移動: ${moves.length} 件`;
+  const label = moves.length === 1 ? `${parentOf(moves[0].from) === parentOf(moves[0].to) ? '名前の変更' : '移動'}: ${shownBase(moves[0].from)}` : `移動: ${moves.length} 件`;
   const state = moves.map((m) => ({ ...m, moved: true }));
   const run = async (way: 'undo' | 'redo', onProgress?: HistoryProgress, env?: HistoryEnv): Promise<void> => {
     const list = way === 'undo' ? state.filter((m) => m.moved).reverse() : state.filter((m) => !m.moved);
@@ -230,7 +231,7 @@ export function moveEntry(api: Pick<Api, 'move' | 'moveMany'>, moves: readonly {
       list[i].moved = way === 'redo';
       onChange(pairs[i].from);
       onChange(pairs[i].to);
-      if (error) env?.note(`「${baseName(pairs[i].to)}」: ${error.message}`);
+      if (error) env?.note(`「${shownBase(pairs[i].to)}」: ${error.message}`);
       return null;
     };
     if (pairs.length > 1 && api.moveMany) {
@@ -359,7 +360,7 @@ function madeEntry(o: { label: string; place: PlaceRef; where: (dir: string) => 
         }
       } catch (e) {
         o.onChange(i.path);
-        failed.push(`「${baseName(i.path)}」を削除できませんでした: ${messageOf(e, env)}`);
+        failed.push(`「${shownBase(i.path)}」を削除できませんでした: ${messageOf(e, env)}`);
       }
       step(1);
     }
@@ -430,8 +431,8 @@ const defaultWhere = (dir: string): string => (dir === '' ? 'いちばん上' : 
 
 /** Fails with the item's name when the source is gone or the name at the destination is taken. */
 async function checkRedo(from: ExplorerApi, source: string, to: ExplorerApi, dest: string): Promise<void> {
-  if (!(await findEntry(from, source))) throw new Error(`「${baseName(source)}」が元の場所に見つからないため、やり直せません`); // check-typos:ignore (redo)
-  if (await findEntry(to, dest)) throw new Error(`「${baseName(dest)}」は同じ名前があるため、やり直せません`); // check-typos:ignore (redo)
+  if (!(await findEntry(from, source))) throw new Error(`「${shownBase(source)}」が元の場所に見つからないため、やり直せません`); // check-typos:ignore (redo)
+  if (await findEntry(to, dest)) throw new Error(`「${shownBase(dest)}」は同じ名前があるため、やり直せません`); // check-typos:ignore (redo)
 }
 
 /** コピー（from → to）。元に戻すと、できたコピーを取り除く（ゴミ箱が無ければ、確認のうえ完全に削除）。やり直しは、もう一度コピーする */
@@ -443,7 +444,7 @@ export function copyEntry(
 ): HistoryEntry {
   const place: PlaceRef = { api: api as ExplorerApi, trash: at.trash ?? true };
   return madeEntry({
-    label: copies.length === 1 ? `ペースト: ${baseName(copies[0].from)}` : `ペースト: ${copies.length} 件`,
+    label: copies.length === 1 ? `ペースト: ${shownBase(copies[0].from)}` : `ペースト: ${copies.length} 件`,
     place,
     where: at.where ?? defaultWhere,
     onChange,
@@ -479,7 +480,7 @@ export type CrossHistoryContext = {
  */
 export function crossCopyEntry(ctx: CrossHistoryContext, copies: readonly CrossApplied[]): HistoryEntry {
   return madeEntry({
-    label: copies.length === 1 ? `ペースト: ${baseName(copies[0].to)}` : `ペースト: ${copies.length} 件`,
+    label: copies.length === 1 ? `ペースト: ${shownBase(copies[0].to)}` : `ペースト: ${copies.length} 件`,
     place: ctx.to,
     where: ctx.where ?? defaultWhere,
     onChange: (p) => ctx.to.index.invalidate(p),
@@ -559,7 +560,7 @@ export function crossMoveEntry(ctx: CrossHistoryContext, moves: readonly CrossAp
   /** Removes the copy on the side the item just left. Never removes a copy that changed meanwhile. */
   const removeStale = async (m: (typeof state)[number], env?: HistoryEnv): Promise<void> => {
     const old = m.sides[m.at === 0 ? 1 : 0];
-    const text = words[m.at].left(baseName(m.sides[m.at].path));
+    const text = words[m.at].left(shownBase(m.sides[m.at].path));
     const plannedTrash = canTrash(old.place, old.path);
     try {
       const now = await readTree(old.place.api, old.path, old.snapshot);
@@ -604,16 +605,16 @@ export function crossMoveEntry(ctx: CrossHistoryContext, moves: readonly CrossAp
       }
     }
     const now = await readTree(src.place.api, src.path, src.snapshot);
-    if (!now) throw new Error(words[to].missing(srcName));
+    if (!now) throw new Error(words[to].missing(shownName(srcName)));
     // The trash still has the item as it was. Use it only when the other side is certainly the same, otherwise edits would be lost.
     if (dst.trashId !== '' && src.snapshot && compareTree(src.snapshot, now) === 'same') {
       let restored = false;
       try {
         const entry = await dst.place.api.restore(dst.trashId);
-        if (entry.path !== dst.path) throw new Error(`「${dstName}」の復元先が違うため、両方を残しました`);
+        if (entry.path !== dst.path) throw new Error(`「${shownName(dstName)}」の復元先が違うため、両方を残しました`);
         restored = true;
       } catch (e) {
-        if (errorCodeOf(e) === 'exists') throw new Error(words[to].taken(dstName));
+        if (errorCodeOf(e) === 'exists') throw new Error(words[to].taken(shownName(dstName)));
         if (errorCodeOf(e) !== 'not_found') throw e;
       }
       if (restored) {
@@ -636,9 +637,9 @@ export function crossMoveEntry(ctx: CrossHistoryContext, moves: readonly CrossAp
       read: ctx.read,
       onApplied: (list) => (applied = list[0]),
     });
-    if (r.skipped.length > 0) throw new Error(words[to].taken(dstName));
+    if (r.skipped.length > 0) throw new Error(words[to].taken(shownName(dstName)));
     const arrived = applied ?? r.copied?.[0];
-    if (!arrived) throw new Error(leftoverText(r.failed[0]?.message ?? words[to].missing(srcName), r.leftovers));
+    if (!arrived) throw new Error(leftoverText(r.failed[0]?.message ?? words[to].missing(shownName(srcName)), r.leftovers));
     dst.trashId = '';
     dst.snapshot = arrived.snapshot;
     src.snapshot = arrived.sourceSnapshot;
@@ -646,14 +647,14 @@ export function crossMoveEntry(ctx: CrossHistoryContext, moves: readonly CrossAp
     m.at = to;
     if (!applied) {
       m.stale = true;
-      throw new Error(`${words[to].left(dstName)}: ${r.failed[0].message}`);
+      throw new Error(`${words[to].left(shownName(dstName))}: ${r.failed[0].message}`);
     }
   };
 
   const run = (to: 0 | 1, list: typeof state, onProgress?: HistoryProgress, env?: HistoryEnv): Promise<void> =>
     each(list, async (m) => (m.at === to ? removeStale(m, env) : shift(m, to, env)), onProgress, env);
   return {
-    label: moves.length === 1 ? `移動: ${baseName(moves[0].item.path)}` : `移動: ${moves.length} 件`,
+    label: moves.length === 1 ? `移動: ${shownBase(moves[0].item.path)}` : `移動: ${moves.length} 件`,
     total: moves.length,
     undo: (onProgress, env) => run(0, state.filter((m) => m.at === 1 || m.stale).reverse(), onProgress, env),
     redo: (onProgress, env) => run(1, state.filter((m) => m.at === 0 || m.stale), onProgress, env),
@@ -699,7 +700,7 @@ export function groupEntry(label: string, parts: readonly HistoryEntry[], note?:
 export function trashEntry(api: Pick<Api, 'trash' | 'trashMany' | 'restore' | 'restoreMany'>, items: { path: string; id: string }[], onChange: (path: string) => void = () => {}): HistoryEntry {
   const state = items.map((i) => ({ ...i, trashed: true }));
   return {
-    label: state.length === 1 ? `ゴミ箱へ移動: ${baseName(state[0].path)}` : `ゴミ箱へ移動: ${state.length} 件`,
+    label: state.length === 1 ? `ゴミ箱へ移動: ${shownBase(state[0].path)}` : `ゴミ箱へ移動: ${state.length} 件`,
     total: state.length,
     undo: async (onProgress, env) => {
       const list = state.filter((i) => i.trashed).reverse();
@@ -764,7 +765,7 @@ export function createEntry(
 ): HistoryEntry {
   const place: PlaceRef = { api: api as ExplorerApi, trash: at.trash ?? true };
   const entry = madeEntry({
-    label: `新しい${kind === 'dir' ? 'フォルダ' : 'ファイル'}: ${baseName(path)}`,
+    label: `新しい${kind === 'dir' ? 'フォルダ' : 'ファイル'}: ${shownBase(path)}`,
     place,
     where: at.where ?? defaultWhere,
     onChange,
@@ -774,7 +775,7 @@ export function createEntry(
         snapshot: at.snapshot,
         again: async () => {
           if (canTrash(place, path) || at.again === false) throw new Error('やり直せません'); // check-typos:ignore (redo)
-          if (await findEntry(place.api, path)) throw new Error(`「${baseName(path)}」は同じ名前があるため、やり直せません`); // check-typos:ignore (redo)
+          if (await findEntry(place.api, path)) throw new Error(`「${shownBase(path)}」は同じ名前があるため、やり直せません`); // check-typos:ignore (redo)
           if (kind === 'dir') await place.api.mkdir(path);
           else await place.api.write(path, '');
           return (await readTree(place.api, path).catch(() => null)) ?? undefined;

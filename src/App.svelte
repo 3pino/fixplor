@@ -11,7 +11,7 @@
   import TabBar from './components/TabBar.svelte';
   import IconButton from '@3pino/ui-kit-web/IconButton.svelte';
   import MenuItem from '@3pino/ui-kit-web/MenuItem.svelte';
-  import { baseName, createExplorer, explorerTasks, parentOf, ExplorerBuffer, VIEW_LABELS, VIEW_MODES, type ExplorerHotkeyId, type ForeignPaste, type Entry, type EntryStyle, type Explorer, type FolderSizeCache, type ExplorerApi, type EntryUrls, type Rules } from '@3pino/explorer-kit';
+  import { baseName, createExplorer, explorerTasks, isEscaped, parentOf, shownName, ExplorerBuffer, VIEW_LABELS, VIEW_MODES, type ExplorerHotkeyId, type ForeignPaste, type Entry, type EntryStyle, type Explorer, type FolderSizeCache, type ExplorerApi, type EntryUrls, type Rules } from '@3pino/explorer-kit';
   import Toasts from '@3pino/app-kit-web/shell/Toasts.svelte';
   import ConfirmDialog from '@3pino/app-kit-web/shell/ConfirmDialog.svelte';
   import { hotkeys } from './lib/hotkeys.svelte';
@@ -493,7 +493,7 @@
       if (t.settings) return { id: t.id, label: '設定', title: '設定', icon: 'settings' };
       const look = folderEntryLook(t.currentId, dir);
       const icon = look?.icon && 'iconName' in look.icon ? look.icon.iconName : 'folder';
-      return { id: t.id, label: tabLabel(place, dir), title: b?.local ? b.local.shownPath(dir) : `${place}${dir === '' ? '' : ` / ${dir}`}`, icon, iconColor: look?.color };
+      return { id: t.id, label: shownName(tabLabel(place, dir)), title: b?.local ? shownName(b.local.shownPath(dir)) : `${place}${dir === '' ? '' : ` / ${shownName(dir)}`}`, icon, iconColor: look?.color };
     }),
   );
 
@@ -797,8 +797,8 @@
       .filter((b) => placeExists(b.place))
       .map((b) => ({
         key: b.id,
-        label: b.name,
-        title: b.place === LOCAL ? (localFs?.shownPath(b.dir) || '/') : `${placeName(b.place)}: ${b.dir || '/'}`,
+        label: shownName(b.name),
+        title: b.place === LOCAL ? (shownName(localFs?.shownPath(b.dir) ?? '') || '/') : `${placeName(b.place)}: ${shownName(b.dir) || '/'}`,
         current: !activeSettings && current?.id === b.place && explorer?.nav.dir === b.dir,
         open: () => openAt(b.place, b.dir),
         openTab: () => openAt(b.place, b.dir, 'tab'),
@@ -819,8 +819,8 @@
     return {
       key,
       ...(file ? { file } : {}),
-      label: file ? baseName(path) : bookmarkName(place, path),
-      title: place === LOCAL ? (localFs?.shownPath(path) || '/') : `${placeName(place)}: ${path || '/'}`,
+      label: shownName(file ? baseName(path) : bookmarkName(place, path)),
+      title: place === LOCAL ? (shownName(localFs?.shownPath(path) ?? '') || '/') : `${placeName(place)}: ${shownName(path) || '/'}`,
       current: false,
       open: () => openAt(place, dir, 'here', select),
       openTab: () => openAt(place, dir, 'tab', select),
@@ -858,7 +858,7 @@
       async complete() {
         const children = await fs.api.list(complete.parent).catch(() => []);
         const found = children
-          .filter((e) => e.kind === 'dir' && e.name.toLowerCase().startsWith(complete.prefix))
+          .filter((e) => e.kind === 'dir' && shownName(e.name).toLowerCase().startsWith(complete.prefix))
           .sort((a, b) => a.name.length - b.name.length || a.name.localeCompare(b.name));
         return found.length ? found.slice(0, JUMP_HITS).map((e) => entry(e.path)) : hits;
       },
@@ -1253,6 +1253,11 @@
     if (!ex || !b || activeSettings) return;
     const picked = ex.selection.paths();
     const list = picked.length > 0 ? picked : [ex.nav.dir];
+    // Text cannot carry the bytes of a name that is not UTF-8: the reading would name another file, or none
+    if (list.some(isEscaped)) {
+      host.toast('この名前はコピーできません', 'error');
+      return;
+    }
     const text = list.map((p) => (b.local ? b.local.shownPath(p) : p)).join('\n');
     if (await ex.host.clipboard.copyText(text)) host.toast(list.length === 1 ? 'パスをコピーしました' : `${list.length} 件のパスをコピーしました`);
     else host.toast('パスをコピーできませんでした', 'error');

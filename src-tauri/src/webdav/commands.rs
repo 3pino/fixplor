@@ -434,7 +434,7 @@ pub async fn dav_download(app: tauri::AppHandle, conns: State<'_, Conns>, jobs: 
         cleanup_download_dest(&dest, for_dnd);
         return Err(err);
     }
-    Ok(dest.to_string_lossy().into_owned())
+    Ok(crate::fs::name::wire(&dest))
 }
 
 /// Download destination inside app cache (`dnd-out/`) for Android cross-app drag out,
@@ -499,7 +499,14 @@ fn temp_dest_in(root: &std::path::Path, name: &str) -> FsResult<PathBuf> {
     let dir = root.join(format!("{nanos:x}-{}", std::process::id()));
     std::fs::create_dir_all(root).map_err(|e| FsError::io(&e, &dir))?;
     std::fs::create_dir(&dir).map_err(|e| FsError::io(&e, &dir))?;
-    Ok(dir.join(download_file_name(name, cfg!(windows))))
+    Ok(dir.join(local_file_name(&download_file_name(name, cfg!(windows)))))
+}
+
+/// The temporary copy keeps the bytes of the remote name. A character that this OS cannot hold becomes `_`: this is
+/// only the name of the copy, not of the file that is read
+fn local_file_name(wire: &str) -> std::ffi::OsString {
+    use crate::fs::name;
+    name::os(wire).unwrap_or_else(|| wire.chars().map(|c| if name::is_escaped(c.encode_utf8(&mut [0; 4])) { '_' } else { c }).collect::<String>().into())
 }
 
 /// 受け取り先（一時のフォルダの下に、受け取りごとの新しいフォルダ）

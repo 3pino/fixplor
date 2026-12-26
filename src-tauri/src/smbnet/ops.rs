@@ -121,6 +121,11 @@ impl At {
 
 /// 画面のパス（接続先からの相対）を、共有の中の場所にする。いちばん上（共有の一覧）は `None`。`..` などは断る
 pub fn locate(root: &[String], rel: &str) -> FsResult<Option<At>> {
+    // SMB names are UTF-16: the bytes of a name that is not UTF-8 cannot be sent, and the marks of `fs::name` must not
+    // become part of a name on the server
+    if crate::fs::name::is_escaped(rel) {
+        return Err(FsError::new("bad_name", "この名前は、この場所では扱えません"));
+    }
     let mut segs: Vec<String> = root.to_vec();
     segs.extend(segments(rel)?.into_iter().map(str::to_string));
     let mut it = segs.into_iter();

@@ -6,6 +6,7 @@
 //! 仕様: 元の場所に同名があれば戻さない（`exists`）。親が無ければ `parent_missing`。
 
 use super::error::{FsError, FsResult};
+use super::name;
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -16,7 +17,7 @@ pub const TRASH_DIR: &str = ".fixplor-trash";
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TrashItem {
     pub id: String,
-    /// 消したときの絶対パス
+    /// 消したときの絶対パス（UTF-8 でない名前は、`name.rs` の形）
     pub original_path: String,
     /// "file" | "dir"
     pub kind: String,
@@ -78,7 +79,7 @@ pub fn trash_into(path: &Path, root: &Path, now_ms: u64, seq: u64) -> FsResult<T
     let id = new_id(now_ms, seq);
     let kind = if meta.is_dir() { "dir" } else { "file" };
     let size = if meta.is_file() { meta.len() } else { 0 };
-    let item = TrashItem { id: id.clone(), original_path: path.to_string_lossy().into_owned(), kind: kind.into(), size, deleted_at: now_ms };
+    let item = TrashItem { id: id.clone(), original_path: name::wire(path), kind: kind.into(), size, deleted_at: now_ms };
     // 先に印（json）を書き、次に移す。移せなければ印を消す（中身の無い印だけを残さない）
     let json = serde_json::to_vec(&item).map_err(|e| FsError::new("io", e.to_string()))?;
     let meta_file = meta_path(&dir, &id);
@@ -125,7 +126,7 @@ pub fn trash_restore(root: &Path, id: &str) -> FsResult<String> {
     let item = load(root, id)?;
     let dir = trash_dir(root);
     let from = dir.join(&item.id);
-    let to = PathBuf::from(&item.original_path);
+    let to = super::entry::abs(&item.original_path)?;
     if to.symlink_metadata().is_ok() {
         return Err(FsError::new("exists", super::ops::restore_collision_message(&to)));
     }

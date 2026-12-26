@@ -1,11 +1,27 @@
 //! SFTP の、サーバーに依らない部分の試験（パスの対応・Range・Content-Type・失敗の写し方）。
 //! サーバーへつなぐ部分は、実機で確認する。
 
-use super::ops::{err, mime_of, parse_range, remote, Range, Wanted};
+use super::ops::{distinct, err, mime_of, parse_range, remote, Range, Wanted};
 use crate::webdav::secret::{Creds, MemoryStore};
 use russh_sftp::client::error::Error as SftpError;
 use russh_sftp::protocol::{Status, StatusCode};
 use std::sync::Arc;
+
+#[test]
+fn a_name_that_lost_its_bytes_is_never_sent_to_the_server() {
+    // U+FFFD is what is left of bytes that could not be read: the path may name another file
+    for rel in ["a\u{FFFD}.txt".to_string(), "\u{FFFD}/b".to_string(), crate::fs::name::from_bytes(b"a\x80")] {
+        assert_eq!(remote("/home/me", &rel).unwrap_err().code, "bad_name", "{rel}");
+    }
+    assert_eq!(remote("/h\u{FFFD}", "a").unwrap_err().code, "bad_name");
+}
+
+#[test]
+fn names_that_arrive_as_one_string_stay_separate_items() {
+    let mut seen = Default::default();
+    let names = ["a\u{FFFD}", "a\u{FFFD}", "a\u{FFFD}", "b"].map(|n| distinct(&mut seen, n.to_string()));
+    assert_eq!(names, ["a\u{FFFD}", "a\u{FFFD}\u{FFFD}", "a\u{FFFD}\u{FFFD}\u{FFFD}", "b"]);
+}
 
 #[test]
 fn 画面のパスは_根の下のサーバーの絶対パスになる() {

@@ -101,17 +101,32 @@ fn spawn_rg(root: &Path, text: &str, opts: GrepOptions, ignore: &Ignore) -> Opti
     cmd.spawn().ok()
 }
 
+/// `rg` は、UTF-8 でないパスを `bytes`（base64）で返す
+fn rg_path(value: &serde_json::Value) -> Option<PathBuf> {
+    if let Some(text) = value.get("text") {
+        return Some(PathBuf::from(text.as_str()?));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStringExt;
+        let bytes = crate::drag_out::decode_base64(value.get("bytes")?.as_str()?)?;
+        Some(PathBuf::from(std::ffi::OsString::from_vec(bytes)))
+    }
+    #[cfg(not(unix))]
+    None
+}
+
 pub(crate) fn parse_rg_match_line(raw: &str) -> Option<(PathBuf, GrepMatch)> {
     let v: serde_json::Value = serde_json::from_str(raw).ok()?;
     if v.get("type")?.as_str()? != "match" {
         return None;
     }
     let data = v.get("data")?;
-    let path_str = data.get("path")?.get("text")?.as_str()?;
+    let path = rg_path(data.get("path")?)?;
     let line = data.get("line_number")?.as_u64()? as usize;
     let text = data.get("lines")?.get("text")?.as_str().unwrap_or("");
     Some((
-        PathBuf::from(path_str),
+        path,
         GrepMatch {
             line,
             text: trim_line(text),

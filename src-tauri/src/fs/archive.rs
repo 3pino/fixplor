@@ -13,6 +13,7 @@ use super::error::{FsError, FsResult};
 use super::ops::publish;
 use serde::Serialize;
 use std::collections::HashSet;
+use std::ffi::{OsStr, OsString};
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::path::{Component, Path, PathBuf};
@@ -86,23 +87,30 @@ fn is_macos_junk(rel: &Path) -> bool {
 }
 
 /// 展開先のフォルダ名（既存とぶつからないもの）を選ぶ
-pub fn unique_dest_dir(parent: &Path, desired_name: &str) -> PathBuf {
-    let base = if desired_name.trim().is_empty() {
-        "extracted"
+pub fn unique_dest_dir(parent: &Path, desired_name: impl AsRef<OsStr>) -> PathBuf {
+    let desired_name = desired_name.as_ref();
+    let base = if desired_name.to_str().is_some_and(|name| name.trim().is_empty()) {
+        OsStr::new("extracted")
     } else {
         desired_name
+    };
+    // The bytes of the archive's own name stay as they are (it need not be UTF-8)
+    let with = |suffix: &str| {
+        let mut name = base.to_os_string();
+        name.push(suffix);
+        parent.join(name)
     };
     let first = parent.join(base);
     if !first.exists() {
         return first;
     }
     for n in 2..10_000 {
-        let cand = parent.join(format!("{base} ({n})"));
+        let cand = with(&format!(" ({n})"));
         if !cand.exists() {
             return cand;
         }
     }
-    parent.join(format!("{base}-extracted"))
+    with("-extracted")
 }
 
 /// 解凍先と剥がす先頭フォルダを決める
@@ -292,14 +300,17 @@ impl<R: Read> Read for Cancellable<'_, R> {
     }
 }
 
-fn slash_string(p: &Path) -> String {
-    p.components()
+/// The name inside the archive. An archive holds text names, so a name that is not UTF-8 is refused rather than
+/// changed (7z cannot hold the bytes at all)
+fn slash_string(p: &Path) -> FsResult<String> {
+    let parts = p
+        .components()
         .filter_map(|c| match c {
-            Component::Normal(s) => Some(s.to_string_lossy().into_owned()),
+            Component::Normal(s) => Some(s.to_str()),
             _ => None,
         })
-        .collect::<Vec<_>>()
-        .join("/")
+        .collect::<Option<Vec<_>>>();
+    parts.map(|parts| parts.join("/")).ok_or_else(|| FsError::new("bad_name", "この名前のファイルは圧縮できません"))
 }
 
 fn compress_zip(
@@ -317,7 +328,7 @@ fn compress_zip(
         if cancel.load(Ordering::Relaxed) {
             return Err(FsError::new("aborted", "中止しました"));
         }
-        let name = slash_string(rel);
+        let name = slash_string(rel)?;
         if *is_dir {
             writer
                 .add_directory(format!("{name}/"), opts)
@@ -364,7 +375,7 @@ fn compress_7z(
         if cancel.load(Ordering::Relaxed) {
             return Err(FsError::new("aborted", "中止しました"));
         }
-        let name = slash_string(rel);
+        let name = slash_string(rel)?;
         let entry = sevenz_rust2::ArchiveEntry::from_path(src, name);
         if *is_dir {
             writer
@@ -408,10 +419,7 @@ pub fn extract(
     if !parent.is_dir() {
         return Err(FsError::new("parent_missing", "解凍先のフォルダがありません"));
     }
-    let stem = archive
-        .file_stem()
-        .and_then(|s| s.to_str())
-        .unwrap_or("extracted");
+    let stem = archive.file_stem().unwrap_or(OsStr::new("extracted"));
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.subsec_nanos())
@@ -430,7 +438,7 @@ pub fn extract(
 }
 
 /// 解凍し終えたフォルダを、既存と重ならない名前へ付け替える
-fn publish_dir(staging: &Path, parent: &Path, name: &str) -> FsResult<PathBuf> {
+fn publish_dir(staging: &Path, parent: &Path, name: &OsStr) -> FsResult<PathBuf> {
     let mut tries = 0;
     loop {
         let dest = unique_dest_dir(parent, name);
@@ -449,12 +457,12 @@ fn publish_dir(staging: &Path, parent: &Path, name: &str) -> FsResult<PathBuf> {
 /// `staging` へ解凍して、最後に付ける名前を返す
 fn extract_zip(
     archive: &Path,
-    stem: &str,
+    stem: &OsStr,
     parent: &Path,
     staging: &Path,
     cancel: &AtomicBool,
     on_progress: &mut impl FnMut(ArchiveProgress),
-) -> FsResult<String> {
+) -> FsResult<OsString> {
     let file = File::open(archive).map_err(|e| FsError::io(&e, archive))?;
     let mut zr = zip::ZipArchive::new(file)
         .map_err(|e| FsError::new("io", format!("zip を読めませんでした: {e}")))?;
@@ -472,7 +480,7 @@ fn extract_zip(
         }
     }
     let rels: Vec<(PathBuf, bool)> = parsed.iter().map(|(_, r, d)| (r.clone(), *d)).collect();
-    let (name, plan) = stage(plan_extract(&rels, stem, parent), stem, staging);
+    let (name, plan) = stage(plan_extract(&rels, &stem.to_string_lossy(), parent), stem, staging);
 
     let total = parsed.len().max(1);
     on_progress(ArchiveProgress { done: 0, total });
@@ -509,19 +517,19 @@ fn extract_zip(
 }
 
 /// 計画の解凍先を一時のフォルダへ差し替えて、最後に付ける名前と分ける
-fn stage(plan: ExtractPlan, stem: &str, staging: &Path) -> (String, ExtractPlan) {
-    let name = plan.strip_top.clone().unwrap_or_else(|| stem.to_string());
+fn stage(plan: ExtractPlan, stem: &OsStr, staging: &Path) -> (OsString, ExtractPlan) {
+    let name = plan.strip_top.as_ref().map_or_else(|| stem.to_os_string(), OsString::from);
     (name, ExtractPlan { dest_dir: staging.to_owned(), ..plan })
 }
 
 fn extract_7z(
     archive: &Path,
-    stem: &str,
+    stem: &OsStr,
     parent: &Path,
     staging: &Path,
     cancel: &AtomicBool,
     on_progress: &mut impl FnMut(ArchiveProgress),
-) -> FsResult<String> {
+) -> FsResult<OsString> {
     let file = File::open(archive).map_err(|e| FsError::io(&e, archive))?;
     let mut reader = sevenz_rust2::ArchiveReader::new(file, sevenz_rust2::Password::empty())
         .map_err(|e| FsError::new("io", format!("7z を読めませんでした: {e}")))?;
@@ -531,7 +539,7 @@ fn extract_7z(
             parsed.push((rel, e.is_directory()));
         }
     }
-    let (name, plan) = stage(plan_extract(&parsed, stem, parent), stem, staging);
+    let (name, plan) = stage(plan_extract(&parsed, &stem.to_string_lossy(), parent), stem, staging);
 
     let total = reader.archive().files.len().max(1);
     on_progress(ArchiveProgress { done: 0, total });

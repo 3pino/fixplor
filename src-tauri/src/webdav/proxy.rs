@@ -98,6 +98,32 @@ enum Remote {
     Sftp,
     Ftp,
     Smb,
+    Local,
+}
+
+/// A file of this device whose name is not UTF-8. The `asset` protocol of Tauri opens the text of the URL as it is, so
+/// it would read another file; this one turns the marks back into the bytes (`fs::name`). Only such names are read here
+fn local_file(wire: &str) -> crate::fs::FsResult<(std::path::PathBuf, u64)> {
+    if !crate::fs::name::is_escaped(wire) {
+        return Err(FsError::new("invalid", "URL が正しくありません"));
+    }
+    let path = crate::fs::abs(wire)?;
+    let meta = std::fs::metadata(&path).map_err(|e| FsError::io(&e, &path))?;
+    if !meta.is_file() {
+        return Err(FsError::new("invalid", "ファイルではありません"));
+    }
+    Ok((path, meta.len()))
+}
+
+fn local_read(wire: &str, start: u64, len: u64) -> crate::fs::FsResult<Vec<u8>> {
+    use std::io::{Read, Seek, SeekFrom};
+    let (path, _) = local_file(wire)?;
+    let fail = |e| FsError::io(&e, &path);
+    let mut file = std::fs::File::open(&path).map_err(fail)?;
+    file.seek(SeekFrom::Start(start)).map_err(fail)?;
+    let mut body = Vec::new();
+    file.take(len).read_to_end(&mut body).map_err(fail)?;
+    Ok(body)
 }
 
 impl Remote {
@@ -109,6 +135,8 @@ impl Remote {
             Some(Self::Ftp)
         } else if b.starts_with("smb:") {
             Some(Self::Smb)
+        } else if b == "local:" {
+            Some(Self::Local)
         } else {
             None
         }
@@ -116,6 +144,7 @@ impl Remote {
 
     async fn size(self, conns: &Conns, place: &str, base: &str, rel: &str) -> crate::fs::FsResult<u64> {
         match self {
+            Self::Local => local_file(rel).map(|(_, size)| size),
             Self::Sftp => {
                 crate::sftp::pool::with(conns, place, base, |c| {
                     let rel = rel.to_string();
@@ -142,6 +171,7 @@ impl Remote {
 
     async fn read(self, conns: &Conns, place: &str, base: &str, rel: &str, r: crate::sftp::ops::Range, total: u64) -> crate::fs::FsResult<Vec<u8>> {
         match self {
+            Self::Local => local_read(rel, r.start, r.len()),
             Self::Sftp => {
                 crate::sftp::pool::with(conns, place, base, |c| {
                     let rel = rel.to_string();
@@ -303,4 +333,33 @@ pub async fn serve_limited(conns: &Conns, method: &str, uri_path: &str, range: O
 fn closed_range(range: &str) -> Option<(u64, u64)> {
     let (a, b) = range.strip_prefix("bytes=")?.split_once('-')?;
     Some((a.parse().ok()?, b.parse().ok()?))
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod local_tests {
+    use super::*;
+    use percent_encoding::{utf8_percent_encode, NON_ALPHANUMERIC};
+    use std::os::unix::ffi::OsStrExt;
+
+    #[tokio::test]
+    async fn only_a_name_that_is_not_utf8_is_read_and_it_is_that_very_file() {
+        let t = tempfile::tempdir().unwrap();
+        let raw = t.path().join(std::ffi::OsStr::from_bytes(b"\x83e.txt"));
+        std::fs::write(&raw, b"0123456789").unwrap();
+        let wire = crate::fs::name::wire(&raw);
+        // A file whose name is literally the marks: what the `asset` protocol would open
+        std::fs::write(&wire, b"another file").unwrap();
+        let conns = Conns::new(std::sync::Arc::new(crate::webdav::secret::MemoryStore::default()));
+        // As the screen builds it (`local.ts`): encodeURIComponent of each part, then of the whole
+        let get = |path: &str| {
+            let enc = |s: &str| utf8_percent_encode(s, NON_ALPHANUMERIC).to_string();
+            format!("/{}", enc(&format!("local/{}/{}", enc("local:"), enc(path))))
+        };
+        let r = serve(&conns, "GET", &get(&wire), Some("bytes=2-5")).await;
+        assert_eq!((r.status, r.body.as_slice()), (206, &b"2345"[..]));
+        // A UTF-8 name is left to the `asset` protocol
+        let plain = t.path().join("a.txt");
+        std::fs::write(&plain, b"x").unwrap();
+        assert_eq!(serve(&conns, "GET", &get(plain.to_str().unwrap()), None).await.status, 400);
+    }
 }

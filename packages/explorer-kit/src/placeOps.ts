@@ -1,4 +1,5 @@
-import { baseName, childPath, parentOf } from './path';
+import { shownBase } from './names';
+import { childPath, parentOf } from './path';
 import type { Entry, EntryKind, ExplorerApi } from './types';
 
 // Rules shared by pasting (same place and across places), undo/redo and cancel:
@@ -188,7 +189,7 @@ export async function takeAwayTree(place: PlaceRef, root: string, manifest: Tree
         continue;
       }
       const msg = e instanceof Error ? e.message : String(e);
-      failed.push(path === root ? msg : `${baseName(path)}: ${msg}`);
+      failed.push(path === root ? msg : `${shownBase(path)}: ${msg}`);
     }
   }
   if (late.length > 0 || failed.length > 0) {
@@ -229,5 +230,5 @@ export async function inspectFailed(api: ExplorerApi, to: string, code?: string)
 
 /** Names for a message: 「a.txt」, or 「a.txt」など 3 件. */
 export function namesText(paths: readonly string[]): string {
-  return paths.length === 1 ? `「${baseName(paths[0])}」` : `「${baseName(paths[0])}」など ${paths.length} 件`;
+  return paths.length === 1 ? `「${shownBase(paths[0])}」` : `「${shownBase(paths[0])}」など ${paths.length} 件`;
 }

@@ -1,5 +1,5 @@
 import { addPluginListener, invoke } from '@tauri-apps/api/core';
-import { basicPreviewKind, basicViewerKind, explorerTasks, isImageName, isVideoName, type ConfirmOptions, type Entry, type ExplorerHost, type ToastAction, type ToastKind, type ViewerItem } from '@3pino/explorer-kit';
+import { basicPreviewKind, basicViewerKind, explorerTasks, isImageName, isVideoName, shownName, type ConfirmOptions, type Entry, type ExplorerHost, type ToastAction, type ToastKind, type ViewerItem } from '@3pino/explorer-kit';
 import { copyText } from '@3pino/app-kit-web/core/clipboard';
 import { osName } from '@3pino/app-kit-web/core/platform';
 import { Shell } from '@3pino/app-kit-web/shell';
@@ -128,7 +128,7 @@ function ensureDeferredListener(state: HostState): Promise<void> {
         ctl.abort();
       };
       const totalBytes = reg.entry.size > 0 ? reg.entry.size : 0;
-      const task = explorerTasks.start(`${reg.entry.name}を取得中`, totalBytes, () => ctl.abort());
+      const task = explorerTasks.start(`${shownName(reg.entry.name)}を取得中`, totalBytes, () => ctl.abort());
       (ctl as AbortController & { _onTimeout?: () => void })._onTimeout = onCancel;
       void (async () => {
         try {
@@ -258,7 +258,7 @@ function fileDrag(state: HostState, fs: OpenSource, os: string): ExplorerHost['d
     ready = null;
     const ctl = new AbortController();
     const totalBytes = entries.reduce((sum, e) => sum + (e.size || 0), 0);
-    const label = entries.length === 1 ? entries[0].name : `${entries.length} 件`;
+    const label = entries.length === 1 ? shownName(entries[0].name) : `${entries.length} 件`;
     const task = explorerTasks.start(`${label}を準備中`, totalBytes, () => ctl.abort());
     pending = (async () => {
       const paths: string[] = [];
@@ -306,7 +306,7 @@ export function externalOpener(state: HostState, fs: Pick<OpenSource, 'open'>): 
     try {
       await fs.open(path);
     } catch (e) {
-      state.toast(`「${req.name}」を開けませんでした: ${failureText(e)}`, 'error');
+      state.toast(`「${shownName(req.name)}」を開けませんでした: ${failureText(e)}`, 'error');
     }
   };
 }

@@ -202,6 +202,14 @@ describe('このデバイスの置き場所（POSIX）', () => {
     expect(fs.rules.specialDir).toBeNull();
   });
 
+  it('UTF-8 でない名前は、asset でなく Rust の中継で読む（asset は URL の文字の名前を開くので、別のファイルになる）', async () => {
+    const fs = await createLocalFs({ call: fake({}).call });
+    const name = `${String.fromCodePoint(0x10fe83)}e.png`;
+    const url = fs.urls.readUrl({ name, path: `p/${name}`, kind: 'file', size: 3, modified: 5, mime: null });
+    expect(url).toBe(`asset://local/local%3A/${encodeURIComponent(`/p/${name}`)}?v=5-3`);
+    expect(fs.sources.pathOf(url)).toBe(`p/${name}`);
+  });
+
   it('画像だけ、サムネイルの URL を持つ', async () => {
     const fs = await createLocalFs({ call: fake({}).call });
     const e = { name: 'a.png', path: 'p/a.png', kind: 'file' as const, size: 1, modified: 0, mime: null };

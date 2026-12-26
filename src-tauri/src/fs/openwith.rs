@@ -154,8 +154,9 @@ pub fn open_with_or_fallback(path: &Path, app: Option<&str>) -> FsResult<bool> {
     use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED};
     use windows::Win32::UI::Shell::{SHOpenWithDialog, OAIF_ALLOW_REGISTRATION, OAIF_EXEC, OPENASINFO};
 
-    let display = super::ops::normalize_trash_key(path, false);
-    let wide = HSTRING::from(display.as_str());
+    // 対になっていないサロゲートを持つ名前も、そのまま渡す
+    let Some(units) = super::name::to_wide(&super::ops::normalize_trash_key(path, false)) else { return Ok(true) };
+    let wide = HSTRING::from_wide(&units);
     // SAFETY: COM をこのスレッドで初期化し、呼び出しの間生存する HSTRING ポインターを渡す
     let hr = unsafe {
         let initialized = CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_ok();

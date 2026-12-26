@@ -59,6 +59,7 @@
   import MenuItem from '@3pino/ui-kit-web/MenuItem.svelte';
   import { applyMenuLayout, ENTRY_MENU_ITEMS, entryLayout, HEADER_ITEMS, headerLayout, headerShown, POPUP_MENU_ITEMS, popupLayout, SPACE_MENU_ITEMS, type MenuLayouts } from './menuLayout';
   import { breadcrumbs, entryAction, kindLabel, pathToText, resolveTypedPath, sortEntries, splitExt, type SortKey } from './listing';
+  import { nameEncoding, shownBase, shownName, typedRealPath } from './names';
   import { VIEW_LABELS, VIEW_MODES, type ViewMode } from './dirs';
   import { baseName, parentOf, stagingName } from './path';
   import { childPath, DOUBLE_CLICK_MS, EXPLORER_DRAG_DIR_TYPE, EXPLORER_DRAG_TYPE, inSpecialDir, setExplorerDragItems, overwriteConfirm, permanentDeleteConfirm, planUpload, renameAllowed, renameTarget, ruleTexts, sameNameEntry } from './ops';
@@ -130,7 +131,7 @@
   // フォルダは中へ、画像は拡大表示、他のファイルはリンクで開く・保存する（明示的に押したときだけ）。
   // 一覧は dirIndex のキャッシュ。files.changed で捨てられたら、ここで読み直す。
   const listing = $derived(fileExplorer.state);
-  const crumbs = $derived(breadcrumbs(fileExplorer.dir).map((c) => ({ ...c, name: crumbName(c.path, c.name) })));
+  const crumbs = $derived(breadcrumbs(fileExplorer.dir).map((c) => ({ ...c, name: shownName(crumbName(c.path, c.name)) })));
   /** How the place writes a path, when it has its own way (Windows WSL) */
   const shownPath = (path: string): string | null => api.displayPath?.(path) ?? null;
   /** A folder's or item's name in hints, drag cards, the paste preview and messages */
@@ -658,7 +659,7 @@
   function openViewer(e: Entry, pool?: readonly Entry[]): void {
     const item = (x: Entry): ViewerItem => {
       const src = urls.readUrl(x);
-      return { src, alt: entryLabel(x), downloadUrl: src, kind: openKindOf(x) ?? undefined };
+      return { src, alt: shownName(entryLabel(x)), downloadUrl: src, kind: openKindOf(x) ?? undefined };
     };
     const viewable = () =>
       pool
@@ -692,7 +693,7 @@
   let pathInput: HTMLInputElement | undefined = $state();
   let pathBusy = false;
   function startPathEdit(): void {
-    pathText = shownPath(fileExplorer.dir) ?? pathToText(fileExplorer.dir);
+    pathText = shownName(shownPath(fileExplorer.dir) ?? pathToText(fileExplorer.dir));
     pathEditing = true;
     void tick().then(() => {
       pathInput?.focus();
@@ -702,7 +703,8 @@
   /** 打ったパスへ移る。開けないパス（無い・フォルダでない）なら、理由を出して、書き換えを続ける */
   async function commitPath(): Promise<void> {
     if (pathBusy) return;
-    const dir = api.resolveInputPath?.(pathText, fileExplorer.dir) ?? resolveTypedPath(pathText, fileExplorer.dir, api.home?.());
+    // The field shows names that are not UTF-8 as read: the folders that are unchanged keep their real names
+    const dir = typedRealPath(api.resolveInputPath?.(pathText, fileExplorer.dir) ?? resolveTypedPath(pathText, fileExplorer.dir, api.home?.()), fileExplorer.dir);
     if (dir === fileExplorer.dir) {
       pathEditing = false;
       return;
@@ -1035,7 +1037,8 @@
     const rel = dir === '' ? e.path : e.path.startsWith(dir + '/') ? e.path.slice(dir.length + 1) : e.path;
     const p = parentOf(rel);
     if (p === '' || p === rel) return 'このフォルダ';
-    return shownPath(dir) === null ? p : p.replaceAll('/', '\\');
+    const read = shownName(p);
+    return shownPath(dir) === null ? read : read.replaceAll('/', '\\');
   }
   function activateHit(e: Entry): void {
     if (e.kind === 'dir') {
@@ -1235,7 +1238,7 @@
     const release = explorerHistory.hold();
     try {
       await h.promise;
-      explorerHistory.pushBarrier(`${plan.kind === 'overwrite' ? '上書き' : '取り込み'}: ${baseName(plan.path)}`);
+      explorerHistory.pushBarrier(`${plan.kind === 'overwrite' ? '上書き' : '取り込み'}: ${shownBase(plan.path)}`);
       dropUpload(row.key);
       if (!scope.alive()) {
         // 送ったのは前の置き場所。新しい置き場所の一覧のキャッシュには触らない
@@ -1316,7 +1319,7 @@
       if (f.op === 'move') f.done(r.done);
       recordCross(f, dest, r, applied);
       if (r.failed.length > 0) {
-        const msg = leftoverText(r.failed.map(({ path, message }) => `「${baseName(path)}」: ${message}`).join('。'), r.leftovers);
+        const msg = leftoverText(r.failed.map(({ path, message }) => `「${shownBase(path)}」: ${message}`).join('。'), r.leftovers);
         task.fail(msg);
         host.toast(`${r.aborted ? `${verb}を中止しました。` : ''}${r.failed.length} 件を${verb}できませんでした: ${msg}`, 'error');
       } else if (r.aborted) {
@@ -1655,7 +1658,7 @@
             });
             if (r.done.length > 0) explorerHistory.pushBarrier(`コピー: ${r.done.length} 件`);
             if (r.failed.length > 0) {
-              const msg = r.failed.map(({ path, message }) => `「${baseName(path)}」: ${message}`).join('。');
+              const msg = r.failed.map(({ path, message }) => `「${shownBase(path)}」: ${message}`).join('。');
               task.fail(msg);
               host.toast(`${r.failed.length} 件をコピーできませんでした: ${msg}`, 'error');
             } else if (r.aborted) {
@@ -1862,7 +1865,7 @@
   function renameAfterPaste(dir: string, path: string | null): void {
     if (!path || fileExplorer.dir !== dir || !renameAllowed(rules, path).ok || writeBlock(dir)) return;
     renamingPath = path;
-    renameTo = baseName(path);
+    renameTo = shownBase(path);
     renameError = null;
   }
 
@@ -1983,7 +1986,7 @@
   function wholeTargets(): { id: string; alias: string; label: string }[] {
     return selectedEntries
       .filter((e) => trashPlace(e) === 'item')
-      .map((e) => ({ id: trashItemOf(e)!.id, alias: e.path, label: entryLabel(e) }));
+      .map((e) => ({ id: trashItemOf(e)!.id, alias: e.path, label: shownName(entryLabel(e)) }));
   }
 
   /**
@@ -2191,7 +2194,7 @@
       const restorable = permanent ? [] : succeeded.filter((s) => s.id !== '');
       const ids = restorable.map((s) => s.id);
       // 元に戻す（Ctrl+Z）の履歴。ゴミ箱から戻せる置き場所だけ
-      const label = `${permanent ? '完全に削除' : 'ゴミ箱へ移動'}: ${succeeded.length === 1 ? baseName(succeeded[0].path) : `${succeeded.length} 件`}`;
+      const label = `${permanent ? '完全に削除' : 'ゴミ箱へ移動'}: ${succeeded.length === 1 ? shownBase(succeeded[0].path) : `${succeeded.length} 件`}`;
       const entry = explorer.caps.restore && restorable.length > 0 ? trashEntry(api, restorable, (p) => dirIndex.invalidate(p)) : null;
       const lost = succeeded.length - (entry ? restorable.length : 0);
       const stays = permanent ? '完全に削除したものは戻せません' : `${lost} 件は、ここからは戻せません。ゴミ箱を確認してください`;
@@ -2790,17 +2793,17 @@
     const destPath = childPath(dir, destName);
     const scope = beginScope();
     const ctl = new AbortController();
-    const task = explorerTasks.start(`${destName} を作成`, sources.length, () => ctl.abort());
+    const task = explorerTasks.start(`${shownName(destName)} を作成`, sources.length, () => ctl.abort());
     try {
       const made = await api.compress([...sources], destPath, format, {
         signal: ctl.signal,
         progress: (done, total) => task.progress(done, total),
       });
       task.done();
-      explorerHistory.pushBarrier(`圧縮: ${destName}`);
+      explorerHistory.pushBarrier(`圧縮: ${shownName(destName)}`);
       if (!scope.alive()) return;
       dirIndex.invalidate(made.path);
-      host.toast(`「${destName}」を作成しました`);
+      host.toast(`「${shownName(destName)}」を作成しました`);
       if (explorerSelection.desktop) pendingFocus = { path: made.path, select: true };
     } catch (err) {
       const msg = host.errorText(err);
@@ -2851,17 +2854,17 @@
     }
     const scope = beginScope();
     const ctl = new AbortController();
-    const task = explorerTasks.start(`${e.name} を解凍`, 0, () => ctl.abort());
+    const task = explorerTasks.start(`${shownName(e.name)} を解凍`, 0, () => ctl.abort());
     try {
       const made = await api.extract(e.path, dir, {
         signal: ctl.signal,
         progress: (done, total) => task.progress(done, total),
       });
       task.done();
-      explorerHistory.pushBarrier(`解凍: ${made.name}`);
+      explorerHistory.pushBarrier(`解凍: ${shownName(made.name)}`);
       if (!scope.alive()) return;
       dirIndex.invalidate(made.path);
-      host.toast(`「${made.name}」に解凍しました`);
+      host.toast(`「${shownName(made.name)}」に解凍しました`);
       if (explorerSelection.desktop && parentOf(made.path) === fileExplorer.dir) pendingFocus = { path: made.path, select: true };
     } catch (err) {
       const msg = host.errorText(err);
@@ -2977,7 +2980,7 @@
   function startRename(e: Entry): boolean {
     if (renameBlock(e)) return false;
     renamingPath = e.path;
-    renameTo = baseName(e.path);
+    renameTo = shownBase(e.path);
     renameError = null;
     return true;
   }
@@ -3006,10 +3009,12 @@
     if (path !== null) pendingFocus = { path, select: false };
   }
 
-  async function commitRename(path: string): Promise<void> {
+  async function commitRename(path: string, entered = false): Promise<void> {
     if (renamingPath !== path || renameBusy) return;
     const to = renameTo.trim();
-    if (to === baseName(path)) {
+    // A name that is not UTF-8 is in the field as read. Enter on that text renames the item to it (in UTF-8); leaving
+    // the field, or a text that could not be read, changes nothing
+    if (to === baseName(path) || (to === shownBase(path) && (!entered || to.includes('\uFFFD')))) {
       cancelRename();
       return;
     }
@@ -3039,7 +3044,7 @@
     if (ev.isComposing) return;
     if (ev.key === 'Enter') {
       ev.preventDefault();
-      void commitRename(path);
+      void commitRename(path, true);
     } else if (ev.key === 'Escape') {
       // パネルの Esc（閉じるなど）まで届かせない
       ev.preventDefault();
@@ -3215,16 +3220,17 @@
   const escapeHtml = (s: string): string =>
     s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   const cardLabelText = (items: readonly { name: string; kind: string }[]): string =>
-    items.length > 1 ? `${items.length}件のファイル` : items[0]?.name ?? '';
+    items.length > 1 ? `${items.length}件のファイル` : shownName(items[0]?.name ?? '');
   const cardLabelHtml = (items: readonly { name: string; kind: string }[]): string => {
     if (items.length > 1) return `${items.length}件のファイル`;
     const first = items[0];
     if (!first) return '';
+    const read = shownName(first.name);
     if (first.kind === 'file') {
-      const [stem, ext] = splitExt(first.name);
+      const [stem, ext] = splitExt(read);
       if (ext) return `<span class="file-explorer-name-stem">${escapeHtml(stem)}</span><span class="file-explorer-name-ext">${escapeHtml(ext)}</span>`;
     }
-    return `<span class="file-explorer-name-stem">${escapeHtml(first.name)}</span>`;
+    return `<span class="file-explorer-name-stem">${escapeHtml(read)}</span>`;
   };
   const rowElForPath = (path: string): HTMLElement | null => {
     const nodes = bodyEl?.querySelectorAll<HTMLElement>('.file-explorer-item') ?? [];
@@ -3510,7 +3516,7 @@
     // 名前の文字を押して書き換えに入った（入るところの）項目も、名前を変えていなければ、書き換えをやめてドラッグする（入力欄の中のドラッグは、文字の選択）
     clearTimeout(renameTimer);
     if (renamingPath === e.path) {
-      if ((ev.target instanceof Element && ev.target.closest('.file-explorer-rename')) || renameTo !== baseName(e.path)) {
+      if ((ev.target instanceof Element && ev.target.closest('.file-explorer-rename')) || renameTo !== shownBase(e.path)) {
         ev.preventDefault();
         return;
       }
@@ -3902,7 +3908,7 @@
     if (overwrote.length > 0) stays.push(`${namesText(overwrote.map((a) => a.to))}は上書きしたため、戻せません`);
     for (const x of result.failed) {
       if (x.to === undefined) continue;
-      const name = `「${baseName(x.to)}」`;
+      const name = `「${shownBase(x.to)}」`;
       if (x.overwrote) {
         stays.push(`${name}は、上書きの途中で失敗したため、戻せません`);
         continue;
@@ -4084,7 +4090,7 @@
         try {
           await renameStaged(api, from, to, () => explorerTasks.closing || scopeSource.key() !== serverUrl);
         } catch (err) {
-          host.toast(`「${name}」は隠しフォルダ「${baseName(from)}」に残っています: ${host.errorText(err)}`, 'error');
+          host.toast(`「${shownName(name)}」は隠しフォルダ「${shownBase(from)}」に残っています: ${host.errorText(err)}`, 'error');
         }
         dirIndex.invalidate(from);
         dirIndex.invalidate(to);
@@ -4531,7 +4537,7 @@
                     <span class="file-explorer-hit-name">{@render hitName(hit.entry)}</span>
                     <span class="file-explorer-hit-place muted">{hitPlace(hit.entry)}</span>
                   </button>
-                  <IconButton label="{hit.entry.name} のある場所を開く" title="場所を開く" onclick={() => void revealHit(hit.entry)}><FolderSearch size={16} /></IconButton>
+                  <IconButton label="{shownName(hit.entry.name)} のある場所を開く" title="場所を開く" onclick={() => void revealHit(hit.entry)}><FolderSearch size={16} /></IconButton>
                 </div>
                 <ul class="file-explorer-grep-lines">
                   {#each hit.matches as m, idx (`${m.line}-${idx}`)}
@@ -4565,7 +4571,7 @@
                 <span class="file-explorer-hit-name">{@render hitName(e)}</span>
                 <span class="file-explorer-hit-place muted">{hitPlace(e)}</span>
               </button>
-              <IconButton label="{e.name} のある場所を開く" title="場所を開く" onclick={() => void revealHit(e)}><FolderSearch size={16} /></IconButton>
+              <IconButton label="{shownName(e.name)} のある場所を開く" title="場所を開く" onclick={() => void revealHit(e)}><FolderSearch size={16} /></IconButton>
             </li>
           {/each}
         </ul>
@@ -4629,7 +4635,7 @@
             class:file-explorer-item-drag-target={e.kind === 'dir' && dragTarget === e.path}
             class:file-explorer-item-dragging={isAndroidDragging(e.path)}
             transition:itemAnim
-            draggable={!touchPointer && dragOutPress?.entry.path !== e.path && !(renaming && (pressInRename || renameTo !== baseName(e.path)))}
+            draggable={!touchPointer && dragOutPress?.entry.path !== e.path && !(renaming && (pressInRename || renameTo !== shownBase(e.path)))}
             onpointerdown={(ev) => {
               pressInRename = ev.target instanceof Element && !!ev.target.closest('.file-explorer-rename');
               pressStart(ev, e);
@@ -4674,7 +4680,8 @@
                 </span>
               {:else}
                 <!-- 名前の文字を押すと書き換える（文字の外の行は、押すと開く） -->
-                <span class="file-explorer-name"><span class="file-explorer-name-text" class:file-explorer-drag-out={dragOut && dragOutOnPointer}>{#if e.shortcut}{e.name.replace(/\.lnk$/i, '')}{:else if e.kind === 'file' && splitExt(e.name)[1]}<span class="file-explorer-name-stem">{splitExt(e.name)[0]}</span><span class="file-explorer-name-ext">{splitExt(e.name)[1]}</span>{:else}{e.name}{/if}</span></span>
+                {@const read = shownName(e.name)}
+                <span class="file-explorer-name"><span class="file-explorer-name-text" class:file-explorer-drag-out={dragOut && dragOutOnPointer}>{#if e.shortcut}{read.replace(/\.lnk$/i, '')}{:else if e.kind === 'file' && splitExt(read)[1]}<span class="file-explorer-name-stem">{splitExt(read)[0]}</span><span class="file-explorer-name-ext">{splitExt(read)[1]}</span>{:else}{read}{/if}</span>{@render encodingMark(e.name)}</span>
               {/if}
             {/snippet}
             {#snippet row()}
@@ -4824,7 +4831,8 @@
           {#if pastePreview.kind === 'items'}
             <p class="file-explorer-paste-head">{pastePreview.op === 'move' ? '移動' : 'コピー'}: {pastePreview.total} 件</p>
             <ul>
-              {#each pastePreview.names as n (n)}<li>{n}</li>{/each}
+              <!-- Keyed by position: two items can read the same -->
+              {#each pastePreview.names as n, i (i)}<li>{n}</li>{/each}
               {#if pastePreview.total > pastePreview.names.length}<li class="muted">他 {pastePreview.total - pastePreview.names.length} 件</li>{/if}
             </ul>
           {:else if pastePreview.kind === 'image'}
@@ -4895,7 +4903,14 @@
 
 <!-- 検索結果の名前（一覧と同じく、色を付け、長いときは本体だけを省略して拡張子を残す） -->
 {#snippet hitName(e: Entry)}
-  {#if e.shortcut}<span class="file-explorer-name-stem">{e.name.replace(/\.lnk$/i, '')}</span>{:else if e.kind === 'file' && splitExt(e.name)[1]}<span class="file-explorer-name-stem">{splitExt(e.name)[0]}</span><span class="file-explorer-name-ext">{splitExt(e.name)[1]}</span>{:else}<span class="file-explorer-name-stem">{e.name}</span>{/if}
+  {@const read = shownName(e.name)}
+  {#if e.shortcut}<span class="file-explorer-name-stem">{read.replace(/\.lnk$/i, '')}</span>{:else if e.kind === 'file' && splitExt(read)[1]}<span class="file-explorer-name-stem">{splitExt(read)[0]}</span><span class="file-explorer-name-ext">{splitExt(read)[1]}</span>{:else}<span class="file-explorer-name-stem">{read}</span>{/if}{@render encodingMark(e.name)}
+{/snippet}
+
+<!-- UTF-8 でない名前は、読んだ文字コードを添える（同じに読める別の名前と、見分けられるように） -->
+{#snippet encodingMark(name: string)}
+  {@const encoding = nameEncoding(name)}
+  {#if encoding}<span class="file-explorer-name-encoding muted">{encoding}</span>{/if}
 {/snippet}
 
 {#if bandBox}
@@ -5017,7 +5032,7 @@
       {#if st?.kind === 'ok'}
         {@const dirs = sortEntries([...st.entries.values()].filter((x) => x.kind === 'dir'))}
         {#each dirs as d (d.path)}
-          <MenuItem icon={Folder} onclick={() => { crumbMenu = null; fileExplorer.open(d.path); }}>{d.label ?? d.name}{#if d.path === here}<Check size={14} />{/if}</MenuItem>
+          <MenuItem icon={Folder} onclick={() => { crumbMenu = null; fileExplorer.open(d.path); }}>{shownName(d.label ?? d.name)}{#if d.path === here}<Check size={14} />{/if}</MenuItem>
         {:else}
           <p class="file-explorer-menu-head muted">フォルダはありません</p>
         {/each}
@@ -5130,6 +5145,12 @@
     background: transparent;
     color: inherit;
     text-align: left;
+  }
+  .file-explorer-name-encoding {
+    flex: none;
+    margin-left: var(--space-2);
+    font-size: 0.8em;
+    white-space: nowrap;
   }
   .file-explorer-hit-name {
     flex: none;
@@ -5786,6 +5807,17 @@
     vertical-align: bottom;
     cursor: text;
     color: var(--entry-color, inherit);
+  }
+  /* The encoding mark stays in sight: the name is what gets shortened */
+  .file-explorer-name:has(> .file-explorer-name-encoding) {
+    display: flex;
+    align-items: baseline;
+  }
+  .file-explorer-name:has(> .file-explorer-name-encoding) > .file-explorer-name-text {
+    min-width: 0;
+  }
+  .file-explorer-view-grid .file-explorer-name:has(> .file-explorer-name-encoding) {
+    justify-content: center;
   }
   /* 収まらないときは、名前の本体だけを「…」で省略して、拡張子は残す（verylongfil….txt） */
   .file-explorer-name-stem {

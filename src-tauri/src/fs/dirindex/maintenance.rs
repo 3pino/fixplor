@@ -160,7 +160,7 @@ impl Watches {
 }
 
 fn indexed(dirs: &[String], path: &Path) -> bool {
-    path.to_str().is_some_and(|dir| dirs.binary_search_by(|p| p.as_str().cmp(dir)).is_ok())
+    dirs.binary_search(&super::names::wire(path)).is_ok()
 }
 
 fn allowed(roots: &[PathBuf], skip: &HashSet<PathBuf>, ignore: &Ignore, path: &Path) -> bool {
@@ -265,7 +265,7 @@ pub(super) fn spawn(index: &Arc<DirIndex>, plan: impl Fn(u32) -> Plan + Send + '
                 if let Some(added) = reconcile(&mut next, &dir, listed) {
                     removed_dir |= next.len() < before.saturating_add(added.len());
                     for child in added {
-                        work.add(Path::new(&child), false);
+                        work.add(&super::real(&child), false);
                     }
                 }
                 file_updates.push((dir, files));

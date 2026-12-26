@@ -1,5 +1,7 @@
 /** 進行中・完了したファイル操作タスク（削除・コピー・移動・圧縮・解凍など）の進捗管理 */
 
+import { shownName } from '../names';
+
 export type TaskStatus = 'running' | 'done' | 'error';
 
 export type ExplorerTask = {
@@ -50,7 +52,8 @@ export class ExplorerTasks {
         update({
           done,
           ...(nextTotal !== undefined ? { total: nextTotal } : {}),
-          ...(detail !== undefined ? { detail } : {}),
+          // The detail of a step is the name of the item
+          ...(detail !== undefined ? { detail: shownName(detail) } : {}),
         });
       },
       done(detail?: string) {

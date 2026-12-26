@@ -43,6 +43,12 @@ fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
+/// The path the shell takes (no `\\?\`), ending with 0. An unpaired surrogate stays as it is in the name
+fn shell_path(path: &Path) -> FsResult<Vec<u16>> {
+    let units = super::name::to_wide(&super::ops::normalize_trash_key(path, false)).ok_or_else(|| FsError::new("bad_name", "この名前は、このデバイスでは扱えません"))?;
+    Ok(units.into_iter().chain(std::iter::once(0)).collect())
+}
+
 /// COM が確保した文字列を、Rust の文字列にして解放する
 fn take(p: PWSTR) -> String {
     if p.is_null() {
@@ -108,8 +114,7 @@ pub fn open(path: &Path, id: &str) -> FsResult<()> {
     let ext = extension(path).ok_or_else(|| FsError::new("not_found", "アプリが見つかりません"))?;
     let _com = Com::init();
     let handler = handlers(&ext).into_iter().find(|h| handler_id(h) == id).ok_or_else(|| FsError::new("not_found", format!("アプリが見つかりません: {id}")))?;
-    let display = super::ops::normalize_trash_key(path, false);
-    let wide_path = wide(&display);
+    let wide_path = shell_path(path)?;
     let io = |e: windows::core::Error| FsError::new("io", format!("開けませんでした: {e}"));
     // SAFETY: wide_path は 0 終わり。取り出したインターフェースは、この関数の中で使い終える
     unsafe {
