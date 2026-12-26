@@ -8,6 +8,16 @@ fn root(s: &str) -> Vec<String> {
 }
 
 #[test]
+fn a_name_that_is_not_utf8_is_refused_rather_than_sent_as_another_name() {
+    let rel = crate::fs::name::from_bytes(b"share/a\x80");
+    assert_eq!(locate(&[], &rel).unwrap_err().code, "bad_name");
+    // What the library gives for an unpaired surrogate
+    assert_eq!(locate(&[], "share/a\u{FFFD}").unwrap_err().code, "bad_name");
+    assert_eq!(locate(&["a\u{FFFD}".to_string()], "b").unwrap_err().code, "bad_name");
+    assert!(locate(&[], "share/a").is_ok());
+}
+
+#[test]
 fn 接続先から_ホストと指している場所を取り出す() {
     let (host, segs) = parse_base("smb://nas.local/").unwrap();
     assert_eq!(host, "nas.local");

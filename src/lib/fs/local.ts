@@ -1,7 +1,7 @@
 import { convertFileSrc } from '@tauri-apps/api/core';
 import { isAndroid } from '@3pino/app-kit-web/core/platform';
 import { PDF_THUMB_MAX_BYTES } from '@3pino/viewer-kit-web/viewers/pdfThumb';
-import { baseName, basicNameError, isImageName, isPdfName, parentOf, resolveTypedPath, textToPath, type Entry, type EntryProps, type EntryUrls, type ExplorerApi, type Rules } from '@3pino/explorer-kit';
+import { baseName, basicNameError, isEscaped, isImageName, isPdfName, parentOf, resolveTypedPath, shownName, textToPath, type Entry, type EntryProps, type EntryUrls, type ExplorerApi, type Rules } from '@3pino/explorer-kit';
 import { fromOs, isWindowsPath, toOs, wslInText, wslPath, wslRoot, wslText } from './mapping';
 
 /** Android: 画面のいちばん上は内部ストレージ（ここの下だけを見せる。SD カードは別の置き場所として開く） */
@@ -12,7 +12,7 @@ const FOLDER_SIZE_LIMIT = 50_000;
 export const TRASH_DIR = '.fixplor-trash';
 import { disnansUrlOf, type PinohubServer } from '../disnans';
 import { runCancellable, runner, tauriCall, toFsError, type Call } from './call';
-import { createSources, type Sources } from './sources';
+import { createSources, PROXY_SCHEME, type Sources } from './sources';
 import { FsError, type FsEntry, type FsPlace, type FsSize } from './types';
 import type { IndexState, JumpAnchor, JumpFound, JumpItem, JumpRequest, JumpResult } from '../jump';
 import type { SearchOutcome } from '@3pino/explorer-kit';
@@ -484,7 +484,8 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
           restoreMany: async (ids: string[]) => {
             if (ids.length === 0) return [];
             const res = await run<{ path?: string; error?: string }[]>('fs_os_trash_restore_many', { ids });
-            return res.map((r) => (r.path !== undefined ? { path: relOf(r.path) ?? undefined } : { error: r.error }));
+            // The reason quotes the name as it is on disk: show it as the list does
+            return res.map((r) => (r.path !== undefined ? { path: relOf(r.path) ?? undefined } : { error: r.error?.replace(/「([^「」]*)」/, (_, name: string) => `「${shownName(name)}」`) }));
           },
         }
       : {}),
@@ -582,7 +583,13 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
   };
 
   const sources = createSources();
-  const asset = (e: Entry): string => sources.note(convertFileSrc(os(e.path)), e.path);
+  // The asset protocol opens the text of its URL as it is, which for a name that is not UTF-8 is another file: Rust reads
+  // those through its own scheme (`webdav/proxy.rs`)
+  const rawUrl = (abs: string, e: Entry): string => `${convertFileSrc(`local/${encodeURIComponent('local:')}/${encodeURIComponent(abs)}`, PROXY_SCHEME)}?v=${e.modified}-${e.size}`;
+  const asset = (e: Entry): string => {
+    const abs = os(e.path);
+    return sources.note(isEscaped(abs) ? rawUrl(abs, e) : convertFileSrc(abs), e.path);
+  };
   const urls: EntryUrls = {
     href: (e) => openHref(e.path),
     readUrl: (e) => asset(e),

@@ -72,7 +72,9 @@ export type FsErrorCode =
   | 'no_space'
   | 'server'
   | 'aborted'
-  | 'keychain';
+  | 'keychain'
+  /** 名前のせいで断った（UTF-8 でない名前を扱えない所など）。理由は message にある */
+  | 'bad_name';
 
 export class FsError extends Error {
   constructor(

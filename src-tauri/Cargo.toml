@@ -37,6 +37,8 @@ serde_json = { version = "1", features = ["preserve_order"] }
 dirs = "6"
 # 書き込みのパス（ヘッダーで受ける）の復号。WebDAV の URL の符号化にも使う
 percent-encoding = "2"
+# UTF-8 でない名前（Shift_JIS・EUC-JP）を、検索の語と比べる（操作には使わない）
+encoding_rs = "0.8"
 # WebDAV（ネットワークドライブ）。TLS は rustls（デスクトップは OS の証明書の保管庫を使う。Android は同梱の証明書。openssl は使わない）
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots", "stream"] }
 # 証明書の指紋の固定（自己署名・私的 CA）。rustls は reqwest が使っているものと同じ（ring。aws-lc は入れない）。sha2 は指紋（SHA-256）

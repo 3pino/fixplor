@@ -48,7 +48,7 @@ pub struct LaunchFolders(Mutex<Vec<String>>);
 
 impl LaunchFolders {
     fn queue(&self, path: &Path) {
-        let dir = path.to_string_lossy().into_owned();
+        let dir = crate::fs::name::wire(path);
         let mut dirs = self.0.lock().unwrap();
         if !dirs.contains(&dir) && dirs.len() < 64 {
             dirs.push(dir);
@@ -118,8 +118,9 @@ pub fn setup(app: &App) {
         open_restored(app.handle(), restored_labels(&windows, has_tray(app.handle())));
         return;
     }
-    let args: Vec<_> = std::env::args().skip(1).collect();
-    let hidden = args.iter().any(|arg| arg == HIDDEN_ARG);
+    // `args` panics on a folder whose name is not UTF-8
+    let args: Vec<_> = std::env::args_os().skip(1).collect();
+    let hidden = args.iter().any(|arg| arg.as_os_str() == HIDDEN_ARG);
     let folder = crate::fs::launch_dir(args);
     if let Some(path) = &folder {
         app.state::<LaunchFolders>().queue(path);
@@ -187,6 +188,10 @@ pub fn second_launch(app: &AppHandle, args: Vec<String>) {
     let app = app.clone();
     std::thread::spawn(move || {
         let plain_launch = args.is_empty();
+        // The plugin sends the arguments as text: on Windows an unpaired surrogate arrives as U+FFFD, which may name
+        // another folder. (On Linux such paths are sent as `file://` URLs, `lib.rs`)
+        #[cfg(windows)]
+        let args = args.into_iter().filter(|arg| !arg.contains('\u{FFFD}')).collect::<Vec<_>>();
         if let Some(path) = crate::fs::launch_dir(args) {
             app.state::<LaunchFolders>().queue(&path);
         }

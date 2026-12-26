@@ -100,7 +100,7 @@ async fn fs_stat(path: String) -> FsResult<Entry> {
 /// フォルダへのショートカット（.lnk）のリンク先（OS のパス）。ショートカットでない・先がフォルダでない・読めないときは null
 #[tauri::command]
 async fn fs_link_dir(path: String) -> FsResult<Option<String>> {
-    blocking("fs_link_dir", move || Ok(fs::link_dir(&fs::abs(&path)?).map(|p| p.to_string_lossy().into_owned()))).await
+    blocking("fs_link_dir", move || Ok(fs::link_dir(&fs::abs(&path)?).map(fs::name::wire))).await
 }
 
 /// 項目へのショートカットを、同じフォルダに作る（Windows: .lnk、Linux: シンボリックリンク）。作った項目を返す
@@ -327,8 +327,8 @@ async fn fs_archive_extract(
         let result = fs::archive::extract(&abs_archive, abs_parent.as_deref(), cancel, |p| {
             let _ = on_progress.send(p);
         });
-        if let Ok(entry) = &result {
-            index.changed(std::path::Path::new(&entry.path));
+        if let Some(made) = result.as_ref().ok().and_then(|entry| fs::abs(&entry.path).ok()) {
+            index.changed(&made);
         }
         result
     })
@@ -411,7 +411,7 @@ fn config_open(app: tauri::AppHandle, cfg: tauri::State<'_, std::sync::Arc<setti
         tauri_plugin_fixplor_storage::open_file(&path.to_string_lossy()).map_err(|e| FsError::new("io", e))
     }
     #[cfg(not(target_os = "android"))]
-    other_apps::open_file(&app, path.to_string_lossy().into_owned())
+    other_apps::open_file(&app, path)
 }
 
 /// OS のゴミ箱から、元の場所へ戻す（元に戻す・Ctrl+Z）。戻したパスを返す
@@ -420,7 +420,7 @@ async fn fs_os_trash_restore(work: Work<'_>, index: tauri::State<'_, Index>, id:
     let index = index.inner().clone();
     operate(&work, "fs_os_trash_restore", move || {
         let path = fs::os_trash_restore(&id)?;
-        index.changed(std::path::Path::new(&path));
+        index.changed(&fs::abs(&path)?);
         Ok(path)
     })
     .await
@@ -431,8 +431,8 @@ async fn fs_os_trash_restore_many(work: Work<'_>, index: tauri::State<'_, Index>
     let index = index.inner().clone();
     operate(&work, "fs_os_trash_restore_many", move || {
         let result = fs::os_trash_restore_many(&ids)?;
-        for path in result.iter().filter_map(|entry| entry.path.as_deref()) {
-            index.changed(std::path::Path::new(path));
+        for path in result.iter().filter_map(|entry| entry.path.as_deref()).filter_map(|path| fs::abs(path).ok()) {
+            index.changed(&path);
         }
         Ok(result)
     })
@@ -688,12 +688,13 @@ async fn fs_open_with_list(path: String) -> FsResult<Option<Vec<fs::OpenApp>>> {
 #[tauri::command]
 async fn fs_open_with(app_handle: tauri::AppHandle, path: String, app: Option<String>) -> FsResult<()> {
     let abs = fs::abs(&path)?;
-    let fallback = blocking("fs_open_with", move || fs::open_with_or_fallback(&abs, app.as_deref())).await?;
+    let target = abs.clone();
+    let fallback = blocking("fs_open_with", move || fs::open_with_or_fallback(&target, app.as_deref())).await?;
     if fallback {
         #[cfg(not(target_os = "android"))]
-        other_apps::open_file(&app_handle, path)?;
+        other_apps::open_file(&app_handle, abs)?;
         #[cfg(target_os = "android")]
-        let _ = app_handle;
+        let _ = (app_handle, abs);
     }
     Ok(())
 }
@@ -706,10 +707,12 @@ fn fs_open(app: tauri::AppHandle, path: String) -> FsResult<()> {
     #[cfg(target_os = "android")]
     {
         let _ = app;
-        tauri_plugin_fixplor_storage::open_file(&path).map_err(|e| FsError::new("io", e))
+        // Android の側は文字列で受けるので、UTF-8 でない名前は渡せない（別のファイルを開かない）
+        let text = p.to_str().ok_or_else(|| FsError::new("bad_name", "この名前のファイルは、他のアプリに渡せません"))?;
+        tauri_plugin_fixplor_storage::open_file(text).map_err(|e| FsError::new("io", e))
     }
     #[cfg(not(target_os = "android"))]
-    other_apps::open_file(&app, path)
+    other_apps::open_file(&app, p)
 }
 
 #[tauri::command]
@@ -796,8 +799,22 @@ fn exit_app(app: tauri::AppHandle) {
     app.exit(0);
 }
 
+/// Restarts this process with arguments that are all text, when a path among them is not UTF-8 (`fs::textual_args`).
+/// Comes back if there is nothing to change, or if it could not be restarted
+#[cfg(target_os = "linux")]
+fn restart_with_textual_args() {
+    use std::os::unix::process::CommandExt;
+    let args: Vec<_> = std::env::args_os().skip(1).collect();
+    let (Some(args), Ok(exe)) = (fs::textual_args(&args), std::env::current_exe()) else { return };
+    let e = std::process::Command::new(exe).args(args).exec();
+    eprintln!("Fixplor: could not restart with the folder as a URL: {e}");
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // Before anything reads the arguments: the running instance gets them as text
+    #[cfg(target_os = "linux")]
+    restart_with_textual_args();
     // Set first, before threads and WebView processes
     #[cfg(target_os = "linux")]
     other_apps::set_webview_env();

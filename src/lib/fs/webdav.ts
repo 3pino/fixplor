@@ -6,7 +6,7 @@ import { PDF_THUMB_MAX_BYTES } from '@3pino/viewer-kit-web/viewers/pdfThumb';
 import { basicNameError, isImageName, isPdfName, type Entry, type EntryUrls, type ExplorerApi, type Rules } from '@3pino/explorer-kit';
 import { runCancellable, runner, tauriCall, type Call } from './call';
 import { openHref } from './local';
-import { createSources, type Sources } from './sources';
+import { createSources, PROXY_SCHEME, type Sources } from './sources';
 import { FsError, type DavEntry } from './types';
 
 // ネットワークの置き場所（WebDAV）を、共有の部品（@3pino/explorer-kit）の置き場所（ExplorerApi）として見せる。
@@ -61,11 +61,10 @@ export type DavFs = {
 
 const tauriProgress: NonNullable<DavOptions['onProgress']> = (handler) => listen<DavProgress>('dav-progress', (ev) => handler(ev.payload));
 
-/** 中継の URL（`fixdav` スキーム）の、スキームの前の部分。置き場所の id・接続先・パスの各段を符号化し、全体をもう一度符号化する */
-export const PROXY_SCHEME = 'fixdav';
+export { PROXY_SCHEME };
 
 /**
- * 中身を読む URL。更新日時と大きさを付けるので、中身が変われば別の URL になる（WebView のキャッシュが古くならない）。
+ * 中身を読む URL（中継の `fixdav` スキーム。置き場所の id・接続先・パスの各段を符号化し、全体をもう一度符号化する）。更新日時と大きさを付けるので、中身が変われば別の URL になる（WebView のキャッシュが古くならない）。
  * Rust が受けて、保管してある資格情報を付けて取りに行く（`src-tauri/src/webdav/proxy.rs`）
  */
 export function davProxyUrl(place: string, base: string, path: string, version: string, src: (path: string) => string = (p) => convertFileSrc(p, PROXY_SCHEME)): string {
@@ -147,6 +146,9 @@ export function createDavFs(options: DavOptions): DavFs {
   };
 
   const api: ExplorerApi = {
+    // Names that lost their bytes before reaching Fixplor: which item is meant is unknown, so the server is not asked
+    // (`webdav::url::LOST`; the SFTP and SMB libraries give U+FFFD, `sftp::ops::exact`)
+    refusal: (path) => (path.includes('\u{10EFFF}') || ((proto === 'sftp' || proto === 'smbnet') && path.includes('\uFFFD')) ? 'この名前は、この場所では扱えません' : null),
     // 更新のために途中で終わっても、取り込みの途中のフォルダを完成したものに見せない。
     // WebDAV は使わない: Nextcloud は `.part` の名前を拒否し、nginx は末尾に `/` の無いフォルダの移動を拒否する
     stageFolders: proto !== 'dav',

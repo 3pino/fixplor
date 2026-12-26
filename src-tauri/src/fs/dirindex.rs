@@ -12,6 +12,7 @@
 //! - 初めて作るとき（保存が無い）は、ホームなど先に読むフォルダ（`set_priority`）を読み終えた分から、続けて読んだ分も少しずつ、探せるようにする（`partial`）。全部読めたら、完全なものに入れ替える。
 //!   作り直すときは、前のインデックスで探し続ける。読み切れなかったフォルダの下は、除外対象を除き、前の中身を残す。
 
+use super::name as names;
 use super::places::unescape_mount;
 use std::collections::HashSet;
 #[cfg(any(test, windows, target_os = "linux"))]
@@ -245,6 +246,11 @@ impl Ignore {
     }
 }
 
+/// インデックスの文字列（UTF-8 でない名前は `name.rs` の形）→ ディスクのパス
+fn real(path: &str) -> PathBuf {
+    names::os(path).map_or_else(|| PathBuf::from(path), PathBuf::from)
+}
+
 fn now_ms() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
 }
@@ -446,7 +452,8 @@ impl DirIndex {
 
     /// このドライブ（根）を調べたことがあるか
     pub fn has_root(&self, root: &Path) -> bool {
-        root.to_str().is_some_and(|r| self.dirs.read().unwrap().binary_search_by(|p| p.as_str().cmp(r)).is_ok())
+        let root = names::wire(root);
+        self.dirs.read().unwrap().binary_search(&root).is_ok()
     }
 
     pub fn request_rebuild(&self) {
@@ -612,7 +619,8 @@ impl DirIndex {
 /// まとめて更新する間、索引の複製は最初の変更時の一度だけ。
 #[cfg(any(test, windows, target_os = "linux"))]
 fn reconcile(current: &mut std::borrow::Cow<'_, [String]>, dir: &Path, mut want: Vec<String>) -> Option<Vec<String>> {
-    let dir = dir.to_str()?;
+    let dir = names::wire(dir);
+    let dir = dir.as_str();
     current.binary_search_by(|p| p.as_str().cmp(dir)).ok()?;
     let sep = std::path::MAIN_SEPARATOR;
     let prefix = if dir.ends_with(sep) { dir.to_string() } else { format!("{dir}{sep}") };
@@ -680,10 +688,9 @@ fn under<'a>(list: &'a [String], root: &str) -> &'a [String] {
 #[cfg(any(test, windows, target_os = "linux"))]
 fn retain_unread(old: &[String], mut new: Vec<String>, failed: &HashSet<PathBuf>, skip: &HashSet<PathBuf>, ignore: &Ignore) -> Vec<String> {
     for dir in failed {
-        let Some(path) = dir.to_str() else { continue };
-        new.extend(under(old, path).iter().filter(|p| {
-            let p = Path::new(p);
-            !ignore.skips_under(dir, p) && !p.ancestors().any(|a| skip.contains(a))
+        new.extend(under(old, &names::wire(dir)).iter().filter(|p| {
+            let p = real(p);
+            !ignore.skips_under(dir, &p) && !p.ancestors().any(|a| skip.contains(a))
         }).cloned());
     }
     new.sort_unstable();
@@ -780,11 +787,14 @@ fn read_children(dir: &Path, skip: &HashSet<PathBuf>, ignore: &Ignore, collect_f
     let mut file_bytes = 0usize;
     for entry in std::fs::read_dir(dir)? {
         let entry = entry?;
-        let name = entry.file_name();
-        let Some(name) = name.to_str().filter(|n| !n.contains(['\r', '\n'])) else { continue };
+        // UTF-8 でない名前も、印の形で入れる（フォルダへジャンプで開けるように）
+        let name = names::wire(entry.file_name());
+        if name.contains(['\r', '\n']) {
+            continue;
+        }
         let path = entry.path();
-        let Some(text) = path.to_str() else { continue };
-        if skip.contains(&path) || ignore.skips(name, text) {
+        let text = names::wire(&path);
+        if skip.contains(&path) || ignore.skips(&name, &text) {
             continue;
         }
         let kind = entry.file_type()?;
@@ -793,7 +803,7 @@ fn read_children(dir: &Path, skip: &HashSet<PathBuf>, ignore: &Ignore, collect_f
             if !is_local_dir(&entry.metadata()?) {
                 continue;
             }
-            dirs.push(text.to_string());
+            dirs.push(text);
         } else if collect_files && kind.is_file() && files.len() < files::PER_DIR && !name.starts_with('.') && text.len() <= files::MAX_PATH_BYTES && file_bytes + text.len() <= files::BYTES_PER_DIR {
             #[cfg(windows)]
             {
@@ -804,7 +814,7 @@ fn read_children(dir: &Path, skip: &HashSet<PathBuf>, ignore: &Ignore, collect_f
                 }
             }
             file_bytes += text.len();
-            files.push(text.to_string());
+            files.push(text);
         }
     }
     Ok((dirs, files))
@@ -829,8 +839,9 @@ fn scan_with(roots: &[PathBuf], skip_mounts: &HashSet<PathBuf>, ignore: &Ignore,
     let mut first = Vec::new();
     let mut stack: Vec<PathBuf> = Vec::new();
     for root in roots {
-        if let Some(s) = root.to_str().filter(|s| !s.contains(['\r', '\n'])) {
-            first.push(s.to_string());
+        let s = names::wire(root);
+        if !s.contains(['\r', '\n']) {
+            first.push(s);
         }
         stack.push(root.clone());
     }
@@ -875,7 +886,7 @@ fn scan_with(roots: &[PathBuf], skip_mounts: &HashSet<PathBuf>, ignore: &Ignore,
                                     files.lock().unwrap().replace(&dir, paths);
                                 }
                                 // 見つけたフォルダを積んでから、このフォルダを読み終えたことにする
-                                shared.lock().unwrap().extend(found.iter().filter(|p| !visited.iter().any(|v| v == Path::new(p))).map(PathBuf::from));
+                                shared.lock().unwrap().extend(found.iter().map(|p| real(p)).filter(|p| !visited.contains(p)));
                                 out.extend(found);
                             }
                             Err(_) => {
@@ -996,6 +1007,30 @@ mod tests {
         let mut got = rel(t.path(), &scan(&[t.path().to_path_buf()], &HashSet::new(), &Ignore::new(&default_ignore()), Throttle::NONE));
         got.sort();
         assert_eq!(got, vec!["", "/a", "/a/b"]);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn folders_that_are_not_utf8_are_indexed_saved_and_found() {
+        use std::os::unix::ffi::OsStrExt;
+        let t = tempfile::tempdir().unwrap();
+        // 「テスト」の Shift_JIS と、その下の EUC-JP
+        let deep = t.path().join(std::ffi::OsStr::from_bytes(b"\x83e\x83X\x83g")).join(std::ffi::OsStr::from_bytes(b"\xa5\xc6\xa5\xb9\xa5\xc8"));
+        std::fs::create_dir_all(&deep).unwrap();
+        std::fs::write(deep.join(std::ffi::OsStr::from_bytes(b"a\x80.txt")), "x").unwrap();
+        let saved = tempfile::tempdir().unwrap();
+        let file = saved.path().join("dir-index.txt");
+        let built = DirIndex::load(Some(file.clone()));
+        assert!(built.rebuild(&[t.path().to_path_buf()], &HashSet::new(), Throttle::NONE));
+        // The folders are read back from the saved file; the files are only in memory
+        let index = DirIndex::load(Some(file));
+        assert!(index.has_root(t.path()));
+        let anchors = super::super::jump::Anchors::new(&[], Vec::<String>::new());
+        let query = |word: &str| super::super::jump::Query::new(&[word.to_string()]);
+        let found = index.search_ranked(&query("テスト/テスト"), 10, &anchors, "local", &HashSet::new(), &AtomicBool::new(false));
+        assert_eq!(found.iter().map(|(_, p)| real(p)).collect::<Vec<_>>(), vec![deep.clone()]);
+        let files = built.search_files(&query(".txt"), 10, &anchors, "local", &AtomicBool::new(false));
+        assert_eq!(files.iter().map(|(_, p)| real(p)).collect::<Vec<_>>(), vec![deep.join(std::ffi::OsStr::from_bytes(b"a\x80.txt"))]);
     }
 
     #[test]

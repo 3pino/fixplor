@@ -157,7 +157,7 @@ pub(crate) fn target(path: &Path) -> Option<String> {
     if !path.extension().is_some_and(|e| e.eq_ignore_ascii_case("lnk")) || !path.is_file() {
         return None;
     }
-    resolve(path).map(|t| t.to_string_lossy().into_owned())
+    resolve(path).map(super::name::wire)
 }
 
 /// フォルダへのショートカットなら、その先のフォルダ。ショートカットでない・先がフォルダでない・読めない・先が無いときは None

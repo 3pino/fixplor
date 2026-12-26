@@ -9,7 +9,7 @@
   import IconButton from '@3pino/ui-kit-web/IconButton.svelte';
   import Menu from '@3pino/ui-kit-web/Menu.svelte';
   import MenuItem from '@3pino/ui-kit-web/MenuItem.svelte';
-  import { baseName, EXPLORER_DRAG_DIR_TYPE, EXPLORER_DRAG_TYPE, explorerDragItems } from '@3pino/explorer-kit';
+  import { baseName, EXPLORER_DRAG_DIR_TYPE, EXPLORER_DRAG_TYPE, explorerDragItems, shownName } from '@3pino/explorer-kit';
   import WindowControls from './WindowControls.svelte';
   import { endedOutside, leafName } from '../lib/tabs';
   import { wslRoot } from '../lib/fs/mapping';
@@ -180,7 +180,7 @@
     const dirs = (explorerDragItems() ?? []).filter((i) => i.kind === 'dir');
     if (dirs.length === 0) return '新しいタブ';
     // A WSL distribution is named like its tab (`Ubuntu`), not by its whole path
-    const first = wslRoot(dirs[0].path) ? leafName(dirs[0].path) : baseName(dirs[0].path) || dirs[0].path;
+    const first = shownName(wslRoot(dirs[0].path) ? leafName(dirs[0].path) : baseName(dirs[0].path) || dirs[0].path);
     return dirs.length === 1 ? first : `${first} 他 ${dirs.length - 1} 件`;
   }
 
@@ -289,7 +289,8 @@
   function dropFolders(ev: DragEvent): void {
     const at = ghostAt ?? tabs.length;
     const raw = ev.dataTransfer?.getData(EXPLORER_DRAG_TYPE) ?? '';
-    const paths = raw === '' ? [] : raw.split('|');
+    // The dragged items themselves where known: a name may hold `|` (in Shift_JIS it is the second byte of ポ and others)
+    const paths = explorerDragItems()?.map((i) => i.path) ?? (raw === '' ? [] : raw.split('|'));
     reset();
     if (paths.length > 0) ondropfolders(paths, at);
   }

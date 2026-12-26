@@ -47,7 +47,8 @@ impl Files {
 
     #[cfg(any(test, windows, target_os = "linux"))]
     pub(super) fn replace(&mut self, parent: &Path, mut paths: Vec<String>) -> bool {
-        let Some(parent) = parent.to_str() else { return false };
+        let parent = super::names::wire(parent);
+        let parent = parent.as_str();
         paths.sort_unstable();
         if self.by_parent.get(parent).is_some_and(|old| **old == paths) {
             return false;
@@ -72,7 +73,7 @@ impl Files {
     #[cfg(any(test, windows, target_os = "linux"))]
     pub(super) fn keep_under(&mut self, old: &Files, roots: &[std::path::PathBuf]) {
         for (parent, items) in &old.by_parent {
-            let parent = Path::new(parent);
+            let parent = &super::real(parent);
             if roots.iter().any(|r| parent.starts_with(r)) {
                 self.replace(parent, items.to_vec());
             }

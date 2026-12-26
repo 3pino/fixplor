@@ -1,5 +1,6 @@
 use super::entry::{entry_of, Entry};
 use super::error::{FsError, FsResult};
+use super::name;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::fs;
@@ -291,13 +292,14 @@ fn trash_failure(paths: &[PathBuf], e: &trash::Error) -> FsError {
 /// Windows の `\\?\`・`\\?\UNC\` 接頭辞を外し、比較用の文字にそろえる
 #[cfg(any(target_os = "windows", target_os = "linux", test))]
 pub(crate) fn normalize_trash_key(path: &Path, case_insensitive: bool) -> String {
-    let raw = path.to_string_lossy();
+    // Not `to_string_lossy`: two different names must not give the same key
+    let raw = name::wire(path);
     let stripped = if let Some(rest) = raw.strip_prefix(r"\\?\UNC\") {
         format!(r"\\{rest}")
     } else if let Some(rest) = raw.strip_prefix(r"\\?\") {
         rest.to_string()
     } else {
-        raw.into_owned()
+        raw
     };
     let trimmed = if stripped.len() > 1 {
         stripped.trim_end_matches(['/', '\\']).to_string()
@@ -326,7 +328,7 @@ fn os_trash_ids(paths: &[PathBuf], before: &std::collections::HashSet<std::ffi::
         by_key
             .entry(key)
             .or_default()
-            .push_back(item.id.to_string_lossy().into_owned());
+            .push_back(name::wire(&item.id));
     }
     let mut parent_cache: std::collections::HashMap<&Path, Option<PathBuf>> =
         std::collections::HashMap::new();
@@ -446,10 +448,7 @@ pub fn remove_many(paths: &[PathBuf]) -> Vec<BatchUnitResult> {
 
 /// Format a collision error when restoring from trash onto an existing name.
 pub(crate) fn restore_collision_message(path: &Path) -> String {
-    let name = path
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_else(|| path.to_string_lossy().into_owned());
+    let name = path.file_name().map_or_else(|| name::wire(path), name::wire);
     format!("「{name}」は元の場所に同じ名前があるため、戻せません")
 }
 
@@ -459,14 +458,14 @@ pub fn os_trash_restore(id: &str) -> FsResult<String> {
     let item = trash::os_limited::list()
         .map_err(|e| FsError::new("io", format!("ゴミ箱を読めませんでした: {e}")))?
         .into_iter()
-        .find(|i| i.id.to_string_lossy() == id)
+        .find(|i| name::wire(&i.id) == id)
         .ok_or_else(|| FsError::new("not_found", "ゴミ箱に見つかりません（空にしたか、他で戻したようです）"))?;
     let path = item.original_path();
     trash::os_limited::restore_all([item]).map_err(|e| match e {
         trash::Error::RestoreCollision { .. } => FsError::new("exists", restore_collision_message(&path)),
         e => FsError::new("io", format!("ゴミ箱から戻せませんでした: {e}")),
     })?;
-    Ok(path.to_string_lossy().into_owned())
+    Ok(name::wire(path))
 }
 
 /// 複数の項目を OS のゴミ箱から一括で戻す（ゴミ箱一覧の読み取りは 1 回だけ）
@@ -480,7 +479,7 @@ pub fn os_trash_restore_many(ids: &[String]) -> FsResult<Vec<BatchPathResult>> {
     let mut by_id: std::collections::HashMap<String, trash::TrashItem> =
         std::collections::HashMap::with_capacity(list.len());
     for item in list {
-        by_id.insert(item.id.to_string_lossy().into_owned(), item);
+        by_id.insert(name::wire(&item.id), item);
     }
     let mut matched: Vec<Option<trash::TrashItem>> = Vec::with_capacity(ids.len());
     for id in ids {
@@ -489,10 +488,7 @@ pub fn os_trash_restore_many(ids: &[String]) -> FsResult<Vec<BatchPathResult>> {
     // すべて見つかれば OS の一括復元を 1 回で試す
     if matched.iter().all(Option::is_some) {
         let items: Vec<trash::TrashItem> = matched.iter().filter_map(|x| x.clone()).collect();
-        let orig_paths: Vec<String> = items
-            .iter()
-            .map(|i| i.original_path().to_string_lossy().into_owned())
-            .collect();
+        let orig_paths: Vec<String> = items.iter().map(|i| name::wire(i.original_path())).collect();
         if trash::os_limited::restore_all(items).is_ok() {
             return Ok(orig_paths
                 .into_iter()
@@ -511,7 +507,7 @@ pub fn os_trash_restore_many(ids: &[String]) -> FsResult<Vec<BatchPathResult>> {
                 };
             };
             let path = item.original_path();
-            let path_str = path.to_string_lossy().into_owned();
+            let path_str = name::wire(&path);
             match trash::os_limited::restore_all([item]) {
                 Ok(()) => BatchPathResult { path: Some(path_str), error: None },
                 Err(trash::Error::RestoreCollision { .. }) => BatchPathResult {
@@ -737,7 +733,7 @@ fn case_only_rename(from: &Path, to: &Path) -> bool {
         return false;
     }
     match (from.file_name(), to.file_name()) {
-        (Some(a), Some(b)) => a != b && a.to_string_lossy().to_lowercase() == b.to_string_lossy().to_lowercase(),
+        (Some(a), Some(b)) => a != b && name::wire(a).to_lowercase() == name::wire(b).to_lowercase(),
         _ => false,
     }
 }

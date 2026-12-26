@@ -66,10 +66,10 @@ fn put(format: u32, bytes: &[u8]) -> FsResult<()> {
 
 /// ファイルの一覧・コピーか移動か・印を書く（前の中身は消える）
 fn write(paths: &[String], mv: bool, token: &str) -> FsResult<()> {
-    check(paths)?;
+    let paths = check(paths)?;
     let _open = Open::new()?;
     unsafe { EmptyClipboard() }.map_err(|e| io(&format!("クリップボードを空にできませんでした: {e}")))?;
-    put(CF_HDROP, &hdrop_bytes(paths))?;
+    put(CF_HDROP, &hdrop_bytes(&paths))?;
     let effect: u32 = if mv { 2 } else { 1 };
     put(format_of(w!("Preferred DropEffect")), &effect.to_le_bytes())?;
     put(format_of(w!("application/x-fixplor-buffer")), token.as_bytes())?;

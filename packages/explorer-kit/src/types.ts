@@ -195,6 +195,11 @@ export interface ExplorerApi {
    * 置き場所をまたぐ貼り付けで、相手が putNative・getNative を持つとき、中身を画面に通さずに運ぶ
    */
   nativePath?(path: string): string | null;
+  /**
+   * この置き場所では扱えない項目なら、その理由（任意。扱えるなら null）。中身を URL で読む所（拡大表示・プレビュー・置き場所をまたぐ貼り付け）は、
+   * 読みに行く前に理由を出す（URL の失敗からは理由が分からない）
+   */
+  refusal?(path: string): string | null;
   /** このデバイスの OS のパス（相手の nativePath の戻り値）にあるファイルを、path に新しく書く（任意。同名があれば失敗） */
   putNative?(path: string, native: string, signal?: AbortSignal): Promise<Entry>;
   /** path のファイルを、このデバイスの OS のパス（相手の nativePath の戻り値）へ新しく受け取る（任意。同名があれば失敗） */

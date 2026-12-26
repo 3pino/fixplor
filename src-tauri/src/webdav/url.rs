@@ -1,7 +1,7 @@
 //! 画面のパス（いちばん上からの相対・区切り `/`・名前は符号化しない）と、WebDAV の URL の対応。
 
-use crate::fs::{FsError, FsResult};
-use percent_encoding::{percent_decode_str, utf8_percent_encode, AsciiSet, NON_ALPHANUMERIC};
+use crate::fs::{name, FsError, FsResult};
+use percent_encoding::{percent_decode_str, percent_encode, AsciiSet, NON_ALPHANUMERIC};
 use reqwest::Url;
 
 /// URL の 1 段として符号化しない文字（RFC 3986 の unreserved）
@@ -55,7 +55,9 @@ pub fn join(base: &Url, rel: &str, dir: bool) -> FsResult<Url> {
     let segs = segments(rel)?;
     let mut path = base.path().to_string();
     for s in &segs {
-        path.push_str(&utf8_percent_encode(s, SEGMENT).to_string());
+        // A name that is not UTF-8 goes back to its own bytes (`fs::name`)
+        let bytes = name::to_bytes(s).ok_or_else(|| FsError::new("bad_name", "この名前は、この場所では扱えません"))?;
+        path.push_str(&percent_encode(&bytes, SEGMENT).to_string());
         path.push('/');
     }
     if !dir && !segs.is_empty() {
@@ -67,12 +69,21 @@ pub fn join(base: &Url, rel: &str, dir: bool) -> FsResult<Url> {
     Ok(url)
 }
 
+/// The mark for a byte that the server lost: like the marks of `fs::name`, but one that never turns back into bytes
+pub const LOST: char = '\u{10EFFF}';
+
 /// 応答の href（符号化されたパス、または絶対 URL）を、`base` からの相対のパスにする。base の外なら None。
 /// 前に置いた中継が、パスの頭を剥がして渡すサーバー（`/app/dav/` で開くと href が `/dav/…`）のため、base の頭を削った形でも合わせる
 pub fn rel_of_href(base: &Url, href: &str) -> Option<String> {
+    // A U+FFFD written as it is (not `%EF%BF%BD`) is what remains of bytes that could not be read: the item that it
+    // would name is another one. It is still listed (a folder holding it is not empty), as a name that `join` refuses
+    // `%00` stands for it while decoding: no real name has a NUL
+    let href = &href.replace('\u{FFFD}', "%00");
     let path = if href.contains("://") { Url::parse(href).ok()?.path().to_string() } else { href.split(['?', '#']).next()?.to_string() };
-    let decoded = percent_decode_str(&path).decode_utf8_lossy().into_owned();
-    let base_path = percent_decode_str(base.path()).decode_utf8_lossy().into_owned();
+    // By bytes: decoding to U+FFFD would name another file
+    let decode = |s: &str| name::from_bytes(&percent_decode_str(s).collect::<Vec<u8>>());
+    let decoded = decode(&path).replace('\0', &LOST.to_string());
+    let base_path = decode(base.path());
     let mut prefix = base_path.as_str();
     loop {
         if let Some(r) = decoded.strip_prefix(prefix) {
@@ -97,6 +108,26 @@ mod tests {
 
     fn base() -> Url {
         parse_base("https://h.example/dav").unwrap()
+    }
+
+    #[test]
+    fn names_that_are_not_utf8_keep_their_bytes_in_the_url() {
+        let b = base();
+        // Shift_JIS, EUC-JP and two names that would both read as `aï¿½`: each goes back to its own bytes
+        let hrefs = ["/dav/%83e%83X/a.txt", "/dav/%A5%C6/a.txt", "/dav/a%80", "/dav/a%81", "/dav/a%EF%BF%BD"];
+        let rels: Vec<String> = hrefs.iter().map(|h| rel_of_href(&b, h).unwrap()).collect();
+        for (href, rel) in hrefs.iter().zip(&rels) {
+            assert_eq!(join(&b, rel, false).unwrap().path(), *href);
+        }
+        assert_eq!(rels.iter().collect::<std::collections::HashSet<_>>().len(), hrefs.len());
+        // Already replaced by the server: which item it was is unknown, so it is listed but never asked for
+        let lost = rel_of_href(&b, "/dav/a\u{FFFD}").unwrap();
+        assert_eq!(lost, format!("a{LOST}"));
+        assert_eq!(join(&b, &lost, false).unwrap_err().code, "bad_name");
+        // Also at the end of an absolute URL, and next to bytes that are kept
+        assert_eq!(rel_of_href(&b, "https://h.example/dav/a\u{FFFD}"), Some(lost));
+        let mixed = rel_of_href(&b, "/dav/%83e\u{FFFD}/c").unwrap();
+        assert_eq!(join(&b, &mixed, false).unwrap_err().code, "bad_name");
     }
 
     #[test]

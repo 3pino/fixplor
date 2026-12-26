@@ -1,5 +1,6 @@
 <script lang="ts">
   import EntryGlyph from './EntryGlyph.svelte';
+  import { shownName } from './names';
   import { entryLabel } from './trashFolder';
   import type { Explorer } from './explorer';
   import type { Entry, EntryStyle } from './types';
@@ -107,9 +108,9 @@
         ondragleave={() => isDir && dragLeave(e.path)}
         ondrop={(ev) => (e.path === current ? ev.stopPropagation() : isDir && drop(ev, e.path))}
       >
-        <button type="button" class="mini-row" class:mini-drop={dropTarget === e.path} class:mini-current={e.path === current} aria-current={e.path === current ? 'true' : undefined} title={e.label ?? e.name} onclick={() => onpress(e)}>
+        <button type="button" class="mini-row" class:mini-drop={dropTarget === e.path} class:mini-current={e.path === current} aria-current={e.path === current ? 'true' : undefined} title={shownName(e.label ?? e.name)} onclick={() => onpress(e)}>
           <span class="mini-icon"><EntryGlyph {look} kind={glyphKind(e)} size={16} /></span>
-          <span class="mini-name">{entryLabel(e)}</span>
+          <span class="mini-name">{shownName(entryLabel(e))}</span>
         </button>
       </li>
     {/each}

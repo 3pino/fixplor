@@ -1,12 +1,13 @@
 // 一覧の仕様（並び順・種類の文字・パス・押したときの動き）。見た目は持たない。
 
+import { shownName } from './names';
 import type { Entry } from './types';
 
 /** 並べる key（名前・種類・更新日時・作成日時・サイズ）と向き。作成日時を持たない項目は、いちばん古い扱い */
 export type SortKey = 'name' | 'kind' | 'modified' | 'created' | 'size';
 export type SortOrder = 'asc' | 'desc';
 
-const byName = (a: Entry, b: Entry) => a.name.localeCompare(b.name, 'ja', { numeric: true, sensitivity: 'base' });
+const byName = (a: Entry, b: Entry) => shownName(a.name).localeCompare(shownName(b.name), 'ja', { numeric: true, sensitivity: 'base' });
 
 /**
  * 並び順: foldersFirst が真（既定）なら、フォルダは向きに関係なく先。同じ種類の中を key で並べる（向きは asc・desc）。偽なら、フォルダもファイルも分けずに key で並べる。

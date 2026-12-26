@@ -10,7 +10,7 @@
 
 use super::pool::{with, Conn, Lease};
 use crate::fs::{FsError, FsResult, Kind};
-use crate::sftp::ops::{remote, Range};
+use crate::sftp::ops::{joined as remote, Range};
 use crate::webdav::commands::temp_dest;
 use crate::sftp::ops::staging_name;
 use crate::webdav::commands::{aborted, Stop};

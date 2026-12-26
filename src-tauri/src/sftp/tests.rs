@@ -1,11 +1,150 @@
 //! SFTP の、サーバーに依らない部分の試験（パスの対応・Range・Content-Type・失敗の写し方）。
-//! サーバーへつなぐ部分は、実機で確認する。
+//! サーバーへつなぐ部分は、実機で確認する（削除とコピーが途中で止まらないことだけは、メモリの中のサーバーで確かめる）。
 
-use super::ops::{err, mime_of, parse_range, remote, Range, Wanted};
+use super::ops::{copy, distinct, err, mime_of, parse_range, remote, remove, Range, Wanted};
+use crate::webdav::commands::never;
 use crate::webdav::secret::{Creds, MemoryStore};
 use russh_sftp::client::error::Error as SftpError;
-use russh_sftp::protocol::{Status, StatusCode};
-use std::sync::Arc;
+use russh_sftp::client::SftpSession;
+use russh_sftp::protocol::{Attrs, File, FileAttributes, Handle, Name, SftpHandle, Status, StatusCode};
+use std::collections::{BTreeMap, HashSet};
+use std::sync::{Arc, Mutex};
+
+/// An SFTP server in memory: path → is it a folder. Every request that would change it is written down
+struct Tree {
+    items: BTreeMap<String, bool>,
+    changes: Arc<Mutex<Vec<String>>>,
+    listed: HashSet<Vec<u8>>,
+}
+
+fn done(id: u32) -> Status {
+    Status { id, status_code: StatusCode::Ok, error_message: "Ok".into(), language_tag: "en-US".into() }
+}
+
+fn attrs_of(dir: bool) -> FileAttributes {
+    let mut a = FileAttributes::empty();
+    if dir {
+        a.set_dir(true);
+    } else {
+        a.set_regular(true);
+    }
+    a.size = Some(1);
+    a
+}
+
+impl Tree {
+    fn attrs(&self, id: u32, path: &str) -> Result<Attrs, StatusCode> {
+        self.items.get(path).map(|&dir| Attrs { id, attrs: attrs_of(dir) }).ok_or(StatusCode::NoSuchFile)
+    }
+
+    fn change(&mut self, id: u32, what: &str, path: &str) -> Result<Status, StatusCode> {
+        self.changes.lock().unwrap().push(format!("{what} {path}"));
+        match what {
+            "mkdir" => self.items.insert(path.to_string(), true),
+            _ => self.items.remove(path),
+        };
+        Ok(done(id))
+    }
+}
+
+impl russh_sftp::server::Handler for Tree {
+    type Error = StatusCode;
+
+    fn unimplemented(&self) -> StatusCode {
+        StatusCode::OpUnsupported
+    }
+
+    async fn opendir(&mut self, id: u32, path: String) -> Result<Handle, StatusCode> {
+        self.listed.remove(path.as_bytes());
+        Ok(Handle { id, handle: SftpHandle::from(path) })
+    }
+
+    async fn readdir(&mut self, id: u32, handle: SftpHandle) -> Result<Name, StatusCode> {
+        if !self.listed.insert(handle.as_bytes().to_vec()) {
+            return Err(StatusCode::Eof);
+        }
+        let prefix = format!("{}/", String::from_utf8_lossy(handle.as_bytes()));
+        let files = self
+            .items
+            .iter()
+            .filter_map(|(path, &dir)| {
+                let name = path.strip_prefix(&prefix).filter(|name| !name.contains('/'))?;
+                Some(File { filename: name.to_string(), longname: String::new(), attrs: attrs_of(dir) })
+            })
+            .collect();
+        Ok(Name { id, files })
+    }
+
+    async fn close(&mut self, id: u32, _handle: SftpHandle) -> Result<Status, StatusCode> {
+        Ok(done(id))
+    }
+
+    async fn lstat(&mut self, id: u32, path: String) -> Result<Attrs, StatusCode> {
+        self.attrs(id, &path)
+    }
+
+    async fn stat(&mut self, id: u32, path: String) -> Result<Attrs, StatusCode> {
+        self.attrs(id, &path)
+    }
+
+    async fn remove(&mut self, id: u32, filename: String) -> Result<Status, StatusCode> {
+        self.change(id, "remove", &filename)
+    }
+
+    async fn rmdir(&mut self, id: u32, path: String) -> Result<Status, StatusCode> {
+        self.change(id, "rmdir", &path)
+    }
+
+    async fn mkdir(&mut self, id: u32, path: String, _attrs: FileAttributes) -> Result<Status, StatusCode> {
+        self.change(id, "mkdir", &path)
+    }
+}
+
+async fn serve(items: &[(&str, bool)]) -> (SftpSession, Arc<Mutex<Vec<String>>>) {
+    let (client, server) = tokio::io::duplex(64 * 1024);
+    let changes: Arc<Mutex<Vec<String>>> = Default::default();
+    let tree = Tree { items: items.iter().map(|&(path, dir)| (path.to_string(), dir)).collect(), changes: changes.clone(), listed: Default::default() };
+    russh_sftp::server::run(server, tree).await;
+    (SftpSession::new(client).await.expect("the server answers"), changes)
+}
+
+#[tokio::test]
+async fn a_folder_holding_a_name_that_cannot_be_asked_for_is_left_as_it_is() {
+    let (sftp, changes) = serve(&[
+        ("/h", true),
+        ("/h/d", true),
+        ("/h/d/a.txt", false),
+        ("/h/d/sub", true),
+        ("/h/d/sub/z\u{FFFD}.txt", false),
+        ("/h/d/y.txt", false),
+        ("/h/ok", true),
+        ("/h/ok/a.txt", false),
+    ])
+    .await;
+    assert_eq!(remove(&sftp, "/h", "d").await.unwrap_err().code, "bad_name");
+    assert_eq!(copy(&sftp, "/h", "d", "e", false, never()).await.unwrap_err().code, "bad_name");
+    // Nothing was deleted, and no partial copy was started
+    assert_eq!(*changes.lock().unwrap(), Vec::<String>::new());
+    // A folder of names that can be asked for is deleted as before
+    remove(&sftp, "/h", "ok").await.unwrap();
+    assert_eq!(*changes.lock().unwrap(), ["remove /h/ok/a.txt", "rmdir /h/ok"]);
+}
+
+#[test]
+fn a_name_that_lost_its_bytes_is_never_sent_to_the_server() {
+    // U+FFFD is what is left of bytes that could not be read: the path may name another file
+    for rel in ["a\u{FFFD}.txt".to_string(), "\u{FFFD}/b".to_string(), crate::fs::name::from_bytes(b"a\x80")] {
+        assert_eq!(remote("/home/me", &rel).unwrap_err().code, "bad_name", "{rel}");
+    }
+    assert_eq!(remote("/h\u{FFFD}", "a").unwrap_err().code, "bad_name");
+}
+
+#[test]
+fn names_that_arrive_as_one_string_stay_separate_items() {
+    let mut seen = Default::default();
+    let names = ["a\u{FFFD}", "a\u{FFFD}", "a\u{FFFD}", "b"].map(|n| distinct(&mut seen, n.to_string()));
+    assert_eq!(names, ["a\u{FFFD}", "a\u{FFFD}\u{FFFD}", "a\u{FFFD}\u{FFFD}\u{FFFD}", "b"]);
+}
 
 #[test]
 fn 画面のパスは_根の下のサーバーの絶対パスになる() {

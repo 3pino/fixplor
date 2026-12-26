@@ -44,8 +44,23 @@ fn io_err(e: std::io::Error) -> FsError {
     FsError::new("offline", format!("SFTP の読み書きに失敗しました: {e}"))
 }
 
+/// The SFTP library replaces the bytes of a name that is not UTF-8 with U+FFFD, so such a path may name another file
+/// (or two files by one name). Nothing is done with it. The marks of `fs::name` cannot be sent either
+pub(crate) fn exact(path: &str) -> FsResult<&str> {
+    if path.contains('\u{FFFD}') || crate::fs::name::is_escaped(path) {
+        return Err(FsError::new("bad_name", "この名前は、この場所では扱えません"));
+    }
+    Ok(path)
+}
+
 /// 画面のパス（根からの相対）→ サーバーの絶対パス。`..` などは断る
 pub fn remote(root: &str, rel: &str) -> FsResult<String> {
+    exact(root)?;
+    joined(root, exact(rel)?)
+}
+
+/// `remote` without the refusal (FTP carries the bytes of every name: `ftp::pool`)
+pub fn joined(root: &str, rel: &str) -> FsResult<String> {
     let segs = segments(rel)?;
     let mut p = root.trim_end_matches('/').to_string();
     for s in segs {
@@ -104,6 +119,7 @@ async fn exists(sftp: &SftpSession, full: &str) -> FsResult<bool> {
 pub async fn list(sftp: &SftpSession, root: &str, rel: &str, index_only: bool) -> FsResult<Vec<DavEntry>> {
     let dir = remote(root, rel)?;
     let mut out = Vec::new();
+    let mut seen = std::collections::HashSet::new();
     for e in sftp.read_dir(dir.clone()).await.map_err(err)? {
         let name = e.file_name();
         let m = e.metadata();
@@ -116,10 +132,23 @@ pub async fn list(sftp: &SftpSession, root: &str, rel: &str, index_only: bool) -
             resolve(sftp, &child(&dir, &name), m).await
         };
         let kind = if is_dir(&m) { Kind::Dir } else { Kind::File };
+        let name = distinct(&mut seen, name);
         let path = if rel.is_empty() { name } else { format!("{rel}/{name}") };
         out.push(entry_at(&path, &m, kind));
     }
     Ok(out)
+}
+
+/// Names that differ only in bytes that are not UTF-8 arrive as one string. The screen needs one path for each item
+/// (it stops on a duplicate), so the later ones get one more U+FFFD. None of them can be operated on (`exact`)
+pub(crate) fn distinct(seen: &mut std::collections::HashSet<String>, mut name: String) -> String {
+    while let Some(at) = name.find('\u{FFFD}') {
+        if seen.insert(name.clone()) {
+            break;
+        }
+        name.insert(at, '\u{FFFD}');
+    }
+    name
 }
 
 pub async fn stat(sftp: &SftpSession, root: &str, rel: &str) -> FsResult<DavEntry> {
@@ -140,13 +169,29 @@ pub async fn mkdir(sftp: &SftpSession, root: &str, rel: &str) -> FsResult<DavEnt
     stat(sftp, root, rel).await
 }
 
+/// Before a folder is deleted or copied: every name in it can be asked for. Otherwise nothing is started, as it would
+/// stop halfway with part of the folder gone (or a partial copy left on the server)
+fn check_names(sftp: &SftpSession, full: String) -> BoxFuture<'_, FsResult<()>> {
+    Box::pin(async move {
+        for e in sftp.read_dir(full.clone()).await.map_err(err)? {
+            let name = e.file_name();
+            let path = child(&full, exact(&name)?);
+            // The type in a listing is that of the entry itself: links are not followed
+            if e.file_type().is_dir() {
+                check_names(sftp, path).await?;
+            }
+        }
+        Ok(())
+    })
+}
+
 fn remove_path(sftp: &SftpSession, full: String) -> BoxFuture<'_, FsResult<()>> {
     Box::pin(async move {
         // リンクは、先を辿らず、リンクそのものを消す
         let m = sftp.symlink_metadata(full.clone()).await.map_err(err)?;
         if is_dir(&m) {
             for e in sftp.read_dir(full.clone()).await.map_err(err)? {
-                remove_path(sftp, child(&full, &e.file_name())).await?;
+                remove_path(sftp, child(&full, exact(&e.file_name())?)).await?;
             }
             sftp.remove_dir(full).await.map_err(err)
         } else {
@@ -162,6 +207,9 @@ pub async fn remove(sftp: &SftpSession, root: &str, rel: &str) -> FsResult<()> {
     }
     let full = remote(root, rel)?;
     check_parents(sftp, &full).await?;
+    if is_dir(&sftp.symlink_metadata(full.clone()).await.map_err(err)?) {
+        check_names(sftp, full.clone()).await?;
+    }
     remove_path(sftp, full).await
 }
 
@@ -228,6 +276,8 @@ pub async fn size(sftp: &SftpSession, root: &str, rel: &str) -> FsResult<(u64, u
         visited += 1;
         for e in list(sftp, root, &dir, false).await? {
             match e.kind {
+                // A folder that cannot be named is not read (the total is then partial)
+                Kind::Dir if exact(&e.path).is_err() => return Ok((size, files, dirs, true)),
                 Kind::Dir => {
                     dirs += 1;
                     queue.push(e.path);
@@ -350,6 +400,7 @@ fn copy_path(sftp: &SftpSession, src: String, dst: String) -> BoxFuture<'_, FsRe
             sftp.create_dir(dst.clone()).await.map_err(err)?;
             for e in sftp.read_dir(src.clone()).await.map_err(err)? {
                 let name = e.file_name();
+                exact(&name)?;
                 copy_path(sftp, child(&src, &name), child(&dst, &name)).await?;
             }
             Ok(())
@@ -416,6 +467,9 @@ pub async fn copy(sftp: &SftpSession, root: &str, from: &str, to: &str, overwrit
     }
     let (f, t) = (remote(root, from)?, remote(root, to)?);
     check_transfer(sftp, &f, &t, overwrite, false).await?;
+    if is_dir(&sftp.symlink_metadata(f.clone()).await.map_err(err)?) {
+        check_names(sftp, f.clone()).await?;
+    }
     let tmp = staging_name(&t);
     let copied = match select(stop, copy_path(sftp, f.clone(), tmp.clone())).await {
         Either::Left(_) => Err(aborted()),

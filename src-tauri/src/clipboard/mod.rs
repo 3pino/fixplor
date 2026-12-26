@@ -10,6 +10,8 @@
 //! （他のアプリでコピーし直していなければ）、アプリの中のバッファを貼る。印だけを読むので、ファイルの一覧は読まない。
 
 use crate::fs::{FsError, FsResult};
+use std::ffi::OsStr;
+use std::path::PathBuf;
 
 /// 印を入れる形式の名前（Windows: 登録する形式の名前、Linux: 形式の名前（ターゲット））
 pub const TOKEN_FORMAT: &str = "application/x-fixplor-buffer";
@@ -52,12 +54,12 @@ fn unsupported() -> FsError {
 }
 
 /// 絶対パス `/home/me/a b.txt` → `file:///home/me/a%20b.txt`（Linux のファイル一覧の形式）。
-/// 英数字と `/ - _ . ~` 以外は `%XX` にする（日本語の名前も、UTF-8 のバイトごとに）
+/// 英数字と `/ - _ . ~` 以外は `%XX` にする（日本語の名前も、バイトごとに。UTF-8 でない名前は、そのバイトのまま）
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
-pub fn file_uri(path: &str) -> String {
-    use percent_encoding::{utf8_percent_encode, AsciiSet, NON_ALPHANUMERIC};
+pub fn file_uri(path: impl AsRef<OsStr>) -> String {
+    use percent_encoding::{percent_encode, AsciiSet, NON_ALPHANUMERIC};
     const KEEP: &AsciiSet = &NON_ALPHANUMERIC.remove(b'/').remove(b'-').remove(b'_').remove(b'.').remove(b'~');
-    format!("file://{}", utf8_percent_encode(path, KEEP))
+    format!("file://{}", percent_encode(path.as_ref().as_encoded_bytes(), KEEP))
 }
 
 /// Linux の `x-special/gnome-copied-files` の中身（1 行目が copy か cut、続けて 1 行に 1 つの URI。最後に改行は付けない）
@@ -79,14 +81,19 @@ pub fn uri_list(uris: &[String]) -> String {
 
 /// Windows の `CF_HDROP`（`DROPFILES` の 20 バイト + UTF-16 のパスを NUL でつないで、最後にもう 1 つ NUL）
 #[cfg_attr(not(windows), allow(dead_code))]
-pub fn hdrop_bytes(paths: &[String]) -> Vec<u8> {
+pub fn hdrop_bytes(paths: &[impl AsRef<OsStr>]) -> Vec<u8> {
     let mut b = Vec::new();
     b.extend_from_slice(&20u32.to_le_bytes()); // pFiles: パスの並びの始まり（この 20 バイトのあと）
     b.extend_from_slice(&[0u8; 8]); // pt: 落とした位置（使わない）
     b.extend_from_slice(&0u32.to_le_bytes()); // fNC
     b.extend_from_slice(&1u32.to_le_bytes()); // fWide: UTF-16
     for p in paths {
-        for u in p.encode_utf16() {
+        // Windows keeps the name as it is (also an unpaired surrogate)
+        #[cfg(windows)]
+        let units: Vec<u16> = std::os::windows::ffi::OsStrExt::encode_wide(p.as_ref()).collect();
+        #[cfg(not(windows))]
+        let units: Vec<u16> = p.as_ref().to_string_lossy().encode_utf16().collect();
+        for u in units {
             b.extend_from_slice(&u.to_le_bytes());
         }
         b.extend_from_slice(&[0, 0]);
@@ -95,15 +102,12 @@ pub fn hdrop_bytes(paths: &[String]) -> Vec<u8> {
     b
 }
 
-/// 書く前の確認: 空でなく、すべて絶対パス
-pub fn check(paths: &[String]) -> FsResult<()> {
+/// 書く前の確認: 空でなく、すべて絶対パス。OS のパスにして返す
+pub fn check(paths: &[String]) -> FsResult<Vec<PathBuf>> {
     if paths.is_empty() {
         return Err(FsError::new("invalid", "項目がありません"));
     }
-    for p in paths {
-        crate::fs::abs(p)?;
-    }
-    Ok(())
+    paths.iter().map(|p| crate::fs::abs(p)).collect()
 }
 
 #[cfg(test)]

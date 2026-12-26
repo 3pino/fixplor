@@ -1,6 +1,7 @@
 //! 「ショートカットを作成」: 項目と同じフォルダに、その項目へのショートカットを作る。
 //!  - Windows: `.lnk`（`IShellLinkW`）。名前は `<名前> - ショートカット.lnk`。
-//!  - Linux: シンボリックリンク。名前は `<名前> へのリンク`。
+//!  - Linux: シンボリックリンク。名前は `<名前> へのリンク`。UTF-8 でない名前は `<名前> - link`（後ろに UTF-8 の日本語を足すと、
+//!    元の文字コードでは読めなくなる）。
 //!  - それ以外（Android）: 作れない（`unsupported`）。
 //!
 //! 同じ名前があれば、` (2)`・` (3)` と番号を付ける。
@@ -10,7 +11,13 @@ use std::path::{Path, PathBuf};
 
 /// 作るショートカットの名前（拡張子つき）。`taken` が真を返す名前は避けて、番号を付ける
 pub fn shortcut_name(name: &str, windows: bool, taken: impl Fn(&str) -> bool) -> String {
-    let (stem, ext) = if windows { (format!("{name} - ショートカット"), ".lnk") } else { (format!("{name} へのリンク"), "") };
+    let (stem, ext) = if windows {
+        (format!("{name} - ショートカット"), ".lnk")
+    } else if super::name::is_escaped(name) {
+        (format!("{name} - link"), "")
+    } else {
+        (format!("{name} へのリンク"), "")
+    };
     let first = format!("{stem}{ext}");
     if !taken(&first) {
         return first;
@@ -24,8 +31,11 @@ pub fn shortcut_name(name: &str, windows: bool, taken: impl Fn(&str) -> bool) ->
 /// `target` へのショートカットを、同じフォルダに作る。作ったもののパスを返す
 pub fn create_shortcut(target: &Path) -> FsResult<PathBuf> {
     let parent = target.parent().ok_or_else(|| FsError::new("invalid", "ここにはショートカットを作れません"))?;
-    let name = target.file_name().ok_or_else(|| FsError::new("invalid", "ここにはショートカットを作れません"))?.to_string_lossy().into_owned();
-    let made = parent.join(shortcut_name(&name, cfg!(windows), |n| parent.join(n).symlink_metadata().is_ok()));
+    // UTF-8 でない名前は印の形で組み立てて、元のバイトに戻して作る
+    let name = super::name::wire(target.file_name().ok_or_else(|| FsError::new("invalid", "ここにはショートカットを作れません"))?);
+    let at = |n: &str| super::name::os(n).map(|n| parent.join(n));
+    let made = shortcut_name(&name, cfg!(windows), |n| at(n).is_some_and(|p| p.symlink_metadata().is_ok()));
+    let made = at(&made).ok_or_else(|| FsError::new("invalid", "ここにはショートカットを作れません"))?;
     make(target, &made)?;
     Ok(made)
 }
@@ -75,6 +85,9 @@ mod tests {
     fn 名前は_windows_では_lnk_linux_では_へのリンク() {
         assert_eq!(shortcut_name("memo.txt", true, |_| false), "memo.txt - ショートカット.lnk");
         assert_eq!(shortcut_name("docs", false, |_| false), "docs へのリンク");
+        // UTF-8 でない名前には、どの文字コードでも同じバイトになる文字だけを足す
+        let raw = super::super::name::from_bytes(b"\x83e.txt");
+        assert_eq!(shortcut_name(&raw, false, |_| false), format!("{raw} - link"));
     }
 
     #[test]

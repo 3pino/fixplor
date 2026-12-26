@@ -1,4 +1,5 @@
 use super::error::{FsError, FsResult};
+use super::name;
 use serde::{Deserialize, Serialize};
 use std::fs::{self, Metadata};
 use std::path::{Path, PathBuf};
@@ -46,7 +47,8 @@ pub fn abs(path: &str) -> FsResult<PathBuf> {
     if path.is_empty() || path.contains('\0') {
         return Err(FsError::new("invalid", "パスが空か、使えない文字を含みます"));
     }
-    let p = PathBuf::from(path);
+    // UTF-8 でない名前は、印を元のバイトに戻す（`name.rs`）
+    let p = PathBuf::from(name::os(path).ok_or_else(|| FsError::new("bad_name", "この名前は、このデバイスでは扱えません"))?);
     if !p.is_absolute() {
         return Err(FsError::new("invalid", format!("絶対パスではありません: {path}")));
     }
@@ -61,15 +63,15 @@ pub fn entry_of(path: &Path) -> FsResult<Entry> {
     let broken = symlink && target.is_none();
     let meta = target.unwrap_or(link);
     let name = match path.file_name() {
-        Some(n) => n.to_string_lossy().into_owned(),
+        Some(n) => name::wire(n),
         // ルート（/ や C:\）は名前が無いので、パスをそのまま名前にする
-        None => path.to_string_lossy().into_owned(),
+        None => name::wire(path),
     };
     let dir = meta.is_dir();
     Ok(Entry {
         hidden: is_hidden(&name, &meta),
         name,
-        path: path.to_string_lossy().into_owned(),
+        path: name::wire(path),
         kind: if dir { Kind::Dir } else { Kind::File },
         size: if dir { None } else { Some(meta.len()) },
         modified: modified_ms(&meta),
@@ -166,11 +168,11 @@ fn is_hidden(name: &str, _meta: &Metadata) -> bool {
 
 /// 詳細（種類・大きさ・更新日時）を読めなかった項目。名前とパスだけは分かるので、ファイルとして出す
 fn unreadable_entry(path: &Path) -> Entry {
-    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| path.to_string_lossy().into_owned());
+    let name = path.file_name().map_or_else(|| name::wire(path), name::wire);
     Entry {
         hidden: name.starts_with('.'),
         name,
-        path: path.to_string_lossy().into_owned(),
+        path: name::wire(path),
         kind: Kind::File,
         size: None,
         modified: None,

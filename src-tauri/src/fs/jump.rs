@@ -13,6 +13,7 @@
 
 use super::dirindex::{contains_ci, DirIndex, Ignore, IndexState};
 use super::fzf;
+use super::name;
 use super::ntfs_service::{path_drive_bit, Answer, Reply, ServiceHit};
 use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
@@ -103,20 +104,27 @@ impl Query {
 
 /// 画面から来るパスの区切りは `/`。Windows の OS パスでも同じ語で探せるようにする。
 pub fn matches_path(path: &str, q: &Query) -> bool {
-    if cfg!(windows) && q.words.iter().any(|w| w.contains('/')) {
-        let path = path.replace('\\', "/");
-        q.words.iter().all(|w| contains_ci(&path, w))
-    } else {
-        q.words.iter().all(|w| contains_ci(path, w))
-    }
+    let all = |path: &str| {
+        if cfg!(windows) && q.words.iter().any(|w| w.contains('/')) {
+            let path = path.replace('\\', "/");
+            q.words.iter().all(|w| contains_ci(&path, w))
+        } else {
+            q.words.iter().all(|w| contains_ci(path, w))
+        }
+    };
+    // UTF-8 でない名前は、日本語としての読みでも比べる
+    all(path) || name::readings(path).iter().any(|read| all(read))
 }
 
 /// 照合点（語は、空でないこと）: 名前に全部の語が当たればその点に `NAME_BONUS`、パス全体に当たればその点。高い方（どちらにも当たらなければ 0）
 fn match_points(q: &Query, names: &[&str], path: &str) -> f64 {
-    let mut best = q.score(&fzf::Text::new(path)).map(f64::from);
+    let score = |text: &str| q.score(&fzf::Text::new(text)).map(f64::from);
+    // そのままの形と、UTF-8 でない名前は日本語としての読み
+    let best_of = |text: &str| name::readings(text).iter().filter_map(|read| score(read)).fold(score(text), |best, s| Some(best.map_or(s, |b: f64| b.max(s))));
+    let mut best = best_of(path);
     for n in names {
-        if let Some(s) = q.score(&fzf::Text::new(n)) {
-            let s = f64::from(s) + NAME_BONUS;
+        if let Some(s) = best_of(n) {
+            let s = s + NAME_BONUS;
             best = Some(best.map_or(s, |b| b.max(s)));
         }
     }

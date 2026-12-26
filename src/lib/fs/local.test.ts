@@ -21,6 +21,14 @@ function fake(answers: Record<string, unknown>, start = '/home/me') {
   return { call, calls };
 }
 
+it('ゴミ箱から戻せなかった理由は、UTF-8 でない名前を読める形にして出す', async () => {
+  // 「テスト.txt」 in Shift_JIS, as `fs/name.rs` sends it
+  const name = `${[0x83, 0x65, 0x83, 0x58, 0x83, 0x67].map((b) => String.fromCodePoint(b < 0x80 ? b : 0x10fe00 + b)).join('')}.txt`;
+  const { call } = fake({ fs_os_trash_restore_many: [{ error: `「${name}」は元の場所に同じ名前があるため、戻せません` }] });
+  const fs = await createLocalFs({ call });
+  expect(await fs.api.restoreMany!(['id'])).toEqual([{ error: '「テスト.txt」は元の場所に同じ名前があるため、戻せません' }]);
+});
+
 it('Windows の入力欄とジャンプは、同じフォルダの変数を解く', async () => {
   const { call } = fake({ fs_path_variables: { APPDATA: 'C:\\Users\\me\\AppData\\Roaming', TEMP: 'D:\\tmp' } }, 'C:\\Users\\me');
   const fs = await createLocalFs({ call });
@@ -200,6 +208,14 @@ describe('このデバイスの置き場所（POSIX）', () => {
     expect(fs.rules.nameError('', 'a/b')).not.toBeNull();
     expect(fs.rules.nameError('', ' ')).not.toBeNull();
     expect(fs.rules.specialDir).toBeNull();
+  });
+
+  it('UTF-8 でない名前は、asset でなく Rust の中継で読む（asset は URL の文字の名前を開くので、別のファイルになる）', async () => {
+    const fs = await createLocalFs({ call: fake({}).call });
+    const name = `${String.fromCodePoint(0x10fe83)}e.png`;
+    const url = fs.urls.readUrl({ name, path: `p/${name}`, kind: 'file', size: 3, modified: 5, mime: null });
+    expect(url).toBe(`asset://local/local%3A/${encodeURIComponent(`/p/${name}`)}?v=5-3`);
+    expect(fs.sources.pathOf(url)).toBe(`p/${name}`);
   });
 
   it('画像だけ、サムネイルの URL を持つ', async () => {

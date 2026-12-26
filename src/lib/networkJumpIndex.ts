@@ -1,3 +1,4 @@
+import { shownName } from '@3pino/explorer-kit';
 import { FsError } from './fs/types';
 
 export type NetworkJumpTarget = { id: string; url: string };
@@ -178,7 +179,8 @@ export function createNetworkJumpIndex(
         const name = label(target.id).toLowerCase();
         const add = (paths: Set<string>, file?: true) => {
           for (const path of paths) {
-            const text = `${name}: ${path.toLowerCase()}`;
+            // A name that is not UTF-8 is matched by how it reads
+            const text = `${name}: ${shownName(path).toLowerCase()}`;
             if (words.every((w) => text.includes(w))) hits.push({ place: target.id, path, ...(file ? { file } : {}) });
           }
         };

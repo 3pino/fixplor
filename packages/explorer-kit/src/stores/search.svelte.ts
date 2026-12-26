@@ -1,9 +1,11 @@
+import { shownName } from '../names';
 import type { Entry, ExplorerApi, GrepHit, SearchOutcome } from '../types';
 import { SEARCH_MAX_HITS } from '../types';
 
 export function matchesName(name: string, text: string): boolean {
   const t = text.trim().toLowerCase();
-  return t === '' || name.toLowerCase().includes(t);
+  // A name that is not UTF-8 is also compared as it is shown
+  return t === '' || name.toLowerCase().includes(t) || shownName(name).toLowerCase().includes(t);
 }
 
 /**
@@ -15,7 +17,7 @@ export function preferPrefix<T extends { name: string }>(items: readonly T[], te
   if (t === '') return [...items];
   const head: T[] = [];
   const rest: T[] = [];
-  for (const x of items) (x.name.toLowerCase().startsWith(t) ? head : rest).push(x);
+  for (const x of items) (shownName(x.name).toLowerCase().startsWith(t) ? head : rest).push(x);
   return [...head, ...rest];
 }
 

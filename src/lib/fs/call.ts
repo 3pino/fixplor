@@ -5,7 +5,7 @@ import { FsError, type FsErrorCode } from './types';
 const CODES: ReadonlySet<string> = new Set<FsErrorCode>([
   'invalid', 'not_found', 'parent_missing', 'exists', 'same_path', 'into_self',
   'denied', 'not_dir', 'is_dir', 'not_empty', 'unsupported', 'partial', 'no_trash', 'io',
-  'offline', 'tls', 'cert_changed', 'auth', 'precondition', 'locked', 'too_large', 'no_space', 'server', 'aborted', 'keychain',
+  'offline', 'tls', 'cert_changed', 'auth', 'precondition', 'locked', 'too_large', 'no_space', 'server', 'aborted', 'keychain', 'bad_name',
 ]);
 
 /** Rust から届いた失敗（{ code, message }）を FsError にする（形が違うものは io） */

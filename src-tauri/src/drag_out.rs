@@ -95,8 +95,8 @@ fn rgba_to_premultiplied_bgra(rgba: &[u8]) -> Vec<u8> {
     out
 }
 
-#[cfg(any(windows, target_os = "linux", test))]
-fn decode_base64(input: &str) -> Option<Vec<u8>> {
+#[cfg(any(unix, windows, test))]
+pub(crate) fn decode_base64(input: &str) -> Option<Vec<u8>> {
     fn val(b: u8) -> Option<u8> {
         match b {
             b'A'..=b'Z' => Some(b - b'A'),
@@ -141,7 +141,7 @@ pub async fn start(
     _shadow_style: Option<serde_json::Value>,
     drag_image: Option<DragImageArg>,
 ) -> FsResult<()> {
-    crate::clipboard::check(&paths)?;
+    let paths = crate::clipboard::check(&paths)?;
     let image = decode_drag_image(drag_image);
     let (tx, rx) = tokio::sync::oneshot::channel();
     let source = window.clone();
@@ -172,7 +172,8 @@ pub async fn start(
             if !meta.is_file() {
                 return Err(FsError::new("unsupported", "ファイル以外はドラッグできません"));
             }
-            Ok(abs.to_string_lossy().into_owned())
+            // Android の側は文字列で受けるので、UTF-8 でない名前は渡せない（別のファイルを渡さない）
+            abs.to_str().map(str::to_string).ok_or_else(|| FsError::new("bad_name", "この名前のファイルは、他のアプリに渡せません"))
         })
         .collect::<FsResult<Vec<_>>>()?;
     tokio::task::spawn_blocking(move || {
@@ -235,7 +236,7 @@ fn failed(e: impl std::fmt::Display) -> FsError {
 #[cfg(windows)]
 fn start_on_main(
     window: &tauri::WebviewWindow,
-    paths: &[String],
+    paths: &[std::path::PathBuf],
     drag_id: Option<String>,
     image: Option<DecodedDragImage>,
 ) -> FsResult<()> {
@@ -270,7 +271,7 @@ fn start_on_main(
         let ids = paths
             .iter()
             .map(|p| {
-                let path = HSTRING::from(p.as_str());
+                let path = HSTRING::from(p.as_os_str());
                 let mut id = std::ptr::null_mut();
                 SHParseDisplayName(PCWSTR(path.as_ptr()), None, &mut id, 0, None)
                     .map_err(failed)?;
@@ -426,7 +427,7 @@ fn attach_drag_image(
 #[cfg(windows)]
 fn ensure_file_list(
     data: &windows::Win32::System::Com::IDataObject,
-    paths: &[String],
+    paths: &[std::path::PathBuf],
 ) -> FsResult<()> {
     use windows::Win32::Foundation::GlobalFree;
     use windows::Win32::System::Com::{
@@ -506,7 +507,7 @@ fn set_gtk_drag_icon(drag: &gtk::gdk::DragContext, img: &DecodedDragImage) -> bo
 #[cfg(target_os = "linux")]
 fn start_on_main(
     window: &tauri::WebviewWindow,
-    paths: &[String],
+    paths: &[std::path::PathBuf],
     drag_id: Option<String>,
     image: Option<DecodedDragImage>,
 ) -> FsResult<()> {
@@ -535,7 +536,7 @@ fn start_on_main(
     let targets = TargetList::new(&[TargetEntry::new("text/uri-list", TargetFlags::empty(), 0)]);
     let uris: Vec<_> = paths
         .iter()
-        .map(|p| crate::clipboard::file_uri(p))
+        .map(crate::clipboard::file_uri)
         .collect();
     let data = widget.connect_drag_data_get(move |_, _, data, _, _| {
         data.set_uris(&uris.iter().map(String::as_str).collect::<Vec<_>>());
