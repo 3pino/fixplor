@@ -16,7 +16,7 @@
   },
   "peerDependencies": {
     "@3pino/app-kit-web": ">=0.15.0",
-    "@3pino/ui-kit-web": ">=0.4.0",
+    "@3pino/ui-kit-web": ">=0.7.0",
     "@3pino/viewer-kit-web": ">=0.2.9",
     "@lucide/svelte": "^1.53.0",
     "svelte": "^5.57.0"

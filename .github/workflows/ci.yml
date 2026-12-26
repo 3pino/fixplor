@@ -20,11 +20,11 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - run: npx --yes -p github:3pino/works#v0.27.0 check-docs
-      - run: npx --yes -p github:3pino/works#v0.27.0 check-typos
-      - run: npx --yes -p github:3pino/works#v0.27.0 check-pins
-      - run: npx --yes -p github:3pino/works#v0.27.0 check-app fixplor
-      - run: npx --yes -p github:3pino/works#v0.27.0 release-version check
+      - run: npx --yes -p github:3pino/works#v0.28.0 check-docs
+      - run: npx --yes -p github:3pino/works#v0.28.0 check-typos
+      - run: npx --yes -p github:3pino/works#v0.28.0 check-pins
+      - run: npx --yes -p github:3pino/works#v0.28.0 check-app fixplor
+      - run: npx --yes -p github:3pino/works#v0.28.0 release-version check
       # Windows の索引サービスの中身を変えたのに、版を上げ忘れていないか（基準は、PR では合流先、push では前のコミット）
       - run: |
           git fetch --depth=1 origin "$BASE"
@@ -105,7 +105,7 @@ jobs:
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v7
-      - uses: 3pino/works/.github/actions/tauri-build@v0.27.0
+      - uses: 3pino/works/.github/actions/tauri-build@v0.28.0
         with:
           job: android-debug
           app: fixplor
