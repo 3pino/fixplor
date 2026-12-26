@@ -4,9 +4,10 @@
 use super::ops;
 use super::pool::{session, with};
 use crate::fs::{FsError, FsResult};
-use crate::webdav::commands::{download_dest, index_listing, reporter, run_job, run_stoppable, settle, stop_signal, until_stopped, Conns, Jobs, Puts};
+use crate::webdav::commands::{download_dest, index_listing, reporter, run_job, run_stoppable, settle, stop_signal, until_stopped, working, Conns, Jobs, Puts};
 use crate::webdav::DavEntry;
 use tauri::State;
+use tauri_plugin_update_restart::WorkKind;
 
 #[tauri::command]
 pub async fn sftp_list(conns: State<'_, Conns>, place: String, base: String, path: String, index_only: Option<bool>) -> FsResult<Vec<DavEntry>> {
@@ -62,18 +63,20 @@ pub async fn sftp_put_open(
     if_match: Option<String>,
     job: String,
 ) -> FsResult<()> {
+    let work = jobs.start_work(WorkKind::Transfer)?;
     let conn = session(&conns, &place, &base).await?;
     let progress = reporter(app, Some(job.clone()));
     let (tx, rx) = tokio::sync::mpsc::channel::<bytes::Bytes>(2);
     let stop = stop_signal(&jobs, Some(&job));
     let rx = until_stopped(stop.clone(), rx);
-    let task = tokio::spawn(settle(stop, async move { ops::put_stream(&conn.sftp, &conn.root, &path, size, if_match, rx, progress).await }));
+    let task = tokio::spawn(working(work, settle(stop, async move { ops::put_stream(&conn.sftp, &conn.root, &path, size, if_match, rx, progress).await })));
     puts.insert(&job, tx, task);
     Ok(())
 }
 
 #[tauri::command]
-pub async fn sftp_move(conns: State<'_, Conns>, place: String, base: String, from: String, to: String, overwrite: Option<bool>) -> FsResult<DavEntry> {
+pub async fn sftp_move(conns: State<'_, Conns>, jobs: State<'_, Jobs>, place: String, base: String, from: String, to: String, overwrite: Option<bool>) -> FsResult<DavEntry> {
+    let _work = jobs.start_work(WorkKind::Transfer)?;
     with(&conns, &place, &base, |c| {
         let (from, to) = (from.clone(), to.clone());
         async move { ops::mv(&c.sftp, &c.root, &from, &to, overwrite.unwrap_or(false)).await }
@@ -84,6 +87,7 @@ pub async fn sftp_move(conns: State<'_, Conns>, place: String, base: String, fro
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 pub async fn sftp_copy(conns: State<'_, Conns>, jobs: State<'_, Jobs>, place: String, base: String, from: String, to: String, overwrite: Option<bool>, job: Option<String>) -> FsResult<DavEntry> {
+    let _work = jobs.start_work(WorkKind::Transfer)?;
     run_stoppable(&jobs, job.as_deref(), |stop| {
         with(&conns, &place, &base, move |c| {
             let (from, to, stop) = (from.clone(), to.clone(), stop.clone());
@@ -95,7 +99,8 @@ pub async fn sftp_copy(conns: State<'_, Conns>, jobs: State<'_, Jobs>, place: St
 
 /// 完全に削除する（元に戻せない）
 #[tauri::command]
-pub async fn sftp_remove(conns: State<'_, Conns>, place: String, base: String, path: String, expect_kind: Option<crate::fs::Kind>) -> FsResult<()> {
+pub async fn sftp_remove(conns: State<'_, Conns>, jobs: State<'_, Jobs>, place: String, base: String, path: String, expect_kind: Option<crate::fs::Kind>) -> FsResult<()> {
+    let _work = jobs.start_work(WorkKind::Files)?;
     with(&conns, &place, &base, |c| {
         let path = path.clone();
         async move {
@@ -130,6 +135,7 @@ pub async fn sftp_size(conns: State<'_, Conns>, jobs: State<'_, Jobs>, place: St
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 pub async fn sftp_download(app: tauri::AppHandle, conns: State<'_, Conns>, jobs: State<'_, Jobs>, place: String, base: String, path: String, job: Option<String>, dnd_cache: Option<bool>) -> FsResult<String> {
+    let _work = jobs.start_work(WorkKind::Transfer)?;
     let conn = session(&conns, &place, &base).await?;
     let name = path.rsplit('/').next().filter(|n| !n.is_empty()).ok_or_else(|| FsError::new("invalid", "ファイルを指していません"))?.to_string();
     let for_dnd = dnd_cache.unwrap_or(false);

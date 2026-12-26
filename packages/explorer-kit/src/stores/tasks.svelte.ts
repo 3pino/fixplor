@@ -25,12 +25,18 @@ const MAX_KEEP = 20;
 export class ExplorerTasks {
   list = $state<ExplorerTask[]>([]);
   #seq = 0;
+  /**
+   * アプリが、更新のために作業を中断して終了しようとしている。繰り返しは次の件へ進まず、途中のフォルダは最後の名前にしない。
+   * 次の作業を始めると戻る（Android は、中断の後も動き続ける）
+   */
+  closing = false;
 
   get runningCount(): number {
     return this.list.filter((t) => t.status === 'running').length;
   }
 
   start(label: string, total = 0, cancel?: () => void): TaskHandle {
+    this.closing = false;
     const self = this;
     const id = ++this.#seq;
     const task: ExplorerTask = { id, label, done: 0, total, status: 'running', ...(cancel ? { cancel } : {}) };
@@ -66,6 +72,12 @@ export class ExplorerTasks {
     const t = this.list.find((x) => x.id === id);
     if (t?.status === 'running') t.cancel?.();
     this.list = this.list.filter((x) => x.id !== id);
+  }
+
+  /** 中止できる作業を中止する（一覧には残す） */
+  interrupt(): void {
+    this.closing = true;
+    for (const t of this.list) if (t.status === 'running') t.cancel?.();
   }
 
   clearFinished(): void {

@@ -40,6 +40,43 @@ pub fn open_file(path: &str) -> Result<(), String> {
     call("openFile", serde_json::json!({ "path": path })).map(|_| ())
 }
 
+/// ファイル操作のあいだ前景サービスを動かす。作ってから捨てるまでが、操作 1 つ分
+#[cfg(target_os = "android")]
+pub struct ForegroundOperation(());
+
+#[cfg(target_os = "android")]
+impl ForegroundOperation {
+    pub fn start() -> Self {
+        let _ = service_queue().send(true);
+        Self(())
+    }
+}
+
+#[cfg(target_os = "android")]
+impl Drop for ForegroundOperation {
+    fn drop(&mut self) {
+        let _ = service_queue().send(false);
+    }
+}
+
+/// 始まりと終わりを順に送る。Kotlin の呼び出しはメインスレッドを待つので、呼ぶ側を止めないスレッドで行う
+#[cfg(target_os = "android")]
+fn service_queue() -> &'static std::sync::mpsc::Sender<bool> {
+    static QUEUE: OnceLock<std::sync::mpsc::Sender<bool>> = OnceLock::new();
+    QUEUE.get_or_init(|| {
+        let (send, receive) = std::sync::mpsc::channel::<bool>();
+        std::thread::spawn(move || {
+            for active in receive {
+                let Some(call) = CALL.get() else { continue };
+                if let Err(e) = call("fileOperations", serde_json::json!({ "active": active })) {
+                    eprintln!("fixplor-storage: cannot change the file operation service: {e}");
+                }
+            }
+        });
+        send
+    })
+}
+
 /// Start a read-only cross-app drag for the given local files (Android only).
 #[cfg(target_os = "android")]
 pub fn start_drag(

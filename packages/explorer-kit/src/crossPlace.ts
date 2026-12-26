@@ -1,4 +1,5 @@
-import { baseName, childPath, parentOf } from './path';
+import { baseName, childPath, parentOf, stagingName } from './path';
+import { explorerTasks } from './stores/tasks.svelte';
 import {
   abortError,
   canTrash,
@@ -399,6 +400,13 @@ export async function crossTransfer(o: CrossOptions): Promise<CrossResult> {
       existing.add(name);
       const target = childPath(o.destDir, name);
       const trace: Trace = { read: new Map(), attempted: false, plannedTrash: canTrash(o.from, item.path), digests: new Map() };
+      /** いま書いている場所。一時の名前に書くフォルダは、最後の名前にするまで違う */
+      let writing = target;
+      const publish = async (): Promise<void> => {
+        if (writing === target) return;
+        await o.to.api.move(writing, target, false);
+        writing = target;
+      };
       try {
         const root = await entryOf(item.path);
         if (o.op === 'move' && root.kind === 'dir' && !root.symlink && (o.from.api.moveStreams || o.to.api.moveStreams)) {
@@ -407,7 +415,15 @@ export async function crossTransfer(o: CrossOptions): Promise<CrossResult> {
           if (!original) throw new Error('元を確認できません');
           trace.original = original;
         }
-        await carry(root, target, '', trace);
+        if (o.to.api.stageFolders && root.kind === 'dir' && !root.symlink) writing = childPath(o.destDir, stagingName());
+        try {
+          await carry(root, writing, '', trace);
+        } catch (e) {
+          // 失敗・中止で途中までのものは、今までどおり名前の付いた場所に残す。更新のための中断は、一時の名前のままにする
+          if (trace.attempted && !explorerTasks.closing) await publish().catch(() => {});
+          throw e;
+        }
+        await publish();
         if (isAborted()) throw abortError();
         const applied: CrossApplied = { item, name, to: target, sourceSnapshot: trace.read, ...(trace.digests.size > 0 ? { digests: trace.digests } : {}) };
         if (o.op === 'move') {
@@ -424,10 +440,11 @@ export async function crossTransfer(o: CrossOptions): Promise<CrossResult> {
           const copied: CrossCopied = { item, name, to: target, sourceSnapshot: trace.read, snapshot: e.snapshot, sourceIntact: e.sourceIntact };
           return { kind: 'failed', message: e.message, copied };
         }
-        const left = trace.attempted && (await findEntry(o.to.api, target).catch(() => true)) ? { left: target } : {};
+        const left = trace.attempted && (await findEntry(o.to.api, writing).catch(() => true)) ? { left: writing } : {};
         if (isAborted() || isAbortError(e)) return { kind: 'aborted', ...left };
         return { kind: 'failed', message: o.errorText(e), ...left };
       } finally {
+        if (writing !== target) o.to.index.invalidate(writing);
         o.to.index.invalidate(target);
         if (!isAborted()) o.onItem?.(++processed, total, name);
       }

@@ -1631,6 +1631,7 @@ dependencies = [
  "tauri-plugin-pinohub",
  "tauri-plugin-process",
  "tauri-plugin-shizuku",
+ "tauri-plugin-update-restart",
  "tauri-plugin-updater",
  "tempfile",
  "tokio",
@@ -6264,6 +6265,25 @@ dependencies = [
  "tracing",
  "windows-sys 0.61.2",
  "zbus",
+]
+
+[[package]]
+name = "tauri-plugin-update-restart"
+version = "0.1.0"
+source = "git+https://github.com/3pino/tauri-kit?tag=v0.14.0#0232ba881d0d9c14b2092b75ef9d2b473111a2b2"
+dependencies = [
+ "app-paths",
+ "dev-ipc",
+ "diag-log",
+ "jni 0.21.1",
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-plugin",
+ "tauri-plugin-updater",
+ "tempfile",
+ "tokio",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

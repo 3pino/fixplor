@@ -83,6 +83,11 @@ export type UploadHandle = { promise: Promise<unknown>; abort: () => void };
  * 同名の扱い: write は黙って上書きする（呼ぶ側が先に確認する）。move・copy は overwrite が真のときだけ、ファイルを置き換える。
  */
 export interface ExplorerApi {
+  /**
+   * 外から取り込むフォルダ（他の置き場所からの貼り付け・OS からのドロップ）を一時の名前に書き、終わってから `move` で最後の名前にする。
+   * アプリが途中で終わっても、途中のフォルダが完成したものに見えない。省くと、最初から最後の名前で作る
+   */
+  stageFolders?: boolean;
   /** Check links and named streams before a cross-place move. Reject unsafe items, return an optional download marker. */
   moveStreams?(path: string): Promise<number[] | null>;
   /** Attach a download marker to a newly created item, never replacing an existing stream. */
