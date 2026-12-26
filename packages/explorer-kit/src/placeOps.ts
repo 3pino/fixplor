@@ -1,4 +1,4 @@
-import { shownBase } from './names';
+import { shownBase, shownName } from './names';
 import { childPath, parentOf } from './path';
 import type { Entry, EntryKind, ExplorerApi } from './types';
 
@@ -54,6 +54,32 @@ export async function findEntry(api: ExplorerApi, path: string): Promise<Entry |
     }
   }
   return (await listAll(api, parentOf(path))).find((e) => e.path === path) ?? null;
+}
+
+/**
+ * The real path of a folder that was typed as it reads (`shownName`), for names that are not UTF-8. Null when there is
+ * no such folder, or two folders read alike
+ */
+export async function folderReadingAs(api: ExplorerApi, typed: string): Promise<string | null> {
+  const parts = typed.split('/');
+  // The longest leading part that opens as it was typed
+  let keep = parts.length - 1;
+  let entries: Entry[] | null = null;
+  for (; keep >= 0 && entries === null; keep--) {
+    entries = await listAll(api, parts.slice(0, keep).join('/')).catch(() => null);
+  }
+  if (entries === null) return null;
+  keep++;
+  let dir = parts.slice(0, keep).join('/');
+  for (let i = keep; i < parts.length; i++) {
+    if (i > keep) entries = await listAll(api, dir);
+    const folders: Entry[] = entries.filter((e) => e.kind === 'dir');
+    const found = folders.filter((e) => e.name === parts[i]);
+    const alike = found.length > 0 ? found : folders.filter((e) => shownName(e.name) === parts[i]);
+    if (alike.length !== 1) return null;
+    dir = alike[0].path;
+  }
+  return dir;
 }
 
 // ---- What an item looked like ----

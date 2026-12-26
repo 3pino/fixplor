@@ -11,7 +11,7 @@
   import TabBar from './components/TabBar.svelte';
   import IconButton from '@3pino/ui-kit-web/IconButton.svelte';
   import MenuItem from '@3pino/ui-kit-web/MenuItem.svelte';
-  import { baseName, createExplorer, explorerTasks, isEscaped, parentOf, shownName, ExplorerBuffer, VIEW_LABELS, VIEW_MODES, type ExplorerHotkeyId, type ForeignPaste, type Entry, type EntryStyle, type Explorer, type FolderSizeCache, type ExplorerApi, type EntryUrls, type Rules } from '@3pino/explorer-kit';
+  import { baseName, createExplorer, explorerTasks, parentOf, shownName, ExplorerBuffer, VIEW_LABELS, VIEW_MODES, type ExplorerHotkeyId, type ForeignPaste, type Entry, type EntryStyle, type Explorer, type FolderSizeCache, type ExplorerApi, type EntryUrls, type Rules } from '@3pino/explorer-kit';
   import Toasts from '@3pino/app-kit-web/shell/Toasts.svelte';
   import ConfirmDialog from '@3pino/app-kit-web/shell/ConfirmDialog.svelte';
   import { hotkeys } from './lib/hotkeys.svelte';
@@ -1264,12 +1264,8 @@
     if (!ex || !b || activeSettings) return;
     const picked = ex.selection.paths();
     const list = picked.length > 0 ? picked : [ex.nav.dir];
-    // Text cannot carry the bytes of a name that is not UTF-8: the reading would name another file, or none
-    if (list.some(isEscaped)) {
-      host.toast('この名前はコピーできません', 'error');
-      return;
-    }
-    const text = list.map((p) => (b.local ? b.local.shownPath(p) : p)).join('\n');
+    // What is copied is what is shown
+    const text = list.map((p) => shownName(b.local ? b.local.shownPath(p) : p)).join('\n');
     if (await ex.host.clipboard.copyText(text)) host.toast(list.length === 1 ? 'パスをコピーしました' : `${list.length} 件のパスをコピーしました`);
     else host.toast('パスをコピーできませんでした', 'error');
   }

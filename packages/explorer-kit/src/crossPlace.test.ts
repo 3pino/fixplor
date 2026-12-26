@@ -82,6 +82,16 @@ describe('照合の読み取り', () => {
 });
 
 describe('置き場所をまたぐ貼り付け', () => {
+  it('宛先に同じに読める名前があれば運ばない。名前を指定した戻しは、まったく同じ名前だけが邪魔になる', async () => {
+    // Shift_JIS の「テスト」
+    const sjis = [0x83, 0x65, 0x83, 0x58, 0x83, 0x67].map((b) => String.fromCodePoint(b < 0x80 ? b : 0x10fe00 + b)).join('');
+    const from = source({ '': [file('テスト')] });
+    const paste = await crossTransfer({ op: 'copy', items: [{ path: 'テスト', kind: 'file' }], destDir: 'up', from, to: dest([file(`up/${sjis}`)]), errorText: String, read });
+    expect(paste).toEqual({ done: [], skipped: ['テスト'], failed: [] });
+    const back = await crossTransfer({ op: 'copy', items: [{ path: 'テスト', kind: 'file', name: 'テスト' }], destDir: 'up', from, to: dest([file(`up/${sjis}`)]), errorText: String, read });
+    expect(back).toEqual({ done: ['テスト'], skipped: [], failed: [] });
+  });
+
   it('ファイルは中身を読んで送る。フォルダは作ってから、隠しファイルも含めて中身を運ぶ', async () => {
     const from = source({ '': [file('a.txt'), dir('d')], d: [file('d/b.txt'), file('d/.env'), dir('d/e')], 'd/e': [file('d/e/c.txt')] });
     const to = dest();

@@ -7,13 +7,10 @@ const BYTE_BASE = 0x10fe00;
 const MARK = /[\u{10E800}-\u{10EFFF}\u{10FE00}-\u{10FEFF}]/u;
 const MARKS = /[\u{10E800}-\u{10EFFF}\u{10FE00}-\u{10FEFF}]+/gu;
 
-/** How a name that is not UTF-8 was read. `文字化け`: it could not be read */
-export type NameEncoding = 'Shift_JIS' | 'EUC-JP' | '文字化け';
-
 /** True when the name (or a part of the path) is not UTF-8 */
 export const isEscaped = (text: string): boolean => MARK.test(text);
 
-type Read = { text: string; encoding: NameEncoding };
+type Read = { text: string; encoding: 'Shift_JIS' | 'EUC-JP' };
 
 /** Half-width katakana: what Japanese text in the other encoding mostly turns into */
 const HALF_KANA = /[\uFF61-\uFF9F]/g;
@@ -66,8 +63,8 @@ function hasRareKanji(bytes: Uint8Array): boolean {
   return false;
 }
 
-let decoders: [NameEncoding, TextDecoder][] | null = null;
-function japaneseDecoders(): [NameEncoding, TextDecoder][] {
+let decoders: [Read['encoding'], TextDecoder][] | null = null;
+function japaneseDecoders(): [Read['encoding'], TextDecoder][] {
   if (decoders) return decoders;
   decoders = [];
   for (const encoding of ['EUC-JP', 'Shift_JIS'] as const) {
@@ -93,13 +90,14 @@ function bytesOf(name: string): Uint8Array | null {
   return Uint8Array.from(out);
 }
 
-const cache = new Map<string, Read>();
+const cache = new Map<string, string>();
 /** More than the names of any folder that is shown: a smaller one is cleared again and again while sorting */
 const CACHE_LIMIT = 100_000;
 
-function readName(name: string): Read {
+/** A name that could not be read has U+FFFD in place of each byte */
+function readName(name: string): string {
   const known = cache.get(name);
-  if (known) return known;
+  if (known !== undefined) return known;
   const bytes = bytesOf(name);
   const reads: Read[] = [];
   for (const [encoding, decoder] of bytes ? japaneseDecoders() : []) {
@@ -115,10 +113,10 @@ function readName(name: string): Read {
   const kana = reads.find((r) => r.encoding === 'Shift_JIS' && isKanaName(r.text) && (looksKana(r.text) || hasRareKanji(bytes!)));
   const halfKana = (r: Read): number => r.text.match(HALF_KANA)?.length ?? 0;
   const best: Read | undefined = kana ?? reads.sort((a, b) => halfKana(a) - halfKana(b))[0];
-  const read = best ?? { text: name.replace(MARKS, (run) => '\uFFFD'.repeat([...run].length)), encoding: '文字化け' as const };
+  const text = best?.text ?? name.replace(MARKS, (run) => '\uFFFD'.repeat([...run].length));
   if (cache.size >= CACHE_LIMIT) cache.clear();
-  cache.set(name, read);
-  return read;
+  cache.set(name, text);
+  return text;
 }
 
 /** The text to show for a name or a path (`/` separated). Never use it to operate on a file */
@@ -126,18 +124,12 @@ export function shownName(text: string): string {
   if (!isEscaped(text)) return text;
   return text
     .split('/')
-    .map((part) => (isEscaped(part) ? readName(part).text : part))
+    .map((part) => (isEscaped(part) ? readName(part) : part))
     .join('/');
 }
 
 /** The last name of a path, as shown (for messages) */
 export const shownBase = (path: string): string => shownName(path.slice(path.lastIndexOf('/') + 1));
-
-/** How the last name of the path was read. Null for a UTF-8 name */
-export function nameEncoding(path: string): NameEncoding | null {
-  const name = path.slice(path.lastIndexOf('/') + 1);
-  return isEscaped(name) ? readName(name).encoding : null;
-}
 
 /**
  * A path typed into the path field, which showed `current` with `shownName`: the leading folders that still read as

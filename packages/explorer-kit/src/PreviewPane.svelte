@@ -24,7 +24,7 @@
   import { kindLabel, pathToText, sortEntries } from './listing';
   import { watchDirSlide } from './slideAnim.svelte';
   import { noteVerdict } from './textVerdict';
-  import { nameEncoding, shownName } from './names';
+  import { shownName } from './names';
   import { displayEntry, entryLabel } from './trashFolder';
   import type { Explorer } from './explorer';
   import type { Entry, EntryStyle } from './types';
@@ -251,7 +251,6 @@
   {#if entry}
     <header class="preview-head">
       <span class="preview-title" title={shownName(entry.label ?? entry.name)}>{shownName(entryLabel(entry))}</span>
-      {#if nameEncoding(entryLabel(entry))}<span class="preview-meta muted">{nameEncoding(entryLabel(entry))}</span>{/if}
       <span class="preview-meta muted">{entry.kind === 'file' && !listPath ? `${kindLabel(entry, host.isImage)} ${formatSize(entry.size)}` : 'フォルダ'}</span>
     </header>
     <div class="preview-body scroll" bind:this={bodyEl}>

@@ -29,7 +29,6 @@
   import TextInput from '@3pino/ui-kit-web/TextInput.svelte';
 
   import EntryActions from './EntryActions.svelte';
-  import Utf8RenameLabel from './Utf8RenameLabel.svelte';
   import FileProperties from './FileProperties.svelte';
   import Check from '@lucide/svelte/icons/check';
   import CircleAlert from '@lucide/svelte/icons/circle-alert';
@@ -60,13 +59,13 @@
   import MenuItem from '@3pino/ui-kit-web/MenuItem.svelte';
   import { applyMenuLayout, ENTRY_MENU_ITEMS, entryLayout, HEADER_ITEMS, headerLayout, headerShown, POPUP_MENU_ITEMS, popupLayout, SPACE_MENU_ITEMS, type MenuLayouts } from './menuLayout';
   import { breadcrumbs, entryAction, kindLabel, pathToText, resolveTypedPath, sortEntries, splitExt, type SortKey } from './listing';
-  import { nameEncoding, shownBase, shownName, typedRealPath } from './names';
+  import { isEscaped, shownBase, shownName, typedRealPath } from './names';
   import { VIEW_LABELS, VIEW_MODES, type ViewMode } from './dirs';
   import { baseName, parentOf, stagingName } from './path';
-  import { childPath, DOUBLE_CLICK_MS, EXPLORER_DRAG_DIR_TYPE, EXPLORER_DRAG_TYPE, inSpecialDir, setExplorerDragItems, overwriteConfirm, permanentDeleteConfirm, planUpload, renameAllowed, renameTarget, ruleTexts, sameNameEntry } from './ops';
+  import { childPath, DOUBLE_CLICK_MS, EXPLORER_DRAG_DIR_TYPE, EXPLORER_DRAG_TYPE, inSpecialDir, setExplorerDragItems, overwriteConfirm, permanentDeleteConfirm, planUpload, readingAs, renameAllowed, renameTarget, ruleTexts, sameNameEntry } from './ops';
   import { runTransfer, transferFailure, type TransferItem, type TransferOp, type TransferResult } from './transfer';
   import { crossTransfer, renameStaged, type CrossApplied, type CrossResult, type CrossSource, type ForeignPaste } from './crossPlace';
-  import { findEntry, inspectFailed, namesText, readTree, type PlaceRef, type TreeSnapshot } from './placeOps';
+  import { errorCodeOf, findEntry, folderReadingAs, inspectFailed, namesText, readTree, type PlaceRef, type TreeSnapshot } from './placeOps';
   import { displayEntry, entryLabel, trashItemOf, trashPlace, virtualDir, writeBlockReason } from './trashFolder';
   import { allWholeTrash, copyBlockedReason, cutBlockedReason, deleteBlockedReason, transferItemOf } from './selection';
   import { formatSize, formatStamp } from './format';
@@ -722,8 +721,16 @@
     }
     pathBusy = true;
     try {
-      await api.list(dir);
-      fileExplorer.open(dir);
+      let found = dir;
+      try {
+        await api.list(dir);
+      } catch (err) {
+        // A path copied from here holds names as they read
+        const real = errorCodeOf(err) === 'not_found' ? await folderReadingAs(api, dir) : null;
+        if (real === null) throw err;
+        found = real;
+      }
+      fileExplorer.open(found);
       pathEditing = false;
     } catch (err) {
       host.toast(`開けません: ${host.errorText(err)}`, 'error');
@@ -2791,7 +2798,7 @@
     compressExt = 'zip';
     // The field shows a name that is not UTF-8 as read. One that could not be read is not offered
     const stem = defaultArchiveStem(items);
-    const shown = nameEncoding(stem) === '文字化け' ? 'archive' : shownName(stem);
+    const shown = isEscaped(stem) && shownName(stem).includes('\uFFFD') ? 'archive' : shownName(stem);
     compressName = uniqueArchiveBase(shown, 'zip', st?.kind === 'ok' ? st.entries : undefined);
     compressError = null;
     compressOpen = true;
@@ -3033,29 +3040,6 @@
     return target;
   }
 
-  /**
-   * The name that 「UTF-8 の名前に変更」 would give the item. Null when it is not offered: the name is UTF-8 already,
-   * could not be read, or cannot be changed here
-   */
-  function utf8Name(e: Entry): string | null {
-    const encoding = nameEncoding(e.path);
-    if (encoding === null || encoding === '文字化け' || renameBlock(e)) return null;
-    const name = shownBase(e.path);
-    return name.includes('\uFFFD') || rules.nameError(parentOf(e.path), name) ? null : name;
-  }
-
-  async function renameToUtf8(path: string, to: string): Promise<void> {
-    if (renameBusy) return;
-    renameBusy = true;
-    try {
-      pendingFocus = { path: await renameItem(path, to), select: true };
-    } catch (err) {
-      host.toast(`名前を変更できませんでした: ${host.errorText(err)}`, 'error');
-    } finally {
-      renameBusy = false;
-    }
-  }
-
   async function commitRename(path: string): Promise<void> {
     if (renamingPath !== path || renameBusy) return;
     // A field left as it was changes nothing. A name that is not UTF-8 is in it as read, so this keeps its bytes
@@ -3067,6 +3051,12 @@
     const bad = rules.nameError(parentOf(path), to);
     if (bad) {
       renameError = bad;
+      return;
+    }
+    // The place refuses a name that another item has. One that another item only reads as is taken too
+    const st = dirIndex.state(parentOf(path));
+    if (st?.kind === 'ok' && readingAs(st.entries, to).some((other) => other.path !== path)) {
+      renameError = '同じ名前のファイルかフォルダがあります';
       return;
     }
     renameBusy = true;
@@ -4073,7 +4063,8 @@
 
     // 上書きを取り消した根のファイル（その 1 件だけ送らない。他は続ける）
     const declined = new Set<string>();
-    const overwritten = new Set<string>();
+    /** Root files that overwrite an item: its own name, which may differ from the incoming one */
+    const overwritten = new Map<string, string>();
     const rootEntries = entries.filter((e) => !e.rel.includes('/'));
     for (const e of rootEntries) {
       const nameErr = rules.nameError(destDir, e.rel);
@@ -4100,7 +4091,7 @@
             declined.add(e.rel);
             continue;
           }
-          overwritten.add(e.rel);
+          overwritten.set(e.rel, same.name);
           if (scopeSource.key() !== serverUrl) {
             host.toast(UPLOAD_SCOPE_CHANGED, 'error');
             return;
@@ -4122,7 +4113,7 @@
     const staged = new Map<string, string>(api.stageFolders ? todo.filter((e) => e.dir && !e.rel.includes('/')).map((e) => [e.rel, stagingName()]) : []);
     const placeOf = (rel: string): string => {
       const [root, ...rest] = rel.split('/');
-      return childPath(destDir, [staged.get(root) ?? root, ...rest].join('/'));
+      return childPath(destDir, [staged.get(root) ?? overwritten.get(root) ?? root, ...rest].join('/'));
     };
     const unpublished = new Set<string>();
     /** 作った一時の名前のフォルダを、最後の名前にする。更新のための中断では、そのままにする */
@@ -4727,7 +4718,7 @@
               {:else}
                 <!-- 名前の文字を押すと書き換える（文字の外の行は、押すと開く） -->
                 {@const read = shownName(e.name)}
-                <span class="file-explorer-name"><span class="file-explorer-name-text" class:file-explorer-drag-out={dragOut && dragOutOnPointer}>{#if e.shortcut}{read.replace(/\.lnk$/i, '')}{:else if e.kind === 'file' && splitExt(read)[1]}<span class="file-explorer-name-stem">{splitExt(read)[0]}</span><span class="file-explorer-name-ext">{splitExt(read)[1]}</span>{:else}{read}{/if}</span>{@render encodingMark(e.name)}</span>
+                <span class="file-explorer-name"><span class="file-explorer-name-text" class:file-explorer-drag-out={dragOut && dragOutOnPointer}>{#if e.shortcut}{read.replace(/\.lnk$/i, '')}{:else if e.kind === 'file' && splitExt(read)[1]}<span class="file-explorer-name-stem">{splitExt(read)[0]}</span><span class="file-explorer-name-ext">{splitExt(read)[1]}</span>{:else}{read}{/if}</span></span>
               {/if}
             {/snippet}
             {#snippet row()}
@@ -4812,8 +4803,6 @@
                 entry={e}
                 entries={!e.trash && explorerSelection.has(e.path) && selectedEntries.length > 1 && !selectedEntries.some((x) => x.trash) ? selectedEntries : undefined}
                 placement={dirView.view === 'grid' ? 'overlay' : 'inline'}
-                utf8Name={utf8Name(e)}
-                onutf8={(to: string) => void renameToUtf8(e.path, to)}
               />
             {/if}
           </li>
@@ -4964,13 +4953,7 @@
 <!-- 検索結果の名前（一覧と同じく、色を付け、長いときは本体だけを省略して拡張子を残す） -->
 {#snippet hitName(e: Entry)}
   {@const read = shownName(e.name)}
-  {#if e.shortcut}<span class="file-explorer-name-stem">{read.replace(/\.lnk$/i, '')}</span>{:else if e.kind === 'file' && splitExt(read)[1]}<span class="file-explorer-name-stem">{splitExt(read)[0]}</span><span class="file-explorer-name-ext">{splitExt(read)[1]}</span>{:else}<span class="file-explorer-name-stem">{read}</span>{/if}{@render encodingMark(e.name)}
-{/snippet}
-
-<!-- UTF-8 でない名前は、読んだ文字コードを添える（同じに読める別の名前と、見分けられるように） -->
-{#snippet encodingMark(name: string)}
-  {@const encoding = nameEncoding(name)}
-  {#if encoding}<span class="file-explorer-name-encoding muted">{encoding}</span>{/if}
+  {#if e.shortcut}<span class="file-explorer-name-stem">{read.replace(/\.lnk$/i, '')}</span>{:else if e.kind === 'file' && splitExt(read)[1]}<span class="file-explorer-name-stem">{splitExt(read)[0]}</span><span class="file-explorer-name-ext">{splitExt(read)[1]}</span>{:else}<span class="file-explorer-name-stem">{read}</span>{/if}
 {/snippet}
 
 {#if bandBox}
@@ -4997,12 +4980,8 @@
               <MenuItem icon={ClipboardPaste} disabled={pasting} onclick={() => runCtx(() => void pasteAny(only.path))}>ここへ貼り付け</MenuItem>
             {/if}
           {:else if id === 'rename'}
-            {@const utf8 = only && !allWhole ? utf8Name(only) : null}
             {#if only && !allWhole && !renameBlock(only)}
               <MenuItem icon={Pencil} onclick={() => runCtx(() => setTimeout(() => startRename(only), 0))}>名前の変更</MenuItem>
-            {/if}
-            {#if only && utf8 !== null}
-              <MenuItem icon={Pencil} onclick={() => runCtx(() => void renameToUtf8(only.path, utf8))}><Utf8RenameLabel name={utf8} /></MenuItem>
             {/if}
           {:else if id === 'restore'}
             {#if allWhole}
@@ -5209,12 +5188,6 @@
     background: transparent;
     color: inherit;
     text-align: left;
-  }
-  .file-explorer-name-encoding {
-    flex: none;
-    margin-left: var(--space-2);
-    font-size: 0.8em;
-    white-space: nowrap;
   }
   .file-explorer-hit-name {
     flex: none;
@@ -5859,17 +5832,6 @@
     vertical-align: bottom;
     cursor: text;
     color: var(--entry-color, inherit);
-  }
-  /* The encoding mark stays in sight: the name is what gets shortened */
-  .file-explorer-name:has(> .file-explorer-name-encoding) {
-    display: flex;
-    align-items: baseline;
-  }
-  .file-explorer-name:has(> .file-explorer-name-encoding) > .file-explorer-name-text {
-    min-width: 0;
-  }
-  .file-explorer-view-grid .file-explorer-name:has(> .file-explorer-name-encoding) {
-    justify-content: center;
   }
   /* 収まらないときは、名前の本体だけを「…」で省略して、拡張子は残す（verylongfil….txt） */
   .file-explorer-name-stem {

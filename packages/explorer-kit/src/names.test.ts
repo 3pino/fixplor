@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isEscaped, nameEncoding, shownBase, shownName, typedRealPath } from './names';
+import { isEscaped, shownBase, shownName, typedRealPath } from './names';
 
 const raw = (bytes: number[], tail = ''): string => bytes.map((b) => String.fromCodePoint(b < 0x80 ? b : 0x10fe00 + b)).join('') + tail;
 const SJIS = raw([0x83, 0x65, 0x83, 0x58, 0x83, 0x67]);
@@ -10,13 +10,11 @@ describe('shownName', () => {
     for (const name of ['a.txt', 'テスト/a\\b', '\uFFFD', '%83e', '\uF8FF', '😀', '']) {
       expect(shownName(name)).toBe(name);
       expect(isEscaped(name)).toBe(false);
-      expect(nameEncoding(name)).toBeNull();
     }
   });
 
   it('Shift_JIS と EUC-JP を、段ごとに読む', () => {
     expect(shownName(`${SJIS}/${EUC}/日本/${SJIS}.txt`)).toBe('テスト/テスト/日本/テスト.txt');
-    expect([nameEncoding(SJIS), nameEncoding(`x/${EUC}`)]).toEqual(['Shift_JIS', 'EUC-JP']);
     // 「表」は Shift_JIS で 95 5C（2 バイト目が `\`）
     expect(shownName(raw([0x95]) + String.fromCodePoint(0x10fe5c))).toBe('表');
   });
@@ -28,7 +26,7 @@ describe('shownName', () => {
       ['ﾌｧｲﾙ', [0xcc, 0xa7, 0xb2, 0xd9]],
       ['ﾚﾎﾟｰﾄ', [0xda, 0xce, 0xdf, 0xb0, 0xc4]],
     ];
-    for (const [text, bytes] of cases) expect([shownName(raw(bytes, '.csv')), nameEncoding(raw(bytes, '.csv'))]).toEqual([`${text}.csv`, 'Shift_JIS']);
+    for (const [text, bytes] of cases) expect(shownName(raw(bytes, '.csv'))).toBe(`${text}.csv`);
   });
 
   it('濁点と同じバイトを持つ EUC-JP の漢字は、漢字に読む', () => {
@@ -37,12 +35,11 @@ describe('shownName', () => {
       ['地図', [0xc3, 0xcf, 0xbf, 0xde]],
       ['資料', [0xbb, 0xf1, 0xce, 0xc1]],
     ];
-    for (const [text, bytes] of cases) expect([shownName(raw(bytes, '.txt')), nameEncoding(raw(bytes, '.txt'))]).toEqual([`${text}.txt`, 'EUC-JP']);
+    for (const [text, bytes] of cases) expect(shownName(raw(bytes, '.txt'))).toBe(`${text}.txt`);
   });
 
   it('読めない名前は、置き換えた文字にする', () => {
     expect(shownName(raw([0x61, 0xff, 0xfe]))).toBe('a\uFFFD\uFFFD');
-    expect(nameEncoding(raw([0x61, 0xff]))).toBe('文字化け');
     // Windows の対になっていないサロゲート
     expect(shownName(`a${String.fromCodePoint(0x10e800)}`)).toBe('a\uFFFD');
     expect(shownBase(`${SJIS}/a${String.fromCodePoint(0x10e800)}`)).toBe('a\uFFFD');
