@@ -23,6 +23,8 @@ class FileOperationService : Service() {
     private const val CHANNEL = "file-operations"
     private const val NOTIFICATION = 1
     private var active = 0
+    /** startForeground を呼んだ。その前に stopService すると、Android がアプリを落とす */
+    private var foreground = false
 
     /** 操作の始まりと終わりを数え、1 つでもあるあいだ動かす */
     @Synchronized
@@ -30,8 +32,13 @@ class FileOperationService : Service() {
       active = maxOf(0, active + if (running) 1 else -1)
       val intent = Intent(context, FileOperationService::class.java)
       try {
-        if (running && active == 1) ContextCompat.startForegroundService(context, intent)
-        else if (!running && active == 0) context.stopService(intent)
+        if (running && active == 1) {
+          ContextCompat.startForegroundService(context, intent)
+        } else if (!running && active == 0 && foreground) {
+          // まだ始まっていなければ、サービスが始まってから自分で終わる
+          foreground = false
+          context.stopService(intent)
+        }
       } catch (e: Exception) {
         // アプリが前面に無いときは、始められない。操作は、サービスなしで続ける
         Log.w(TAG, "cannot change the file operation service", e)
@@ -61,11 +68,20 @@ class FileOperationService : Service() {
       } else {
         startForeground(NOTIFICATION, notification)
       }
+      synchronized(Companion) {
+        foreground = true
+        if (active == 0) stopSelf()
+      }
     } catch (e: Exception) {
       Log.w(TAG, "cannot run in the foreground", e)
       stopSelf()
     }
     return START_NOT_STICKY
+  }
+
+  override fun onDestroy() {
+    synchronized(Companion) { foreground = false }
+    super.onDestroy()
   }
 
   /** Android 15 からの、dataSync の時間の上限。止めないと、アプリが落ちる */
