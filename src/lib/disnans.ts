@@ -1,8 +1,10 @@
+import { blockedView, causeView, type ConnectionView, type PinohubServer } from '@3pino/app-kit-web/pinohub';
+import type { DirState } from '@3pino/explorer-kit';
 import type { Creds } from './fs/creds';
 import type { DavPlace } from './places.svelte';
 
 // Pinohub Share（サーバー機の共有フォルダ。SMB）を、ネットワークの場所として自動で足す。
-// 接続先は、pinohub が持つサーバーの `/disnans`（Android も PC も、`plugin:pinohub|server`）。PC で pinohub に無ければ、前の disnans のアプリが保存したサーバーの URL（Rust の disnans_server）。共有フォルダは、その URL と同じホストの `smb://<ホスト>/pinohub-share/`。アカウントは決まっている（ユーザー名とパスワードが `pinohub`）ので、Fixplor が入れる。
+// 接続先は、Pinohub が持つサーバーの `/disnans`（Android も PC も `plugin:pinohub|server`）。共有フォルダは、その URL と同じホストの `smb://<ホスト>/pinohub-share/`。アカウントは決まっている（ユーザー名とパスワードが `pinohub`）ので、Fixplor が入れる。
 // 前の URL（WebDAV・`disnans` 共有）で保存した場所は、id を変えずにこの URL に書き換える。
 // 足した場所の id と、そのときのサーバーの URL を保存しておく。
 // - disnans の接続先が変わったら（サーバーの移行など）、足した場所の URL も変える
@@ -21,16 +23,18 @@ const OLD_SHARE_NAMES = ['disnans', 'Disnans'];
 
 type Record = { id: string; server: string };
 
-/** pinohub が答えるサーバー（tauri-plugin-pinohub の `plugin:pinohub|server`。使うのはこれだけ） */
-export type PinohubServer = { installed: boolean; url: string };
-
 /** 保存してある Pinohub Share の場所の id（無ければ null） */
 export function readDisnansId(store: { read(key: string): string | null }): string | null {
   return parse(store.read(DISNANS_KEY))?.id ?? null;
 }
 
+/** The server's URL as last received from Pinohub: the trash API uses it from the start, also while Pinohub does not answer */
+export function readShareServer(store: { read(key: string): string | null }): string | null {
+  return parse(store.read(DISNANS_KEY))?.server ?? null;
+}
+
 /** pinohub のサーバーから、disnans のサーバーの URL（`<サーバー>/disnans`）。pinohub が無い・サーバーが未設定なら null */
-export function disnansUrlOf(server: PinohubServer | null | undefined): string | null {
+export function disnansUrlOf(server: Pick<PinohubServer, 'installed' | 'url'> | null | undefined): string | null {
   const url = server?.installed ? server.url.trim().replace(/\/+$/, '') : '';
   return url ? `${url}/disnans` : null;
 }
@@ -105,6 +109,16 @@ export function syncDisnansPlace(server: string | null, places: PlaceList, store
   return id;
 }
 
+/**
+ * What stands in place of the listing of one of the two places added from Pinohub (null: the listing). What was read
+ * stays. Before Pinohub's first answer nothing is in the way, so a place that can be reached is never held back
+ */
+export function pinohubCover(server: PinohubServer | null, listing: DirState | undefined, android?: boolean): ConnectionView | null {
+  if (!server || listing?.kind === 'ok') return null;
+  // A failed read says why only when Pinohub knows the cause
+  return blockedView(server, android) ?? (listing?.kind === 'error' ? causeView(server, android) : null);
+}
+
 // 3pino Works のサーバー機の SMB（ファイルサーバー）を、ネットワークの場所として足す。
 // 巨大なファイルや大量のファイルは、Pinohub Share ではなく、同じ機械の他の共有に置く。
 // 接続先は、サーバーの URL と同じホストの `smb://<ホスト>/`（共有の一覧が開く）。資格情報は共有のアカウント 1 組で、初めて開くときに利用者が入れる。
@@ -126,9 +140,10 @@ export function smbUrlOf(server: string | null | undefined): string | null {
   }
 }
 
-/** 保存してあるファイルサーバーの場所の id（無ければ null） */
-export function readFileServerId(store: { read(key: string): string | null }): string | null {
-  return parse(store.read(FILE_SERVER_KEY))?.id ?? null;
+/** The saved file server place: its id, and the address it was given (null without one) */
+export function readFileServer(store: { read(key: string): string | null }): { id: string; url: string | null } | null {
+  const rec = parse(store.read(FILE_SERVER_KEY));
+  return rec && { id: rec.id, url: smbUrlOf(rec.server) };
 }
 
 /**

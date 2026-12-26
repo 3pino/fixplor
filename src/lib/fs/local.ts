@@ -10,7 +10,6 @@ export const ANDROID_ROOT = '/storage/emulated/0';
 const FOLDER_SIZE_LIMIT = 50_000;
 /** Android: アプリの中のゴミ箱（内部ストレージの直下。Rust の trash.rs と同じ名前） */
 export const TRASH_DIR = '.fixplor-trash';
-import { disnansUrlOf, type PinohubServer } from '../disnans';
 import { runCancellable, runner, tauriCall, toFsError, type Call } from './call';
 import { createSources, PROXY_SCHEME, type Sources } from './sources';
 import { FsError, type FsEntry, type FsPlace, type FsSize } from './types';
@@ -81,8 +80,6 @@ export type LocalFs = {
   cancelJob(job: string): Promise<void>;
   /** ファイルマネージャーとしての起動で渡されたフォルダを、画面のパスで受け取る */
   takeLaunchDirs(): Promise<string[]>;
-  /** disnans のサーバーの URL（pinohub のサーバーの `/disnans`。PC で pinohub に無ければ、前の disnans のアプリが保存したもの）。無ければ null */
-  disnansServer(): Promise<string | null>;
   /** このフォルダ（か、その上のフォルダ）のうち、`.git` があるいちばん近いもの（git リポジトリの根）。無ければ null（Android も null） */
   gitRoot(dir: string): Promise<string | null>;
   /** インデックスに入れないものの既定（Android は空） */
@@ -628,12 +625,6 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
       if (android) return [];
       const dirs = await run<string[]>('fs_launch_dirs').catch(() => []);
       return dirs.map(relOf).filter((dir) => dir !== null).map(wslPath);
-    },
-    disnansServer: async () => {
-      // pinohub が持つサーバー（Android も PC も同じ）。無ければ、PC は前の disnans のアプリの保存先
-      const fromPinohub = disnansUrlOf(await run<PinohubServer>('plugin:pinohub|server').catch(() => null));
-      if (fromPinohub) return fromPinohub;
-      return android ? null : await run<string | null>('disnans_server').catch(() => null);
     },
     open: (path) => run<void>('fs_open', { path: os(path) }),
     jumpSearch: async (req, job) => {
