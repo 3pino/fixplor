@@ -60,8 +60,12 @@ describe('診断ログ', () => {
       let back: (() => void) | undefined;
       app = mount(SettingsView, { target: document.body, props: { updater, addBack: (run: () => void) => ((back = run), () => {}) } });
       await settle();
+      const list = document.querySelector<HTMLElement>('.settings-body')!;
+      list.scrollTop = 240;
       document.querySelector<HTMLElement>('.diag-row')!.click();
       await settle();
+      // 隠れた一覧の位置は、ブラウザーが失う
+      list.scrollTop = 0;
       const button = (text: string) => [...document.querySelectorAll('button')].find((b) => b.textContent?.trim() === text);
       await vi.waitFor(() => {
         flushSync();
@@ -69,11 +73,14 @@ describe('診断ログ', () => {
       });
       expect(button('コピー')!.disabled).toBe(false);
       expect(button('サーバーに送信')).toBeUndefined();
-      expect(document.querySelector('.settings-bar')).toBeNull();
+      expect(document.querySelector('.settings-bar')!.closest('[hidden]')).not.toBeNull();
       back!();
       await settle();
-      expect(document.querySelector('.diag-row')).not.toBeNull();
+      expect(document.querySelector('.diag-row')!.closest('[hidden]')).toBeNull();
       expect(document.querySelector('.diag-page')).toBeNull();
+      // 同じ一覧の、開く前の位置に戻る
+      expect(document.querySelector('.settings-body')).toBe(list);
+      expect(list.scrollTop).toBe(240);
     } finally {
       delete platform.__TAURI_INTERNALS__;
     }

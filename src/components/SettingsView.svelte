@@ -63,6 +63,18 @@
 
   let sub = $state<'hotkeys' | 'menus' | 'rules' | 'folders' | 'network' | 'index' | 'dependencies' | 'diag' | null>(null);
   let viewEl = $state<HTMLElement>();
+  let bodyEl = $state<HTMLElement>();
+  // 「診断ログ」の画面の間も、一覧は作ったまま隠す（作り直すと、後から出る行の分、位置がずれる）。隠すと位置は失われるので、戻ったら設定する
+  let bodyScroll: number | null = null;
+  function openDiag(): void {
+    bodyScroll = bodyEl?.scrollTop ?? 0;
+    sub = 'diag';
+  }
+  $effect(() => {
+    if (sub === 'diag' || bodyScroll === null || !bodyEl) return;
+    bodyEl.scrollTop = bodyScroll;
+    bodyScroll = null;
+  });
   // 動かすのは、見出しの下の中身。「診断ログ」の画面（土台のもの）は見出しを自分で持つので、そのときは、その中身
   watchSubSlide(() => sub, (s) => (s ? 1 : 0), { host: () => viewEl, targets: () => viewEl?.querySelector<HTMLElement>('.settings-content, .page-inner') });
   /** 外部のコマンドの「依存」は、デスクトップだけ（Android・ブラウザでは、出さない） */
@@ -100,16 +112,18 @@
 </script>
 
 <div class="settings-view" role="region" aria-label="設定" bind:this={viewEl}>
+  <!-- 一覧より前に置く（サブページの動き watchSubSlide は、最初に見つかった中身を動かす） -->
   {#if sub === 'diag'}
     <DiagnosticsPage onback={() => (sub = null)} {notify} />
-  {:else}
+  {/if}
+  <div class="settings-main" hidden={sub === 'diag'}>
     <PanelBar class="settings-bar">
       {#if sub}
         <IconButton label="設定へ戻る" title="戻る" onclick={() => (sub = null)}><ArrowLeft size={18} /></IconButton>
       {/if}
       <span class="settings-title">{sub === 'hotkeys' ? 'ホットキー' : sub === 'menus' ? 'メニュー' : sub === 'rules' ? '見た目のルール' : sub === 'folders' ? 'フォルダを先に並べる' : sub === 'network' ? 'ネットワークの場所' : sub === 'index' ? 'インデックス' : sub === 'dependencies' ? '依存' : '設定'}</span>
     </PanelBar>
-    <div class="scroll settings-body">
+    <div class="scroll settings-body" bind:this={bodyEl}>
       <div class="settings-content">
         {#if sub === 'hotkeys'}
           <HotkeySettings />
@@ -189,12 +203,12 @@
 
           <Section title="アプリについて">
             <UpdateSettings {updater} appName="Fixplor" {notify} />
-            {#if isTauri()}<DiagnosticsRow onclick={() => (sub = 'diag')} />{/if}
+            {#if isTauri()}<DiagnosticsRow onclick={openDiag} />{/if}
           </Section>
         {/if}
       </div>
     </div>
-  {/if}
+  </div>
 </div>
 
 <style>
@@ -204,6 +218,12 @@
     flex: 1;
     min-width: 0;
     min-height: 0;
+  }
+  .settings-main {
+    display: contents;
+  }
+  .settings-main[hidden] {
+    display: none;
   }
   .settings-title {
     font-weight: var(--fw-semibold);

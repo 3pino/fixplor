@@ -157,14 +157,17 @@ fn takes_the_logs_along_into_a_folder_that_is_already_there() {
     let env = Env::with_old_data();
     let old = |name: &str| env.legacy.logs.join(name);
     // What a run that could not move has written, and a file that is not a log
-    fs::write(old("p-1-2.log"), "that run").unwrap();
+    fs::write(old("app.log"), "that run").unwrap();
+    fs::write(old("app.1.log"), "before that").unwrap();
     fs::write(old("crash.log"), "old crash").unwrap();
     fs::write(old("note.txt"), "").unwrap();
     // On Android the log plugin makes the folder before the move
     fs::create_dir_all(env.app.logs_dir()).unwrap();
     fs::write(env.app.logs_dir().join("crash.log"), "new crash").unwrap();
     let logs = env.start().locations.logs;
-    assert!(logs.join("diagnostics.log").exists() && logs.join("p-1-2.log").exists());
+    for name in ["diagnostics.log", "app.log", "app.1.log"] {
+        assert!(logs.join(name).exists(), "{name}");
+    }
     assert_eq!(fs::read_to_string(logs.join("crash.log")).unwrap(), "new crash");
     assert!(!logs.join("note.txt").exists());
 }

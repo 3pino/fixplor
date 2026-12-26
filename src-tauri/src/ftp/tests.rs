@@ -9,6 +9,7 @@ use crate::webdav::commands::{never, Conns};
 use crate::webdav::secret::MemoryStore;
 use bytes::Bytes;
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use suppaftp::types::Response;
 use suppaftp::{FtpError, Status};
@@ -256,10 +257,10 @@ async fn session(sock: TcpStream, store: Shared, features: Features) {
                 let (mut data, _) = l.accept().await.unwrap();
                 let from = rest.min(body.len());
                 rest = 0;
-                // 受け手が途中でやめても、気にしない
-                let _ = data.write_all(&body[from..]).await;
+                // 受け手が送り終える前にやめたら、多くのサーバーのように 426 を返す
+                let sent = data.write_all(&body[from..]).await.is_ok();
                 drop(data);
-                reply(&mut w, "226 done").await;
+                reply(&mut w, if sent { "226 done" } else { "426 transfer aborted" }).await;
             }
             "STOR" => {
                 let p = norm(arg);
@@ -478,9 +479,27 @@ async fn 一部を読む_途中から_終わりまで_と_rest_を断るサー�
         assert_eq!(read(0, 9).await, b"0123456789", "rest={rest}");
         assert_eq!(read(7, 9).await, b"789", "rest={rest}");
         assert_eq!(read(0, 3).await, b"0123", "rest={rest}");
-        // 途中でやめた接続は捨てるので、そのあとも、ふつうに使える
+        // 途中でやめたあとも、ふつうに使える
         assert_eq!(names_in(&conns, &fake.base(), "pub").await.len(), 2, "rest={rest}");
     }
+}
+
+#[tokio::test]
+async fn 途中でやめた読み取りのあとも_同じ接続を使い続ける() {
+    let fake = start(FULL).await;
+    // 大きいファイルは、サーバーが送り終える前にやめる（426）。小さいファイルは、先に完了（226）が返る
+    fake.store.lock().unwrap().files.insert("/pub/big.bin".into(), vec![7; 32 << 20]);
+    let conns = conns_with(&fake.base(), None);
+    let held = lease(&conns, "p", &fake.base(), false).await.unwrap();
+    for (path, total) in [("pub/big.bin", 32 << 20), ("pub/digits.bin", 10)] {
+        for start in [0, 5] {
+            let part = ops::read_range(&held.conn, path, Range { start, end: start + 2 }, total).await.unwrap();
+            assert_eq!(part.len(), 3);
+            assert!(!held.conn.broken.load(Ordering::Relaxed), "{path} {start}");
+        }
+    }
+    // 続けて、他の操作もできる
+    assert_eq!(ops::file_size(&held.conn, "pub/digits.bin").await.unwrap(), 10);
 }
 
 #[tokio::test]

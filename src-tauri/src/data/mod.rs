@@ -94,8 +94,9 @@ pub struct Prepared {
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub fn prepare_desktop(identifier: &str) -> Option<Prepared> {
     let app = WorksHome::resolve().and_then(|home| home.app(APP_ID));
-    if let Err(e) = &app {
-        eprintln!("Fixplor: the data stays in the old folders: {e}");
+    // The errors of the move can hold paths with the user name, so only what happened goes to standard error
+    if app.is_err() {
+        eprintln!("Fixplor: the data stays in the old folders: no unified folder");
     }
     Some(prepare(&Legacy::desktop(identifier)?, app.ok(), true))
 }
@@ -118,7 +119,7 @@ fn prepare(legacy: &Legacy, app: Option<AppPaths>, desktop: bool) -> Prepared {
     match adopt(legacy, &app, desktop, &mut events) {
         Ok(()) => Prepared { locations: Locations::unified(&app, legacy, desktop), events },
         Err(e) => {
-            eprintln!("Fixplor: the data stays in the old folders: {e}");
+            eprintln!("Fixplor: the data stays in the old folders: {}", e.kind());
             events.push(("data-move-failed", 0));
             old(events)
         }
@@ -134,13 +135,13 @@ fn adopt(legacy: &Legacy, app: &AppPaths, desktop: bool, events: &mut Vec<(&'sta
             match lock(app) {
                 Ok(_lock) => {
                     if let Err(e) = prepare_secrets(app) {
-                        eprintln!("Fixplor: {e}");
+                        eprintln!("Fixplor: could not prepare the secrets folder: {}", e.kind());
                     }
                     takeover::run(app, &moved, events);
                 }
                 // Nothing is lost: what an older version changed is taken over at a later start
                 Err(e) => {
-                    eprintln!("Fixplor: could not take over the old files: {e}");
+                    eprintln!("Fixplor: could not take over the old files: {}", e.kind());
                     events.push(("data-take-over-failed", 0));
                 }
             }
@@ -149,7 +150,7 @@ fn adopt(legacy: &Legacy, app: &AppPaths, desktop: bool, events: &mut Vec<(&'sta
         Ok(_) => move_in(legacy, app, &files, events),
         // The record of the move cannot be read: never copy over the unified folder. Use it when it holds data
         Err(e) if app.settings_jsonc().exists() || app.secrets_dir().join(takeover::CREDS_FILE).exists() => {
-            eprintln!("Fixplor: {e}");
+            eprintln!("Fixplor: the record of the move cannot be read: {}", e.kind());
             events.push(("data-record-unreadable", 0));
             Ok(())
         }
@@ -205,8 +206,8 @@ fn move_in(legacy: &Legacy, app: &AppPaths, files: &[takeover::DataFile], events
         return Err(std::io::Error::other(why.join(", ")));
     }
     for item in &report.items {
-        if let ItemOutcome::Copied { backed_up_to: Some(path) } = &item.outcome {
-            eprintln!("Fixplor: a file that was already there is kept as {}", path.display());
+        if let ItemOutcome::Copied { backed_up_to: Some(_) } = &item.outcome {
+            eprintln!("Fixplor: a file that was already there is kept as a backup");
             events.push(("data-kept-backup", 0));
         }
     }

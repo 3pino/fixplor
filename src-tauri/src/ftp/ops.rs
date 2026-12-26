@@ -463,10 +463,14 @@ pub async fn read_range(c: &Conn, rel: &str, range: Range, total: u64) -> FsResu
     if range.end + 1 >= total {
         stream.finish().await.map_err(err)?;
     } else {
-        // 途中でやめた転送（データ接続を閉じる）。小さいファイルではサーバーが先に「完了」を返していて、ABOR の返事と食い違いやすいので、
-        // この接続は返さずに捨てる
+        // 途中でやめた転送（データ接続を閉じる。小さいファイルではサーバーが先に「完了」を返していて ABOR の返事と食い違いやすいので、
+        // ABOR は送らない）。転送の返事は次の命令の前に読まれる。続く `NOOP` が通れば食い違いは無いので、この接続を使い続ける
+        // （大きいファイルを分けて読むときに、区切りのたびにログインし直さない）。通らなければ捨てる
         drop(stream);
-        c.broken.store(true, Ordering::Relaxed);
+        let in_step = tokio::time::timeout(std::time::Duration::from_secs(5), ftp.noop()).await.is_ok_and(|r| r.is_ok());
+        if !in_step {
+            c.broken.store(true, Ordering::Relaxed);
+        }
     }
     Ok(buf)
 }

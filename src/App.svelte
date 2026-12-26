@@ -1579,7 +1579,7 @@
       <!-- プレビューのビュー（デスクトップだけ。一覧の右）。カーソルのある項目の中身 -->
       {#if sideViews && explorer && viewShown(settings.views, 'preview')}
         <SidePane label="プレビュー" storageKey="fixplor.previewWidth" side="right" min={200} max={900} initial={320}>
-          {#key explorer}<PreviewPane {explorer} entry={cursorEntry} entryStyle={(e) => entryStyleOf(e, settings.rules)} />{/key}
+          {#key explorer}<PreviewPane {explorer} entry={cursorEntry} entryStyle={(e) => entryStyleOf(e, settings.rules)} active={host.shell.lightbox === null} />{/key}
         </SidePane>
       {/if}
     </div>
