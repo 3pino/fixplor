@@ -76,7 +76,7 @@ describe('このデバイスの置き場所（POSIX）', () => {
       { key: '', path: '/home/me/docs', score: 1.5 },
       { key: '', path: '/home/me/docs/doc.txt', file: true, score: 0 },
     ];
-    const { call, calls } = fake({ fs_jump_search: { hits, index: { state: 'first', count: 3 } } });
+    const { call, calls } = fake({ fs_jump_search: { hits, more: true, index: { state: 'first', count: 3 } } });
     const fs = await createLocalFs({ call });
     const req = { words: ['doc'], items: [], anchors: [], local: 'local', index: true, exclude: [], limit: 10 };
     expect(await fs.jumpSearch(req, 'j1')).toEqual({
@@ -85,6 +85,7 @@ describe('このデバイスの置き場所（POSIX）', () => {
         { key: '', dir: 'home/me/docs', score: 1.5 },
         { key: '', dir: 'home/me/docs/doc.txt', file: true, score: 0 },
       ],
+      more: true,
       index: { state: 'first', count: 3 },
     });
     expect(calls.slice(1)).toEqual([['fs_jump_search', { job: 'j1', req }]]);
@@ -423,6 +424,24 @@ describe('検索（Rust の fs_search。結果は少しずつ届く）', () => {
     expect(got).toEqual([]);
     expect(calls.map((c) => c[0])).toEqual(['fs_search', 'fs_search_cancel']);
     expect(calls[1][1]).toEqual({ job: calls[0][1].job });
+  });
+
+  it('中身の検索は続きの有無を渡し、続きの行は OS のパスで頼む', async () => {
+    const calls: [string, Record<string, unknown>][] = [];
+    const channel: { onmessage: (b: unknown[]) => void } = { onmessage: () => {} };
+    const call: Call = async (cmd, args) => {
+      if (cmd === 'fs_start_dir') return '/home/me' as never;
+      calls.push([cmd, args as Record<string, unknown>]);
+      if (cmd === 'fs_grep') channel.onmessage([{ entry: raw('/home/me/a.log'), matches: [{ line: 1, text: 'x' }], more: true }]);
+      return (cmd === 'fs_grep' ? { partial: null } : [{ line: 2, text: 'x' }]) as never;
+    };
+    const fs = await createLocalFs({ call, newChannel: async () => channel as never });
+    const signal = new AbortController().signal;
+    const got: unknown[] = [];
+    await fs.api.grep!({ dir: 'home/me', text: 'x' }, { hits: (h) => got.push(...h.map((x) => [x.entry.path, x.more])), signal });
+    expect(got).toEqual([['home/me/a.log', true]]);
+    await expect(fs.api.grepLines!({ path: 'home/me/a.log', text: 'x' }, 1, 201, signal)).resolves.toEqual([{ line: 2, text: 'x' }]);
+    expect(calls.at(-1)).toEqual(['fs_grep_lines', { path: '/home/me/a.log', text: 'x', caseSensitive: false, skip: 1, take: 201, job: expect.stringMatching(/^grep-\d+$/) }]);
   });
 
   it('始める前から中止されていたら、Rust を呼ばない', async () => {

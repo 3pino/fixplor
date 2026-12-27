@@ -36,7 +36,7 @@ export type LocalOptions = {
 };
 
 type RawHit = { key: string; path: string; file?: boolean; score: number };
-type RawJump = { hits: RawHit[]; index: { state: IndexState; count: number } };
+type RawJump = { hits: RawHit[]; more: boolean; index: { state: IndexState; count: number } };
 
 /** NTFS 索引サービス（Windows。任意）の様子。ドライブは `C:` の形 */
 export type NtfsServiceStatus = {
@@ -664,7 +664,7 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
     open: (path) => run<void>('fs_open', { path: os(path) }),
     jumpSearch: async (req, job) => {
       const r = await run<RawJump>('fs_jump_search', { job, req });
-      return { hits: foundOf(r.hits), index: r.index };
+      return { hits: foundOf(r.hits), more: r.more, index: r.index };
     },
     cancelJob: async (job) => {
       await run<boolean>('fs_search_cancel', { job }).catch(() => false);
