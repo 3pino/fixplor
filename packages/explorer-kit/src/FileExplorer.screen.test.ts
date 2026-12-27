@@ -449,7 +449,7 @@ describe('複数選択（選択モード）', () => {
     fileExplorer.dir = 'docs';
     await render();
     const before = ui.pluginBack.length;
-    explorerSelection.start('docs/x');
+    explorerSelection.start('a.txt');
     flushSync();
     expect(ui.pluginBack).toHaveLength(before + 1);
     expect(ui.back()).toBe(true);

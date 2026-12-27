@@ -26,9 +26,10 @@ const TREE = [dir('docs'), dir('docs/sub'), file('a.txt'), file('Cat.png'), file
 
 type Searcher = (q: SearchQuery, on: { hits(e: Entry[]): void; signal: AbortSignal }) => Promise<SearchOutcome>;
 
-function open(opts: { search?: Searcher; host?: Partial<ExplorerHost>; rankNameSearch?: Explorer['rankNameSearch'] } = {}) {
-  const api: ExplorerApi & { tree: Map<string, Entry> } = fakeApi(TREE);
+function open(opts: { search?: Searcher; grep?: ExplorerApi['grep']; tree?: Entry[]; host?: Partial<ExplorerHost>; rankNameSearch?: Explorer['rankNameSearch'] } = {}) {
+  const api: ExplorerApi & { tree: Map<string, Entry> } = fakeApi(opts.tree ?? TREE);
   if (opts.search) api.search = opts.search;
+  if (opts.grep) api.grep = opts.grep;
   const host = fakeHost(opts.host);
   const explorer: Explorer = createExplorer({
     api, urls: fakeUrls, rules: PLAIN_RULES, host, labels: { root: 'いちばん上', upload: 'アップロード' },
@@ -58,8 +59,14 @@ function open(opts: { search?: Searcher; host?: Partial<ExplorerHost>; rankNameS
     target.querySelector<HTMLButtonElement>('button[aria-label="検索"]')!.click();
     await tick();
   };
-  return { api, explorer, host, target, names, hits, input, type, status, recursive, openBar };
+  const command = (id: string): boolean => (app as unknown as { runCommand(id: string): boolean }).runCommand(id);
+  return { api, explorer, host, target, names, hits, input, type, status, recursive, openBar, command };
 }
+
+const key = async (init: KeyboardEventInit): Promise<void> => {
+  window.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init }));
+  await tick();
+};
 
 describe('名前の絞り込み', () => {
   it('虫めがねで検索の欄が開く（入力にフォーカス）。入力で、いまのフォルダの一覧を名前で絞る（大文字小文字は区別しない）。閉じると戻る', async () => {
@@ -192,12 +199,13 @@ describe('名前の絞り込み', () => {
   });
 });
 
+const finder: Searcher = async (q, on) => {
+  const found = TREE.filter((e) => e.path.startsWith(q.dir === '' ? '' : q.dir + '/') && e.name.toLowerCase().includes(q.text.toLowerCase()));
+  on.hits(found);
+  return { partial: null };
+};
+
 describe('サブフォルダも探す', () => {
-  const finder: Searcher = async (q, on) => {
-    const found = TREE.filter((e) => e.path.startsWith(q.dir === '' ? '' : q.dir + '/') && e.name.toLowerCase().includes(q.text.toLowerCase()));
-    on.hits(found);
-    return { partial: null };
-  };
 
   it('文字を入れると、置き場所に頼んで、一覧が検索結果（名前・場所）に替わる。件数を出す', async () => {
     const search = vi.fn<Searcher>(finder);
@@ -374,10 +382,6 @@ describe('サブフォルダも探す', () => {
     expect(stop()).toBeNull();
   });
 
-  const key = async (init: KeyboardEventInit): Promise<void> => {
-    window.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init }));
-    await tick();
-  };
   /** The results of "cat": Cat.png, docs/cat.txt, docs/sub/CAT2.txt */
   const openResults = async () => {
     const t = open({ search: finder });
@@ -462,5 +466,123 @@ describe('サブフォルダも探す', () => {
     await key({ key: 'Delete' });
     expect(t.api.trash).toHaveBeenCalledExactlyOnceWith('docs/sub/CAT2.txt');
     expect(t.hits()).toEqual(['Cat.png', 'cat.txt']);
+  });
+});
+
+describe('見えていない項目は、操作の対象にしない', () => {
+  const grepper: NonNullable<ExplorerApi['grep']> = async (_q, on) => {
+    on.hits([{ entry: file('docs/cat.txt'), matches: [{ line: 1, text: 'cat' }] }]);
+    return { partial: null };
+  };
+
+  const startSearch = async (t: ReturnType<typeof open>, kind: 'filter' | 'sub' | 'content'): Promise<void> => {
+    await t.openBar();
+    if (kind === 'content') [...t.target.querySelectorAll<HTMLButtonElement>('.file-explorer-search-mode')].find((b) => b.textContent === '内容')!.click();
+    if (kind === 'filter') {
+      const box = t.target.querySelector<HTMLInputElement>('.file-explorer-search-sub input')!;
+      box.checked = false;
+      box.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    await tick();
+    const input = t.target.querySelector<HTMLInputElement>('.file-explorer-search input')!;
+    input.value = 'cat';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    await tick();
+  };
+  const toolbar = (t: ReturnType<typeof open>, label: string): HTMLButtonElement => t.target.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;
+  const renaming = (t: ReturnType<typeof open>): Element | null => t.target.querySelector('.file-explorer-rename');
+
+  it.each(['filter', 'sub', 'content'] as const)('選んでいた項目が検索で見えなくなったら、削除・コピー・切り取り・名前の変更の対象にしない（%s）', async (kind) => {
+    const confirm = vi.fn(async () => true);
+    const t = open({ search: finder, grep: grepper, host: { confirm } });
+    await tick();
+    await key({ key: 'ArrowDown' });
+    await key({ key: 'ArrowDown' });
+    expect(t.explorer.selection.paths()).toEqual(['a.txt']);
+    await startSearch(t, kind);
+    t.input()?.blur();
+
+    expect(t.explorer.selection.paths()).toEqual([]);
+    for (const label of ['コピー', '切り取り', '削除']) expect(toolbar(t, label).disabled, label).toBe(true);
+    expect(t.target.querySelector('button[aria-label="すべて選択"]')).toBeNull();
+    await key({ key: 'Delete' });
+    await key({ key: 'Delete', shiftKey: true });
+    await key({ key: 'c', ctrlKey: true });
+    await key({ key: 'x', ctrlKey: true });
+    for (const id of ['trash', 'delete', 'copy', 'cut']) expect(t.command(id), id).toBe(false);
+    await tick();
+    expect(t.api.trash).not.toHaveBeenCalled();
+    expect(t.api.purge).not.toHaveBeenCalled();
+    expect(confirm).not.toHaveBeenCalled();
+    expect(t.explorer.buffer.items).toEqual([]);
+
+    // すべて選択は、絞り込みでは見えている項目のみ。結果の後ろの一覧は選ばない
+    await key({ key: 'a', ctrlKey: true });
+    expect(t.explorer.selection.paths()).toEqual(kind === 'filter' ? ['Cat.png'] : []);
+
+    // 名前の変更は、絞り込みでは見えているカーソルの項目へ。検索の結果を出している間はしない
+    expect(t.command('rename')).toBe(kind === 'filter');
+    await tick();
+    const field = renaming(t);
+    expect(field?.closest('.file-explorer-item')?.getAttribute('data-path') ?? null).toBe(kind === 'filter' ? 'Cat.png' : null);
+    field?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+
+    // 検索を閉じても、外した選択は戻らない。名前の入力欄も出ない
+    t.explorer.search.close();
+    await tick();
+    expect(t.explorer.selection.paths()).not.toContain('a.txt');
+    expect(renaming(t)).toBeNull();
+  });
+
+  it('絞り込んでも、見えている項目の選択は残り、操作はその項目のみへ効く', async () => {
+    const t = open({ search: finder });
+    await tick();
+    t.explorer.selection.replace(['a.txt', 'Cat.png']);
+    await startSearch(t, 'filter');
+    t.input().blur();
+    expect(t.explorer.selection.paths()).toEqual(['Cat.png']);
+    t.target.querySelector('.file-explorer-item[data-path="Cat.png"] .file-explorer-row')!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+    await tick();
+    [...document.querySelectorAll<HTMLButtonElement>('.menu-item')].find((b) => b.textContent?.trim() === 'プロパティ')!.click();
+    await tick();
+    const dialog = document.querySelector('[role="dialog"]')!;
+    expect(dialog.textContent).toContain('Cat.png');
+    expect(dialog.textContent).not.toContain('a.txt');
+    expect(dialog.textContent).not.toContain('2 項目');
+    dialog.querySelector<HTMLButtonElement>('button[aria-label="閉じる"]')?.click();
+    dialog.remove();
+    document.querySelector('.menu-backdrop')?.remove();
+    await key({ key: 'Delete' });
+    expect(t.api.trash).toHaveBeenCalledExactlyOnceWith('Cat.png');
+  });
+
+  it('サブフォルダの結果に出ている、開いているフォルダの項目は、名前を変える状態にしない（入力欄は結果に出ない）', async () => {
+    const t = open({ search: finder });
+    await tick();
+    await startSearch(t, 'sub');
+    t.input().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    await tick();
+    expect(t.explorer.selection.paths()).toEqual(['Cat.png']);
+    expect(t.command('rename')).toBe(false);
+    t.explorer.search.close();
+    await tick();
+    expect(renaming(t)).toBeNull();
+  });
+
+  it('隠しファイルの表示をやめたら、隠しファイルは選択から外す', async () => {
+    let showHidden = true;
+    const t = open({ tree: [...TREE, { ...file('.env'), hidden: true }] });
+    vi.mocked(t.api.list).mockImplementation(async (path) => [...t.api.tree.values()].filter((e) => !e.path.slice(path === '' ? 0 : path.length + 1).includes('/') && (showHidden || !e.hidden)));
+    t.explorer.index.invalidateAll!([]);
+    await tick();
+    t.explorer.selection.replace(['.env', 'a.txt']);
+    await tick();
+    expect(t.explorer.selection.paths()).toEqual(['.env', 'a.txt']);
+    showHidden = false;
+    t.explorer.index.invalidateAll!(['']);
+    t.explorer.nav.reload(true);
+    await tick();
+    expect(t.names()).not.toContain('.env');
+    expect(t.explorer.selection.paths()).toEqual(['a.txt']);
   });
 });

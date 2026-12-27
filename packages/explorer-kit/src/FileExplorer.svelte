@@ -505,8 +505,15 @@
   const rankedEntries = $derived(ranked && ranked.input === rankInput ? ranked.entries : null);
   const shownEntries = $derived((!search.showingResults ? rankedEntries : null) ?? filteredEntries);
   const nameSearchHits = $derived((search.showingResults ? rankedEntries : null) ?? search.hits);
-  /** 画面に出ている項目（矢印で移るもの）。名前の検索の結果を出している間は結果、それ以外は一覧 */
-  const navPaths = $derived((search.showingResults && search.mode === 'name' ? nameSearchHits : shownEntries).map((e) => e.path));
+  /**
+   * 画面に出ていて選べる項目（矢印で移るもの・操作の対象にできるもの）。名前の検索の結果を出している間は結果、
+   * 内容の検索の結果は選べないので無し、それ以外は一覧（絞り込んだ後のもの）
+   */
+  const navPaths = $derived.by((): string[] => {
+    if (props.cover) return [];
+    if (!search.showingResults) return shownEntries.map((e) => e.path);
+    return search.mode === 'name' ? nameSearchHits.map((e) => e.path) : [];
+  });
 
   // ---- 項目の増減の動き（削除・貼り付け・隠しファイルの切り替えなど） ----
   // 同じフォルダの読めた一覧が変わったときだけ動かす（フォルダを移ったとき・読み込んだとき・絞り込みを打っているときは動かさない）。
@@ -801,7 +808,7 @@
   }
   /** いま「カーソル」がある項目（行にフォーカスがあればそれ。なければ、最後に移ったもの。なければ、選んでいる最後のもの） */
   let cursorPath = $state<string | null>(null);
-  const cursorEntry = $derived(explorerSelection.desktop && cursorPath !== null ? (shownEntries.find((x) => x.path === cursorPath) ?? null) : null);
+  const cursorEntry = $derived(explorerSelection.desktop && cursorPath !== null && navPaths.includes(cursorPath) ? (shownEntries.find((x) => x.path === cursorPath) ?? null) : null);
   $effect(() => {
     const e = cursorEntry;
     untrack(() => props.oncursor?.(e));
@@ -832,6 +839,15 @@
         el?.querySelector<HTMLElement>(ROW_SELECTOR)?.focus({ preventScroll: true });
       });
     });
+  });
+  // 見えなくなった項目は、選択から外す（見えないまま、削除・コピーなどの対象にしない）。
+  // 一覧を読んでいる間は待つ（読み終えると出る項目を、先に選ぶことがある）
+  $effect(() => {
+    if (isDirLoading && !search.showingResults) return;
+    const shown = new Set(navPaths);
+    const paths = explorerSelection.paths();
+    if (paths.every((p) => shown.has(p))) return;
+    untrack(() => explorerSelection.replace(paths.filter((p) => shown.has(p))));
   });
   /** 項目の中の、押せる行（一覧の行と、検索結果の行） */
   const ROW_SELECTOR = '.file-explorer-row, .file-explorer-hit-row';
@@ -960,7 +976,8 @@
   function runExplorerCommand(id: ExplorerHotkeyId): boolean {
     if (!bodyEl?.isConnected || renamingPath !== null) return false;
     const some = explorerSelection.count > 0;
-    const target = cursorEntry ?? (some ? shownEntries.find((e) => explorerSelection.has(e.path)) ?? null : null);
+    // 検索の結果を出している間は、後ろの一覧の項目を開かない・名前を変えない
+    const target = cursorEntry ?? (some && !search.showingResults ? shownEntries.find((e) => explorerSelection.has(e.path)) ?? null : null);
     if (id === 'search') {
       if (search.open) searchInput?.select();
       else openSearch();
@@ -2027,10 +2044,12 @@
 
   // ---- 複数選択の操作（コピー・切り取り・削除・移動）。まとめて 1 回の確認（削除・上書き） ----
 
+  /** 一覧で選んでいる項目。画面に出ているもののみで、検索の結果を出している間は無し（結果の操作は selectedHit） */
   const selectedEntries = $derived.by((): Entry[] => {
-    if (listing?.kind !== 'ok') return [];
+    if (listing?.kind !== 'ok' || search.showingResults) return [];
     const want = new Set(explorerSelection.paths());
-    return [...listing.entries.values()].filter((e) => want.has(e.path));
+    const shown = new Set(navPaths);
+    return [...listing.entries.values()].filter((e) => want.has(e.path) && shown.has(e.path));
   });
 
   const selectedItems = $derived(selectedEntries.map(transferItemOf));
@@ -2497,7 +2516,8 @@
   }
 
   function bandStart(ev: PointerEvent): void {
-    if (props.cover || ev.pointerType !== 'mouse' || ev.button !== 0 || !bodyEl || !isEmptySpot(ev.target)) return;
+    // 検索の結果は、操作が 1 件を対象にするので、囲んで選ばない
+    if (props.cover || search.showingResults || ev.pointerType !== 'mouse' || ev.button !== 0 || !bodyEl || !isEmptySpot(ev.target)) return;
     // スクロールバーの上は、囲みにしない
     const r = bodyEl.getBoundingClientRect();
     if (ev.clientX >= r.left + bodyEl.clientWidth || ev.clientY >= r.top + bodyEl.clientHeight) return;
@@ -3080,7 +3100,8 @@
   }
 
   function startRename(e: Entry): boolean {
-    if (renameBlock(e)) return false;
+    // 入力欄は一覧の行に出るので、行が画面に無い項目は書き換えない（検索の結果の後ろ・絞り込みで外れた項目）
+    if (search.showingResults || !navPaths.includes(e.path) || renameBlock(e)) return false;
     renamingPath = e.path;
     renameTo = shownBase(e.path);
     renameError = null;
@@ -4525,8 +4546,8 @@
             {:else if id === 'reload'}
               <MenuItem icon={RotateCw} onclick={() => run(triggerReload)}>再読み込み</MenuItem>
             {:else if id === 'selectAll'}
-              {#if listing?.kind === 'ok' && explorerSelection.showing}
-                <MenuItem icon={SquareCheck} onclick={() => run(() => explorerSelection.selectAll([...listing.entries.values()].map((e) => e.path)))}>すべて選択</MenuItem>
+              {#if listing?.kind === 'ok' && explorerSelection.showing && !search.showingResults}
+                <MenuItem icon={SquareCheck} onclick={() => run(selectAllListed)}>すべて選択</MenuItem>
               {/if}
             {:else if id === 'copy'}
               <MenuItem icon={Copy} disabled={noneSelected || copyBlocked !== null} onclick={() => run(copySelected)}>コピー</MenuItem>
@@ -4960,8 +4981,8 @@
       {/if}
     </div>
   {:else if id === 'selectAll'}
-    {#if listing?.kind === 'ok' && explorerSelection.showing}
-      <IconButton label="すべて選択" title="すべて選択" onclick={() => explorerSelection.selectAll([...listing.entries.values()].map((e) => e.path))}><SquareCheck size={18} /></IconButton>
+    {#if listing?.kind === 'ok' && explorerSelection.showing && !search.showingResults}
+      <IconButton label="すべて選択" title="すべて選択" onclick={selectAllListed}><SquareCheck size={18} /></IconButton>
     {/if}
   {:else if id === 'copy'}
     <IconButton label="コピー" title={copyBlocked ?? selectionReason('コピー')} disabled={noneSelected || copyBlocked !== null} onclick={copySelected}><Copy size={18} /></IconButton>
