@@ -80,8 +80,9 @@
   $effect(() => {
     if (permissionsRequested) untrack(() => (sub = null));
   });
+  // 設定のタブが前に出てから受ける（裏にある間に受けると、App がタブを切り替える前に依頼が消える）
   $effect(() => {
-    if (!permissionsRequested || !checks) return;
+    if (!permissionsRequested || !active || !checks) return;
     untrack(() => {
       void checks?.show();
       onpermissionsshown?.();
