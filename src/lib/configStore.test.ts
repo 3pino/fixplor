@@ -4,9 +4,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 // A stand-in for the Rust side of settings.jsonc: it keeps the file in memory and reports what it holds
 const fake = vi.hoisted(() => {
   const state = { file: null as Record<string, unknown> | null, broken: false, revision: 0 };
+  /** Android, and what the copy in the shared storage does at the next syncs */
+  const shared = { android: false, edit: null as Record<string, unknown> | null, unreadable: false };
   const calls: [string, Record<string, unknown> | undefined][] = [];
   const listeners: { change?: (value: unknown, payload: { revision: number }) => void; error?: (message: string) => void } = {};
-  const out = { state, calls, listeners, parse: (_: string): unknown => null, invoke, report };
+  const out = { state, shared, calls, listeners, parse: (_: string): unknown => null, invoke, report };
   function report(): void {
     listeners.change?.(structuredClone(state.file), { revision: ++state.revision });
   }
@@ -27,12 +29,22 @@ const fake = vi.hoisted(() => {
         Object.assign(state.file, structuredClone(args!.fields));
         report();
         return true;
+      case 'plugin:shared-settings|sync': {
+        const imported = Object.keys(shared.edit ?? {});
+        if (shared.edit) Object.assign(state.file ?? {}, shared.edit);
+        shared.edit = null;
+        return { status: 'ok', imported, invalid: [], unreadable: shared.unreadable, error: null };
+      }
       default: return null;
     }
   }
   return out;
 });
 vi.mock('@tauri-apps/api/core', () => ({ invoke: fake.invoke }));
+vi.mock('@3pino/app-kit-web/core/platform', async (original) => ({
+  ...(await original<typeof import('@3pino/app-kit-web/core/platform')>()),
+  isAndroid: () => fake.shared.android,
+}));
 vi.mock('@3pino/app-kit-web/core/configFile', () => ({
   subscribeConfigFile: async (options: { onChange: (value: unknown, payload: { revision: number }) => void; onError: (message: string) => void }) => {
     fake.listeners.change = options.onChange;
@@ -41,7 +53,7 @@ vi.mock('@3pino/app-kit-web/core/configFile', () => ({
   },
 }));
 
-import { initConfigPersistence, reloadConfigFile, saveConfigFileNow, type ConfigHooks } from './configStore';
+import { defaultConfigDocument, exportConfigDocument, initConfigPersistence, refreshConfigFile, reloadConfigFile, saveConfigFileNow, type ConfigHooks } from './configStore';
 import { parseJsonc } from './jsonc';
 import { bookmarks } from './bookmarks.svelte';
 import { places } from './places.svelte';
@@ -63,6 +75,9 @@ beforeEach(() => {
   places.reload();
   fake.state.file = null;
   fake.state.broken = false;
+  fake.shared.android = false;
+  fake.shared.edit = null;
+  fake.shared.unreadable = false;
   fake.calls.length = 0;
 });
 afterEach(async () => {
@@ -165,6 +180,44 @@ describe('settings.jsonc', () => {
     await start();
     fake.listeners.change?.({ version: 1, showHidden: false }, { revision: 0 });
     expect(settings.showHidden).toBe(true);
+  });
+
+  const syncs = (): Record<string, unknown>[] => fake.calls.filter(([cmd]) => cmd === 'plugin:shared-settings|sync').map(([, args]) => args!);
+
+  it('leaves the shared storage alone on a PC', async () => {
+    await start();
+    settings.showHidden = true;
+    await saveConfigFileNow();
+    expect(syncs()).toEqual([]);
+  });
+
+  it('on Android, takes in the shared copy at the start and after a write', async () => {
+    fake.shared.android = true;
+    fake.state.file = { version: 1, showHidden: false, haptics: true };
+    fake.shared.edit = { showHidden: true };
+    await start();
+    expect(settings.showHidden).toBe(true);
+    expect(syncs()[0]).toMatchObject({ app: 'fixplor', file: '/home/me/.3pino-works/fixplor/settings.jsonc' });
+
+    fake.shared.edit = { haptics: false };
+    settings.showHidden = false;
+    await saveConfigFileNow();
+    expect(fake.state.file).toMatchObject({ showHidden: false, haptics: false });
+    expect(settings.haptics).toBe(false);
+    expect(syncs()).toHaveLength(2);
+  });
+
+  it('says once that the shared copy cannot be read', async () => {
+    fake.shared.android = true;
+    fake.shared.unreadable = true;
+    const onSharedUnreadable = vi.fn();
+    await start({ onSharedUnreadable });
+    await refreshConfigFile();
+    expect(onSharedUnreadable).toHaveBeenCalledTimes(1);
+  });
+
+  it('tells an untouched entry by the default document', () => {
+    expect(defaultConfigDocument()).toEqual(exportConfigDocument());
   });
 
   it('reload takes the file over unsaved changes', async () => {

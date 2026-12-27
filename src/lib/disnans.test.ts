@@ -198,6 +198,15 @@ describe('サーバー機の SMB（ファイルサーバー）', () => {
     expect(places.list).toEqual([]);
   });
 
+  it('同じ URL が別の id であれば（設定ファイルから取り込んだ場所）、それを使う', () => {
+    const places = fakePlaces();
+    const store = fakeStore();
+    syncFileServerPlace(server, places, store);
+    places.list = [{ id: 'kept', name: 'NAS', url: 'smb://100.83.29.24/' }];
+    expect(syncFileServerPlace(server, places, store)).toBe('kept');
+    expect(readFileServer(store)?.id).toBe('kept');
+  });
+
   it('サーバーのホストが変われば URL を変える。名前は利用者が変えたまま', () => {
     const places = fakePlaces();
     const store = fakeStore();
