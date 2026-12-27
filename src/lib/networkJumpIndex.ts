@@ -3,8 +3,9 @@ import { FsError } from './fs/types';
 
 export type NetworkJumpTarget = { id: string; url: string };
 export type NetworkJumpListing = { dirs: readonly string[]; files: readonly string[] };
-type Cached = { target: NetworkJumpTarget; dirs: Set<string>; files: Set<string>; fileChars: number; retryAt: number };
-const emptyCache = (target: NetworkJumpTarget, retryAt = 0): Cached => ({ target, dirs: new Set(), files: new Set(), fileChars: 0, retryAt });
+/** `partial` は、上限（フォルダ・ファイル・深さ・時間）で一部を入れなかった */
+type Cached = { target: NetworkJumpTarget; dirs: Set<string>; files: Set<string>; fileChars: number; partial: boolean; retryAt: number };
+const emptyCache = (target: NetworkJumpTarget, retryAt = 0): Cached => ({ target, dirs: new Set(), files: new Set(), fileChars: 0, partial: false, retryAt });
 
 const FRESH = 5 * 60_000;
 const RETRY = 60_000;
@@ -82,27 +83,35 @@ export function createNetworkJumpIndex(
     let publishedAt = Date.now();
     let publishedCount = 0;
     let failed = false;
+    let partial = false;
     for (const { dir, depth } of todo) {
-      if (!active() || Date.now() >= until) break;
+      if (!active()) break;
+      if (Date.now() >= until) {
+        partial = true;
+        break;
+      }
       try {
         const listed = await list(cache.target, dir);
         if (!active()) return;
         // 読めたフォルダだけを候補にする。取得できなかった権限を推測しない。
         if (dir !== '') fresh.add(dir);
         for (const file of listed.files) {
-          if (files.size >= fileCountLimit || fileChars >= fileCharsLimit) break;
-          if (fileChars + file.length > fileCharsLimit || !childOf(dir, file) || files.has(file)) continue;
+          if (!childOf(dir, file) || files.has(file)) continue;
+          if (files.size >= fileCountLimit || fileChars + file.length > fileCharsLimit) {
+            partial = true;
+            continue;
+          }
           files.add(file);
           fileChars += file.length;
         }
-        if (depth < DEPTH_LIMIT) {
-          for (const child of listed.dirs) {
-            if (todo.length >= DIR_LIMIT) break;
-            if (!queued.has(child) && childOf(dir, child)) {
-              queued.add(child);
-              todo.push({ dir: child, depth: depth + 1 });
-            }
+        for (const child of listed.dirs) {
+          if (queued.has(child) || !childOf(dir, child)) continue;
+          if (depth >= DEPTH_LIMIT || todo.length >= DIR_LIMIT) {
+            partial = true;
+            break;
           }
+          queued.add(child);
+          todo.push({ dir: child, depth: depth + 1 });
         }
       } catch (e) {
         if (!active()) return;
@@ -110,6 +119,7 @@ export function createNetworkJumpIndex(
         const code = e instanceof FsError ? e.code : 'io';
         if (dir === '' || code === 'offline' || code === 'auth' || code === 'tls' || code === 'cert_changed') {
           cache.retryAt = Date.now() + RETRY;
+          cache.partial = false;
           publish(new Set(), new Set(), 0);
           return;
         }
@@ -129,6 +139,7 @@ export function createNetworkJumpIndex(
     }
     if (!active()) return;
     cache.retryAt = Date.now() + (failed ? RETRY : FRESH);
+    cache.partial = partial;
     publish(fresh, files, fileChars);
   }
 
@@ -164,6 +175,8 @@ export function createNetworkJumpIndex(
     },
     refresh,
     building: () => [...pending].some((cache) => cache.retryAt === 0),
+    /** 上限で一部が入っていない置き場所の id */
+    partial: () => [...places.values()].filter((cache) => cache.partial).map((cache) => cache.target.id),
     subscribe(listen: () => void) {
       listeners.add(listen);
       return () => { listeners.delete(listen); };

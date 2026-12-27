@@ -23,6 +23,9 @@ export function preferPrefix<T extends { name: string }>(items: readonly T[], te
 
 export type SearchMode = 'name' | 'content';
 
+/** 中身の検索の、1 つのファイルの続きの行を 1 度に足す数 */
+export const GREP_LINES_PAGE = 200;
+
 /**
  * エクスプローラー 1 つ分の検索。
  *  - 名前の絞り込み（mode === 'name' && !recursive）: 開いているフォルダの一覧を、名前で絞る。
@@ -40,8 +43,11 @@ export class ExplorerSearch {
   running = $state(false);
   outcome = $state.raw<SearchOutcome | null>(null);
   error = $state<string | null>(null);
+  /** 続きの行を読み込んでいるファイル（パス） */
+  loadingLines = $state.raw<ReadonlySet<string>>(new Set());
 
   #ctl: AbortController | null = null;
+  #linesCtl: AbortController | null = null;
   #timer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(
@@ -93,6 +99,24 @@ export class ExplorerSearch {
     this.outcome = { partial: 'stopped' };
   }
 
+  /** 中身の検索で続きがあるファイルの、次の行を結果へ足す。失敗は呼んだ側へ投げる */
+  async moreLines(path: string): Promise<void> {
+    const hit = this.grepHits.find((h) => h.entry.path === path);
+    if (!hit?.more || !this.api.grepLines || this.loadingLines.has(path)) return;
+    const ctl = (this.#linesCtl ??= new AbortController());
+    this.loadingLines = new Set([...this.loadingLines, path]);
+    try {
+      // まだ続くかが分かるように、1 行多く読む
+      const lines = await this.api.grepLines.call(this.api, { path, text: this.text.trim(), caseSensitive: this.caseSensitive }, hit.matches.length, GREP_LINES_PAGE + 1, ctl.signal);
+      if (ctl.signal.aborted) return;
+      this.grepHits = this.grepHits.map((h) => (h.entry.path === path ? { ...h, matches: [...h.matches, ...lines.slice(0, GREP_LINES_PAGE)], more: lines.length > GREP_LINES_PAGE } : h));
+    } catch (e) {
+      if (!ctl.signal.aborted) throw e;
+    } finally {
+      if (!ctl.signal.aborted) this.loadingLines = new Set([...this.loadingLines].filter((p) => p !== path));
+    }
+  }
+
   /** 削除した項目を、結果から外す */
   forget(path: string): void {
     this.hits = this.hits.filter((h) => h.path !== path);
@@ -103,6 +127,9 @@ export class ExplorerSearch {
     this.#timer = null;
     this.#ctl?.abort();
     this.#ctl = null;
+    this.#linesCtl?.abort();
+    this.#linesCtl = null;
+    this.loadingLines = new Set();
     this.running = false;
   }
 

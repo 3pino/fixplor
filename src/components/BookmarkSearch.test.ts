@@ -149,6 +149,22 @@ describe('探索（フォルダへジャンプ）', () => {
     expect(selected()).toBe('gamma');
   });
 
+  it('探索に出していない候補があれば、続きがあることだけを出す。無ければ何も出さない', async () => {
+    const { runs, search } = mountSearch();
+    app = mount(BookmarkSearch, { target: document.body, props: { entries: [], canWindow: false, onclose: () => {}, search } });
+    await settle();
+    await type('a');
+    const note = (): string | undefined => document.querySelector('.bookmark-search-note')?.textContent ?? undefined;
+    runs.at(-1)!.publish({ hits: [named('a', 'alpha')], done: true });
+    await settle();
+    expect(note()).toBeUndefined();
+    runs.at(-1)!.publish({ hits: [named('a', 'alpha')], more: true, done: true });
+    await settle();
+    expect(note()).toBe('他にもあります');
+    await type('ab');
+    expect(note()).toBeUndefined();
+  });
+
   it('答えが出そろうまでは「見つかりません」を出さない。終わって空なら出す。案内（note）も一緒に出る', async () => {
     const { runs, search } = mountSearch();
     app = mount(BookmarkSearch, { target: document.body, props: { entries: [named('a', 'alpha')], canWindow: false, onclose: () => {}, search } });

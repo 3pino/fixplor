@@ -1035,7 +1035,8 @@
         const found = children
           .filter((e) => e.kind === 'dir' && shownName(e.name).toLowerCase().startsWith(complete.prefix))
           .sort((a, b) => a.name.length - b.name.length || a.name.localeCompare(b.name));
-        return found.length ? found.slice(0, JUMP_HITS).map((e) => entry(e.path)) : hits;
+        // 全部返す（出す数は画面が決めて、残りの件数を出す）
+        return found.length ? found.map((e) => entry(e.path)) : hits;
       },
     };
   }
@@ -1148,6 +1149,7 @@
     network: {
       entries: (words, dirsOnly) => networkIndex.find(words, dirsOnly, placeName).map(({ place, path, file }) => placeEntry(`network-index:${place}\n${path}`, place, path, file)),
       building: networkIndex.building,
+      partial: () => networkIndex.partial().map(placeName),
       subscribe: networkIndex.subscribe,
     },
     limit: JUMP_HITS,

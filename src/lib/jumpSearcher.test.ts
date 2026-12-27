@@ -155,6 +155,7 @@ describe('ネットワークのインデックス', () => {
       network: {
         entries: () => entries,
         building: () => false,
+        partial: () => [],
         subscribe: (listen) => {
           listeners.add(listen);
           return () => { listeners.delete(listen); };
@@ -176,6 +177,38 @@ describe('ネットワークのインデックス', () => {
     expect(t.searches).toHaveLength(5);
     stop();
     expect(listeners.size).toBe(0);
+  });
+});
+
+describe('出していない候補・インデックスに無い場所', () => {
+  const network = (partial: string[]) => ({ entries: () => [], building: () => false, partial: () => partial, subscribe: () => () => {} });
+
+  it('Rust に続きがあるとき・合わせて上限を超えるときは more。語が無い一覧（履歴）は別', async () => {
+    const t = setup({ limit: 2 });
+    t.run(['a'], []);
+    t.searches[1].resolve({ hits: [found('a1'), found('a2')], index: ready });
+    await flush();
+    expect(t.answers.at(-1)).toMatchObject({ more: false });
+    t.run(['a'], []);
+    t.searches[3].resolve({ hits: [found('a1'), found('a2')], more: true, index: ready });
+    await flush();
+    expect(t.answers.at(-1)).toMatchObject({ more: true });
+    t.run([], [entry('visit:a'), entry('visit:b'), entry('visit:c')]);
+    t.searches[4].resolve({ hits: [item('visit:a'), item('visit:b')], more: true, index: ready });
+    await flush();
+    expect(t.answers.at(-1)).toMatchObject({ more: false });
+  });
+
+  it('上限で一部が入っていない置き場所があれば、その名前を案内に出す。語が無いときは出さない', async () => {
+    const t = setup({ network: network(['NAS']) });
+    t.run(['a'], []);
+    t.searches[1].resolve({ hits: [], index: ready });
+    await flush();
+    expect(t.answers.at(-1)?.note).toBe('NAS の一部はインデックスにありません');
+    t.run([], []);
+    t.searches[2].resolve({ hits: [], index: ready });
+    await flush();
+    expect(t.answers.at(-1)?.note).toBe('');
   });
 });
 

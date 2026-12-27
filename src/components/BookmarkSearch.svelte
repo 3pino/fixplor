@@ -1,7 +1,7 @@
 <script lang="ts" module>
   export type TypedSearch = { hits: NavEntry[]; complete?: () => Promise<NavEntry[]> };
-  /** 探索が出した結果。hits は、いまの並びの全部（前の結果を置き換える）。done が偽の間は、まだ続きがある */
-  export type SearchAnswer = { hits: NavEntry[]; note?: string; done?: boolean };
+  /** 探索が出した結果。hits は、いまの並びの全部（前の結果を置き換える）。done が偽の間は、まだ続きがある。more は、出していない候補がある */
+  export type SearchAnswer = { hits: NavEntry[]; more?: boolean; note?: string; done?: boolean };
   /** 打つたびに呼ばれる非同期の探索。結果が出るたびに publish を呼ぶ。返す関数は、次の入力・閉じたときに呼ばれる中止 */
   export type Searcher = (query: { words: string[]; entries: NavEntry[]; dirsOnly: boolean }, publish: (answer: SearchAnswer) => void) => () => void;
 </script>
@@ -91,7 +91,8 @@
   const typed = $derived(typedSearch?.(query) ?? null);
   let completion = $state.raw<{ input: TypedSearch; hits: NavEntry[] } | null>(null);
   const completed = $derived(completion?.input === typed ? completion : null);
-  const typedHits = $derived(completed?.hits ?? typed?.hits ?? []);
+  const typedAll = $derived(completed?.hits ?? typed?.hits ?? []);
+  const typedHits = $derived(typedAll.slice(0, MAX_HITS));
   $effect(() => {
     const input = typed;
     if (!input?.complete) return;
@@ -115,11 +116,14 @@
   let shown = $state.raw<NavEntry[]>([]);
   let note = $state('');
   let settled = $state(false);
+  /** 探索に、出していない候補がある */
+  let cut = $state(false);
   $effect(() => {
     if (!search) return;
     if (typed) {
       shown = [];
       note = '';
+      cut = false;
       return;
     }
     const q = parsed;
@@ -128,12 +132,14 @@
     untrack(() => {
       shown = shown.filter((e) => matches(e, q));
       settled = false;
+      cut = false;
     });
     const stop = search({ ...q, entries: es }, (a) => {
       if (!alive) return;
       shown = a.hits.slice(0, MAX_HITS);
       note = a.note ?? '';
       settled = a.done !== false;
+      cut = a.more === true || a.hits.length > MAX_HITS;
     });
     return () => {
       alive = false;
@@ -141,8 +147,8 @@
     };
   });
   const hits = $derived<NavEntry[]>(typed ? typedHits : search ? shown.filter((e) => matches(e, parsed) && (!available || available(e))) : matched.slice(0, MAX_HITS));
-  /** 候補をそのまま絞り込むときに、出し切れていない件数（探索の結果は、全部の件数が分からない） */
-  const more = $derived(typed || search ? 0 : Math.max(0, matched.length - MAX_HITS));
+  /** 出し切れていない件数（探索の結果は、全部の件数が分からないので、`cut` で続きがあることだけを出す） */
+  const more = $derived(typed ? Math.max(0, typedAll.length - MAX_HITS) : search ? 0 : Math.max(0, matched.length - MAX_HITS));
 
   // 選び方: 先頭のままなら、結果が変わっても先頭に付く。↑↓・マウスで選んだら、結果が変わっても同じ候補（同じキー）を選び続ける（消えたら先頭へ）
   let pinned: string | null = null;
@@ -215,7 +221,7 @@
   {:else if typed ? !typed.complete || completed !== null : !search || settled}
     <p class="muted bookmark-search-none">{entries.length === 0 && !search ? none : '見つかりません'}</p>
   {/if}
-  {#if more > 0}<p class="muted bookmark-search-note">他 {more} 件</p>{/if}
+  {#if more > 0}<p class="muted bookmark-search-note">他 {more} 件</p>{:else if cut && hits.length > 0}<p class="muted bookmark-search-note">他にもあります</p>{/if}
   {#if note}<p class="muted bookmark-search-note">{note}</p>{/if}
   {#if hints.length > 0 || canToggleDirsOnly}
     <p class="muted bookmark-search-hints">

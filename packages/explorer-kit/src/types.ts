@@ -228,6 +228,8 @@ export interface ExplorerApi {
   search?(query: SearchQuery, on: { hits(entries: Entry[]): void; signal: AbortSignal }): Promise<SearchOutcome>;
   /** フォルダの中（サブフォルダも）から、ファイルの中身に文字を含む項目を探す（ripgrep。任意） */
   grep?(query: GrepQuery, on: { hits(hits: GrepHit[]): void; signal: AbortSignal }): Promise<SearchOutcome>;
+  /** `grep` が `more` で続きありとした行を取り出す: `path` の一致する行を、`skip` 行を飛ばして `take` 行まで（任意） */
+  grepLines?(query: { path: string; text: string; caseSensitive?: boolean }, skip: number, take: number, signal: AbortSignal): Promise<GrepMatch[]>;
   /** 複数のファイル・フォルダを圧縮する（zip / 7z。任意）。作った書庫の Entry を返す */
   compress?(sources: string[], destPath: string, format: ArchiveFormat, on?: { progress(done: number, total: number): void; signal?: AbortSignal }): Promise<Entry>;
   /** 書庫（zip / 7z）をスマートに解凍する（任意）。作ったフォルダの Entry を返す */
@@ -242,7 +244,8 @@ export type ArchiveFormat = 'zip' | '7z';
 export type GrepQuery = { dir: string; text: string; caseSensitive?: boolean; useIgnore?: boolean };
 
 export type GrepMatch = { line: number; text: string };
-export type GrepHit = { entry: Entry; matches: GrepMatch[] };
+/** `more` は、`matches` の後にも一致する行がある（`grepLines` で取り出す） */
+export type GrepHit = { entry: Entry; matches: GrepMatch[]; more?: boolean };
 
 /** 検索の問い合わせ（text は、名前に含まれる文字。大文字小文字は区別しない。dir から下を探す） */
 export type SearchQuery = { dir: string; text: string; dirsOnly?: boolean };

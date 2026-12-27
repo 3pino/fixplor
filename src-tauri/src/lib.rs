@@ -366,6 +366,17 @@ async fn fs_grep(
     result
 }
 
+/// The lines of one file that `fs_grep` only counted: `take` matching lines after the first `skip`
+#[tauri::command]
+async fn fs_grep_lines(jobs: tauri::State<'_, Searches>, path: String, text: String, case_sensitive: bool, skip: usize, take: usize, job: String) -> FsResult<Vec<fs::grep::GrepMatch>> {
+    let file = fs::abs(&path)?;
+    let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    jobs.0.lock().unwrap().insert(job.clone(), cancel.clone());
+    let result = blocking("fs_grep_lines", move || fs::grep::grep_lines(&file, &text, case_sensitive, skip, take, &cancel)).await;
+    jobs.0.lock().unwrap().remove(&job);
+    result
+}
+
 #[tauri::command]
 async fn config_load(cfg: tauri::State<'_, std::sync::Arc<settings::SettingsFile>>) -> FsResult<Option<settings::Document>> {
     let cfg = cfg.inner().clone();
@@ -976,6 +987,7 @@ pub fn run() {
             fs_archive_compress,
             fs_archive_extract,
             fs_grep,
+            fs_grep_lines,
             config_load,
             config_update,
             config_create,

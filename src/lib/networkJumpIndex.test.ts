@@ -90,11 +90,18 @@ describe('ネットワークのフォルダのインデックス', () => {
     deep.refresh();
     await flush(100);
     expect(chain).toHaveBeenCalledTimes(17);
+    expect(deep.partial()).toEqual([web.id]);
+    const small = createNetworkJumpIndex(async (_p, dir) => dir === '' ? listing(['a'], ['x.txt']) : listing(), () => {}, noWait);
+    small.setTargets([web]);
+    small.refresh();
+    await flush();
+    expect(small.partial()).toEqual([]);
     const wide = createNetworkJumpIndex(async (_p, dir) => dir === '' ? listing(Array.from({ length: 900 }, (_, i) => `d${i}`), Array.from({ length: 5000 }, (_, i) => `f${i}.txt`)) : listing(), () => {}, noWait);
     wide.setTargets([web]);
     wide.refresh();
     await flush(1500);
     expect(dirsOf(wide)).toHaveLength(511);
     expect(wide.find(['txt'], false, () => '')).toHaveLength(4096);
+    expect(wide.partial()).toEqual([web.id]);
   });
 });

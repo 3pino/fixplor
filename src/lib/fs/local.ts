@@ -277,17 +277,17 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
     }
   };
 
-  type GrepRawHit = { entry: FsEntry; matches: { line: number; text: string }[] };
+  type GrepRawHit = { entry: FsEntry; matches: { line: number; text: string }[]; more: boolean };
   const grepRoot = async (
     root: string,
     query: { text: string; caseSensitive?: boolean; useIgnore?: boolean },
-    on: { hits(hits: { entry: Entry; matches: { line: number; text: string }[] }[]): void; signal: AbortSignal },
+    on: { hits(hits: { entry: Entry; matches: { line: number; text: string }[]; more: boolean }[]): void; signal: AbortSignal },
   ): Promise<SearchOutcome> => {
     if (on.signal.aborted) throw new FsError('aborted', '中止しました');
     const job = `grep-${++searchSeq}`;
     const channel = await makeChannel<GrepRawHit[]>();
     channel.onmessage = (batch) => {
-      if (!on.signal.aborted) on.hits(batch.map((h) => ({ entry: entry(h.entry), matches: h.matches })));
+      if (!on.signal.aborted) on.hits(batch.map((h) => ({ entry: entry(h.entry), matches: h.matches, more: h.more })));
     };
     const stop = (): void => void run<boolean>('fs_search_cancel', { job }).catch(() => {});
     on.signal.addEventListener('abort', stop, { once: true });
@@ -378,6 +378,11 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
         if (out.partial === 'hits') break;
       }
       return { partial };
+    },
+    grepLines(query, skip, take, signal) {
+      const job = `grep-${++searchSeq}`;
+      const args = { path: os(query.path), text: query.text, caseSensitive: query.caseSensitive === true, skip, take, job };
+      return runCancellable(signal, () => run<boolean>('fs_search_cancel', { job }), () => run<{ line: number; text: string }[]>('fs_grep_lines', args));
     },
     async search(query, on) {
       const abs = toOsPath(query.dir);

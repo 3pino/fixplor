@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ExplorerSearch, matchesName } from './search.svelte';
+import { ExplorerSearch, GREP_LINES_PAGE, matchesName } from './search.svelte';
 import { SEARCH_MAX_HITS, type Entry, type ExplorerApi, type SearchOutcome, type SearchQuery } from '../types';
 import { fakeApi, file } from '../test-support/fakes';
 
@@ -162,6 +162,44 @@ describe('ExplorerSearch', () => {
     expect(s.outcome).toEqual({ partial: 'hits' });
     expect(s.running).toBe(false);
     expect(s.error).toBeNull();
+  });
+
+  it('中身の検索で続きがあるファイルは、次の行を読んで足す。閉じると読み込みを止める', async () => {
+    const api = fakeApi([]);
+    api.grep = async (_q, on) => {
+      on.hits([{ entry: file('a.log'), matches: [{ line: 1, text: 'x' }], more: true }, { entry: file('b.log'), matches: [{ line: 1, text: 'x' }], more: true }]);
+      return { partial: null };
+    };
+    const calls: { path: string; skip: number; signal: AbortSignal; done: (lines: number[]) => void }[] = [];
+    api.grepLines = (query, skip, _take, signal) =>
+      new Promise((resolve) => calls.push({ path: query.path, skip, signal, done: (lines) => resolve(lines.map((line) => ({ line, text: 'x' }))) }));
+    const s = make(api);
+    s.open = true;
+    s.mode = 'content';
+    s.text = 'x';
+    s.refresh('');
+    await tick();
+    const first = s.moreLines('a.log');
+    void s.moreLines('a.log');
+    expect(calls.map(({ path, skip }) => [path, skip])).toEqual([['a.log', 1]]);
+    expect([...s.loadingLines]).toEqual(['a.log']);
+    // 1 度に足す数より多く読めたら、まだ続きがある
+    calls[0].done(Array.from({ length: GREP_LINES_PAGE + 1 }, (_, i) => i + 2));
+    await first;
+    expect(s.grepHits.map((h) => [h.matches.length, h.more])).toEqual([[GREP_LINES_PAGE + 1, true], [1, true]]);
+    expect(s.loadingLines.size).toBe(0);
+    const second = s.moreLines('a.log');
+    expect(calls[1].skip).toBe(GREP_LINES_PAGE + 1);
+    calls[1].done([GREP_LINES_PAGE + 2]);
+    await second;
+    expect([s.grepHits[0].matches.length, s.grepHits[0].more]).toEqual([GREP_LINES_PAGE + 2, false]);
+    const third = s.moreLines('b.log');
+    s.close();
+    expect(calls[2].signal.aborted).toBe(true);
+    calls[2].done([2]);
+    await third;
+    expect(s.grepHits).toEqual([]);
+    expect(s.loadingLines.size).toBe(0);
   });
 
   it('閉じると、止めて、文字・結果を捨てる', async () => {
