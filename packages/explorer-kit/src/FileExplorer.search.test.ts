@@ -351,4 +351,116 @@ describe('サブフォルダも探す', () => {
     await tick();
     expect(t.target.querySelector('.file-explorer-search')).toBeNull();
   });
+
+  it('探しているあいだは止めるボタンを出す。止めると検索は中止して、そこまでの結果が残る', async () => {
+    let signal: AbortSignal | undefined;
+    const t = open({
+      search: (_q, on) =>
+        new Promise((_resolve, reject) => {
+          signal = on.signal;
+          on.signal.addEventListener('abort', () => reject(new Error('中止')));
+          on.hits([file('x.txt')]);
+        }),
+    });
+    await tick();
+    await t.openBar();
+    await t.type('x');
+    const stop = (): HTMLButtonElement | null => t.target.querySelector('button[aria-label="検索を停止"]');
+    stop()!.click();
+    await tick();
+    expect(signal!.aborted).toBe(true);
+    expect(t.hits()).toEqual(['x.txt']);
+    expect(t.status()).toBe('1 件（検索停止中）');
+    expect(stop()).toBeNull();
+  });
+
+  const key = async (init: KeyboardEventInit): Promise<void> => {
+    window.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init }));
+    await tick();
+  };
+  /** The results of "cat": Cat.png, docs/cat.txt, docs/sub/CAT2.txt */
+  const openResults = async () => {
+    const t = open({ search: finder });
+    await tick();
+    await t.openBar();
+    await t.type('cat');
+    const enter = async (): Promise<void> => {
+      t.input().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+      await tick();
+    };
+    const menu = async (name: string): Promise<void> => {
+      const row = [...t.target.querySelectorAll('.file-explorer-hit-row')].find((b) => b.querySelector('.file-explorer-hit-name')!.textContent === name)!;
+      row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+      await tick();
+    };
+    const choose = async (label: string): Promise<void> => {
+      [...document.querySelectorAll<HTMLButtonElement>('.menu-item')].find((b) => b.textContent?.trim() === label)!.click();
+      await tick();
+    };
+    return { ...t, enter, menu, choose };
+  };
+
+  it('矢印はサブフォルダの結果を順に移る。Shift を付けても複数は選ばず、Ctrl+A は隠れた一覧を選ばない', async () => {
+    const t = await openResults();
+    await t.enter();
+    expect(t.explorer.selection.paths()).toEqual(['Cat.png']);
+    await key({ key: 'ArrowDown' });
+    expect(t.explorer.selection.paths()).toEqual(['docs/cat.txt']);
+    await key({ key: 'ArrowDown', shiftKey: true });
+    expect(t.explorer.selection.paths()).toEqual(['docs/sub/CAT2.txt']);
+    await key({ key: 'a', ctrlKey: true });
+    expect(t.explorer.selection.paths()).toEqual(['docs/sub/CAT2.txt']);
+  });
+
+  it.each([true, false])('一覧の項目にカーソルがあっても、入力欄からフォーカスを奪わない（サブフォルダも: %s）', async (recursive) => {
+    const t = open({ search: finder });
+    await tick();
+    await key({ key: 'ArrowDown' });
+    expect(t.explorer.selection.paths()).toEqual(['docs']);
+    await t.openBar();
+    if (!recursive) {
+      const box = t.target.querySelector<HTMLInputElement>('.file-explorer-search-sub input')!;
+      box.checked = false;
+      box.dispatchEvent(new Event('change', { bubbles: true }));
+      await tick();
+    }
+    await t.type('cat');
+    expect(recursive ? t.hits() : t.names()).toContain('Cat.png');
+    expect(document.activeElement).toBe(t.input());
+  });
+
+  it('結果の右クリックのメニューでコピー・削除ができる。削除した結果は一覧から外れる', async () => {
+    const t = await openResults();
+    await t.menu('cat.txt');
+    await t.choose('コピー');
+    expect(t.explorer.buffer.items.map((i) => i.path)).toEqual(['docs/cat.txt']);
+    await t.menu('cat.txt');
+    await t.choose('削除');
+    expect(t.api.trash).toHaveBeenCalledWith('docs/cat.txt');
+    expect(t.hits()).toEqual(['Cat.png', 'CAT2.txt']);
+    await t.menu('CAT2.txt');
+    await t.choose('プロパティ');
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain('CAT2.txt');
+  });
+
+  it('タッチ（長押し）のメニューは、結果を選ばずに、その結果へ効く', async () => {
+    const t = await openResults();
+    t.explorer.selection.desktop = false;
+    await t.menu('CAT2.txt');
+    expect(t.explorer.selection.paths()).toEqual([]);
+    await t.choose('場所を開く');
+    expect(t.explorer.nav.dir).toBe('docs/sub');
+  });
+
+  it('切り取り・削除のキーは、選んだ結果が対象', async () => {
+    const t = await openResults();
+    await t.enter();
+    await key({ key: 'ArrowDown' });
+    await key({ key: 'x', ctrlKey: true });
+    expect([t.explorer.buffer.mode, t.explorer.buffer.items.map((i) => i.path)]).toEqual(['move', ['docs/cat.txt']]);
+    await key({ key: 'ArrowDown' });
+    await key({ key: 'Delete' });
+    expect(t.api.trash).toHaveBeenCalledExactlyOnceWith('docs/sub/CAT2.txt');
+    expect(t.hits()).toEqual(['Cat.png', 'cat.txt']);
+  });
 });
