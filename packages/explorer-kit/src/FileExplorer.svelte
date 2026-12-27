@@ -11,6 +11,7 @@
   import ArrowUpDown from '@lucide/svelte/icons/arrow-up-down';
   import FolderPlus from '@lucide/svelte/icons/folder-plus';
   import X from '@lucide/svelte/icons/x';
+  import CircleStop from '@lucide/svelte/icons/circle-stop';
   import ClipboardPaste from '@lucide/svelte/icons/clipboard-paste';
   import SquareCheck from '@lucide/svelte/icons/square-check-big';
   import Copy from '@lucide/svelte/icons/copy';
@@ -68,6 +69,7 @@
   import { errorCodeOf, findEntry, folderReadingAs, inspectFailed, namesText, readTree, type PlaceRef, type TreeSnapshot } from './placeOps';
   import { displayEntry, entryLabel, trashItemOf, trashPlace, virtualDir, writeBlockReason } from './trashFolder';
   import { allWholeTrash, copyBlockedReason, cutBlockedReason, deleteBlockedReason, transferItemOf } from './selection';
+  import type { SearchPlace } from './explorer';
   import { formatSize, formatStamp } from './format';
   import { isAlphaImageName, isArchiveName, isSvgName, isVideoName } from './kinds';
   import ImageThumb from './ImageThumb.svelte';
@@ -411,7 +413,7 @@
     if (l?.kind !== 'ok' || l.stale) return;
     untrack(() => {
       fileExplorer.selectFile = null;
-      if ([...l.entries.values()].some((e) => e.path === path && e.kind === 'file')) {
+      if ([...l.entries.values()].some((e) => e.path === path)) {
         void tick().then(() => {
           if (fileExplorer.dir === dir) revealItem(path, true);
         });
@@ -470,7 +472,7 @@
 
   type RankInput = { dir: string; text: string; entries: Entry[] };
   const rankInput = $derived.by((): RankInput | null => {
-    if (!explorer.rankNameSearch || !search.open || search.mode !== 'name') return null;
+    if (!explorer.rankNameSearch || !search.open || search.mode !== 'name' || search.searchingEverywhere) return null;
     const { text } = search.nameQuery;
     if (!text) return null;
     const entries = search.showingResults ? search.hits : filteredEntries;
@@ -666,17 +668,18 @@
   const openKindOf = (e: Entry): string | null => previewKindOf(e) ?? (host.previewKind && isTextCandidate(e.name, e.mime) && !isKnownBinary(e) ? 'text' : null);
 
   /** 画像・PDF・テキスト・音声・動画などの拡大表示。前後の項目は、このフォルダで拡大表示できるものを今の並び順で渡す */
-  function openViewer(e: Entry, pool?: readonly Entry[]): void {
-    const why = api.refusal?.(e.path);
+  /** `owner` is the explorer of the place the entry is in (a search result can be in another one) */
+  function openViewer(e: Entry, pool?: readonly Entry[], owner: Explorer = explorer): void {
+    const why = owner.api.refusal?.(e.path);
     if (why) {
       host.toast(why, 'error');
       return;
     }
     const item = (x: Entry): ViewerItem => {
-      const src = urls.readUrl(x);
+      const src = owner.urls.readUrl(x);
       return { src, alt: shownName(entryLabel(x)), downloadUrl: src, kind: openKindOf(x) ?? undefined };
     };
-    const shown = (x: Entry): boolean => x.kind === 'file' && previewKindOf(x) !== null && !api.refusal?.(x.path);
+    const shown = (x: Entry): boolean => x.kind === 'file' && previewKindOf(x) !== null && !owner.api.refusal?.(x.path);
     const viewable = () =>
       pool
         ? pool.filter(shown).map(item)
@@ -685,7 +688,7 @@
             .filter(shown)
             .map(item)
         : [];
-    host.openViewer(item(e), viewable);
+    owner.host.openViewer(item(e), viewable);
   }
 
   // ---- 検索（名前の絞り込み・サブフォルダも探す）。バーの虫めがね・Ctrl+F で開く ----
@@ -806,7 +809,7 @@
   // カーソルの項目が消えたとき（削除・移動）は、すぐ後ろ（無ければ前）の項目にカーソルを移す。一覧の先頭へ戻らない
   let prevShown: string[] = [];
   $effect(() => {
-    const paths = shownEntries.map((e) => e.path);
+    const paths = navPaths;
     untrack(() => {
       const old = prevShown;
       prevShown = paths;
@@ -824,7 +827,7 @@
         const activePath = a?.closest?.<HTMLElement>('.file-explorer-item')?.dataset.path;
         if (a && a !== document.body && bodyEl?.contains(a) && activePath !== undefined && live.has(activePath)) return;
         const el = [...(bodyEl?.querySelectorAll<HTMLElement>('.file-explorer-item') ?? [])].find((x) => x.dataset.path === next);
-        el?.querySelector<HTMLElement>('.file-explorer-row')?.focus({ preventScroll: true });
+        el?.querySelector<HTMLElement>(ROW_SELECTOR)?.focus({ preventScroll: true });
       });
     });
   });
@@ -832,7 +835,7 @@
   const ROW_SELECTOR = '.file-explorer-row, .file-explorer-hit-row';
   /** 矢印で、項目を移る。動かしたら true（端で動かないときも、一覧の中なら true にして、画面のスクロールを止める） */
   function moveCursor(dir: 'up' | 'down' | 'left' | 'right', extend: boolean): boolean {
-    const live = new Set(shownEntries.map((e) => e.path));
+    const live = new Set(navPaths);
     const items = [...(bodyEl?.querySelectorAll<HTMLElement>('.file-explorer-item') ?? [])].filter((el) => el.dataset.path !== undefined && live.has(el.dataset.path));
     if (items.length === 0) return false;
     const grid = dirView.view === 'grid';
@@ -984,7 +987,7 @@
     }
     if (id === 'selectFirst') selectEdge('first');
     else if (id === 'selectLast') selectEdge('last');
-    else if (id === 'selectAll') explorerSelection.selectAll(shownEntries.map((e) => e.path));
+    else if (id === 'selectAll') selectAllListed();
     else if (id === 'copy' && some && copyBlocked === null) copySelected();
     else if (id === 'cut' && some && cutBlocked === null) cutSelected();
     else if (id === 'paste' && canPaste && !pasting) void pasteAny();
@@ -1023,7 +1026,7 @@
     };
     if (is('selectFirst')) run(() => selectEdge('first'));
     else if (is('selectLast')) run(() => selectEdge('last'));
-    else if (is('selectAll')) run(() => explorerSelection.selectAll(shownEntries.map((e) => e.path)));
+    else if (is('selectAll')) run(selectAllListed);
     else if (is('copy') && some && copyBlocked === null) run(copySelected);
     else if (is('cut') && some && cutBlocked === null) run(cutSelected);
     else if (is('paste') && canPaste && !pasting) run(() => void pasteAny());
@@ -1050,10 +1053,13 @@
     }
   }
   // フォルダを変えたら、サブフォルダの検索は、新しいフォルダで探し直す（名前の絞り込みは、そのまま）
+  // A search of all places does not depend on the folder: moving closes it. Coming back to this view keeps its results
   $effect(() => {
     const dir = fileExplorer.dir;
     untrack(() => {
-      if (search.open) search.refresh(dir);
+      if (!search.open) return;
+      if (!search.searchingEverywhere) search.refresh(dir);
+      else if (search.dir !== dir) search.close();
     });
   });
   $effect(() => {
@@ -1064,7 +1070,7 @@
     if (!search.open || search.text.trim() === '') return '';
     if (search.error) return `検索できませんでした: ${search.error}`;
     if (!search.showingResults) return '';
-    const n = search.mode === 'content' ? search.grepHits.length : search.hits.length;
+    const n = search.mode === 'content' ? search.grepHits.length : search.searchingEverywhere ? search.found.length : search.hits.length;
     // 止めた理由（件数・調べる数・深さ・時間の上限）は、利用者には関係が無いので出さない。止まっていることだけを出す
     // While it runs, the loader follows the count (in the markup)
     if (search.running) return `${n} 件`;
@@ -1079,27 +1085,101 @@
     const read = shownName(p);
     return shownPath(dir) === null ? read : read.replaceAll('/', '\\');
   }
-  function activateHit(e: Entry): void {
-    if (e.kind === 'dir') {
-      closeSearch();
-      fileExplorer.open(e.path);
+  /** A search result. `place` is set in a search of all places */
+  type Hit = { key: string; entry: Entry; place?: SearchPlace };
+  const plain = (entry: Entry): Hit => ({ key: entry.path, entry });
+  const hitRows = $derived.by((): Hit[] =>
+    search.searchingEverywhere
+      ? search.found.map(({ key, entry, place }) => ({ key, entry, place }))
+      : nameSearchHits.map((entry) => ({ key: entry.path, entry })),
+  );
+  /** The keys of the items on screen, in order: the search results while they are shown, else the listing */
+  const navPaths = $derived(search.showingResults && search.mode === 'name' ? hitRows.map((h) => h.key) : shownEntries.map((e) => e.path));
+  /** The listing is behind the results: it must not be selected (and then deleted) unseen */
+  function selectAllListed(): void {
+    if (!search.showingResults) explorerSelection.selectAll(shownEntries.map((e) => e.path));
+  }
+  const elsewhere = (h: Hit): SearchPlace | null => (h.place && !h.place.current ? h.place : null);
+  /** The explorer of the place a result is in. It may be made here: not for use while drawing */
+  const ownerOf = (h: Hit): Explorer => elsewhere(h)?.explorer() ?? explorer;
+  /** The files the viewer steps through: the results of the same place */
+  const hitPool = (h: Hit): Entry[] =>
+    search.mode === 'content' ? search.grepHits.map((x) => x.entry) : hitRows.filter((x) => x.place?.id === h.place?.id).map((x) => x.entry);
+  function activateHit(h: Hit): void {
+    const e = h.entry;
+    if (e.kind !== 'dir') {
+      openFile(e, hitPool(h), ownerOf(h));
       return;
     }
-    openFile(e, search.mode === 'content' ? search.grepHits.map((h) => h.entry) : nameSearchHits);
+    const other = elsewhere(h);
+    if (other) other.show(e.path);
+    else {
+      closeSearch();
+      fileExplorer.open(e.path);
+    }
   }
-  function previewHit(ev: KeyboardEvent, e: Entry): void {
+  function previewHit(ev: KeyboardEvent, h: Hit): void {
     if (!explorerSelection.desktop || !matchesHotkey(ev, keysOf('preview'))) return;
-    if (previewEntry(e, search.mode === 'content' ? search.grepHits.map((h) => h.entry) : nameSearchHits)) {
+    if (previewEntry(h.entry, hitPool(h), ownerOf(h))) {
       ev.preventDefault();
       ev.stopPropagation();
     }
+  }
+  /** The one search result that is selected: keys and buttons work on it as on a listed item */
+  function selectedHit(): Hit | null {
+    if (!search.showingResults || explorerSelection.count !== 1) return null;
+    return hitRows.find((h) => explorerSelection.has(h.key)) ?? null;
+  }
+  // Keys of a search of all places mean nothing once its results are gone
+  $effect(() => {
+    if (search.searchingEverywhere) return;
+    untrack(() => {
+      if (explorerSelection.paths().some((p) => p.startsWith('/'))) explorerSelection.clear();
+    });
+  });
+  function hitContextMenu(ev: MouseEvent, h: Hit): void {
+    ev.preventDefault();
+    ev.stopPropagation();
+    // Touch: the tap that ends the long press must not open the result
+    if (!explorerSelection.desktop) ctxByPress = true;
+    else explorerSelection.replace([h.key]);
+    cursorPath = h.key;
+    const owner = ownerOf(h);
+    const item = transferItemOf(h.entry);
+    ctx = {
+      x: ev.clientX,
+      y: ev.clientY,
+      hit: {
+        hit: h,
+        copyBlocked: copyBlockedReason([item]),
+        cutBlocked: cutBlockedReason(owner.rules, [item]),
+        deleteBlocked: deleteBlockedReason(owner.rules, [h.entry], [item]),
+      },
+    };
+  }
+  function copyHit(h: Hit, mode: 'copy' | 'move'): void {
+    const owner = ownerOf(h);
+    const item = transferItemOf(h.entry);
+    const blocked = mode === 'move' ? cutBlockedReason(owner.rules, [item]) : copyBlockedReason([item]);
+    if (blocked || (mode === 'copy' && item.path === owner.rules.specialDir)) {
+      host.toast(blocked ?? ruleTexts(owner.rules).cutSkipped, 'error');
+      return;
+    }
+    owner.buffer.set(mode, [item]);
+    syncToClipboard(owner);
   }
   function setSearchMode(mode: 'name' | 'content'): void {
     search.mode = mode;
     search.refresh(fileExplorer.dir);
     void tick().then(() => searchInput?.focus());
   }
-  async function revealHit(e: Entry): Promise<void> {
+  async function revealHit(h: Hit): Promise<void> {
+    const e = h.entry;
+    const other = elsewhere(h);
+    if (other) {
+      other.show(parentOf(e.path), e.path);
+      return;
+    }
     closeSearch();
     fileExplorer.open(parentOf(e.path));
     await tick();
@@ -1845,15 +1925,16 @@
    * バッファを OS のクリップボードと結び付ける（詳細は上の「OS のクリップボードとの同期」）。
    * クリップボードは、クリック・タップの処理の中でないと読めないことがあるので、その中で呼ぶ
    */
-  function syncToClipboard(): void {
-    const files = host.clipboard.files;
-    const mode = explorerBuffer.mode;
-    const paths = explorerBuffer.items.map((i) => i.path);
+  function syncToClipboard(owner: Explorer = explorer): void {
+    const { buffer } = owner;
+    const files = owner.host.clipboard.files;
+    const mode = buffer.mode;
+    const paths = buffer.items.map((i) => i.path);
     // 書いている間にバッファを入れ替えていないか
-    const same = (): boolean => explorerBuffer.mode === mode && explorerBuffer.items.map((i) => i.path).join('\n') === paths.join('\n');
+    const same = (): boolean => buffer.mode === mode && buffer.items.map((i) => i.path).join('\n') === paths.join('\n');
     const snapshot = (): Promise<void> =>
       clipSignature().then((sig) => {
-        if (same()) explorerBuffer.clipSnapshot = sig;
+        if (same()) buffer.clipSnapshot = sig;
       });
     const done = (): void => void refreshClip();
     if (mode === null) return done();
@@ -1866,7 +1947,7 @@
       .write(paths, mode, token)
       .then(async (ok) => {
         if (!ok) await snapshot();
-        else if (same()) explorerBuffer.clipToken = token;
+        else if (same()) buffer.clipToken = token;
       })
       .finally(done);
   }
@@ -1923,9 +2004,16 @@
 
 
   /** item が真なら、選んでいる項目のメニュー（マウスの右クリック）。偽なら、空きスペースのメニュー */
-  let ctx = $state<{ x: number; y: number; item?: boolean } | null>(null);
+  type HitMenu = { hit: Hit; copyBlocked: string | null; cutBlocked: string | null; deleteBlocked: string | null };
+  let ctx = $state.raw<{ x: number; y: number; item?: boolean; hit?: HitMenu } | null>(null);
   /** プロパティで見ている項目（複数を選んだら、その全部） */
   let propsEntries = $state.raw<Entry[] | null>(null);
+  /** The place of those entries, when they are a search result from another one */
+  let propsFrom = $state.raw<Explorer | null>(null);
+  function showHitProperties(h: Hit): void {
+    propsFrom = ownerOf(h);
+    propsEntries = [h.entry];
+  }
   let ctxTimer: ReturnType<typeof setTimeout> | undefined;
   let ctxFrom: { x: number; y: number } | null = null;
   /** 長押しでメニューを出した直後（指を離したときのタップで、出たメニューの幕を押して閉じないように） */
@@ -1943,6 +2031,12 @@
   function runCtx(fn: () => void): void {
     ctx = null;
     fn();
+  }
+
+  /** The result is taken before the menu closes: the menu's own values are gone after that */
+  function runHit(hit: Hit, fn: (h: Hit) => void): void {
+    ctx = null;
+    fn(hit);
   }
 
   function bodyPressStart(ev: PointerEvent): void {
@@ -2005,6 +2099,12 @@
 
   /** 選んだ項目をコピー・切り取りする（できたことは、貼り付けが押せるようになることで分かるので通知は出さない） */
   function copySelected(): void {
+    const hit = selectedHit();
+    if (hit) {
+      copyHit(hit, 'copy');
+      explorerSelection.clear();
+      return;
+    }
     const items = selectedItems;
     // 特別なフォルダそのものと、ゴミ箱のフォルダは動かせないので除く（フォルダのコピーは可）
     const allowed = items.filter((i) => i.path !== rules.specialDir && i.trash?.where !== 'root');
@@ -2016,6 +2116,12 @@
   }
 
   function cutSelected(): void {
+    const hit = selectedHit();
+    if (hit) {
+      copyHit(hit, 'move');
+      explorerSelection.clear();
+      return;
+    }
     const items = selectedItems;
     if (items.length === 0 || cutBlocked) return;
     explorerBuffer.set('move', items);
@@ -2126,35 +2232,40 @@
   }
 
   function removeSelected(): void {
-    if (allWhole) void purgeSelected();
-    else void deleteSelected();
+    const hit = selectedHit();
+    if (!hit && allWhole) void purgeSelected();
+    else void deleteSelected(false, hit);
   }
 
   /** 完全に削除する（Shift+Delete）。確認してから。ゴミ箱を通さない（置き場所が完全な削除を持たなければ、ゴミ箱へ入れてから消す） */
   function removeSelectedForever(): void {
-    if (allWhole) void purgeSelected();
-    else void deleteSelected(true);
+    const hit = selectedHit();
+    if (!hit && allWhole) void purgeSelected();
+    else void deleteSelected(true, hit);
   }
 
-  function deleteSelected(forever = false): Promise<void> {
-    return exclusive(() => deleteSelectedOnce(forever));
+  function deleteSelected(forever = false, hit: Hit | null = null): Promise<void> {
+    return exclusive(() => deleteSelectedOnce(forever, hit));
   }
 
-  async function deleteSelectedOnce(forever = false): Promise<void> {
-    const items = selectedItems;
-    if (items.length === 0 || deleteBlocked) return;
+  async function deleteSelectedOnce(forever: boolean, hit: Hit | null): Promise<void> {
+    // A search result is deleted in the place it is in
+    const owner = hit ? ownerOf(hit) : explorer;
+    const { api, index: dirIndex, buffer: explorerBuffer, caps } = owner;
+    const items = hit ? [transferItemOf(hit.entry)] : selectedItems;
+    if (items.length === 0 || (hit ? deleteBlockedReason(owner.rules, [hit.entry], items) : deleteBlocked)) return;
     // 範囲（置き場所）は、選んで押したときのもの。確認を待つあいだに変わったら、何も移さない
     const scope = beginScope();
     // ゴミ箱の無い置き場所は、完全な削除（元に戻せないので、その文で確認する）
     // （ゴミ箱へ移せない項目（WSL の中など）を含むときも、完全な削除として、確認する）
-    const permanent = !explorer.caps.trash || forever || (api.trashable !== undefined && items.some((i) => !api.trashable!(i.path)));
+    const permanent = !caps.trash || forever || (api.trashable !== undefined && items.some((i) => !api.trashable!(i.path)));
     // ゴミ箱へ移すだけなら、確認は出さない（終わりの通知に、取り消せるなら「取り消す」が付く）。完全な削除は、確認してから
     if (permanent && !(await host.confirm(permanentDeleteConfirm(items)))) return;
     if (!scope.alive()) {
       host.toast(SERVER_CHANGED, 'error');
       return;
     }
-    const placeName = dropName(fileExplorer.dir, labels.root);
+    const placeName = dropName(hit ? parentOf(hit.entry.path) : fileExplorer.dir, owner.labels.root);
     const task = explorerTasks.start(`${placeName} から ${items.length}項目を削除`, items.length);
     const failed: string[] = [];
     const succeeded: { id: string; path: string }[] = [];
@@ -2178,7 +2289,7 @@
           if (scope.alive()) dirIndex.invalidate(i.path);
         });
       }
-    } else if (permanent && items.length > 1 && api.removeMany && explorer.caps.trash) {
+    } else if (permanent && items.length > 1 && api.removeMany && caps.trash) {
       // 完全削除（caps.trash が真で Shift+Delete / trashable が偽のとき api.removeMany を使う。caps.trash=false のときは api.remove を優先する既存互換）
       try {
         const res = await api.removeMany(items.map((i) => i.path));
@@ -2202,7 +2313,7 @@
         try {
           if (permanent) {
             if (api.remove) await api.remove(i.path);
-            else if (explorer.caps.trash && explorer.caps.restore) await api.purge((await api.trash(i.path)).id);
+            else if (caps.trash && caps.restore) await api.purge((await api.trash(i.path)).id);
             else throw new Error('この置き場所は、完全な削除に対応していません');
             succeeded.push({ id: '', path: i.path });
           } else {
@@ -2221,8 +2332,10 @@
     else task.done();
     const changed = !scope.alive();
     // 新しい置き場所の選択には触らない。削除処理中に矢印キー等で別の項目へ移っていた場合は、その選択を残す
+    // Results stay on screen: take the deleted ones off
+    const removed = new Set(hit ? (succeeded.length > 0 ? [hit.key] : []) : succeeded.map((s) => s.path));
+    for (const key of removed) search.forget(key);
     if (!changed) {
-      const removed = new Set(succeeded.map((s) => s.path));
       const remaining = explorerSelection.paths().filter((p) => !removed.has(p));
       if (remaining.length > 0) explorerSelection.replace(remaining);
       else explorerSelection.clear();
@@ -2236,7 +2349,7 @@
       const ids = restorable.map((s) => s.id);
       // 元に戻す（Ctrl+Z）の履歴。ゴミ箱から戻せる置き場所だけ
       const label = `${permanent ? '完全に削除' : 'ゴミ箱へ移動'}: ${succeeded.length === 1 ? shownBase(succeeded[0].path) : `${succeeded.length} 件`}`;
-      const entry = explorer.caps.restore && restorable.length > 0 ? trashEntry(api, restorable, (p) => dirIndex.invalidate(p)) : null;
+      const entry = caps.restore && restorable.length > 0 ? trashEntry(api, restorable, (p) => dirIndex.invalidate(p)) : null;
       const lost = succeeded.length - (entry ? restorable.length : 0);
       const stays = permanent ? '完全に削除したものは戻せません' : `${lost} 件は、ここからは戻せません。ゴミ箱を確認してください`;
       pushParts(label, entry ? [entry] : [], lost > 0 ? [stays] : []);
@@ -2244,8 +2357,8 @@
       // 取り消しは、削除した置き場所へだけ送る（restoreBatch が確認する）
       const trashServerUrl = scope.url;
       // 「取り消す」は、この部品から元へ戻せる置き場所だけ
-      const undo = explorer.caps.restore && ids.length === succeeded.length && !permanent
-        ? { label: '取り消す', run: () => void restoreBatch(ids, trashServerUrl).then(() => pushed && explorerHistory.drop(pushed)).catch((e) => host.toast(host.errorText(e), 'error')) }
+      const undo = caps.restore && ids.length === succeeded.length && !permanent
+        ? { label: '取り消す', run: () => void restoreBatch(ids, trashServerUrl, owner).then(() => pushed && explorerHistory.drop(pushed)).catch((e) => host.toast(host.errorText(e), 'error')) }
         : undefined;
       host.toast(permanent ? `${succeeded.length} 件を完全に削除しました` : `${succeeded.length} 件をゴミ箱に移しました`, 'info', undo);
     }
@@ -2259,7 +2372,8 @@
    * - 戻す直前と応答のあとに、削除した置き場所のままかを確認する。変わったら、以後は戻さず投げる
    * - 失敗した項目の ID は undo の対象に入れていないため、失敗は維持される
    */
-  async function restoreBatch(ids: string[], serverUrl: string): Promise<void> {
+  async function restoreBatch(ids: string[], serverUrl: string, owner: Explorer = explorer): Promise<void> {
+    const { api, index: dirIndex } = owner;
     const scope: Scope = { url: serverUrl, alive: () => scopeSource.key() === serverUrl };
     const task = explorerTasks.start(`取り消し: ${ids.length}件を元に戻す`, ids.length);
     const failed: string[] = [];
@@ -2768,19 +2882,19 @@
     else openFile(e);
   }
 
-  function openFile(e: Entry, pool?: readonly Entry[]): void {
-    if ((explorerSelection.desktop && !host.openViewableOnDesktop) || entryAction(e, host.viewerKind) === 'file') downloadEntry(e);
-    else openViewer(e, pool);
+  function openFile(e: Entry, pool?: readonly Entry[], owner: Explorer = explorer): void {
+    if ((explorerSelection.desktop && !owner.host.openViewableOnDesktop) || entryAction(e, host.viewerKind) === 'file') downloadEntry(e, owner);
+    else openViewer(e, pool, owner);
   }
 
-  function downloadEntry(e: Entry): void {
-    void host.download.file({ url: urls.href(e), name: e.name });
+  function downloadEntry(e: Entry, owner: Explorer = explorer): void {
+    void owner.host.download.file({ url: owner.urls.href(e), name: e.name });
   }
 
   /** プレビュー（拡大表示）。画像・PDF・テキスト・音声・動画など、拡大表示できるファイルだけ。できたら true */
-  function previewEntry(e: Entry, pool?: readonly Entry[]): boolean {
+  function previewEntry(e: Entry, pool?: readonly Entry[], owner: Explorer = explorer): boolean {
     if (e.kind !== 'file' || e.trash || openKindOf(e) === null) return false;
-    openViewer(e, pool);
+    openViewer(e, pool, owner);
     return true;
   }
 
@@ -4507,7 +4621,7 @@
   </PanelBar>
 
   {#if search.open}
-    <div class="file-explorer-search" role="search">
+    <div class="file-explorer-search" class:file-explorer-search-wide={search.everywhereAvailable} role="search">
       <SearchIcon size={16} />
       <input
         bind:this={searchInput}
@@ -4521,19 +4635,30 @@
         oninput={onSearchInput}
         onkeydown={searchInputKey}
       />
-      {#if search.grepAvailable}
-        <span class="file-explorer-search-modes" role="group" aria-label="検索の種類">
-          <button type="button" class="file-explorer-search-mode" class:active={search.mode === 'name'} onclick={() => setSearchMode('name')}>名前</button>
-          <button type="button" class="file-explorer-search-mode" class:active={search.mode === 'content'} onclick={() => setSearchMode('content')}>内容</button>
-        </span>
-      {/if}
-      {#if search.mode === 'content'}
-        <label class="file-explorer-search-sub"><input type="checkbox" bind:checked={search.caseSensitive} onchange={onSearchInput} />大小区別</label>
-      {:else if search.available}
-        <label class="file-explorer-search-sub"><input type="checkbox" bind:checked={search.recursive} onchange={onSearchInput} />サブフォルダも</label>
-      {/if}
+      <span class="file-explorer-search-options">
+        {#if search.grepAvailable}
+          <span class="file-explorer-search-modes" role="group" aria-label="検索の種類">
+            <button type="button" class="file-explorer-search-mode" class:active={search.mode === 'name'} onclick={() => setSearchMode('name')}>名前</button>
+            <button type="button" class="file-explorer-search-mode" class:active={search.mode === 'content'} onclick={() => setSearchMode('content')}>内容</button>
+          </span>
+        {/if}
+        {#if search.mode === 'content'}
+          <label class="file-explorer-search-sub"><input type="checkbox" bind:checked={search.caseSensitive} onchange={onSearchInput} />大小区別</label>
+        {:else}
+          {#if search.available}
+            <!-- All places includes the subfolders: the box stays, so that the one next to it does not move -->
+            <label class="file-explorer-search-sub"><input type="checkbox" checked={search.everywhere || search.recursive} disabled={search.everywhere} onchange={(ev) => { search.recursive = ev.currentTarget.checked; onSearchInput(); }} />サブフォルダも</label>
+          {/if}
+          {#if search.everywhereAvailable}
+            <label class="file-explorer-search-sub"><input type="checkbox" bind:checked={search.everywhere} onchange={onSearchInput} />すべての場所</label>
+          {/if}
+        {/if}
+      </span>
       <span class="file-explorer-search-status muted" role="status" aria-live="polite">{searchStatus}</span>
-      {#if search.running && search.showingResults && !search.error}<Loader size={12} label="検索中" />{/if}
+      {#if search.running && search.showingResults && !search.error}
+        <Loader size={12} label="検索中" />
+        <IconButton label="検索を停止" title="検索を停止" onclick={() => search.stop()}><CircleStop size={14} /></IconButton>
+      {/if}
       <IconButton label="検索を閉じる" title="検索を閉じる" onclick={closeSearch}><X size={14} /></IconButton>
     </div>
   {/if}
@@ -4602,12 +4727,12 @@
               {@const look = props.entryStyle?.(hit.entry) ?? null}
               <li class="file-explorer-grep-hit">
                 <div class="file-explorer-hit">
-                  <button type="button" class="file-explorer-hit-row" style:--entry-color={look?.color} style:opacity={look?.opacity} onclick={() => activateHit(hit.entry)} onkeydown={(ev) => previewHit(ev, hit.entry)}>
+                  <button type="button" class="file-explorer-hit-row" style:--entry-color={look?.color} style:opacity={look?.opacity} onclick={() => activateHit(plain(hit.entry))} onkeydown={(ev) => previewHit(ev, plain(hit.entry))}>
                     <span class="file-explorer-icon">{@render glyph(look, entryAction(hit.entry, host.viewerKind), 18)}</span>
                     <span class="file-explorer-hit-name">{@render hitName(hit.entry)}</span>
                     <span class="file-explorer-hit-place muted">{hitPlace(hit.entry)}</span>
                   </button>
-                  <IconButton label="{shownName(hit.entry.name)} のある場所を開く" title="場所を開く" onclick={() => void revealHit(hit.entry)}><FolderSearch size={16} /></IconButton>
+                  <IconButton label="{shownName(hit.entry.name)} のある場所を開く" title="場所を開く" onclick={() => void revealHit(plain(hit.entry))}><FolderSearch size={16} /></IconButton>
                 </div>
                 <ul class="file-explorer-grep-lines">
                   {#each hit.matches as m, idx (`${m.line}-${idx}`)}
@@ -4621,30 +4746,43 @@
             {/each}
           </ul>
         {/if}
-      {:else if search.hits.length === 0}
-        {@render noHits()}
       {:else}
-        <ul class="file-explorer-list file-explorer-hits" aria-label="検索結果">
-          {#each nameSearchHits as e (e.path)}
-            {@const look = props.entryStyle?.(e) ?? null}
-            <!-- いつもの一覧と同じ見た目（色・アイコン・拡張子）と操作（矢印で移る・Enter で開く）にする -->
-            <li
-              class="file-explorer-hit file-explorer-item"
-              data-path={e.path}
-              style:--entry-color={look?.color}
-              style:opacity={look?.opacity}
-              class:file-explorer-item-selected={explorerSelection.desktop && explorerSelection.has(e.path)}
-              class:file-explorer-item-cursor={explorerSelection.desktop && cursorPath === e.path}
-            >
-              <button type="button" class="file-explorer-hit-row" onclick={() => activateHit(e)} onkeydown={(ev) => previewHit(ev, e)}>
-                <span class="file-explorer-icon">{@render glyph(look, e.iconKind === 'dir' ? 'enter' : entryAction(e, host.viewerKind), 18)}</span>
-                <span class="file-explorer-hit-name">{@render hitName(e)}</span>
-                <span class="file-explorer-hit-place muted">{hitPlace(e)}</span>
-              </button>
-              <IconButton label="{shownName(e.name)} のある場所を開く" title="場所を開く" onclick={() => void revealHit(e)}><FolderSearch size={16} /></IconButton>
-            </li>
-          {/each}
-        </ul>
+        {#if hitRows.length === 0}
+          {@render noHits()}
+        {:else}
+          <ul class="file-explorer-list file-explorer-hits" aria-label="検索結果">
+            {#each hitRows as h (h.key)}
+              {@const e = h.entry}
+              {@const look = props.entryStyle?.(e) ?? null}
+              {@const where = h.place ? h.place.folderText(parentOf(e.path)) : hitPlace(e)}
+              <!-- いつもの一覧と同じ見た目（色・アイコン・拡張子）と操作（矢印で移る・Enter で開く・右クリック）にする -->
+              <li
+                class="file-explorer-hit file-explorer-item"
+                data-path={h.key}
+                style:--entry-color={look?.color}
+                style:opacity={look?.opacity}
+                class:file-explorer-item-selected={explorerSelection.desktop && explorerSelection.has(h.key)}
+                class:file-explorer-item-cursor={explorerSelection.desktop && cursorPath === h.key}
+                oncontextmenu={(ev) => hitContextMenu(ev, h)}
+              >
+                <button type="button" class="file-explorer-hit-row" onclick={() => activateHit(h)} onkeydown={(ev) => previewHit(ev, h)}>
+                  <span class="file-explorer-icon">{@render glyph(look, e.iconKind === 'dir' ? 'enter' : entryAction(e, host.viewerKind), 18)}</span>
+                  <span class="file-explorer-hit-name">{@render hitName(e)}</span>
+                  <span class="file-explorer-hit-place muted" title={where}>{where}</span>
+                </button>
+                <IconButton label="{shownName(e.name)} のある場所を開く" title="場所を開く" onclick={() => void revealHit(h)}><FolderSearch size={16} /></IconButton>
+              </li>
+            {/each}
+          </ul>
+        {/if}
+        <!-- Places still being searched, or not searched to the end, or not reachable -->
+        {#if search.progress.some((p) => p.note !== '')}
+          <ul class="file-explorer-search-places" aria-label="場所ごとの状態">
+            {#each search.progress.filter((p) => p.note !== '') as p (p.id)}
+              <li><span class="file-explorer-search-place-name">{p.name}</span><span class="muted">{p.note}</span></li>
+            {/each}
+          </ul>
+        {/if}
       {/if}
     {:else if listing === undefined || listing.kind === 'loading'}
       <!-- The class makes it a target of the folder slide, like the other states -->
@@ -4997,7 +5135,24 @@
 <!-- 長押し・右クリックのメニュー（押したところに出す）。項目の上のマウスの右クリックは項目のメニュー、空きスペースはフォルダのメニュー -->
 {#if ctx}
   <div class="file-explorer-context" use:menuKeys style:left="{ctx.x}px" style:top="{ctx.y}px">
-    {#if ctx.item}
+    {#if ctx.hit}
+      <!-- A search result: the same operations as on a listed item, on the place it is in -->
+      {@const m = ctx.hit}
+      <Menu class="file-explorer-context-menu file-explorer-menu" label="検索結果の操作" onclose={() => (ctx = null)}>
+        <MenuItem icon={FolderSearch} onclick={() => runHit(m.hit, (h) => void revealHit(h))}>場所を開く</MenuItem>
+        {#each applyMenuLayout(ENTRY_IDS, entryLayout(props.menuLayout?.entry)) as id (id)}
+          {#if id === 'copy'}
+            <MenuItem icon={Copy} disabled={m.copyBlocked !== null} onclick={() => runHit(m.hit, (h) => copyHit(h, 'copy'))}>コピー</MenuItem>
+          {:else if id === 'cut'}
+            <MenuItem icon={Scissors} disabled={m.cutBlocked !== null} onclick={() => runHit(m.hit, (h) => copyHit(h, 'move'))}>切り取り</MenuItem>
+          {:else if id === 'delete'}
+            <MenuItem icon={Trash} danger disabled={m.deleteBlocked !== null || actionBusy} onclick={() => runHit(m.hit, (h) => void deleteSelected(false, h))}>削除</MenuItem>
+          {:else if id === 'properties'}
+            <MenuItem icon={Info} onclick={() => runHit(m.hit, showHitProperties)}>プロパティ</MenuItem>
+          {/if}
+        {/each}
+      </Menu>
+    {:else if ctx.item}
       {@const only = selectedEntries.length === 1 ? selectedEntries[0] : null}
       {@const order = applyMenuLayout(ENTRY_IDS, entryLayout(props.menuLayout?.entry))}
       {#if order.length > 0}
@@ -5125,7 +5280,7 @@
 {/if}
 
 {#if propsEntries}
-  <FileProperties {explorer} entry={propsEntries[0]} entries={propsEntries} onclose={() => (propsEntries = null)} />
+  <FileProperties explorer={propsFrom ?? explorer} entry={propsEntries[0]} entries={propsEntries} onclose={() => { propsEntries = null; propsFrom = null; }} />
 {/if}
 
 {#if mkdirOpen}
@@ -5200,6 +5355,37 @@
     overflow: hidden;
     text-overflow: ellipsis;
     max-width: 40%;
+  }
+  .file-explorer-search-options {
+    display: contents;
+  }
+  /* With "all places" there is one box more: in a narrow pane the options go to their own line */
+  .file-explorer-search-wide {
+    flex-wrap: wrap;
+    container-type: inline-size;
+  }
+  @container (max-width: 560px) {
+    .file-explorer-search-options {
+      display: flex;
+      flex-wrap: wrap;
+      gap: var(--space-3);
+      order: 1;
+      flex-basis: 100%;
+    }
+  }
+  .file-explorer-search-places {
+    list-style: none;
+    margin: 0;
+    padding: var(--space-2) var(--space-4);
+    font-size: var(--fs-sm, 0.85em);
+  }
+  .file-explorer-search-places li {
+    display: flex;
+    gap: var(--space-3);
+    padding: var(--space-1) 0;
+  }
+  .file-explorer-search-place-name {
+    flex: none;
   }
   .file-explorer-hits {
     list-style: none;

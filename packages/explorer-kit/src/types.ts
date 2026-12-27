@@ -249,9 +249,9 @@ export type SearchQuery = { dir: string; text: string; dirsOnly?: boolean };
 
 /**
  * 検索の結果。partial は、途中で止めた理由（null は、最後まで調べた）。
- * hits = 件数の上限／scan = 調べる数の上限／depth = 深さの上限／time = 時間の上限。
+ * hits = 件数の上限／scan = 調べる数の上限／depth = 深さの上限／time = 時間の上限／stopped = 利用者が停止。
  */
-export type SearchOutcome = { partial: null | 'hits' | 'scan' | 'depth' | 'time' };
+export type SearchOutcome = { partial: null | 'hits' | 'scan' | 'depth' | 'time' | 'stopped' };
 
 /** 検索で表示する件数の上限（置き場所の上限の目安。画面もこれを超えて並べない） */
 export const SEARCH_MAX_HITS = 1000;

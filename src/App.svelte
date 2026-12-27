@@ -11,7 +11,7 @@
   import TabBar from './components/TabBar.svelte';
   import IconButton from '@3pino/ui-kit-web/IconButton.svelte';
   import MenuItem from '@3pino/ui-kit-web/MenuItem.svelte';
-  import { baseName, createExplorer, explorerTasks, parentOf, shownName, ExplorerBuffer, VIEW_LABELS, VIEW_MODES, type ExplorerHotkeyId, type ForeignPaste, type Entry, type EntryStyle, type Explorer, type FolderSizeCache, type ExplorerApi, type EntryUrls, type Rules } from '@3pino/explorer-kit';
+  import { baseName, createExplorer, explorerTasks, parentOf, shownName, ExplorerBuffer, VIEW_LABELS, VIEW_MODES, type ExplorerHotkeyId, type ForeignPaste, type Entry, type EntryStyle, type Explorer, type FolderSizeCache, type ExplorerApi, type EntryUrls, type Rules, type SearchPlace } from '@3pino/explorer-kit';
   import Toasts from '@3pino/app-kit-web/shell/Toasts.svelte';
   import ConfirmDialog from '@3pino/app-kit-web/shell/ConfirmDialog.svelte';
   import { hotkeys } from './lib/hotkeys.svelte';
@@ -356,7 +356,7 @@
   let explorerView = $state<{ runCommand?: (id: ExplorerHotkeyId) => boolean } | undefined>();
   const viewStore = { read: () => settings.dirs, write: (map: unknown) => (settings.dirs = map) };
 
-  function makeBundle(id: string, parts: OpenSource & { api: ExplorerApi; urls: EntryUrls; rules: Rules; isMissing: (e: unknown) => boolean }, extra: Pick<Parameters<typeof createExplorer>[0], 'caps' | 'labels'>): Explorer {
+  function makeBundle(tab: Tab, id: string, parts: OpenSource & { api: ExplorerApi; urls: EntryUrls; rules: Rules; isMissing: (e: unknown) => boolean }, extra: Pick<Parameters<typeof createExplorer>[0], 'caps' | 'labels'>): Explorer {
     let buffer = bufferOf.get(id);
     if (!buffer) {
       bufferOf.set(id, (buffer = new ExplorerBuffer()));
@@ -388,6 +388,7 @@
       defaultView: () => settings.defaultView,
       foldersFirst: (key) => settings.foldersFirst(key),
       foreign: () => foreignFor(id),
+      searchPlaces: () => searchPlaces(tab, id),
       ...extra,
     });
   }
@@ -401,13 +402,13 @@
       const fs = sdFsOf.get(id);
       const v = sdList.find((s) => SD + s.id === id);
       if (!fs || !v) return null;
-      const made = makeBundle(id, fs, { caps: fs.caps, labels: { root: v.name } });
+      const made = makeBundle(tab, id, fs, { caps: fs.caps, labels: { root: v.name } });
       made.nav.dir = fs.start;
       b = { id, explorer: made, open: externalOpener(host, fs), local: fs };
     } else if (id === LOCAL) {
       const fs = localFs;
       if (!fs) return null;
-      const made = makeBundle(LOCAL, fs, {
+      const made = makeBundle(tab, LOCAL, fs, {
         // ゴミ箱の有無は置き場所ごとの仕様（Android は「完全に削除」だけ）
         caps: fs.caps,
         labels: { root: fs.windows ? 'PC' : 'コンピュータ' },
@@ -420,7 +421,7 @@
       // Pinohub Share はサーバーのゴミ箱を使う。他の置き場所にゴミ箱は無く、削除は確認のうえ完全に削除する
       const trashServer = p.id === disnansId ? shareServer : null;
       const fs = trashServer ? withShareTrash(davFsFor(p), trashServer) : davFsFor(p);
-      const made = makeBundle(p.id, fs, { caps: { restore: !!trashServer, trash: !!trashServer }, labels: { root: p.name } });
+      const made = makeBundle(tab, p.id, fs, { caps: { restore: !!trashServer, trash: !!trashServer }, labels: { root: p.name } });
       b = { id: p.id, explorer: made, open: externalOpener(host, fs), dav: { base: p.url } };
     }
     tab.bundles.set(id, b);
@@ -900,6 +901,49 @@
     const fs = place === LOCAL ? localFs : sdFsOf.get(place);
     if (fs || place === LOCAL) return shownName(fs?.shownPath(dir) ?? '') || '/';
     return `${placeName(place)}: ${shownName(dir) || '/'}`;
+  }
+
+  /** このデバイスで探すフォルダ: ホームと、ホームの入っていないドライブ（WSL は除く） */
+  function localSearchDirs(home: string): string[] {
+    const drives = places
+      .filter((p) => p.kind === 'volume' && p.path !== '' && !p.path.startsWith('\\\\'))
+      .map((p) => p.path)
+      .filter((v) => home !== v && !home.startsWith(v.endsWith('/') ? v : `${v}/`));
+    return [home, ...drives];
+  }
+
+  /** 「すべての場所」の検索で探す場所: このデバイス（Android は内部ストレージと SD カード）と、ネットワークの場所 */
+  function searchPlaces(tab: Tab, currentId: string): SearchPlace[] {
+    const local = localFs;
+    if (!local) return [];
+    const android = isAndroid();
+    const place = (id: string, name: string, dirs: string[], unavailable?: string): SearchPlace => ({
+      id,
+      name,
+      current: id === currentId,
+      dirs,
+      ...(unavailable ? { unavailable } : {}),
+      // As in ジャンプ: a path of this device is the OS path, a network folder is "name: path". Android's storage paths are long and alike, so the name
+      folderText: (dir) => (android && (id === LOCAL || id.startsWith(SD)) ? `${name}: ${shownName(dir) || '/'}` : placeTitle(id, dir)),
+      explorer: () => {
+        const b = bundleIn(tab, id);
+        if (!b) throw new FsError('not_found', name);
+        return b.explorer;
+      },
+      show: (dir, select) => {
+        tab.bundles.get(id)?.explorer.search.close();
+        openAt(id, dir, 'here', select);
+      },
+    });
+    // A place that already refused is not asked again (no repeated sign-ins)
+    const unusable = (id: string): string | undefined =>
+      authFailed[id] ? '認証が必要' : certIssue[id] ? '証明書を確認できません' : pinohubBlocked && fromPinohub(id) ? '接続できません' : undefined;
+    return [
+      place(LOCAL, android ? '内部ストレージ' : placeName(LOCAL), android ? [''] : localSearchDirs(local.start)),
+      ...sdList.map((s) => place(SD + s.id, s.name, [''])),
+      // Pinohub Share is also a folder of the file server: with the addresses, its files are not listed twice
+      ...saved.list.map((p) => ({ ...place(p.id, p.name, [''], unusable(p.id)), address: p.url })),
+    ];
   }
 
   // Android: 項目をドラッグしたままタブ・置き場所の上で止めると開く（その一覧へ落とせるように）
