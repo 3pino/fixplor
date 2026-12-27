@@ -1115,6 +1115,9 @@
     }
     openFile(e, search.mode === 'content' ? search.grepHits.map((h) => h.entry) : nameSearchHits);
   }
+  function moreLines(e: Entry): void {
+    void search.moreLines(e.path).catch((err: unknown) => host.toast(`読み込めませんでした: ${host.errorText(err)}`, 'error'));
+  }
   function previewHit(ev: KeyboardEvent, e: Entry): void {
     if (!explorerSelection.desktop || !matchesHotkey(ev, keysOf('preview'))) return;
     if (previewEntry(e, search.mode === 'content' ? search.grepHits.map((h) => h.entry) : nameSearchHits)) {
@@ -4698,6 +4701,12 @@
                       <code class="file-explorer-grep-txt">{m.text}</code>
                     </li>
                   {/each}
+                  {#if hit.more}
+                    <li class="file-explorer-grep-line">
+                      <span class="file-explorer-grep-ln"></span>
+                      <Button variant="ghost" class="file-explorer-grep-more" label="{shownName(hit.entry.name)} の続きを表示" busy={search.loadingLines.has(hit.entry.path)} onclick={() => moreLines(hit.entry)}>続きを表示</Button>
+                    </li>
+                  {/if}
                 </ul>
               </li>
             {/each}
@@ -6221,6 +6230,9 @@
     white-space: nowrap;
     font-family: var(--font-mono, ui-monospace, monospace);
     color: var(--text);
+  }
+  .file-explorer-grep-line :global(.file-explorer-grep-more) {
+    font-size: var(--fs-xs);
   }
   .file-explorer-compress-exts {
     display: flex;

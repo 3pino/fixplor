@@ -36,7 +36,7 @@ export type LocalOptions = {
 };
 
 type RawHit = { key: string; path: string; file?: boolean; score: number };
-type RawJump = { hits: RawHit[]; index: { state: IndexState; count: number } };
+type RawJump = { hits: RawHit[]; more: boolean; index: { state: IndexState; count: number } };
 
 /** NTFS 索引サービス（Windows。任意）の様子。ドライブは `C:` の形 */
 export type NtfsServiceStatus = {
@@ -277,17 +277,17 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
     }
   };
 
-  type GrepRawHit = { entry: FsEntry; matches: { line: number; text: string }[] };
+  type GrepRawHit = { entry: FsEntry; matches: { line: number; text: string }[]; more: boolean };
   const grepRoot = async (
     root: string,
     query: { text: string; caseSensitive?: boolean; useIgnore?: boolean },
-    on: { hits(hits: { entry: Entry; matches: { line: number; text: string }[] }[]): void; signal: AbortSignal },
+    on: { hits(hits: { entry: Entry; matches: { line: number; text: string }[]; more: boolean }[]): void; signal: AbortSignal },
   ): Promise<SearchOutcome> => {
     if (on.signal.aborted) throw new FsError('aborted', '中止しました');
     const job = `grep-${++searchSeq}`;
     const channel = await makeChannel<GrepRawHit[]>();
     channel.onmessage = (batch) => {
-      if (!on.signal.aborted) on.hits(batch.map((h) => ({ entry: entry(h.entry), matches: h.matches })));
+      if (!on.signal.aborted) on.hits(batch.map((h) => ({ entry: entry(h.entry), matches: h.matches, more: h.more })));
     };
     const stop = (): void => void run<boolean>('fs_search_cancel', { job }).catch(() => {});
     on.signal.addEventListener('abort', stop, { once: true });
@@ -378,6 +378,11 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
         if (out.partial === 'hits') break;
       }
       return { partial };
+    },
+    grepLines(query, skip, take, signal) {
+      const job = `grep-${++searchSeq}`;
+      const args = { path: os(query.path), text: query.text, caseSensitive: query.caseSensitive === true, skip, take, job };
+      return runCancellable(signal, () => run<boolean>('fs_search_cancel', { job }), () => run<{ line: number; text: string }[]>('fs_grep_lines', args));
     },
     async search(query, on) {
       const abs = toOsPath(query.dir);
@@ -659,7 +664,7 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
     open: (path) => run<void>('fs_open', { path: os(path) }),
     jumpSearch: async (req, job) => {
       const r = await run<RawJump>('fs_jump_search', { job, req });
-      return { hits: foundOf(r.hits), index: r.index };
+      return { hits: foundOf(r.hits), more: r.more, index: r.index };
     },
     cancelJob: async (job) => {
       await run<boolean>('fs_search_cancel', { job }).catch(() => false);

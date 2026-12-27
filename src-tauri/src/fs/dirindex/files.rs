@@ -1,22 +1,23 @@
-//! ファイルのパスだけを、親フォルダごとに持つ。フォルダの数や探索範囲はこれらの上限に左右されない。
+//! ファイルの名前を、親フォルダごとに持つ。件数の上限は無い。
+//! 1 つのフォルダの名前は 1 本の文字列につなぎ、親のパスも 1 回のみ持つ（ファイルごとの確保をしないので、数百万件でもメモリが小さい）。
 
 use std::collections::BTreeMap;
+#[cfg(any(test, windows, target_os = "linux"))]
 use std::path::Path;
 use std::sync::Arc;
 
-pub(super) const PER_DIR: usize = 4096;
-#[cfg(any(test, windows, target_os = "linux"))]
-pub(super) const BYTES_PER_DIR: usize = 512 * 1024;
-const MAX_FILES: usize = 250_000;
-const MAX_BYTES: usize = 32 * 1024 * 1024;
-pub(super) const MAX_PATH_BYTES: usize = 4096;
+/// 名前の区切り（ファイルの名前に入らない文字）
+pub(super) const SEP: char = '/';
 
 #[derive(Clone, Default)]
 pub(super) struct Files {
-    // 更新時は親ごとの一覧を共有し、変更があった親だけ作り直す。
-    by_parent: BTreeMap<String, Arc<Vec<String>>>,
+    // 親フォルダ → 直下の名前を `SEP` でつないだもの。更新時は、変更があった親だけ作り直す。
+    by_parent: BTreeMap<String, Arc<str>>,
     count: usize,
-    bytes: usize,
+}
+
+fn count_of(names: &str) -> usize {
+    names.split(SEP).count()
 }
 
 impl Files {
@@ -24,58 +25,54 @@ impl Files {
         self.count
     }
 
-    pub(super) fn paths(&self) -> impl Iterator<Item = &String> {
-        self.by_parent.values().flat_map(|items| items.iter())
+    /// (親フォルダ, 直下の名前を `SEP` でつないだもの)
+    pub(super) fn folders(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.by_parent.iter().map(|(parent, names)| (parent.as_str(), &**names))
     }
 
-    fn room(&self, path: &str) -> bool {
-        path.len() <= MAX_PATH_BYTES && self.count < MAX_FILES && self.bytes + path.len() <= MAX_BYTES
+    #[cfg(test)]
+    pub(super) fn paths(&self) -> impl Iterator<Item = String> + '_ {
+        self.folders().flat_map(|(parent, names)| names.split(SEP).map(move |name| join(parent, name)))
     }
 
-    pub(super) fn read(&mut self, dirs: &[String], path: &str) {
-        let Some(parent) = Path::new(path).parent().and_then(Path::to_str) else { return };
-        if !self.room(path) || dirs.binary_search_by(|p| p.as_str().cmp(parent)).is_err() {
-            return;
-        }
-        let items = self.by_parent.entry(parent.to_string()).or_default();
-        if items.len() < PER_DIR && items.last().is_none_or(|last| last.as_str() < path) {
-            Arc::make_mut(items).push(path.to_string());
-            self.count += 1;
-            self.bytes += path.len();
+    fn insert(&mut self, parent: &str, names: Arc<str>) {
+        self.count += count_of(&names);
+        if let Some(old) = self.by_parent.insert(parent.to_string(), names) {
+            self.count -= count_of(&old);
         }
     }
 
+    /// 保存から読んだ、1 つのフォルダの分。インデックスに無いフォルダの分は捨てる
+    pub(super) fn read(&mut self, dirs: &[String], parent: &str, names: &str) {
+        if !names.is_empty() && dirs.binary_search_by(|p| p.as_str().cmp(parent)).is_ok() {
+            self.insert(parent, names.into());
+        }
+    }
+
+    /// `parent` の直下の名前を入れ替える。変わったら true
     #[cfg(any(test, windows, target_os = "linux"))]
-    pub(super) fn replace(&mut self, parent: &Path, mut paths: Vec<String>) -> bool {
+    pub(super) fn replace(&mut self, parent: &Path, mut list: Vec<String>) -> bool {
         let parent = super::names::wire(parent);
         let parent = parent.as_str();
-        paths.sort_unstable();
-        if self.by_parent.get(parent).is_some_and(|old| **old == paths) {
+        if list.is_empty() {
+            return self.remove(parent);
+        }
+        list.sort_unstable();
+        let joined = list.join("/");
+        if self.by_parent.get(parent).is_some_and(|old| **old == *joined) {
             return false;
         }
-        let removed = self.remove(parent);
-        paths.retain(|path| {
-            if !self.room(path) {
-                return false;
-            }
-            self.count += 1;
-            self.bytes += path.len();
-            true
-        });
-        if paths.is_empty() {
-            return removed;
-        }
-        self.by_parent.insert(parent.to_string(), Arc::new(paths));
+        self.insert(parent, joined.into());
         true
     }
 
-    /// `roots` の下にあるものを `old` から写す（上限まで）
+    /// `roots` の下にあるものを `old` から写す
     #[cfg(any(test, windows, target_os = "linux"))]
     pub(super) fn keep_under(&mut self, old: &Files, roots: &[std::path::PathBuf]) {
-        for (parent, items) in &old.by_parent {
-            let parent = &super::real(parent);
-            if roots.iter().any(|r| parent.starts_with(r)) {
-                self.replace(parent, items.to_vec());
+        for (parent, names) in &old.by_parent {
+            let real = super::real(parent);
+            if roots.iter().any(|r| real.starts_with(r)) {
+                self.insert(parent, names.clone());
             }
         }
     }
@@ -83,20 +80,30 @@ impl Files {
     #[cfg(any(test, windows, target_os = "linux"))]
     fn remove(&mut self, parent: &str) -> bool {
         let Some(old) = self.by_parent.remove(parent) else { return false };
-        self.count -= old.len();
-        self.bytes -= old.iter().map(String::len).sum::<usize>();
+        self.count -= count_of(&old);
         true
     }
 
     #[cfg(any(test, windows, target_os = "linux"))]
     pub(super) fn prune(&mut self, dirs: &[String]) {
-        self.by_parent.retain(|p, items| {
+        let count = &mut self.count;
+        self.by_parent.retain(|p, names| {
             let keep = dirs.binary_search(p).is_ok();
             if !keep {
-                self.count -= items.len();
-                self.bytes -= items.iter().map(String::len).sum::<usize>();
+                *count -= count_of(names);
             }
             keep
         });
     }
+}
+
+/// 親フォルダと名前をつないだパス（親がドライブの直下や `/` なら、区切りは足さない）
+pub(crate) fn join(parent: &str, name: &str) -> String {
+    let mut path = String::with_capacity(parent.len() + name.len() + 1);
+    path.push_str(parent);
+    if !parent.ends_with(std::path::MAIN_SEPARATOR) && !parent.ends_with('/') {
+        path.push(std::path::MAIN_SEPARATOR);
+    }
+    path.push_str(name);
+    path
 }

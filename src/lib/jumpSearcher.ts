@@ -21,8 +21,8 @@ export type JumpDeps = {
   here(): { place: string; dir: string } | null;
   /** インデックスで見つけたこのデバイスの項目 */
   foundEntry(path: string, file?: true): NavEntry;
-  /** 検索するだけ。走査の開始は画面側で管理する。 */
-  network?: { entries(words: readonly string[], dirsOnly: boolean): NavEntry[]; building(): boolean; subscribe(listen: () => void): () => void };
+  /** 検索するだけ。走査の開始は画面側で管理する。`partial` は、上限で一部がインデックスに入っていない置き場所の名前 */
+  network?: { entries(words: readonly string[], dirsOnly: boolean): NavEntry[]; building(): boolean; partial(): string[]; subscribe(listen: () => void): () => void };
   /** 出す数の上限 */
   limit: number;
 };
@@ -66,7 +66,9 @@ export function createJumpSearcher(deps: JumpDeps): Searcher {
 
     const searching = words.length > 0;
     let main: JumpFound[] = [];
+    let mainMore = false;
     let networkHits: JumpFound[] = [];
+    let networkMore = false;
     let networkDone = true;
     let networkJob: string | null = null;
     let networkEntries = new Map<string, NavEntry>();
@@ -76,21 +78,29 @@ export function createJumpSearcher(deps: JumpDeps): Searcher {
 
     const emit = (): void => {
       if (!alive) return;
-      const merged = mergeRanked([main, networkHits], idOf, deps.limit);
-      const hits = merged.flatMap((f) => {
+      // 続きがあるかが分かるように、1 つ多く合わせる
+      const merged = mergeRanked([main, networkHits], idOf, deps.limit + 1);
+      // 語が無いときの一覧は履歴なので、続きの案内は出さない
+      const more = searching && (mainMore || networkMore || merged.length > deps.limit);
+      const hits = merged.slice(0, deps.limit).flatMap((f) => {
         const e = f.dir === null ? byKey.get(f.key) ?? networkEntries.get(f.key) : deps.foundEntry(f.dir, f.file);
         return e ? [e] : [];
       });
       const building = searching && deps.network?.building() === true;
       const index = building ? 'first' : state;
-      const note = searching && (mainDone || building) ? indexNote(index, deps.android) : '';
-      publish({ hits, note, done: mainDone && networkDone && !building });
+      let note = searching && (mainDone || building) ? indexNote(index, deps.android) : '';
+      const partial = searching && mainDone && !building ? (deps.network?.partial() ?? []) : [];
+      if (note === '' && partial.length > 0) note = `${partial.join('、')} の一部はインデックスにありません`;
+      publish({ hits, note, more, done: mainDone && networkDone && !building });
     };
 
     // 1. 候補だけ（すぐ）
     void start((job) => fs.jumpSearch({ ...base, items, index: false }, job)).then((r) => {
       if (!alive || mainFull) return;
-      if (r) main = r.hits;
+      if (r) {
+        main = r.hits;
+        mainMore = r.more === true;
+      }
       // 語があるときは、インデックスの結果まで待つ印は付けない（候補は先に出す）
       if (!searching) mainDone = true;
       emit();
@@ -102,6 +112,7 @@ export function createJumpSearcher(deps: JumpDeps): Searcher {
         mainDone = true;
         if (r) {
           main = r.hits;
+          mainMore = r.more === true;
           mainFull = true;
           state = r.index.state;
         }
@@ -132,6 +143,7 @@ export function createJumpSearcher(deps: JumpDeps): Searcher {
         networkJob = null;
         networkHits = networkHits.filter((hit) => keys.has(hit.key));
         networkDone = candidates.length === 0;
+        if (networkDone) networkMore = false;
         if (updated) emit();
         if (networkDone) return;
         const job = `jump-${++jobs}`;
@@ -141,6 +153,7 @@ export function createJumpSearcher(deps: JumpDeps): Searcher {
           networkJob = null;
           networkDone = true;
           networkHits = r?.hits ?? [];
+          networkMore = r?.more === true;
           emit();
         });
       };

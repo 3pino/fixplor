@@ -445,7 +445,7 @@ mod tests {
         std::fs::rename(root.join("old"), root.join("new")).unwrap();
         wait("new/child", true);
         assert!(!has("old/child"));
-        let has_file = |path: &Path| index.files.read().unwrap().paths().any(|p| Path::new(p) == path);
+        let has_file = |path: &Path| index.files.read().unwrap().paths().any(|p| Path::new(&p) == path);
         let new_file = root.join("new/child/note.txt");
         let until = Instant::now() + Duration::from_secs(5);
         while !has_file(&new_file) {

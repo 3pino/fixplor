@@ -11,7 +11,7 @@
 //!   語が空のときは、照合点が無い。開いたことがあるものを、開いてないものより先にする。
 //!   重みは、使いながら調整する前提のヒューリスティック（下の定数）。
 
-use super::dirindex::{contains_ci, DirIndex, Ignore, IndexState};
+use super::dirindex::{contains_ci, join, DirIndex, Ignore, IndexState};
 use super::fzf;
 use super::name;
 use super::ntfs_service::{path_drive_bit, Answer, Reply, ServiceHit};
@@ -114,6 +114,30 @@ pub fn matches_path(path: &str, q: &Query) -> bool {
     };
     // UTF-8 でない名前は、日本語としての読みでも比べる
     all(path) || name::readings(path).iter().any(|read| all(read))
+}
+
+/// 1 つのフォルダの中のファイルの照合。フォルダのパスにある語は先に済ませ、ファイルごとには名前だけを見る。
+/// 区切りをまたぐ語（`/` か `\` を含む）・UTF-8 でない名前は、つないだパスで `matches_path` を使う
+pub struct Folder<'a> {
+    path: &'a str,
+    /// フォルダのパスに無く、名前に要る語。名前だけでは決まらないときは None
+    rest: Option<Vec<&'a str>>,
+}
+
+impl<'a> Folder<'a> {
+    pub fn new(path: &'a str, q: &'a Query) -> Self {
+        let whole = name::is_escaped(path) || q.words.iter().any(|w| w.contains(['/', '\\']));
+        let rest = (!whole).then(|| q.words.iter().filter(|w| !contains_ci(path, w)).map(String::as_str).collect());
+        Self { path, rest }
+    }
+
+    /// 直下の `file` が全部の語に当たれば、そのパス
+    pub fn matched(&self, file: &str, q: &Query) -> Option<String> {
+        match &self.rest {
+            Some(rest) if !name::is_escaped(file) => rest.iter().all(|w| contains_ci(file, w)).then(|| join(self.path, file)),
+            _ => Some(join(self.path, file)).filter(|path| matches_path(path, q)),
+        }
+    }
 }
 
 /// 照合点（語は、空でないこと）: 名前に全部の語が当たればその点に `NAME_BONUS`、パス全体に当たればその点。高い方（どちらにも当たらなければ 0）
@@ -267,6 +291,8 @@ pub struct IndexNote {
 #[derive(Debug, Serialize)]
 pub struct Response {
     pub hits: Vec<Hit>,
+    /// `limit` を超える候補がある
+    pub more: bool,
     pub index: IndexNote,
 }
 
@@ -321,6 +347,8 @@ pub fn search(index: &DirIndex, req: &Request, cancel: &AtomicBool) -> Response 
     let anchors = Anchors::new(&req.anchors, req.items.iter().map(|i| i.place.as_str()).chain(std::iter::once(req.local.as_str())));
     let mut hits = rank_items(&req.items, &q, &anchors);
     let mut note = index.note();
+    // 続きがあるかが分かるように、インデックスは 1 つ多く探す
+    let probe = req.limit.saturating_add(1);
     if req.index && !q.words.is_empty() {
         let mut exclude: HashSet<String> = req.exclude.iter().map(|d| normal(d)).collect();
         let service = ask_service(index, req, &q, cancel);
@@ -335,16 +363,17 @@ pub fn search(index: &DirIndex, req: &Request, cancel: &AtomicBool) -> Response 
                 hits.push(Hit { key: String::new(), path: hit.path, file: hit.file, score });
             }
         }
-        let found = index.search_ranked_excluding_drives(&q, req.limit, &anchors, &req.local, &exclude, covered, cancel);
+        let found = index.search_ranked_excluding_drives(&q, probe, &anchors, &req.local, &exclude, covered, cancel);
         hits.extend(found.into_iter().map(|(score, path)| Hit { key: String::new(), path, file: false, score }));
         if !req.dirs_only {
-            let files = index.search_files_excluding_drives(&q, req.limit, &anchors, &req.local, covered, cancel);
+            let files = index.search_files_excluding_drives(&q, probe, &anchors, &req.local, covered, cancel);
             hits.extend(files.into_iter().filter(|(_, path)| !exclude.contains(&normal(path))).map(|(score, path)| Hit { key: String::new(), path, file: true, score }));
         }
         hits.sort_by(|a, b| order(a.score, b.score));
     }
+    let more = hits.len() > req.limit;
     hits.truncate(req.limit);
-    Response { hits, index: IndexNote { state: note.0, count: note.1 } }
+    Response { hits, more, index: IndexNote { state: note.0, count: note.1 } }
 }
 
 #[cfg(test)]

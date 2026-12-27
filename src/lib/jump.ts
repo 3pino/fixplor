@@ -38,7 +38,8 @@ export type IndexState = 'ready' | 'rebuilding' | 'first' | 'none';
 /** 結果の 1 件。候補なら key（dir は null）、このデバイスのインデックスで見つけたものなら dir（key は空）。点数は Rust のもの */
 export type JumpFound = { key: string; dir: string | null; file?: true; score: number };
 
-export type JumpResult = { hits: JumpFound[]; index: { state: IndexState; count: number } };
+/** `more` は、`limit` を超える候補がある */
+export type JumpResult = { hits: JumpFound[]; more?: boolean; index: { state: IndexState; count: number } };
 
 /** Split a jump query into lowercase words. Path separators are normalized and leading/trailing slashes are trimmed. */
 export function jumpQuery(raw: string): string[] {

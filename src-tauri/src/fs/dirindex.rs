@@ -1,6 +1,6 @@
 //! このデバイスのフォルダのインデックス（「フォルダへジャンプ」の、いちばん優先度の低い候補）。Tauri には依らない（`lib.rs` が、起動と、コマンドから使う）。
 //!
-//! - フォルダとファイルの絶対パスをメモリに持つ。ファイルは件数とパスの長さに上限を設ける。`dir-index.txt` に保存し、次の起動ですぐ使う。
+//! - フォルダの絶対パスと、フォルダごとのファイルの名前（`dirindex/files.rs`）をメモリに持つ。件数の上限は無い。`dir-index.txt` に保存し、次の起動ですぐ使う。
 //! - 起動時に古い保存を作り直す。起動後は、`maintenance` が操作・変更通知の検査と定期・手動の再作成を扱う。作っている間も、前のインデックスで探せる。
 //! - **邪魔をしない**: 数フォルダ読むごとに少し眠る（`Throttle`）。根の中は 1 つのスレッドで、順に深さ優先で下りる。
 //! - 入れないもの（`Ignore`。利用者が設定で編集できる。既定は `default_ignore`）: 名前（`*`・`?` が使える。`.*` は `.` で始まるもの）か、パス（`/` か `\` を含む。その下も入れない）。
@@ -26,13 +26,16 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use std::time::Instant;
 
 mod files;
+pub(super) use files::join;
 use files::Files;
 #[cfg(any(windows, target_os = "linux"))]
 mod maintenance;
 
 /// 保存したインデックスが、これより古ければ作り直す
 pub const MAX_AGE: Duration = Duration::from_secs(12 * 60 * 60);
-const HEADER: &str = "#fixplor-dirindex 2";
+const HEADER: &str = "#fixplor-dirindex 3";
+/// 以前の形（ファイルを 1 行に 1 つのパスで書く）。読めるが、古い扱いにして作り直す
+const HEADER_2: &str = "#fixplor-dirindex 2";
 const FILE_SECTION: &str = "#files";
 
 /// インデックスの様子（画面が「作成中」の案内を出すため）
@@ -353,25 +356,54 @@ impl DirIndex {
     }
 
     pub fn search_files_excluding_drives(&self, q: &super::jump::Query, limit: usize, anchors: &super::jump::Anchors, place: &str, skip_drives: u32, cancel: &AtomicBool) -> Vec<(f64, String)> {
-        use super::jump::{matches_path, score_found, top};
+        use super::jump::{score_found, top, Folder};
         if q.words.is_empty() || limit == 0 {
             return Vec::new();
         }
         let snapshot = self.files.read().unwrap().clone();
-        let mut found = Vec::new();
-        for (i, path) in snapshot.paths().enumerate() {
-            if i.is_multiple_of(4096) && cancel.load(Ordering::Relaxed) {
-                return Vec::new();
-            }
-            if skip_drives != 0 && super::ntfs_service::path_drive_bit(path).is_some_and(|b| skip_drives & b != 0) {
-                continue;
-            }
-            if matches_path(path, q) {
-                found.push((score_found(path, q, anchors, place), path.clone()));
-                if found.len() >= limit * 8 + 4096 {
-                    found = top(found, limit);
+        let folders: Vec<(&str, &str)> = snapshot.folders().collect();
+        let scan = |part: &[(&str, &str)]| {
+            let mut found = Vec::new();
+            let mut n = 0usize;
+            for &(parent, list) in part {
+                if skip_drives != 0 && super::ntfs_service::path_drive_bit(parent).is_some_and(|b| skip_drives & b != 0) {
+                    continue;
+                }
+                let folder = Folder::new(parent, q);
+                for name in list.split(files::SEP) {
+                    if n.is_multiple_of(4096) && cancel.load(Ordering::Relaxed) {
+                        return Vec::new();
+                    }
+                    n += 1;
+                    if let Some(path) = folder.matched(name, q) {
+                        found.push((score_found(&path, q, anchors, place), path));
+                        if found.len() >= limit * 8 + 4096 {
+                            found = top(found, limit);
+                        }
+                    }
                 }
             }
+            top(found, limit)
+        };
+        // 件数の上限が無いので、名前の量で分けて、手分けして探す
+        let workers = std::thread::available_parallelism().map_or(1, usize::from).min(8);
+        let share = folders.iter().map(|(_, list)| list.len()).sum::<usize>() / workers + 1;
+        let scan = &scan;
+        let found = std::thread::scope(|scope| {
+            let mut handles = Vec::new();
+            let (mut start, mut size) = (0, 0);
+            for (i, (_, list)) in folders.iter().enumerate() {
+                size += list.len();
+                if size >= share || i + 1 == folders.len() {
+                    let part = &folders[start..=i];
+                    handles.push(scope.spawn(move || scan(part)));
+                    (start, size) = (i + 1, 0);
+                }
+            }
+            handles.into_iter().flat_map(|h| h.join().unwrap_or_default()).collect::<Vec<_>>()
+        });
+        if cancel.load(Ordering::Relaxed) {
+            return Vec::new();
         }
         top(found, limit)
     }
@@ -548,7 +580,7 @@ impl DirIndex {
             if first {
                 self.partial.write().unwrap().clear();
             }
-            // ファイルの上限は、先にホームの下で使う。全体の走査で同じ範囲を読み直さない。
+            // 先に読んだホームなどは、全体の走査で読み直さない。
             let priority: Vec<PathBuf> = self.priority.lock().unwrap().iter().filter(|p| {
                 !roots.contains(p) && roots.iter().any(|r| p.starts_with(r) && !ignore.skips_under(r, p)) && !p.ancestors().any(|a| skip_mounts.contains(a)) && p.ancestors().all(|a| std::fs::symlink_metadata(a).is_ok_and(|m| is_local_dir(&m)))
             }).cloned().collect();
@@ -603,8 +635,9 @@ impl DirIndex {
             if self.files_ready.load(Ordering::Relaxed) {
                 writeln!(w, "{FILE_SECTION}")?;
                 let files = self.files.read().unwrap().clone();
-                for path in files.paths() {
-                    writeln!(w, "{path}")?;
+                // 1 行に 1 つのフォルダ: パス、NUL、名前をつないだもの（パスと名前に、改行と NUL は入らない）
+                for (parent, list) in files.folders() {
+                    writeln!(w, "{parent}\0{list}")?;
                 }
             }
             w.flush()?;
@@ -703,7 +736,12 @@ type Saved = (Vec<String>, Option<Files>, u64, u64);
 fn read_saved(path: &Path) -> Option<Saved> {
     let text = std::fs::read_to_string(path).ok()?;
     let mut lines = text.lines();
-    let head = lines.next()?.strip_prefix(HEADER)?.strip_prefix(' ')?;
+    let first = lines.next()?;
+    let (head, old) = match first.strip_prefix(HEADER) {
+        Some(head) => (head, false),
+        None => (first.strip_prefix(HEADER_2)?, true),
+    };
+    let head = head.strip_prefix(' ')?;
     let mut f = head.split_whitespace();
     let at = f.next()?.parse::<u64>().ok()?;
     let sig = f.next()?.parse::<u64>().ok()?;
@@ -721,12 +759,26 @@ fn read_saved(path: &Path) -> Option<Saved> {
     }
     let files = marker.then(|| {
         let mut files = Files::default();
-        for path in lines {
-            files.read(&dirs, path);
+        if old {
+            // 親ごとにまとめ直す
+            let mut folders = std::collections::BTreeMap::<&str, Vec<&str>>::new();
+            for path in lines.map(Path::new) {
+                if let (Some(parent), Some(name)) = (path.parent().and_then(Path::to_str), path.file_name().and_then(|n| n.to_str())) {
+                    folders.entry(parent).or_default().push(name);
+                }
+            }
+            for (parent, list) in folders {
+                files.read(&dirs, parent, &list.join("/"));
+            }
+        } else {
+            for (parent, list) in lines.filter_map(|line| line.split_once('\0')) {
+                files.read(&dirs, parent, list);
+            }
         }
         files
     });
-    Some((dirs, files, at, sig))
+    // 以前の形はファイルを途中までしか持たないので、古い扱いにして作り直す（それまでは、これで探す）
+    Some((dirs, files, at, if old { 0 } else { sig }))
 }
 
 /// `hay` が `needle`（小文字にそろえた語）を、大文字小文字を区別せずに含むか。ASCII だけなら、確保なしで比べる
@@ -776,7 +828,7 @@ fn is_local_dir(meta: &std::fs::Metadata) -> bool {
     meta.is_dir()
 }
 
-/// 直下を読む。途中のエラーでも一覧全体を失敗とし、削除の根拠にはしない。
+/// 直下を読む: (フォルダのパス, ファイルの名前)。途中のエラーでも一覧全体を失敗とし、削除の根拠にはしない。
 #[cfg(any(test, windows, target_os = "linux"))]
 fn read_children(dir: &Path, skip: &HashSet<PathBuf>, ignore: &Ignore, collect_files: bool) -> std::io::Result<(Vec<String>, Vec<String>)> {
     if !is_local_dir(&std::fs::symlink_metadata(dir)?) {
@@ -784,7 +836,6 @@ fn read_children(dir: &Path, skip: &HashSet<PathBuf>, ignore: &Ignore, collect_f
     }
     let mut dirs = Vec::new();
     let mut files = Vec::new();
-    let mut file_bytes = 0usize;
     for entry in std::fs::read_dir(dir)? {
         let entry = entry?;
         // UTF-8 でない名前も、印の形で入れる（フォルダへジャンプで開けるように）
@@ -804,7 +855,7 @@ fn read_children(dir: &Path, skip: &HashSet<PathBuf>, ignore: &Ignore, collect_f
                 continue;
             }
             dirs.push(text);
-        } else if collect_files && kind.is_file() && files.len() < files::PER_DIR && !name.starts_with('.') && text.len() <= files::MAX_PATH_BYTES && file_bytes + text.len() <= files::BYTES_PER_DIR {
+        } else if collect_files && kind.is_file() && !name.starts_with('.') {
             #[cfg(windows)]
             {
                 use std::os::windows::fs::MetadataExt;
@@ -813,8 +864,7 @@ fn read_children(dir: &Path, skip: &HashSet<PathBuf>, ignore: &Ignore, collect_f
                     continue;
                 }
             }
-            file_bytes += text.len();
-            files.push(text);
+            files.push(name);
         }
     }
     Ok((dirs, files))
@@ -1284,15 +1334,64 @@ mod tests {
         {
             let mut stored = idx.files.write().unwrap();
             let files = Arc::make_mut(&mut *stored);
-            files.replace(Path::new(r"C:\work"), vec![r"C:\work\docs.txt".into()]);
-            files.replace(Path::new(r"D:\work"), vec![r"D:\work\docs.txt".into()]);
+            files.replace(Path::new(r"C:\work"), vec!["docs.txt".into()]);
+            files.replace(Path::new(r"D:\work"), vec!["docs.txt".into()]);
         }
         let anchors = Anchors::new(&[], ["local"]);
         let c_bit = 1u32 << (b'C' - b'A');
         let dirs = idx.search_ranked_excluding_drives(&Query::new(&q(&["docs"])), 10, &anchors, "local", &HashSet::new(), c_bit, &AtomicBool::new(false));
         assert_eq!(dirs.into_iter().map(|(_, p)| p).collect::<Vec<_>>(), vec![r"D:\work\docs"]);
         let files = idx.search_files_excluding_drives(&Query::new(&q(&["docs"])), 10, &anchors, "local", c_bit, &AtomicBool::new(false));
-        assert_eq!(files.into_iter().map(|(_, p)| p).collect::<Vec<_>>(), vec![r"D:\work\docs.txt"]);
+        assert_eq!(files.into_iter().map(|(_, p)| p).collect::<Vec<_>>(), vec![join(r"D:\work", "docs.txt")]);
+    }
+
+    fn found_files(idx: &DirIndex, words: &[&str], limit: usize) -> Vec<String> {
+        use super::super::jump::{Anchors, Query};
+        let anchors = Anchors::new(&[], ["local"]);
+        idx.search_files(&Query::new(&q(words)), limit, &anchors, "local", &AtomicBool::new(false)).into_iter().map(|(_, p)| p).collect()
+    }
+
+    #[test]
+    fn ファイルは件数の上限無しで入れ_保存して読み直しても同じ() {
+        let t = tempfile::tempdir().unwrap();
+        tree(t.path(), &["many", "sub/inner"]);
+        for i in 0..5000 {
+            std::fs::write(t.path().join(format!("many/f{i:04}.txt")), "").unwrap();
+        }
+        std::fs::write(t.path().join("sub/inner/note.txt"), "").unwrap();
+        std::fs::write(t.path().join("sub/.hidden.txt"), "").unwrap();
+        let saved = tempfile::tempdir().unwrap();
+        let file = saved.path().join("dir-index.txt");
+        let built = DirIndex::load(Some(file.clone()));
+        assert!(built.rebuild(&[t.path().to_path_buf()], &HashSet::new(), Throttle::NONE));
+        for idx in [&built, &DirIndex::load(Some(file))] {
+            // 根・many・sub・sub/inner と、ファイル 5001 件
+            assert_eq!(idx.status().count, 4 + 5001);
+            assert_eq!(found_files(idx, &["f4999"], 10).len(), 1);
+            assert_eq!(found_files(idx, &[".txt"], 6000).len(), 5001);
+            assert_eq!(found_files(idx, &[".txt"], 100).len(), 100);
+            // 語は、フォルダのパスと名前に分かれていても、区切りをまたいでいても当たる
+            let note = join(t.path().join("sub").join("inner").to_str().unwrap(), "note.txt");
+            assert_eq!(found_files(idx, &["inner", "note"], 10), vec![note.clone()]);
+            let across = format!("inner{}note", std::path::MAIN_SEPARATOR);
+            assert_eq!(found_files(idx, &[&across], 10), vec![note]);
+            assert!(found_files(idx, &["hidden"], 10).is_empty());
+        }
+    }
+
+    #[test]
+    fn 以前の形の保存も読み_古い扱いにする() {
+        let t = tempfile::tempdir().unwrap();
+        let root = t.path().join("a");
+        let sub = root.join("b");
+        let path = |p: &Path| p.to_str().unwrap().to_string();
+        let file = t.path().join("dir-index.txt");
+        let text = [format!("{HEADER_2} {} {}", now_ms(), signature(&default_ignore())), path(&root), path(&sub), FILE_SECTION.to_string(), path(&sub.join("one.txt")), path(&sub.join("two.txt"))].join("\n");
+        std::fs::write(&file, text + "\n").unwrap();
+        let idx = DirIndex::load(Some(file));
+        assert_eq!(idx.status().count, 4);
+        assert_eq!(found_files(&idx, &["two"], 10), vec![path(&sub.join("two.txt"))]);
+        assert!(idx.stale(MAX_AGE));
     }
 
     #[test]
