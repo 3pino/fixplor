@@ -933,6 +933,9 @@ pub fn run() {
     // Android の全ファイルへのアクセス（確認）と、Shizuku を通して付ける「直す」
     #[cfg(target_os = "android")]
     let builder = builder.plugin(tauri_plugin_fixplor_storage::init()).plugin(tauri_plugin_shizuku::init());
+    // 設定ファイルと、共有ストレージの .3pino-works/fixplor/ のコピーを、同じ内容にする（画面が呼ぶ）
+    #[cfg(target_os = "android")]
+    let builder = builder.plugin(tauri_plugin_shared_settings::init());
     #[cfg(target_os = "android")]
     let builder = builder.plugin(tauri_plugin_apk_updater::init());
     // 操作の合図の振動（長押しのメニューなど。Android だけ）

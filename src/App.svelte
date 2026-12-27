@@ -64,7 +64,7 @@
   import { hueColor } from './lib/rules';
   import { defineBrandIcons } from '@3pino/ui-kit-web/brandIcons';
   import { read, settings, write } from './lib/settings.svelte';
-  import { initConfigPersistence, openConfigFile, reloadConfigFile, type SettingsField, type Shown } from './lib/configStore';
+  import { initConfigPersistence, openConfigFile, refreshConfigFile, reloadConfigFile, type SettingsField, type Shown } from './lib/configStore';
   import { APP_COMMANDS, COMMANDS, type CommandId } from './lib/hotkeys';
   import { MAX_TABS, SETTINGS_PLACE, cycleIndex, indexAfterClose, moveItem, newerTabs, parseSavedTabs, serializeTabs, tabLabel, leafName, windowScreen, type SavedTabs, type WindowScreen } from './lib/tabs';
 
@@ -702,6 +702,8 @@
     const was = needAllFiles;
     needAllFiles = !granted;
     if (granted && was) {
+      // The settings copy in the shared storage can be read now
+      void refreshConfigFile();
       if (localFs) {
         places = await localFs.places();
         seedBookmarks();
@@ -743,7 +745,7 @@
 
   onMount(() => {
     let stopConfig: (() => void) | undefined;
-    void initConfigPersistence({ onChanged: applyFileChange, onError: () => host.toast('設定ファイルを読み込めないため、変更は保存されません', 'error') }).then((stop) => (stopped ? stop() : (stopConfig = stop)));
+    void initConfigPersistence({ onChanged: applyFileChange, onError: () => host.toast('設定ファイルを読み込めないため、変更は保存されません', 'error'), onSharedUnreadable: () => host.toast('設定ファイルを読み込めません', 'error') }).then((stop) => (stopped ? stop() : (stopConfig = stop)));
     void checkAllFiles();
     // OS のキーチェーンに保管していた認証情報を、fixplor 独自の保管先へ移す（済んでいれば何もしない。置き場所を開くときの読み込みでも、同じことをする）
     if (saved.list.length > 0) {
@@ -1430,6 +1432,11 @@
       for (const old of before.places) {
         const next = saved.get(old.id);
         if (!next || next.url !== old.url || next.name !== old.name || next.jumpIndex !== old.jumpIndex) forget(old.id);
+      }
+      // The list from the file may hold Pinohub Share under another id (written before a reinstall)
+      if (disnansId && !saved.get(disnansId) && pinohub) {
+        followed = null;
+        void followPinohub(pinohub).catch((e) => host.toast(failureText(e), 'error'));
       }
     }
     if (settings.showHidden !== before.showHidden) reloadListing();

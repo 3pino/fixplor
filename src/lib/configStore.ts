@@ -1,16 +1,21 @@
 import { subscribeConfigFile } from '@3pino/app-kit-web/core/configFile';
 import { isAndroid } from '@3pino/app-kit-web/core/platform';
+import { parseMenuLayouts } from '@3pino/explorer-kit';
 import { invoke } from '@tauri-apps/api/core';
 import { bookmarks, type Bookmark } from './bookmarks.svelte';
 import { hotkeys } from './hotkeys.svelte';
 import { indexIgnore } from './indexIgnore.svelte';
 import { formatSettingsJsonc } from './jsonc';
 import { places, type DavPlace } from './places.svelte';
-import { onConfigWrite, parseDefaultView, read, settings, withoutConfigSync, write } from './settings.svelte';
+import { defaultRules } from './rules';
+import { onConfigWrite, parseColumns, parseDefaultView, read, settings, withoutConfigSync, write } from './settings.svelte';
+import { parseViews } from './views';
 
 // settings.jsonc is the source of truth for the synced entries; localStorage is this device's copy, read
 // before the file. A window writes only the entries it changed (comments and the others stay in the file)
 // and takes what another window or an edit by hand changed. A broken file is never written over.
+// Android also keeps a copy in the shared storage (`.3pino-works/fixplor/settings.jsonc`, tauri-kit's
+// shared-settings): at the start, on the way back to the app and after a write, the two are brought together.
 
 /** localStorage keys kept in settings.jsonc, and their entry names there */
 const FIELD_OF_KEY = {
@@ -79,6 +84,43 @@ export function exportConfigDocument(): SettingsDocument {
     dirs: readJsonOr<Record<string, unknown>>('fixplor.dirs', {}),
   };
 }
+
+/** The file before anything is changed */
+export function defaultConfigDocument(): SettingsDocument {
+  return {
+    version: 1,
+    showHidden: false,
+    foldersFirst: {},
+    haptics: true,
+    defaultView: parseDefaultView(null),
+    views: parseViews(null),
+    columns: parseColumns(null),
+    menus: parseMenuLayouts(null),
+    rules: defaultRules(),
+    hotkeys: {},
+    bookmarks: [],
+    places: [],
+    indexIgnore: null,
+    dirs: {},
+  };
+}
+
+/** How each entry is put together when the app has no record of the shared copy (the first time, after a reinstall) */
+const SHARED_ITEMS: { path: SettingsField; combine?: 'map' | 'list'; identity?: string[]; nullable?: boolean }[] = [
+  { path: 'showHidden' },
+  { path: 'foldersFirst', combine: 'map' },
+  { path: 'haptics' },
+  { path: 'defaultView' },
+  { path: 'views', combine: 'map' },
+  { path: 'columns', combine: 'map' },
+  { path: 'menus', combine: 'map' },
+  { path: 'rules', combine: 'list' },
+  { path: 'hotkeys', combine: 'map' },
+  { path: 'bookmarks', combine: 'list', identity: ['id', 'place+dir'] },
+  { path: 'places', combine: 'list', identity: ['id', 'url'] },
+  { path: 'indexIgnore', nullable: true },
+  { path: 'dirs', combine: 'map' },
+];
 
 /** JSONC ドキュメントの各項目をストレージへ反映し、リアクティブストアを再読み込みする */
 export function applyConfigDocument(doc: unknown): void {
@@ -153,6 +195,8 @@ export type ConfigHooks = {
   onChanged?: (changed: ReadonlySet<SettingsField>, before: Shown) => void;
   /** The file cannot be read (broken). It is left as it is */
   onError?: (message: string) => void;
+  /** Android: the copy in the shared storage holds something that cannot be read. The app keeps its settings */
+  onSharedUnreadable?: () => void;
 };
 
 type Loaded = { value: unknown; revision: number };
@@ -167,6 +211,8 @@ let hooks: ConfigHooks = {};
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
 let stopWriteWatch: (() => void) | null = null;
 let writing: Promise<void> = Promise.resolve();
+/** The shared copy could not be read the last time (said once) */
+let sharedUnreadable = false;
 
 const codeOf = (e: unknown): unknown => (e as { code?: unknown } | null)?.code;
 const messageOf = (e: unknown): string => {
@@ -196,11 +242,39 @@ async function writeChanges(): Promise<void> {
   }
 }
 
+/** Android: bring settings.jsonc and the copy in the shared storage together. `true`: settings.jsonc changed */
+async function share(): Promise<boolean> {
+  if (!isAndroid()) return false;
+  try {
+    const file = await invoke<string | null>('config_path');
+    if (!file) return false;
+    const report = await invoke<{ imported: string[]; unreadable: boolean } | null>('plugin:shared-settings|sync', {
+      app: 'fixplor',
+      file,
+      defaults: JSON.stringify(defaultConfigDocument()),
+      items: SHARED_ITEMS,
+    });
+    if (!report) return false;
+    if (report.unreadable && !sharedUnreadable) hooks.onSharedUnreadable?.();
+    sharedUnreadable = report.unreadable;
+    return report.imported.length > 0;
+  } catch {
+    // Without the plugin (an older app, tests) there is only settings.jsonc
+    return false;
+  }
+}
+
+async function writeAndShare(): Promise<void> {
+  if (dirty.size === 0) return;
+  await writeChanges();
+  if (await share()) await load();
+}
+
 /** 現在の変更を、すぐに `settings.jsonc` へ書き出す */
 export function saveConfigFileNow(): Promise<void> {
   if (saveTimer) clearTimeout(saveTimer);
   saveTimer = null;
-  writing = writing.then(writeChanges);
+  writing = writing.then(writeAndShare);
   return writing;
 }
 
@@ -243,6 +317,18 @@ async function load(): Promise<void> {
   }
 }
 
+/** Read the file, and again when the shared copy changed it */
+async function refresh(): Promise<void> {
+  await load();
+  if (await share()) await load();
+}
+
+/** Android: take in what the shared copy holds (after all-files access was given) */
+export function refreshConfigFile(): Promise<void> {
+  writing = writing.then(refresh);
+  return writing;
+}
+
 /**
  * 起動時の JSONC 設定ファイル同期を開始する。
  * ファイルが存在すれば読み込み、無ければ現在の設定で初回作成する。以後、変えた項目を自動保存し、ファイルの変更を反映する。
@@ -253,6 +339,7 @@ export async function initConfigPersistence(next: ConfigHooks = {}): Promise<() 
   base = {};
   revision = 0;
   dirty.clear();
+  sharedUnreadable = false;
   stopWriteWatch ??= onConfigWrite((key, raw) => {
     const field: SettingsField | undefined = FIELD_OF_KEY[key as keyof typeof FIELD_OF_KEY];
     if (!field) return;
@@ -271,11 +358,10 @@ export async function initConfigPersistence(next: ConfigHooks = {}): Promise<() 
     // Outside Tauri there are no events
   }
   // Reads and writes take turns: changes made while loading are written after it
-  const readFile = (): Promise<void> => (writing = writing.then(load));
-  await readFile();
+  await refreshConfigFile();
   // Android has no watcher: read again when the app comes back to the front
   const onVisible = (): void => {
-    if (document.visibilityState === 'visible') void readFile();
+    if (document.visibilityState === 'visible') void refreshConfigFile();
   };
   const onHide = (): void => void saveConfigFileNow();
   if (isAndroid()) document.addEventListener('visibilitychange', onVisible);
@@ -305,6 +391,9 @@ export async function openConfigFile(): Promise<void> {
 /** ディスク上の `settings.jsonc` を再読み込みして反映する（ファイルの内容を優先する） */
 export async function reloadConfigFile(): Promise<boolean> {
   let loaded: Loaded | null;
+  // Android: what changed in the shared copy first
+  writing = writing.then(async () => void (await share()));
+  await writing;
   try {
     loaded = await invoke<Loaded | null>('config_load');
   } catch (e) {

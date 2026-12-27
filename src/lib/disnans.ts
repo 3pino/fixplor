@@ -155,9 +155,10 @@ export function syncFileServerPlace(server: string | null, places: PlaceList, st
   if (!url || !server) return null;
   const rec = parse(store.read(FILE_SERVER_KEY));
   if (rec) {
-    const p = places.get(rec.id);
+    // The same address under another id: the list was taken from the settings file (after a reinstall)
+    const p = places.get(rec.id) ?? places.list.find((x) => x.url === smbUrlOf(rec.server));
     if (!p) return null;
-    if (rec.server !== server) {
+    if (rec.server !== server || p.id !== rec.id) {
       if (p.url !== url) places.update(p.id, p.name, url);
       store.write(FILE_SERVER_KEY, JSON.stringify({ id: p.id, server }));
     }
