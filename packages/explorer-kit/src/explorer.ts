@@ -28,6 +28,26 @@ export type ExplorerLabels = {
   scope?: string;
 };
 
+/** A place that a search of all places looks in */
+export type SearchPlace = {
+  id: string;
+  name: string;
+  /** The place on screen */
+  current: boolean;
+  /** Folders to search, as paths of the place */
+  dirs: string[];
+  /** Where the place is (a URL ending in `/`), when another place may show the same items: each is listed once */
+  address?: string;
+  /** Why it is left out (shown next to its name). Searched when absent */
+  unavailable?: string;
+  /** A folder of the place as a result names it, with the place's name */
+  folderText(dir: string): string;
+  /** The place's explorer: it searches, and its results are operated on through it. Call it from an event, not while drawing */
+  explorer(): Explorer;
+  /** Shows a folder of the place, with `select` selected */
+  show(dir: string, select?: string): void;
+};
+
 /** エクスプローラー 1 つ分（置き場所・本体から借りる機能・状態） */
 type RankNameSearch = (dir: string, text: string, entries: readonly Entry[], signal: AbortSignal) => Promise<readonly string[]>;
 
@@ -97,6 +117,8 @@ export type ExplorerOptions = {
   foldersFirst?: (key: SortKey) => boolean;
   /** 検索を始めるまでの待ち時間（ms。文字を打ち終えるのを待つ。試験で縮める。既定 250） */
   searchDelayMs?: number;
+  /** The places of a search of all places, this one included. May read reactive state. Without it, or with one place, it is not offered */
+  searchPlaces?: () => readonly SearchPlace[];
   /** Rank matching names using the host's search ranking. The result contains paths in order. */
   rankNameSearch?: RankNameSearch;
   /** 一覧の失敗が「そのフォルダが無い」か（index を省いたときだけ使う） */
@@ -118,7 +140,7 @@ export function createExplorer(options: ExplorerOptions): Explorer {
   const buffer = options.buffer ?? new ExplorerBuffer();
   const selection = new ExplorerSelection();
   const view = new ExplorerView(options.viewStore, options.defaultView);
-  const search = new ExplorerSearch(options.api, (e) => options.host.errorText(e), options.searchDelayMs);
+  const search = new ExplorerSearch(options.api, (e) => options.host.errorText(e), options.searchDelayMs, options.searchPlaces);
   const scope = options.scope ?? FIXED_SCOPE;
   const folderSizeCache: FolderSizeCache = options.folderSizeCache ?? new Map();
   const lastSelected = new Map<string, string>();
