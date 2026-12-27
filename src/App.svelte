@@ -55,7 +55,8 @@
   import ParentView from '@3pino/explorer-kit/ParentView.svelte';
   import PreviewPane from '@3pino/explorer-kit/PreviewPane.svelte';
   import DropHint from '@3pino/explorer-kit/DropHint.svelte';
-  import { allFilesGranted, fixAllFiles } from './lib/allFiles';
+  import { startPermissionWatch } from '@3pino/app-kit-web/android/permissionWatch';
+  import { allFilesGranted, fixAllFiles, PERMISSIONS } from './lib/allFiles';
   import { places as saved, type DavPlace } from './lib/places.svelte';
   import { withShareTrash } from './lib/shareTrash';
   import { FILE_SERVER_NAME, SHARE_HUE, disnansUrlOf, ensureShareCred, pinohubCover, readDisnansId, readFileServer, readShareServer, syncDisnansPlace, syncFileServerPlace } from './lib/disnans';
@@ -711,6 +712,18 @@
     }
   }
 
+  // Android: 権限の不足は Pinohub にも伝える（アプリを開いていない間は Pinohub が通知する）
+  let permissionWatch: ReturnType<typeof startPermissionWatch> | undefined;
+  /** 通知や場所の欄の印から、設定の権限の行を開く依頼 */
+  let permissionsRequested = $state(false);
+  function showPermissions(): void {
+    permissionsRequested = true;
+  }
+  // 前回のタブを戻してから、設定のタブを開く
+  $effect(() => {
+    if (permissionsRequested && tabs.length > 0) untrack(openSettings);
+  });
+
   /** 「直す」: Shizuku を通して許可を付けて、確認し直す */
   let fixingAllFiles = $state(false);
   async function fixAllFilesNow(): Promise<void> {
@@ -723,6 +736,7 @@
     } finally {
       fixingAllFiles = false;
       await checkAllFiles();
+      void permissionWatch?.refresh();
     }
   }
 
@@ -758,6 +772,7 @@
     // Shizuku のアプリ（許可の画面）から戻ったとき、許可されたかを確認し直す
     const onFocus = () => void checkAllFiles();
     window.addEventListener('focus', onFocus);
+    if (isAndroid()) permissionWatch = startPermissionWatch({ items: () => PERMISSIONS, onmissing: () => {}, onopen: showPermissions });
     // いまの版を読む（更新の裏の確認と新しい版のトーストは startAppShell）
     void updater.loadVersion();
     let stopLaunchFolders: (() => void) | undefined;
@@ -853,6 +868,7 @@
       stopLaunchFolders?.();
       stopConfig?.();
       window.removeEventListener('focus', onFocus);
+      permissionWatch?.stop();
       pinohubWatch?.stop();
       networkIndex.setTargets([]);
     };
@@ -1699,10 +1715,14 @@
           onmoveinto={moveIntoBookmark}
         />
         <!-- 版と、アプリの更新（新しい版があるときは点）。押すと「設定」のタブ -->
-        <button class="about-row" type="button" onclick={openSettings}>
+        <button class="about-row" type="button" onclick={needAllFiles ? showPermissions : openSettings}>
           <Settings size={14} />
           <span class="about-name">Fixplor{updater.supported && updater.version ? ` v${updater.version}` : ''}</span>
-          {#if updater.supported && showUpdateBadge(updater.state)}<span class="update-dot" role="img" aria-label={UPDATE_BADGE_LABEL}></span>{/if}
+          {#if needAllFiles}
+            <span class="update-dot alert-dot" role="img" aria-label="権限"></span>
+          {:else if updater.supported && showUpdateBadge(updater.state)}
+            <span class="update-dot" role="img" aria-label={UPDATE_BADGE_LABEL}></span>
+          {/if}
         </button>
       </nav>
       <!-- 場所の欄の幅を変えるつまみ（ドラッグ・左右の矢印キー。Home で元の幅）。フォーカスできる separator は、操作できる部品 -->
@@ -1731,7 +1751,7 @@
         <!-- 設定のタブがあるあいだは、他のタブを見ていても作ったままにする（戻ったとき、ホットキーの画面・開いた節・検索の文字が続きから見える） -->
         {#if hasSettingsTab}
           <div class="settings-host" style:display={activeSettings ? 'flex' : 'none'}>
-            <SettingsView {updater} notify={(text, kind, action) => host.toast(text, kind, action)} active={activeSettings} addBack={(run) => host.addBack(run)} index={indexFs ? { fs: indexFs } : undefined} network={{ onadd: () => void openDialog(), onedit: (p) => void openDialog(p), onremove: (p) => void removePlace(p), onopen: (p) => openAt(p.id, '', 'tab'), isFixed: (p) => p.id === disnansId }} />
+            <SettingsView {updater} {permissionsRequested} onpermissionsshown={() => (permissionsRequested = false)} onpermissionschange={() => { void checkAllFiles(); void permissionWatch?.refresh(); }} notify={(text, kind, action) => host.toast(text, kind, action)} active={activeSettings} addBack={(run) => host.addBack(run)} index={indexFs ? { fs: indexFs } : undefined} network={{ onadd: () => void openDialog(), onedit: (p) => void openDialog(p), onremove: (p) => void removePlace(p), onopen: (p) => openAt(p.id, '', 'tab'), isFixed: (p) => p.id === disnansId }} />
           </div>
         {/if}
         {#if !activeSettings}
@@ -1905,6 +1925,9 @@
     height: 8px;
     border-radius: 50%;
     background: var(--accent);
+  }
+  .alert-dot {
+    background: var(--danger);
   }
   .auth-banner {
     display: flex;

@@ -18,6 +18,8 @@
   import DiagnosticsRow from '@3pino/app-kit-web/diag/DiagnosticsRow.svelte';
   import type { Updater } from '@3pino/app-kit-web/updater';
   import UpdateSettings from '@3pino/app-kit-web/updater/UpdateSettings.svelte';
+  import SettingChecks from '@3pino/app-kit-web/android/SettingChecks.svelte';
+  import { PERMISSIONS } from '../lib/allFiles';
   import Toggle from '@3pino/ui-kit-web/Toggle.svelte';
   import Button from '@3pino/ui-kit-web/Button.svelte';
   import { isAndroid, isDesktopWindowsOrLinuxTauri, isTauri, osName } from '@3pino/app-kit-web/core/platform';
@@ -48,7 +50,15 @@
     network,
     index,
     notify,
+    permissionsRequested = false,
+    onpermissionsshown,
+    onpermissionschange,
   }: {
+    /** 権限の行を開く依頼（開いたら onpermissionsshown） */
+    permissionsRequested?: boolean;
+    onpermissionsshown?: () => void;
+    /** 権限を確認した（Android） */
+    onpermissionschange?: () => void;
     /** 設定の操作結果の通知 */
     notify?: (text: string, kind?: 'info' | 'error', action?: { label: string; run: () => void }) => void;
     /** 「インデックス」の設定（このデバイスのドライブ全体のインデックス。デスクトップだけ）。無ければ、この項目は出さない */
@@ -65,6 +75,18 @@
   const SUB_PAGES = ['hotkeys', 'menus', 'rules', 'folders', 'network', 'index', 'dependencies', 'diag'] as const;
   type SubPage = (typeof SUB_PAGES)[number];
   let sub = $state<SubPage | null>(null);
+  let checks = $state<ReturnType<typeof SettingChecks>>();
+  // 通知や場所の欄の印から: いちばん上の画面で、権限の行を開く
+  $effect(() => {
+    if (permissionsRequested) untrack(() => (sub = null));
+  });
+  $effect(() => {
+    if (!permissionsRequested || !checks) return;
+    untrack(() => {
+      void checks?.show();
+      onpermissionsshown?.();
+    });
+  });
   let viewEl = $state<HTMLElement>();
   let bodyEl = $state<HTMLElement>();
   // 「診断ログ」の画面の間も、一覧は作ったまま隠す（作り直すと、後から出る行の分、位置がずれる）。隠すと位置は失われるので、戻ったら設定する
@@ -154,6 +176,11 @@
         {:else if sub === 'dependencies' && depOs}
           <DependencySettings os={depOs} />
         {:else}
+          {#if android}
+            <Section title="Android の設定" class="settings-permissions">
+              <SettingChecks bind:this={checks} items={PERMISSIONS} reveal notify={(text, kind) => notify?.(text, kind)} onchange={() => onpermissionschange?.()} />
+            </Section>
+          {/if}
           <Section title="操作" class="settings-operations">
             <SettingRow name="ホットキー" icon={Keyboard} class="settings-operation-row settings-link-hotkeys" onclick={() => (sub = 'hotkeys')} />
             <SettingRow name="メニュー" icon={SquareMenu} class="settings-operation-row settings-link-menus" onclick={() => (sub = 'menus')} />
