@@ -21,6 +21,7 @@
   //  - フォルダをドラッグして、この欄へ落とすと、そのフォルダを新しいタブで開く（ondropfolders）。落とす前に、できる場所に点線のタブ（名前つき）を見せる。
   //  - タブをウィンドウの外までドラッグして離すと、別のウィンドウで開く（ondetach）。デスクトップだけ。
   //  - タブが多いときは、欄の中を横にスクロールする（バーは出さず、続きがある側の端に影を出す）。狭い画面も、同じ表示。
+  //    見ているタブは、切り替え・並べ替え・幅の変化のあとも、欄の中に入れる。
   //  - デスクトップは、タイトルバーも兼ねる（左端にアイコン・右端に最小化・最大化・閉じる。空いているところはウィンドウを動かす）。
   let {
     tabs,
@@ -76,6 +77,19 @@
     canLeft = el.scrollLeft > 1;
     canRight = el.scrollLeft + el.clientWidth < el.scrollWidth - 1;
   }
+  /**
+   * 見ているタブが欄の外にあれば、中へ入るまでスクロールする。位置はレイアウトの位置で決める（並べ替えで滑っている間の見た目の位置だと、
+   * 移す前の場所に合わせてしまう）
+   */
+  function showActive(): void {
+    const el = scroller;
+    const tab = el?.querySelector<HTMLElement>('.tab-active');
+    if (!el || !tab) return;
+    const left = tab.offsetLeft - el.offsetLeft;
+    const right = left + tab.offsetWidth;
+    if (left < el.scrollLeft) el.scrollLeft = left;
+    else if (right > el.scrollLeft + el.clientWidth) el.scrollLeft = right - el.clientWidth;
+  }
   /** 縦のホイールは、横のスクロールにする（バーが無いので） */
   function onWheel(ev: WheelEvent): void {
     const el = scroller;
@@ -91,7 +105,12 @@
       if (ghostAt !== null) reset();
     };
     window.addEventListener('dragend', onDragEnd, true);
-    const ro = typeof ResizeObserver === 'function' && scroller ? new ResizeObserver(measureScroll) : null;
+    // 幅が変わったら（ウィンドウの大きさ・画面の回転）、見ているタブを欄の中に保つ。ドラッグの間は動かさない
+    const onResize = (): void => {
+      if (dragging === null && ghostAt === null) showActive();
+      measureScroll();
+    };
+    const ro = typeof ResizeObserver === 'function' && scroller ? new ResizeObserver(onResize) : null;
     if (ro && scroller) ro.observe(scroller);
     return () => {
       window.removeEventListener('resize', measureScroll);
@@ -105,8 +124,8 @@
     void tabs.map((t) => `${t.id}:${t.label}`).join('|');
     void activeId;
     void tick().then(() => {
+      showActive();
       measureScroll();
-      scroller?.querySelector<HTMLElement>('.tab-active')?.scrollIntoView?.({ inline: 'nearest', block: 'nearest' });
     });
   });
 

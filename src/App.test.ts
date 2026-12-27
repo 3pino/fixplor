@@ -543,6 +543,47 @@ describe('Android の権限の不足', () => {
     await settle();
     expect(tab(1).getAttribute('aria-selected')).toBe('true');
   });
+
+  const saveTabs = (dirs: string[]): void => localStorage.setItem('fixplor.tabs', JSON.stringify({ v: 1, active: 0, tabs: dirs.map((dir) => ({ place: 'local', dir })) }));
+  const tabs = (): HTMLElement[] => [...target.querySelectorAll<HTMLElement>('[role="tab"]')];
+
+  it('タブが 100 個あっても、権限の印と通知のどちらからも、設定のタブが開く', async () => {
+    saveTabs(Array.from({ length: 100 }, () => ''));
+    fake.android.openRequest = true;
+    app = mount(App, { target });
+    await settle();
+    expect(tabs()).toHaveLength(101);
+    expect(tabs()[1].getAttribute('aria-selected')).toBe('true');
+    expect(permissionRows()).toEqual(['Android の権限', 'すべてのファイルへのアクセス']);
+    // 通知で開いた設定のタブを閉じて、場所の欄の印から開き直す
+    button('「設定」のタブを閉じる').click();
+    await settle();
+    expect(tabs()).toHaveLength(100);
+    target.querySelector<HTMLButtonElement>('.about-row')!.click();
+    await settle();
+    expect(tabs()).toHaveLength(101);
+    expect(permissionRows()).toEqual(['Android の権限', 'すべてのファイルへのアクセス']);
+  });
+
+  it('許可されたとき、見ていないタブはまとめて読み直さず、見たときに読み直す', async () => {
+    for (const d of ['a', 'b', 'c']) fake.tree.set(`/storage/emulated/0/${d}`, 'dir');
+    saveTabs(['a', 'b', 'c']);
+    const listed = (): string[] => called('fs_list').map((a) => (a as { path: string }).path).filter((p) => /\/[abc]$/.test(p));
+    app = mount(App, { target });
+    await settle();
+    for (const i of [1, 2]) {
+      tabs()[i].click();
+      await settle();
+    }
+    fake.calls.length = 0;
+    fake.android.granted = true;
+    window.dispatchEvent(new Event('focus'));
+    await settle();
+    expect(listed()).toEqual(['/storage/emulated/0/c']);
+    tabs()[0].click();
+    await settle();
+    expect(listed()).toEqual(['/storage/emulated/0/c', '/storage/emulated/0/a']);
+  });
 });
 
 /** Android の狭い画面: 右へのスワイプで場所の欄を出し、左へのスワイプ・外側・戻るで閉じる。デスクトップは、どんなに狭くても、いつも見える */

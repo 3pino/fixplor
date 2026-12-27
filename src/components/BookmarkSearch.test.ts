@@ -45,6 +45,13 @@ describe('候補の一覧', () => {
     await settle();
     expect(scrolled).toHaveBeenLastCalledWith('folder29');
   });
+
+  it('100 件を超える分は、残りの件数を出す', async () => {
+    app = mount(BookmarkSearch, { target: document.body, props: { entries: entries(130), canWindow: false, onclose: () => {} } });
+    await settle();
+    expect(document.querySelectorAll('[role="option"]')).toHaveLength(100);
+    expect(document.querySelector('.bookmark-search-note')!.textContent).toBe('他 30 件');
+  });
 });
 
 describe('探索（フォルダへジャンプ）', () => {

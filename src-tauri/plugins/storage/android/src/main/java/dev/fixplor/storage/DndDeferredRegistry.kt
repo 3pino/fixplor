@@ -15,12 +15,10 @@ import java.util.concurrent.TimeUnit
 class DndDeferredRegistry(
   private val ttlMs: Long = DEFAULT_TTL_MS,
   private val openTimeoutMs: Long = DEFAULT_OPEN_TIMEOUT_MS,
-  private val maxEntries: Int = MAX_ENTRIES,
 ) {
   companion object {
     const val DEFAULT_TTL_MS = 15L * 60L * 1000L
     const val DEFAULT_OPEN_TIMEOUT_MS = 5L * 60L * 1000L
-    const val MAX_ENTRIES = 512
     private const val TOKEN_BYTES = 24
     private val TOKEN_PATTERN = Regex("^[0-9a-f]{48}$")
     private val HEX_CHARS = "0123456789abcdef".toCharArray()
@@ -80,15 +78,6 @@ class DndDeferredRegistry(
       }
     }
     for (e in expired) {
-      if (e.state is State.Pending) {
-        e.state = State.Failed("期限切れです")
-        e.latch.countDown()
-      }
-    }
-    while (entries.size >= maxEntries) {
-      val first = entries.entries.iterator().next()
-      val e = first.value
-      entries.remove(first.key)
       if (e.state is State.Pending) {
         e.state = State.Failed("期限切れです")
         e.latch.countDown()

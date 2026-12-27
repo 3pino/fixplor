@@ -1,9 +1,7 @@
-// フォルダごとの表示（explorerDirs）の純粋な部品のテスト。上限・並び・継承・古い保存の読み替え。
+// フォルダごとの表示（explorerDirs）の純粋な部品のテスト。件数・並び・継承・古い保存の読み替え。
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_DIR_VIEW,
-  EXPLORER_DIRS_MAX,
-  EXPLORER_DIRS_MAX_BYTES,
   inheritedDirView,
   markDetailsBelowGrid,
   parseDirViewMap,
@@ -47,17 +45,14 @@ describe('parseDirViewMap（保存された値を読む）', () => {
     expect(parseDirViewMap('x')).toEqual({});
   });
 
-  it('上限（200 件）を超えたら、先頭（古いもの）から捨てる', () => {
+  it('件数・大きさでは捨てない（1000 フォルダ、長いパスも）', () => {
     const big: Record<string, DirView> = {};
-    for (let i = 0; i < EXPLORER_DIRS_MAX + 5; i++) big[`d${i}`] = DEFAULT_DIR_VIEW;
-    const map = parseDirViewMap(big);
-    expect(Object.keys(map)).toHaveLength(EXPLORER_DIRS_MAX);
-    expect(map).not.toHaveProperty('d0');
-    expect(map).toHaveProperty(`d${EXPLORER_DIRS_MAX + 4}`);
+    for (let i = 0; i < 1000; i++) big[`${'あ'.repeat(120)}${i}`] = DEFAULT_DIR_VIEW;
+    expect(parseDirViewMap(big)).toEqual(big);
   });
 });
 
-describe('withDirView（変えたものを最後に置き、上限に収める）', () => {
+describe('withDirView（変えたものを最後に置く）', () => {
   it('同じフォルダを変えると、そのフォルダが末尾に来る（元の map は変えない）', () => {
     const base: DirViewMap = { a: DEFAULT_DIR_VIEW, b: DEFAULT_DIR_VIEW };
     const next = withDirView(base, 'a', GRID);
@@ -66,24 +61,11 @@ describe('withDirView（変えたものを最後に置き、上限に収める�
     expect(base.a).toEqual(DEFAULT_DIR_VIEW);
   });
 
-  it('件数の上限（200）を超えたら、いちばん古く変えたものを捨てる', () => {
+  it('いくつ変えても、前に選んだものは残る', () => {
     let map: DirViewMap = {};
-    for (let i = 0; i < EXPLORER_DIRS_MAX; i++) map = withDirView(map, `d${i}`, DEFAULT_DIR_VIEW);
-    expect(Object.keys(map)).toHaveLength(EXPLORER_DIRS_MAX);
-    map = withDirView(map, 'new', GRID);
-    expect(Object.keys(map)).toHaveLength(EXPLORER_DIRS_MAX);
-    expect(map).not.toHaveProperty('d0');
-    expect(map).toHaveProperty('d1');
-    expect(map.new).toEqual(GRID);
-  });
-
-  it('大きさの上限（24 KiB）を超えたら、古いものから捨てて上限の内に収める', () => {
-    const long = 'x'.repeat(400);
-    let map: DirViewMap = {};
-    for (let i = 0; i < 150; i++) map = withDirView(map, `${long}${i}`, DEFAULT_DIR_VIEW);
-    expect(new TextEncoder().encode(JSON.stringify(map)).length).toBeLessThanOrEqual(EXPLORER_DIRS_MAX_BYTES);
-    expect(map).toHaveProperty(`${long}149`);
-    expect(map).not.toHaveProperty(`${long}0`);
+    for (let i = 0; i < 1000; i++) map = withDirView(map, `d${i}`, GRID);
+    expect(Object.keys(map)).toHaveLength(1000);
+    expect(map.d0).toEqual(GRID);
   });
 });
 
@@ -156,27 +138,5 @@ describe('default view (folders where no view was chosen)', () => {
     expect(VIEW_MODES.map((v) => VIEW_LABELS[v])).toEqual(['詳細', 'アイコン']);
     expect(VIEW_MODES.map((v) => parseView(v))).toEqual(['details', 'grid']);
     for (const v of ['hologram', '', null, undefined, 1]) expect(parseView(v)).toBeNull();
-  });
-});
-
-describe('大きさの予算（UTF-8 のバイト・長いパス・日本語のパス）', () => {
-  it('日本語の長いパスでも、件数と UTF-8 の大きさの両方が上限の内に収まり、新しいものは残る', () => {
-    const name = 'あ'.repeat(120); // 1 文字 3 バイト → 1 件 360 バイト超
-    let map: DirViewMap = {};
-    for (let i = 0; i < 200; i++) {
-      map = withDirView(map, `${name}${i}`, GRID);
-      const bytes = new TextEncoder().encode(JSON.stringify(map)).length;
-      expect(bytes).toBeLessThanOrEqual(EXPLORER_DIRS_MAX_BYTES);
-      expect(Object.keys(map).length).toBeLessThanOrEqual(EXPLORER_DIRS_MAX);
-    }
-    expect(Object.keys(map).length).toBeLessThan(200);
-    expect(map).toHaveProperty(`${name}199`);
-    expect(map).not.toHaveProperty(`${name}0`);
-  });
-
-  it('1 件だけでも大きさの上限を超えるものは保存しない（サーバーに送れない値を作らない）', () => {
-    const huge = 'x'.repeat(EXPLORER_DIRS_MAX_BYTES * 2);
-    const map = withDirView({}, huge, DEFAULT_DIR_VIEW);
-    expect(map).toEqual({});
   });
 });

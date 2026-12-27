@@ -141,6 +141,8 @@
     };
   });
   const hits = $derived<NavEntry[]>(typed ? typedHits : search ? shown.filter((e) => matches(e, parsed) && (!available || available(e))) : matched.slice(0, MAX_HITS));
+  /** 候補をそのまま絞り込むときに、出し切れていない件数（探索の結果は、全部の件数が分からない） */
+  const more = $derived(typed || search ? 0 : Math.max(0, matched.length - MAX_HITS));
 
   // 選び方: 先頭のままなら、結果が変わっても先頭に付く。↑↓・マウスで選んだら、結果が変わっても同じ候補（同じキー）を選び続ける（消えたら先頭へ）
   let pinned: string | null = null;
@@ -213,6 +215,7 @@
   {:else if typed ? !typed.complete || completed !== null : !search || settled}
     <p class="muted bookmark-search-none">{entries.length === 0 && !search ? none : '見つかりません'}</p>
   {/if}
+  {#if more > 0}<p class="muted bookmark-search-note">他 {more} 件</p>{/if}
   {#if note}<p class="muted bookmark-search-note">{note}</p>{/if}
   {#if hints.length > 0 || canToggleDirsOnly}
     <p class="muted bookmark-search-hints">
