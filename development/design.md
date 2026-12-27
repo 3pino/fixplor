@@ -302,7 +302,7 @@ SD の置き場所は、タブの保存・復元の対象にしない（次に�
 
 ## Android の許可とアイコン
 
-- **ファイルの許可**: Android 11 以上は「すべてのファイルへのアクセス」（`MANAGE_EXTERNAL_STORAGE`）、Android 10 以下は、ふつうの保存領域の許可（`READ/WRITE_EXTERNAL_STORAGE`）。アプリの側（storage プラグイン）は確認のみをする。与えるのは tauri-kit の tauri-plugin-shizuku（`all_files`）で、Shizuku の shell から `appops set --uid … MANAGE_EXTERNAL_STORAGE allow`（Android 10 以下は `pm grant`）を実行する。設定画面へは案内しない。
+- **ファイルの許可**: Android 11 以上は「すべてのファイルへのアクセス」（`MANAGE_EXTERNAL_STORAGE`）、Android 10 以下は、ふつうの保存領域の許可（`READ/WRITE_EXTERNAL_STORAGE`）。アプリの側（storage プラグイン）は確認のみをする。与えるのは tauri-kit の tauri-plugin-shizuku（`all_files`）で、Shizuku の shell から `appops set --uid … MANAGE_EXTERNAL_STORAGE allow`（Android 10 以下は `pm grant`）を実行する。設定画面へは案内しない。許可が無い間は、場所の欄の Fixplor の行に点を出し（押すと設定の権限の行）、不足を Pinohub に伝える（app-kit-web の `startPermissionWatch`。通知は Pinohub が出す）。
   許可が無いあいだは、一覧の上に案内（「直す」）を出し続ける。「直す」で Shizuku から許可を付け、付いたら案内を消して一覧を再読み込みする。Shizuku が無い・動作していないときは、その旨をトーストで出す。アプリに戻ったとき（focus）にも確認し直す。
   センサー（`OTHER_SENSORS`）は、アプリが求めているのではなく、Android 17 が全アプリに付けるもの（APK の `uses-permission` には無い。INTERNET・MANAGE_EXTERNAL_STORAGE・REQUEST_INSTALL_PACKAGES と、Android 10 以下の保存領域のみ）。
 - **アイコン**: 元は `icon.svg`。`npm run icons`（works の `make-app-icons`、色相 104。Inkscape が必要）が `src-tauri/icons/app-icon*.svg` と PNG を作り、`tauri icon` で各 OS の分を作る。`gen/android` があれば、Android の分は `gen/android` へ直接書かれる。
