@@ -2,9 +2,6 @@
 
 import { savedDir } from './fs/mapping';
 
-/** タブの数の上限（多すぎると、タブの欄に入らない・メモリを食う） */
-export const MAX_TABS = 20;
-
 /** 保存する「戻る」「進む」の履歴の長さの上限（古いものから捨てる） */
 export const MAX_SAVED_HISTORY = 200;
 
@@ -53,7 +50,7 @@ function stringList(v: unknown): string[] | undefined {
 
 /**
  * 保存した文字から読む。壊れた値・形の違う値は null。
- * exists は、その置き場所がいま在るか（外した置き場所のタブは、捨てる）。上限を超えた分も捨てる。
+ * exists は、その置き場所がいま在るか（外した置き場所のタブは、捨てる）。
  */
 export function parseSavedTabs(raw: string | null, exists: (place: string) => boolean): SavedTabs | null {
   if (raw === null) return null;
@@ -71,7 +68,7 @@ export function parseSavedTabs(raw: string | null, exists: (place: string) => bo
   tabs.forEach((t: unknown, i) => {
     if (typeof t !== 'object' || t === null) return;
     const { place, dir, back, forward } = t as { place?: unknown; dir?: unknown; back?: unknown; forward?: unknown };
-    if (typeof place !== 'string' || typeof dir !== 'string' || !exists(place) || kept.length >= MAX_TABS) return;
+    if (typeof place !== 'string' || typeof dir !== 'string' || !exists(place)) return;
     if (i === active) activeKept = kept.length;
     const savedBack = stringList(back)?.map((d) => savedDir(place, d));
     const savedForward = stringList(forward)?.map((d) => savedDir(place, d));

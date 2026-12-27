@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { flushSync, mount, unmount } from 'svelte';
 import type { FsEntry } from './lib/fs/types';
 import { hotkeys } from './lib/hotkeys.svelte';
@@ -731,11 +731,74 @@ describe('タブ', () => {
     expect(tabLabels()).toEqual(['pics']);
   });
 
-  it('タブは 20 個まで（超えたら知らせて、作らない）', async () => {
+  it('タブの数は制限しない: 100 個開いた状態から、Ctrl+T・＋・複製・フォルダ・設定・起動時のフォルダのどれでも開ける', async () => {
+    const many = Array.from({ length: 100 }, () => ({ place: 'local', dir: 'home/me' }));
+    localStorage.setItem('fixplor.tabs', JSON.stringify({ v: 1, active: 99, tabs: many }));
+    win.controls.mockReturnValue(true);
+    onTestFinished(() => void win.controls.mockReturnValue(false));
     await start();
-    for (let i = 0; i < 25; i++) await key('t');
-    expect(tabLabels()).toHaveLength(20);
-    expect(document.querySelector('.toast')!.textContent).toContain('タブは 20 個まで');
+    expect(tabEls()).toHaveLength(100);
+    await key('t');
+    await click(target.querySelector('.tab-add')!);
+    tabEls()[101].querySelector('.tab-main')!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+    await settle();
+    await click(button('複製'));
+    expect(tabEls()).toHaveLength(103);
+    // 一覧のフォルダを、新しいタブで
+    const docs = [...target.querySelectorAll<HTMLElement>('.file-explorer-name-text')].find((n) => n.textContent === 'docs')!;
+    await click(docs.closest('.file-explorer-item')!.querySelector('.file-explorer-row')!);
+    await key('Enter', { altKey: true });
+    expect(tabEls()).toHaveLength(104);
+    expect(activeLabel()).toBe('docs');
+    await click(target.querySelector('.about-row')!);
+    expect(tabEls()).toHaveLength(105);
+    expect(activeLabel()).toBe('設定');
+    launch.dirs.push('/home/me/pics');
+    launch.run!();
+    await settle();
+    expect(tabEls()).toHaveLength(106);
+    expect(activeLabel()).toBe('pics');
+    expect(document.querySelector('.toast')).toBeNull();
+    expect(savedTabs().tabs).toHaveLength(106);
+  });
+
+  it('起動では見ているタブの一覧のみを読み、他のタブは見たときに読む。100 個のタブは、全部保存して、次の起動で戻す', async () => {
+    const many = Array.from({ length: 100 }, (_, i) => `home/me/d${i}`);
+    for (const [i, dir] of many.entries()) {
+      fake.tree.set(`/${dir}`, 'dir');
+      fake.tree.set(`/${dir}/f${i}.txt`, 'file');
+    }
+    localStorage.setItem('fixplor.tabs', JSON.stringify({ v: 1, active: 57, tabs: many.map((dir) => ({ place: 'local', dir })) }));
+    const listed = (): string[] => fake.calls.filter(([c]) => c === 'fs_list').map(([, a]) => (a as { path: string }).path).filter((p) => p.startsWith('/home/me/d'));
+    await start();
+    expect(tabLabels()).toEqual(many.map((d) => d.slice('home/me/'.length)));
+    expect(activeLabel()).toBe('d57');
+    expect(names()).toEqual(['f57.txt']);
+    expect(listed()).toEqual(['/home/me/d57']);
+    await click(tabEls()[99].querySelector('.tab-main')!);
+    expect(names()).toEqual(['f99.txt']);
+    expect(listed()).toEqual(['/home/me/d57', '/home/me/d99']);
+    void unmount(app!);
+    document.body.innerHTML = '';
+    target = document.createElement('div');
+    document.body.append(target);
+    await start();
+    expect(tabEls()).toHaveLength(100);
+    expect(activeLabel()).toBe('d99');
+  });
+
+  it('保存の容量に入り切らないときは、「戻る」「進む」の履歴を除いて、タブは全部保存する', async () => {
+    await start();
+    const real = Storage.prototype.setItem;
+    const full = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, k: string, v: string) {
+      if (k === 'fixplor.tabs' && v.includes('"back"')) throw new DOMException('full', 'QuotaExceededError');
+      real.call(this, k, v);
+    });
+    await goTo('/home/me/docs');
+    await key('t');
+    full.mockRestore();
+    expect(savedTabs()).toMatchObject({ active: 1, tabs: [{ dir: 'home/me/docs' }, { dir: 'home/me' }] });
+    expect(localStorage.getItem('fixplor.tabs')).not.toContain('"back"');
   });
 
   it('ホットキーは、設定で変えられる。変えると、前のキーは効かなくなり、新しいキーが効く。保存され、既定に戻せる', async () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_SAVED_HISTORY, MAX_TABS, cycleIndex, indexAfterClose, moveItem, newerTabs, parseSavedTabs, serializeTabs, tabLabel, windowScreen } from './tabs';
+import { MAX_SAVED_HISTORY, cycleIndex, indexAfterClose, moveItem, newerTabs, parseSavedTabs, serializeTabs, tabLabel, windowScreen } from './tabs';
 
 const all = (): boolean => true;
 
@@ -23,10 +23,13 @@ describe('タブの保存・復元', () => {
     expect(parseSavedTabs(serializeTabs({ tabs: [{ place: 'gone', dir: '' }], active: 0 }), (p) => p !== 'gone')).toBeNull();
   });
 
-  it('見ているタブの位置が範囲の外なら、先頭。上限を超えた分は捨てる', () => {
+  it('見ているタブの位置が範囲の外なら、先頭', () => {
     expect(parseSavedTabs('{"tabs":[{"place":"local","dir":""}],"active":9}', all)!.active).toBe(0);
-    const many = { tabs: Array.from({ length: MAX_TABS + 5 }, (_, i) => ({ place: 'local', dir: String(i) })), active: 0 };
-    expect(parseSavedTabs(serializeTabs(many), all)!.tabs).toHaveLength(MAX_TABS);
+  });
+
+  it('タブの数は制限しない（1000 個も、見ているタブも、そのまま戻る）', () => {
+    const many = { tabs: Array.from({ length: 1000 }, (_, i) => ({ place: 'local', dir: String(i) })), active: 999 };
+    expect(parseSavedTabs(serializeTabs(many), all)).toEqual(many);
   });
 
   it('戻る・進むの履歴も保存して読む。無いときは欄を置かない。上限を超えた分は古い方を捨てる。壊れた履歴は無いものとする', () => {

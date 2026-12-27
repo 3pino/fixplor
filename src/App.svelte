@@ -36,6 +36,7 @@
   import { showUpdateBadge, UPDATE_BADGE_LABEL } from '@3pino/app-kit-web/updater';
   import { updater } from './lib/stores/updater.svelte';
   import { startAppShell } from '@3pino/app-kit-web/shell';
+  import { setItemOrThrow } from '@3pino/app-kit-web/core/storage';
   import { updateRestart } from '@3pino/app-kit-web/core/updateRestart';
   import Lightbox from './components/Lightbox.svelte';
   import FileProperties from '@3pino/explorer-kit/FileProperties.svelte';
@@ -67,7 +68,7 @@
   import { read, settings, write } from './lib/settings.svelte';
   import { initConfigPersistence, openConfigFile, refreshConfigFile, reloadConfigFile, type SettingsField, type Shown } from './lib/configStore';
   import { APP_COMMANDS, COMMANDS, type CommandId } from './lib/hotkeys';
-  import { MAX_TABS, SETTINGS_PLACE, cycleIndex, indexAfterClose, moveItem, newerTabs, parseSavedTabs, serializeTabs, tabLabel, leafName, windowScreen, type SavedTabs, type WindowScreen } from './lib/tabs';
+  import { SETTINGS_PLACE, cycleIndex, indexAfterClose, moveItem, newerTabs, parseSavedTabs, serializeTabs, tabLabel, leafName, windowScreen, type SavedTabs, type WindowScreen } from './lib/tabs';
 
   // 外枠（上のバー・左の場所の一覧）と、エクスプローラーの本体。
   // 本体は共有の部品（@3pino/explorer-kit）に、置き場所（このデバイス、または追加したネットワークの場所）を渡したもの。
@@ -330,7 +331,7 @@
         for (const t of tabs) {
           for (const b of t.bundles.values()) {
             const kind = b.explorer.index.state(b.explorer.nav.dir)?.kind;
-            if (fromPinohub(b.id) && (kind === 'error' || (afterBreak && kind === 'loading'))) b.explorer.nav.reload();
+            if (fromPinohub(b.id) && (kind === 'error' || (afterBreak && kind === 'loading'))) readAgain(b);
           }
         }
         void readShare();
@@ -394,6 +395,15 @@
   }
 
   const activeTab = (): Tab => tabs.find((t) => t.id === activeId)!;
+
+  /**
+   * 一覧を読み直す。見ていないタブのものは、古いものにするのみで、次に見たときに読む（タブがいくつあっても、まとめて読まない）。
+   * 置き場所の印（つながらないときの表示）の元になるものは、すぐに読み直す（置き場所ごとに 1 つ）
+   */
+  function readAgain(b: Bundle): void {
+    if (b === current || known[b.id] === b) b.explorer.nav.reload();
+    else b.explorer.index.invalidate(b.explorer.nav.dir);
+  }
 
   /** タブの中に、置き場所のエクスプローラーを作る（このデバイス・ネットワークの場所。無ければ null） */
   function createBundle(tab: Tab, id: string): Bundle | null {
@@ -486,10 +496,6 @@
 
   /** 新しいタブ（見ているタブの右隣）。place・dir を省くと、いま見ている置き場所の、いちばん上（このデバイスは、ホーム） */
   function addTab(opts: { place?: string; dir?: string; select?: string; afterId?: number; at?: number; focus?: boolean } = {}): void {
-    if (tabs.length >= MAX_TABS) {
-      host.toast(`タブは ${MAX_TABS} 個までです`, 'error');
-      return;
-    }
     const place = opts.place ?? current?.id ?? LOCAL;
     const tab: Tab = { id: ++tabSeq, bundles: new Map(), currentId: place };
     const b = bundleIn(tab, place);
@@ -547,10 +553,6 @@
     const existing = tabs.find((t) => t.settings);
     if (existing) {
       activate(existing.id);
-      return;
-    }
-    if (tabs.length >= MAX_TABS) {
-      host.toast(`タブは ${MAX_TABS} 個までです`, 'error');
       return;
     }
     // 見ていた置き場所は、裏に持つ（閉じるまで、場所の欄の操作は、新しいタブで開く）
@@ -618,11 +620,11 @@
   );
 
   /** このウィンドウのタブ（保存する文字）。まだ無ければ null */
-  function currentTabs(): string | null {
+  function currentTabs(withHistory = true): string | null {
     const list = tabs.flatMap((t) => {
       const b = t.bundles.get(t.currentId);
       if (t.settings) return [{ place: SETTINGS_PLACE, dir: '' }];
-      return b ? [{ place: t.currentId, dir: b.explorer.nav.dir, back: b.explorer.nav.history, forward: b.explorer.nav.future }] : [];
+      return b ? [{ place: t.currentId, dir: b.explorer.nav.dir, ...(withHistory ? { back: b.explorer.nav.history, forward: b.explorer.nav.future } : {}) }] : [];
     });
     if (list.length === 0) return null;
     return serializeTabs({ tabs: list, active: Math.max(0, tabs.findIndex((t) => t.id === activeId)) }, Date.now());
@@ -631,7 +633,13 @@
   $effect(() => {
     if (!tabsReady) return;
     const text = currentTabs();
-    if (text !== null) write(TABS_KEY, text);
+    if (text === null) return;
+    try {
+      setItemOrThrow(TABS_KEY, text);
+    } catch {
+      // 保存の容量に入り切らないとき（タブがとても多い）は、「戻る」「進む」の履歴を除いて、タブは全部残す
+      write(TABS_KEY, currentTabs(false)!);
+    }
   });
 
   // What was handed over in the background (for an update) follows the tabs, also in a detached window
@@ -708,7 +716,7 @@
         places = await localFs.places();
         seedBookmarks();
       }
-      for (const t of tabs) for (const b of t.bundles.values()) b.explorer.nav.reload();
+      for (const t of tabs) for (const b of t.bundles.values()) readAgain(b);
     }
   }
 
@@ -1328,7 +1336,10 @@
     networkIndex.forget(id);
     const { [id]: _cert, ...rest } = certIssue;
     certIssue = rest;
-    for (const t of tabs) t.bundles.get(id)?.explorer.nav.reload();
+    for (const t of tabs) {
+      const b = t.bundles.get(id);
+      if (b) readAgain(b);
+    }
   }
 
   function errorMessage(e: unknown): string {
