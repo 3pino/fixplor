@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createLocalFs, type Call } from './local';
+import { androidStoragePath, createLocalFs, type Call } from './local';
 
 // Android: 置き場所のいちばん上は内部ストレージ。ゴミ箱は、その直下の .fixplor-trash（画面の仮想のフォルダ）
 vi.mock('@3pino/app-kit-web/core/platform', () => ({ isAndroid: () => true }));
@@ -65,6 +65,48 @@ describe('このデバイス（Android）', () => {
     const fs = await createLocalFs({ call });
     await fs.api.trash('Download/a.txt');
     expect(calls.at(-1)).toEqual(['fs_trash', { path: `${ROOT}/Download/a.txt` }]);
+  });
+});
+
+describe('パスの表示と入力（Android。実際のパス）', () => {
+  const SD_ROOT = '/storage/1A2B-3C4D';
+
+  it('打ったパスを、保存領域とその中に分ける', () => {
+    expect(androidStoragePath('/storage/emulated/0/')).toEqual({ volume: ROOT, dir: '' });
+    expect(androidStoragePath(' /storage/emulated/0/Download/a b ')).toEqual({ volume: ROOT, dir: 'Download/a b' });
+    expect(androidStoragePath('/sdcard/DCIM')).toEqual({ volume: ROOT, dir: 'DCIM' });
+    expect(androidStoragePath('/storage/self/primary')).toEqual({ volume: ROOT, dir: '' });
+    expect(androidStoragePath(`${SD_ROOT}/DCIM/../Music/`)).toEqual({ volume: SD_ROOT, dir: 'Music' });
+    for (const text of ['/storage', '/storage/emulated', '/storage/emulated/10/a', '/storage/self', '/Download', 'storage/emulated/0', 'Download']) {
+      expect(androidStoragePath(text), text).toBeNull();
+    }
+  });
+
+  it('見せるパスは OS のパス。そのパスを打っても、相対の入力でも移れる', async () => {
+    const { call } = fake();
+    const fs = await createLocalFs({ call });
+    expect(fs.api.fullPath!('')).toBe(ROOT);
+    expect(fs.api.fullPath!('Download/a')).toBe(`${ROOT}/Download/a`);
+    expect(fs.shownPath('Download')).toBe(`${ROOT}/Download`);
+    expect(fs.api.resolveInputPath!(`${ROOT}/Download`, 'x')).toBe('Download');
+    expect(fs.api.resolveInputPath!('Download', 'x')).toBe('Download');
+    expect(fs.api.resolveInputPath!('./a', 'x')).toBe('x/a');
+    expect(fs.api.resolveInputPath!('~/a', 'x')).toBe('a');
+  });
+
+  it('別の保存領域のパスは、本体がその置き場所で開く', async () => {
+    const openElsewhere = vi.fn(async () => {});
+    const { call } = fake();
+    const internal = await createLocalFs({ call, openElsewhere });
+    expect(internal.api.openTypedElsewhere!(`${ROOT}/Download`)).toBeNull();
+    expect(internal.api.openTypedElsewhere!('Download')).toBeNull();
+    await internal.api.openTypedElsewhere!(`${SD_ROOT}/DCIM`);
+    expect(openElsewhere).toHaveBeenLastCalledWith(SD_ROOT, 'DCIM');
+    const sd = await createLocalFs({ call, volume: SD_ROOT, openElsewhere });
+    expect(sd.api.fullPath!('DCIM')).toBe(`${SD_ROOT}/DCIM`);
+    expect(sd.api.resolveInputPath!(`${SD_ROOT}/DCIM`, '')).toBe('DCIM');
+    await sd.api.openTypedElsewhere!('/storage/emulated/0');
+    expect(openElsewhere).toHaveBeenLastCalledWith(ROOT, '');
   });
 });
 

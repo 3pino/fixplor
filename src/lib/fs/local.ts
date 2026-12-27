@@ -29,6 +29,8 @@ export type LocalOptions = {
   showHidden?: () => boolean;
   /** Android: 置き場所の根（保存領域）。省くと内部ストレージ。SD カードは /storage/<uuid>（ゴミ箱なし・完全に削除だけ） */
   volume?: string;
+  /** Android: パス欄に打ったパスが別の保存領域（`volume` は /storage/…）を指すときに、その置き場所で開く。開けなければ失敗する */
+  openElsewhere?: (volume: string, dir: string) => Promise<void>;
   /** Windows: いちばん上（PC）の一覧に、ドライブの他に出す共有（`\\host\share`。登録した SMB など） */
   networkRoots?: () => string[];
 };
@@ -120,6 +122,17 @@ export function windowsVariablePath(text: string, vars: Readonly<Record<string, 
   const name = match[1].toUpperCase();
   if (!Object.hasOwn(vars, name)) return null;
   return textToPath(`${vars[name]}${match[2] ?? ''}`, true);
+}
+
+/**
+ * Android: 打った実際のパス（/storage/…・/sdcard/…）を、保存領域と、その中の画面のパスに分ける。保存領域の下でなければ null
+ * （先頭が `/` でない文字は、置き場所の中のパスとして読む）
+ */
+export function androidStoragePath(text: string): { volume: string; dir: string } | null {
+  if (!text.trim().startsWith('/')) return null;
+  const path = textToPath(text).replace(/^(?:sdcard|storage\/self\/primary)(?=$|\/)/, 'storage/emulated/0');
+  const found = /^storage\/(emulated\/0|(?!(?:emulated|self)(?:$|\/))[^/]+)(?:$|\/(.*)$)/.exec(path);
+  return found ? { volume: `/storage/${found[1]}`, dir: found[2] ?? '' } : null;
 }
 
 type TypedJump = { paths: string[]; complete?: { parent: string; prefix: string } };
@@ -442,6 +455,20 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
     },
     home: () => (android ? '' : fromOs(startOs)),
     ...(windows ? { resolveInputPath: typedPath, displayPath: wslText } : {}),
+    // Android: 画面のパスは保存領域の中の相対。見せる・打つのは、実際のパス
+    ...(android
+      ? {
+          fullPath: (path: string) => (path === '' ? base : `${base}/${path}`),
+          resolveInputPath: (text: string, cwd: string) => {
+            const typed = androidStoragePath(text);
+            return typed?.volume === base ? typed.dir : resolveTypedPath(text, cwd, '');
+          },
+          openTypedElsewhere: (text: string) => {
+            const typed = androidStoragePath(text);
+            return typed && typed.volume !== base && options.openElsewhere ? options.openElsewhere(typed.volume, typed.dir) : null;
+          },
+        }
+      : {}),
     // アプリを選択して開く（Android は無い）
     ...(android
       ? {}
@@ -601,6 +628,7 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
     specialDir: null,
     // Android は、内部ストレージの直下の仮想のゴミ箱。デスクトップは OS のゴミ箱（仮想のフォルダは無い）
     trashDir: internal ? TRASH_DIR : null,
+    ...(android ? { pathText: (dir: string) => (dir === '' ? base : `${base}/${dir}`) } : {}),
     nameError(_dir, name) {
       const basic = basicNameError(name);
       if (basic) return basic;

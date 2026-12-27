@@ -216,7 +216,8 @@ function fileDrag(state: HostState, fs: OpenSource, os: string): ExplorerHost['d
         return false;
       });
     }
-    if (!downloadFile || !entries.length || entries.some((entry) => entry.kind !== 'file')) return false;
+    // Android のドラッグはアプリの中の移動にも使うので、フォルダも始める（他のアプリへ渡るのはファイルだけ）
+    if (!downloadFile || !entries.length || (os !== 'android' && entries.some((entry) => entry.kind !== 'file'))) return false;
     if (os === 'android') {
       // Android network places start immediately with opaque DndContentProvider URIs;
       // actual downloads only run if another app calls openFile() on a binder thread.
@@ -226,9 +227,10 @@ function fileDrag(state: HostState, fs: OpenSource, os: string): ExplorerHost['d
       const keys: string[] = [];
       const items = entries.map((entry) => {
         const key = `d-${now.toString(36)}-${++deferredSeq}`;
+        if (entry.kind === 'dir') return { key, name: entry.name, mime: null, size: -1, dir: true };
         keys.push(key);
         deferredEntries.set(key, { entry, downloadFile, expiresAtMs: now + DEFERRED_DRAG_TTL_MS });
-        return { key, name: entry.name, mime: entry.mime, size: entry.size > 0 ? entry.size : -1 };
+        return { key, name: entry.name, mime: entry.mime, size: entry.size > 0 ? entry.size : -1, dir: false };
       });
       void ensureDeferredListener(state);
       const shadowStyle = readDragShadowStyle(own?.cardMetrics);
@@ -331,7 +333,8 @@ export function createHost(state: HostState, fs: OpenSource): ExplorerHost {
     addBack: (run) => state.addBack(run),
     openViewer: (item, gallery) => state.shell.openLightbox(forViewer(item), () => gallery().map(forViewer)),
     dragOut: nativeFiles || androidFileDrag || networkFileDrag ? fileDrag(state, fs, os) : undefined,
-    dragOutFilesOnly: androidFileDrag || networkFileDrag,
+    // Android のドラッグはフォルダも始める（アプリの中の移動・コピー）
+    dragOutFilesOnly: os === 'windows' && networkFileDrag,
     // 動画も、画像と同じ操作で拡大表示に開く（タッチの押しで開く。PC の「開く」は、画像と同じく既定のアプリ）
     viewerKind: (name, mime) => basicViewerKind(name, mime) ?? (isVideoName(name, mime) ? 'video' : null),
     previewKind: basicPreviewKind,

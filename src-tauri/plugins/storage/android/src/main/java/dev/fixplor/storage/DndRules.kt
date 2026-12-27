@@ -19,6 +19,8 @@ object DndRules {
   const val MIN_FREE_SPACE_BYTES = 64L * 1024 * 1024
   const val DRAG_MOVE_THRESHOLD_CSS_PX = 10f
   const val MIME_URI_LIST = "text/uri-list"
+  /** The type of an outgoing drag that holds only folders. It is one of [INTERNAL_MIME_TYPES]. */
+  const val MIME_FOLDER_ONLY = "application/x-explorer-kit-has-dir"
   private const val DEFAULT_NAME = "file"
   private val SAFE_EXT = Regex("^[a-zA-Z0-9]{1,16}$")
 
@@ -91,6 +93,15 @@ object DndRules {
 
     fun tryClaim(): Boolean = claimed.compareAndSet(false, true)
 
+    @Volatile private var outside = false
+    /** Released outside this app's screen: the drag left the view and was never dropped in it. */
+    val droppedOutside: Boolean get() = outside && !claimed.get()
+
+    /** ACTION_DRAG_EXITED. The next position inside the view clears it. */
+    fun recordExit() {
+      outside = true
+    }
+
     /**
      * Track display rotation changes so rotating while holding a long-press drag
      * resets the origin and moved state instead of misinterpreting the jump as a move.
@@ -116,6 +127,7 @@ object DndRules {
      */
     fun recordPosition(x: Float, y: Float, threshold: Float = DRAG_MOVE_THRESHOLD_CSS_PX) {
       if (!x.isFinite() || !y.isFinite()) return
+      outside = false
       if (!hasOrigin) {
         originX = x
         originY = y

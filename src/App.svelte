@@ -39,7 +39,9 @@
   import { updateRestart } from '@3pino/app-kit-web/core/updateRestart';
   import Lightbox from './components/Lightbox.svelte';
   import FileProperties from '@3pino/explorer-kit/FileProperties.svelte';
-  import { createLocalFs, type LocalFs } from './lib/fs/local';
+  import { ANDROID_ROOT, createLocalFs, type LocalFs } from './lib/fs/local';
+  import { createAndroidOsDrop } from './lib/androidDrop';
+  import { springLoad } from './lib/springLoad';
   import { createDavFs } from './lib/fs/webdav';
   import { createCreds, type CredSecret } from './lib/fs/creds';
   import { createPins } from './lib/fs/pins';
@@ -760,7 +762,7 @@
     let stopped = false;
     void (async () => {
       try {
-        localFs = await createLocalFs({ showHidden: () => settings.showHidden });
+        localFs = await createLocalFs({ showHidden: () => settings.showHidden, openElsewhere: openVolume });
         // ディスク全体のインデックス（デスクトップだけ）。入れないものを変えていれば、起動時の再作成に使うよう渡す
         if (!isAndroid()) {
           indexFs = localFs;
@@ -781,7 +783,7 @@
         for (const v of vols) {
           // 表の id は、保存領域の名前（/storage/<uuid> の uuid）
           const uuid = v.path.slice(v.path.lastIndexOf('/') + 1);
-          sdFsOf.set(SD + uuid, await createLocalFs({ showHidden: () => settings.showHidden, volume: v.path }));
+          sdFsOf.set(SD + uuid, await createLocalFs({ showHidden: () => settings.showHidden, volume: v.path, openElsewhere: openVolume }));
           sdList = [...sdList, { id: uuid, name: v.name }];
         }
         // 前回のタブを戻す（外した置き場所のタブは捨てる）。無ければ、このデバイスのホームで 1 つ
@@ -891,6 +893,25 @@
     return saved.get(place)?.name ?? place;
   }
 
+  /** ブックマーク・ジャンプの候補に添えるパス。このデバイスと SD カードは OS のパス、ネットワークの場所は「名前: パス」 */
+  function placeTitle(place: string, dir: string): string {
+    const fs = place === LOCAL ? localFs : sdFsOf.get(place);
+    if (fs || place === LOCAL) return shownName(fs?.shownPath(dir) ?? '') || '/';
+    return `${placeName(place)}: ${shownName(dir) || '/'}`;
+  }
+
+  // Android: 項目をドラッグしたままタブ・置き場所の上で止めると開く（その一覧へ落とせるように）
+  $effect(() => (isAndroid() ? untrack(() => springLoad(createAndroidOsDrop())) : undefined));
+
+  /** Android: パス欄に打ったパスが別の保存領域を指すときに、その置き場所で開く */
+  async function openVolume(volume: string, dir: string): Promise<void> {
+    const place = volume === ANDROID_ROOT ? LOCAL : SD + volume.slice(volume.lastIndexOf('/') + 1);
+    const fs = place === LOCAL ? localFs : sdFsOf.get(place);
+    if (!fs) throw new FsError('not_found', volume);
+    await fs.api.list(dir);
+    openAt(place, dir);
+  }
+
   /** 置き場所が、いま使えるか（外した置き場所・抜いた SD カードのブックマークは、出さない） */
   const placeExists = (place: string): boolean => place === LOCAL || (place.startsWith(SD) ? sdList.some((s) => SD + s.id === place) : saved.get(place) !== undefined);
 
@@ -926,7 +947,7 @@
       .map((b) => ({
         key: b.id,
         label: shownName(b.name),
-        title: b.place === LOCAL ? (shownName(localFs?.shownPath(b.dir) ?? '') || '/') : `${placeName(b.place)}: ${shownName(b.dir) || '/'}`,
+        title: placeTitle(b.place, b.dir),
         current: !activeSettings && current?.id === b.place && explorer?.nav.dir === b.dir,
         open: () => openAt(b.place, b.dir),
         openTab: () => openAt(b.place, b.dir, 'tab'),
@@ -948,7 +969,7 @@
       key,
       ...(file ? { file } : {}),
       label: shownName(file ? baseName(path) : bookmarkName(place, path)),
-      title: place === LOCAL ? (shownName(localFs?.shownPath(path) ?? '') || '/') : `${placeName(place)}: ${shownName(path) || '/'}`,
+      title: placeTitle(place, path),
       current: false,
       open: () => openAt(place, dir, 'here', select),
       openTab: () => openAt(place, dir, 'tab', select),
@@ -1173,7 +1194,8 @@
   const searchDrives = $derived<NavEntry[]>(
     driveEntries
       .filter((e) => !(e.key.startsWith('drive:') && bookmarks.find(LOCAL, e.key.slice('drive:'.length))))
-      .map((e) => (e.key.startsWith('drive:') && e.title === undefined ? { ...e, title: localFs?.shownPath(e.key.slice('drive:'.length)) || undefined } : e)),
+      .map((e) => (e.key.startsWith('drive:') && e.title === undefined ? { ...e, title: localFs?.shownPath(e.key.slice('drive:'.length)) || undefined } : e))
+      .map((e) => (e.key.startsWith('sd:') ? { ...e, title: sdFsOf.get(SD + e.key.slice('sd:'.length))?.shownPath('') } : e)),
   );
   /** 「ブックマークから検索」の候補: ブックマークと、ドライブ */
   const bookmarkSearchEntries = $derived<NavEntry[]>([...bookmarkEntries, ...searchDrives]);
@@ -1801,6 +1823,12 @@
 {/if}
 
 <style>
+  /* ドラッグを止めているタブ・置き場所（少し待つと開く） */
+  :global([data-spring-over]) {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+    background: var(--accent-soft);
+  }
   .app {
     display: flex;
     flex-direction: column;

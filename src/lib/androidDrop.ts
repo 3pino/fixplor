@@ -6,7 +6,7 @@ export type ShadowMetricName = (typeof SHADOW_METRICS)[number];
 
 type AndroidHoverPayload = { type?: string; x?: number; y?: number; own?: boolean; dragId?: string };
 type AndroidOwnDropPayload = { dragId?: string; x?: number; y?: number; moved?: boolean; rotated?: boolean };
-type AndroidDragEndPayload = { dragId?: string; accepted?: boolean };
+type AndroidDragEndPayload = { dragId?: string; accepted?: boolean; outside?: boolean };
 type AndroidDropPayload = { id?: number; error?: string; x?: number; y?: number };
 type AndroidEntryPayload = { rel: string; size: number; stagedPath: string };
 
@@ -98,6 +98,7 @@ export function createAndroidOsDrop(): ExplorerHost['osDrop'] {
         handler({
           dragId: typeof p?.dragId === 'string' ? p.dragId : '',
           accepted: p?.accepted === true,
+          outside: p?.outside === true,
         });
       });
       return () => {

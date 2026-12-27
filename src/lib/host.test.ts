@@ -134,7 +134,7 @@ describe('Windows file drag', () => {
 describe('Android file drag', () => {
   const entry: Entry = { name: 'paper.pdf', path: 'docs/paper.pdf', kind: 'file', size: 500, modified: 1, mime: null };
 
-  it('enables files-only drag-out for local paths on Android and forwards absolute paths and dragId to fs_drag_out', () => {
+  it('drags local files and folders on Android and forwards absolute paths and dragId to fs_drag_out', () => {
     const os = vi.spyOn(platform, 'osName').mockReturnValue('android');
     const call = vi.mocked(invoke).mockReset().mockResolvedValue(undefined);
     try {
@@ -143,10 +143,11 @@ describe('Android file drag', () => {
         sources: createSources(),
         osPath: (path) => `/storage/emulated/0/${path}`,
       });
-      expect(host.dragOutFilesOnly).toBe(true);
+      // Folders are dragged too (moved or copied inside the app); Android hands only the files to other apps.
+      expect(host.dragOutFilesOnly).toBe(false);
       expect(host.clipboard.files).toBeUndefined();
-      host.dragOut?.([entry], () => true, { dragId: 'own-42' });
-      expect(call).toHaveBeenCalledWith('fs_drag_out', { paths: ['/storage/emulated/0/docs/paper.pdf'], dragId: 'own-42' }, undefined);
+      host.dragOut?.([entry, { ...entry, name: 'docs', path: 'docs', kind: 'dir' }], () => true, { dragId: 'own-42' });
+      expect(call).toHaveBeenCalledWith('fs_drag_out', { paths: ['/storage/emulated/0/docs/paper.pdf', '/storage/emulated/0/docs'], dragId: 'own-42' }, undefined);
     } finally {
       os.mockRestore();
       call.mockReset();
@@ -180,7 +181,12 @@ describe('Android file drag', () => {
         downloadFile,
       });
       expect(host.dragOut).toBeDefined();
-      expect(host.dragOutFilesOnly).toBe(true);
+      expect(host.dragOutFilesOnly).toBe(false);
+
+      // A folder starts a drag as well, marked so that nothing of it is offered to another app.
+      host.dragOut?.([{ ...entry, name: 'photos', path: 'photos', kind: 'dir' }], () => true, { dragId: 'net-dir' });
+      await vi.waitFor(() => expect(call).toHaveBeenCalledWith('fs_drag_out_deferred', expect.objectContaining({ items: [expect.objectContaining({ name: 'photos', dir: true })] }), undefined));
+      call.mockClear();
 
       // F1: If begin() returns false (finger already lifted), never invoke fs_drag_out_deferred.
       host.dragOut?.([entry], () => false, { dragId: 'net-skip' });

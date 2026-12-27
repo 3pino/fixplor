@@ -355,6 +355,7 @@
       class="menu-item place-open"
       type="button"
       data-bookmark={sortable ? e.key : undefined}
+      data-spring
       aria-current={e.current ? 'page' : undefined}
       title={e.broken ? `接続できません: ${e.broken}` : e.title}
       onclick={(ev) => {

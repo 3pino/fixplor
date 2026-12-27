@@ -143,8 +143,8 @@ object DragShadowSpec {
   }
 
   /** Format label for the card: single filename or "N件のファイル". */
-  fun formatLabel(firstName: String, count: Int): String =
-    if (count > 1) "${count}件のファイル" else DndRules.sanitizeFileName(firstName)
+  fun formatLabel(firstName: String, count: Int, hasFolder: Boolean = false): String =
+    if (count > 1) "${count}件の${if (hasFolder) "項目" else "ファイル"}" else DndRules.sanitizeFileName(firstName)
 
   /** Parse #RGB, #RRGGBB, or #AARRGGBB into an ARGB Int. */
   fun parseHexColor(raw: String?): Int? {

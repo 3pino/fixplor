@@ -257,7 +257,7 @@
       {#if api.refusal?.(listPath ?? entry.path)}
         <p class="preview-note muted">{api.refusal(listPath ?? entry.path)}</p>
       {:else if listPath !== null}
-        {#if entry.kind === 'file'}<p class="preview-note preview-path">{shownName(api.displayPath?.(listPath) ?? pathToText(listPath))}</p>{/if}
+        {#if entry.kind === 'file'}<p class="preview-note preview-path">{shownName(api.displayPath?.(listPath) ?? api.fullPath?.(listPath) ?? pathToText(listPath))}</p>{/if}
         {#if childState?.kind === 'error'}
           <p class="preview-note muted">読み込めませんでした</p>
         {:else if childState?.kind === 'missing'}

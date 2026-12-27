@@ -104,6 +104,8 @@ class StartDragArgs {
 
 @InvokeArg
 class DeferredDragItemArg {
+  /** A folder: dragged inside this app only (no URI is made for it). */
+  var dir: Boolean = false
   var key: String? = null
   var name: String? = null
   var mime: String? = null
@@ -260,7 +262,9 @@ class StoragePlugin(private val activity: Activity) : Plugin(activity) {
           if (decision == DndRules.DragDecision.IGNORE_TO_WEBVIEW) return@setOnDragListener false
           lastHoverX = Float.NaN
           lastHoverY = Float.NaN
-          emitHover("leave", null, null, if (decision == DndRules.DragDecision.OWN_DRAG) activeOwnDrag else null)
+          val own = if (decision == DndRules.DragDecision.OWN_DRAG) activeOwnDrag else null
+          own?.recordExit()
+          emitHover("leave", null, null, own)
           true
         }
         DragEvent.ACTION_DRAG_ENDED -> {
@@ -273,7 +277,8 @@ class StoragePlugin(private val activity: Activity) : Plugin(activity) {
               "dnd-drag-ended",
               JSObject()
                 .put("dragId", own?.dragId ?: "")
-                .put("accepted", event.result),
+                .put("accepted", event.result)
+                .put("outside", own?.droppedOutside == true),
             )
           }
           if (decision == DndRules.DragDecision.IGNORE_TO_WEBVIEW) return@setOnDragListener false
@@ -637,7 +642,22 @@ class StoragePlugin(private val activity: Activity) : Plugin(activity) {
   }
 
   /**
-   * Start a read-only global cross-app drag for selected local files.
+   * Only files can be handed to another app (a folder has no URI a receiver could read).
+   * A drag without any file therefore stays inside this app: without DRAG_FLAG_GLOBAL no other app sees it.
+   */
+  private fun outgoingClip(label: String, uris: List<Uri>, mimes: List<String>): Pair<ClipData, Int> {
+    if (uris.isEmpty()) {
+      val desc = ClipDescription(label, arrayOf(DndRules.MIME_FOLDER_ONLY))
+      return ClipData(desc, ClipData.Item("")) to View.DRAG_FLAG_OPAQUE
+    }
+    val clip = ClipData(ClipDescription(label, DndRules.outgoingMimeTypesFor(mimes)), ClipData.Item(uris[0]))
+    for (i in 1 until uris.size) clip.addItem(ClipData.Item(uris[i]))
+    return clip to (View.DRAG_FLAG_GLOBAL or View.DRAG_FLAG_GLOBAL_URI_READ or View.DRAG_FLAG_OPAQUE)
+  }
+
+  /**
+   * Start a read-only drag for selected local files and folders: files are handed to other apps,
+   * folders only move or copy inside this app.
    * Only called from Rust (fs_drag_out); not exposed to WebView permissions.
    */
   @Command
@@ -652,13 +672,23 @@ class StoragePlugin(private val activity: Activity) : Plugin(activity) {
       val uris = ArrayList<Uri>(paths.size)
       val mimes = ArrayList<String>(paths.size)
       var firstName = ""
+      var firstIsDir = false
+      var hasFolder = false
       for (path in paths) {
         val file = File(path)
-        if (!file.exists() || !file.isFile) {
-          invoke.reject("ファイル以外はドラッグできません")
+        val isDir = file.isDirectory
+        if (!isDir && !file.isFile) {
+          invoke.reject("この項目はドラッグできません")
           return
         }
-        if (firstName.isEmpty()) firstName = file.name
+        if (firstName.isEmpty()) {
+          firstName = file.name
+          firstIsDir = isDir
+        }
+        if (isDir) {
+          hasFolder = true
+          continue
+        }
         val uri = FileProvider.getUriForFile(activity, "${activity.packageName}.fileprovider", file)
         uris.add(uri)
         val mime = activity.contentResolver.getType(uri)
@@ -666,13 +696,10 @@ class StoragePlugin(private val activity: Activity) : Plugin(activity) {
           ?: "*/*"
         mimes.add(mime)
       }
-      val label = DragShadowSpec.formatLabel(firstName, uris.size)
-      val fileKind = DragShadowSpec.classifyFileKind(firstName, mimes.firstOrNull())
-      val desc = ClipDescription(label, DndRules.outgoingMimeTypesFor(mimes))
-      val clipData = ClipData(desc, ClipData.Item(uris[0]))
-      for (i in 1 until uris.size) {
-        clipData.addItem(ClipData.Item(uris[i]))
-      }
+      val count = paths.size
+      val label = DragShadowSpec.formatLabel(firstName, count, hasFolder)
+      val fileKind = DragShadowSpec.classifyFileKind(firstName, if (firstIsDir) null else mimes.firstOrNull(), firstIsDir)
+      val (clipData, flags) = outgoingClip(label, uris, mimes)
       val styleArg = args.shadowStyle
       activity.runOnUiThread {
         try {
@@ -684,12 +711,11 @@ class StoragePlugin(private val activity: Activity) : Plugin(activity) {
             host = view,
             rawLabel = label,
             kind = fileKind,
-            count = uris.size,
+            count = count,
             cardStyle = shadowStyle,
             animationsEnabled = FileCardDragShadowBuilder.areAnimationsEnabled(view),
             image = image,
           )
-          val flags = View.DRAG_FLAG_GLOBAL or View.DRAG_FLAG_GLOBAL_URI_READ or View.DRAG_FLAG_OPAQUE
           val token = DndRules.OwnDragToken(args.dragId ?: "", currentDisplayRotation(view))
           val started = view.startDragAndDrop(clipData, shadow, token, flags)
           if (started) {
@@ -726,7 +752,17 @@ class StoragePlugin(private val activity: Activity) : Plugin(activity) {
       val uris = ArrayList<Uri>(items.size)
       val mimes = ArrayList<String>(items.size)
       var firstName = ""
+      var firstIsDir = false
+      var hasFolder = false
       for (item in items) {
+        if (firstName.isEmpty()) {
+          firstName = DndRules.sanitizeFileName(item.name)
+          firstIsDir = item.dir
+        }
+        if (item.dir) {
+          hasFolder = true
+          continue
+        }
         val key = item.key?.takeIf { it.isNotBlank() } ?: run {
           DndContentProvider.registry.removeTokens(tokens)
           invoke.reject("ドラッグする項目が不正です")
@@ -741,13 +777,11 @@ class StoragePlugin(private val activity: Activity) : Plugin(activity) {
         tokens.add(tok)
         uris.add(DndContentProvider.uriFor(activity.packageName, tok))
         mimes.add(mime)
-        if (firstName.isEmpty()) firstName = safeName
       }
-      val label = DragShadowSpec.formatLabel(firstName, uris.size)
-      val fileKind = DragShadowSpec.classifyFileKind(firstName, mimes.firstOrNull())
-      val desc = ClipDescription(label, DndRules.outgoingMimeTypesFor(mimes))
-      val clipData = ClipData(desc, ClipData.Item(uris[0]))
-      for (i in 1 until uris.size) clipData.addItem(ClipData.Item(uris[i]))
+      val count = items.size
+      val label = DragShadowSpec.formatLabel(firstName, count, hasFolder)
+      val fileKind = DragShadowSpec.classifyFileKind(firstName, if (firstIsDir) null else mimes.firstOrNull(), firstIsDir)
+      val (clipData, flags) = outgoingClip(label, uris, mimes)
       val styleArg = args.shadowStyle
       activity.runOnUiThread {
         try {
@@ -760,12 +794,11 @@ class StoragePlugin(private val activity: Activity) : Plugin(activity) {
             host = view,
             rawLabel = label,
             kind = fileKind,
-            count = uris.size,
+            count = count,
             cardStyle = shadowStyle,
             animationsEnabled = FileCardDragShadowBuilder.areAnimationsEnabled(view),
             image = image,
           )
-          val flags = View.DRAG_FLAG_GLOBAL or View.DRAG_FLAG_GLOBAL_URI_READ or View.DRAG_FLAG_OPAQUE
           val started = view.startDragAndDrop(clipData, shadow, tokenObj, flags)
           if (started) {
             activeShadowCancel = shadow.startEntranceAnimation(view)
