@@ -8,6 +8,8 @@ import type { FsEntry } from './lib/fs/types';
 const fake = vi.hoisted(() => {
   const tree = new Map<string, 'file' | 'dir'>();
   const calls: [string, unknown][] = [];
+  /** Android: すべてのファイルへのアクセスの許可と、権限の通知から開いたか */
+  const android = { granted: true, openRequest: false };
   const parent = (p: string): string => p.slice(0, p.lastIndexOf('/')) || '/';
   const entry = (path: string): FsEntry => ({
     name: path.slice(path.lastIndexOf('/') + 1), path, kind: tree.get(path)!, size: tree.get(path) === 'dir' ? null : 4, modified: 1_700_000_000_000,
@@ -38,10 +40,18 @@ const fake = vi.hoisted(() => {
         return { partial: null };
       }
       case 'fs_search_cancel': return true;
+      case 'plugin:fixplor-storage|check': return { granted: android.granted };
+      case 'plugin:shizuku|check':
+      case 'plugin:shizuku|watch': return { state: 'not_installed', manager: null, items: [{ id: 'all_files', ok: android.granted, error: null }] };
+      case 'plugin:shizuku|take_open_request': {
+        const permissions = android.openRequest;
+        android.openRequest = false;
+        return { permissions };
+      }
       default: throw { code: 'unsupported', message: cmd };
     }
   };
-  return { tree, calls, invoke };
+  return { tree, calls, invoke, android };
 });
 vi.mock('@tauri-apps/api/core', () => ({ Channel: class { onmessage: (b: unknown) => void = () => {}; }, invoke: fake.invoke, convertFileSrc: (p: string, proto = 'asset') => `${proto}://localhost/${encodeURIComponent(p)}` }));
 
@@ -489,6 +499,49 @@ describe('default view', () => {
     await settle();
     expect(settings.defaultView).toBe('grid');
     expect(shownView()).toBe('grid');
+  });
+});
+
+describe('Android の権限の不足', () => {
+  beforeEach(() => {
+    (window as unknown as Record<string, unknown>).__APP_PLATFORM__ = { os: 'android', desktop: false, android: true, capabilities: null };
+    fake.android.granted = false;
+  });
+  afterEach(() => {
+    delete (window as unknown as Record<string, unknown>).__APP_PLATFORM__;
+    fake.android.granted = true;
+  });
+  const permissionRows = (): string[] => [...target.querySelectorAll('.settings-permissions .setting-row-name')].map((n) => n.textContent?.trim() ?? '');
+
+  it('場所の欄の印から、設定の権限の行が開く', async () => {
+    app = mount(App, { target });
+    await settle();
+    expect(target.querySelector('.about-row .alert-dot')).not.toBeNull();
+    target.querySelector<HTMLButtonElement>('.about-row')!.click();
+    await settle();
+    expect(permissionRows()).toEqual(['Android の権限', 'すべてのファイルへのアクセス']);
+  });
+
+  it('権限の通知から開くと、設定のタブの権限の行が開く', async () => {
+    fake.android.openRequest = true;
+    app = mount(App, { target });
+    await settle();
+    expect(permissionRows()).toEqual(['Android の権限', 'すべてのファイルへのアクセス']);
+  });
+
+  it('設定のタブがあってほかのタブを見ているときも、通知から戻ると設定のタブに移る', async () => {
+    app = mount(App, { target });
+    await settle();
+    target.querySelector<HTMLButtonElement>('.about-row')!.click();
+    await settle();
+    const tab = (i: number): HTMLElement => target.querySelectorAll<HTMLElement>('[role="tab"]')[i];
+    tab(0).click();
+    await settle();
+    expect(tab(0).getAttribute('aria-selected')).toBe('true');
+    fake.android.openRequest = true;
+    window.dispatchEvent(new Event('focus'));
+    await settle();
+    expect(tab(1).getAttribute('aria-selected')).toBe('true');
   });
 });
 
