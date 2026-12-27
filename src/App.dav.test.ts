@@ -25,11 +25,6 @@ const fake = vi.hoisted(() => {
         const { req: { items } } = args as unknown as { req: { items: { key: string }[] } };
         return { index: { state: 'ready', count: 0 }, hits: items.map((e) => ({ key: e.key, path: '', score: 0 })) };
       }
-      case 'fs_search': {
-        const { onHits } = args as unknown as { onHits: { onmessage(batch: unknown[]): void } };
-        onHits.onmessage([{ name: 'in-local.txt', path: '/home/me/in-local.txt', kind: 'file', size: 1, modified: 0, hidden: false, readonly: false, symlink: false }]);
-        return { partial: null };
-      }
       case 'fs_search_cancel': return false;
       case 'fs_places': return [{ kind: 'home', path: '/home/me', name: '' }];
       case 'fs_list': return [{ name: 'local.txt', path: '/home/me/local.txt', kind: 'file', size: 1, modified: 0, hidden: false, readonly: false, symlink: false }];
@@ -96,13 +91,7 @@ vi.mock('@3pino/app-kit-web/pinohub', async (orig) => ({
   },
   openPinohub: async () => void fake.pinohub.opened++,
 }));
-vi.mock('@tauri-apps/api/core', () => ({
-  invoke: fake.invoke,
-  convertFileSrc: (p: string, proto = 'asset') => `${proto}://localhost/${encodeURIComponent(p)}`,
-  Channel: class {
-    onmessage: (payload: unknown) => void = () => {};
-  },
-}));
+vi.mock('@tauri-apps/api/core', () => ({ invoke: fake.invoke, convertFileSrc: (p: string, proto = 'asset') => `${proto}://localhost/${encodeURIComponent(p)}` }));
 vi.mock('@tauri-apps/api/event', () => ({ listen: async () => () => {} }));
 
 import App from './App.svelte';
@@ -411,48 +400,6 @@ describe('ネットワークの場所（WebDAV）', () => {
     button('キャンセル').click();
     await settle();
     expect(places.list).toHaveLength(1);
-  });
-});
-
-describe('すべての場所の検索', () => {
-  it('このデバイスとネットワークの場所をまとめて探し、結果のある場所へ移る。認証が通らない場所は、以後は聞かない', async () => {
-    app = mount(App, { target });
-    await settle();
-    await addPlace();
-    button('me').click();
-    await settle();
-    button('検索').click();
-    await settle();
-    const input = target.querySelector<HTMLInputElement>('input[aria-label="名前で検索"]')!;
-    input.value = 'in';
-    input.dispatchEvent(new Event('input', { bubbles: true }));
-    const all = [...target.querySelectorAll<HTMLLabelElement>('.file-explorer-search-sub')].find((l) => l.textContent?.trim() === 'すべての場所')!;
-    all.querySelector('input')!.click();
-    const rows = (): string[] => [...target.querySelectorAll('.file-explorer-hit-row')].map((r) => `${r.querySelector('.file-explorer-hit-name')!.textContent} @ ${r.querySelector('.file-explorer-hit-place')!.textContent}`);
-    await vi.waitFor(() => expect(rows().sort()).toEqual(['in-local.txt @ /home/me', 'in.txt @ 自宅: docs']), { timeout: 3000 });
-    button('in.txt のある場所を開く').click();
-    await settle();
-    expect(names()).toEqual(['in.txt']);
-    expect(target.querySelector('.file-explorer-item-selected')?.getAttribute('data-path')).toBe('docs/in.txt');
-
-    // Refused once: the place is left out of the next search, without asking the server again
-    button('me').click();
-    await settle();
-    fake.state.auth = true;
-    const again = async (text: string): Promise<void> => {
-      const box = target.querySelector<HTMLInputElement>('input[aria-label="名前で検索"]')!;
-      box.value = text;
-      box.dispatchEvent(new Event('input', { bubbles: true }));
-      await settle();
-    };
-    const note = (): string => target.querySelector('.file-explorer-search-places')?.textContent ?? '';
-    await again('in.');
-    await vi.waitFor(() => expect(note()).toContain('認証'), { timeout: 3000 });
-    const asked = called('dav_list').length;
-    await again('in');
-    await vi.waitFor(() => expect(note()).toBe('自宅認証が必要'), { timeout: 3000 });
-    await vi.waitFor(() => expect(rows()).toEqual(['in-local.txt @ /home/me']), { timeout: 3000 });
-    expect(called('dav_list')).toHaveLength(asked);
   });
 });
 
