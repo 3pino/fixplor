@@ -1,6 +1,6 @@
 [package]
 name = "fixplor"
-version = "0.1.79-beta.1"
+version = "0.1.79-beta.2"
 description = "fixplor: ファイルエクスプローラー"
 edition = "2021"
 publish = false
@@ -129,7 +129,7 @@ tauri-plugin-apk-updater = { git = "https://github.com/3pino/tauri-kit", tag = "
 tauri-plugin-haptics = { git = "https://github.com/3pino/tauri-kit", tag = "v0.17.0" }
 # 全ファイルへのアクセスを、Shizuku を通して付ける（「直す」）
 tauri-plugin-shizuku = { git = "https://github.com/3pino/tauri-kit", tag = "v0.17.0" }
-# 設定ファイルの写しを、共有ストレージの .3pino-works/fixplor/ に置いて、両方を同じ内容にする
+# 設定ファイルのコピーを、共有ストレージの .3pino-works/fixplor/ に置いて、両方を同じ内容にする
 tauri-plugin-shared-settings = { git = "https://github.com/3pino/tauri-kit", tag = "v0.17.0" }
 # Android には、rustls が読める OS の証明書の置き場所が無い（native-roots は何も見つけない）ので、同梱の証明書（Mozilla）も使う。これが無いと、公開の CA の https が、すべて証明書で失敗する
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-webpki-roots", "stream"] }
