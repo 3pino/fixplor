@@ -137,6 +137,10 @@
   const crumbs = $derived(breadcrumbs(fileExplorer.dir).map((c) => ({ ...c, name: shownName(crumbName(c.path, c.name)) })));
   /** How the place writes a path, when it has its own way (Windows WSL) */
   const shownPath = (path: string): string | null => api.displayPath?.(path) ?? null;
+  /** パスとして見せる・打ち直す文字。置き場所に書き方（WSL）か実際のパス（Android）があればそれ。無ければ null */
+  const writtenPath = (path: string): string | null => shownPath(path) ?? api.fullPath?.(path) ?? null;
+  /** パンくずのいちばん上。実際のパスがある置き場所（Android）は、置き場所の名前でなくそのパス */
+  const rootCrumb = api.fullPath ? shownName(api.fullPath('')) : labels.root;
   /** A folder's or item's name in hints, drag cards, the paste preview and messages */
   const dropName = (dir: string, root: string): string => dropNameIn(dir, root, shownPath);
   function crumbName(path: string, seg: string): string {
@@ -705,7 +709,7 @@
   let pathInput: HTMLInputElement | undefined = $state();
   let pathBusy = false;
   function startPathEdit(): void {
-    pathText = shownName(shownPath(fileExplorer.dir) ?? pathToText(fileExplorer.dir));
+    pathText = shownName(writtenPath(fileExplorer.dir) ?? pathToText(fileExplorer.dir));
     pathEditing = true;
     void tick().then(() => {
       pathInput?.focus();
@@ -715,6 +719,20 @@
   /** 打ったパスへ移る。開けないパス（無い・フォルダでない）なら、理由を出して、書き換えを続ける */
   async function commitPath(): Promise<void> {
     if (pathBusy) return;
+    // Another storage (Android): the host switches the place
+    const elsewhere = api.openTypedElsewhere?.(pathText) ?? null;
+    if (elsewhere) {
+      pathBusy = true;
+      try {
+        await elsewhere;
+        pathEditing = false;
+      } catch (err) {
+        host.toast(`開けません: ${host.errorText(err)}`, 'error');
+      } finally {
+        pathBusy = false;
+      }
+      return;
+    }
     // The field shows names that are not UTF-8 as read: the folders that are unchanged keep their real names
     const dir = typedRealPath(api.resolveInputPath?.(pathText, fileExplorer.dir) ?? resolveTypedPath(pathText, fileExplorer.dir, api.home?.()), fileExplorer.dir);
     if (dir === fileExplorer.dir) {
@@ -1575,7 +1593,7 @@
               dragAnim.move(ev.position.x, ev.position.y);
             }
             const own = getOwnDrag(ev.dragId);
-            const samePlace = own !== null && own.api === api && own.scopeKey === scopeSource.key();
+            const samePlace = own !== null && isOwnPlace(own);
             if (samePlace && own.items.every((i) => isNoopDrop(i, destDir))) {
               dragTarget = null;
               dropHint.hide();
@@ -1644,7 +1662,7 @@
           const dirEl = target.closest<HTMLElement>('[data-drop-dir]');
           const destDir = dirEl?.dataset.dropDir ?? fileExplorer.dir;
           const serverUrl = scopeSource.key();
-          const samePlace = own.api === api && own.scopeKey === serverUrl;
+          const samePlace = isOwnPlace(own);
           if (samePlace && own.items.every((i) => isNoopDrop(i, destDir))) {
             void dragAnim.dropBack(pos);
             return;
@@ -1715,6 +1733,8 @@
           }
           ownDropTakenDragId = null;
           clearAndroidDragState();
+          // 他のアプリへはフォルダを渡せない。アプリの外で離したら、黙って終わらせずにそのことを表示する
+          if (ev.outside && getOwnDrag(ev.dragId)?.items.some((i) => i.kind === 'dir')) host.toast('フォルダは他のアプリに渡せません', 'error');
           if (!ev.accepted && dragAnim.isActive && document.visibilityState === 'visible' && document.hasFocus()) {
             void dragAnim.dropBack(lastAndroidDragPos);
           } else {
@@ -3254,10 +3274,13 @@
   }
   const escapeHtml = (s: string): string =>
     s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  // Android はフォルダもまとめて動かすので、混ざっていれば「項目」と数える
+  const cardCountText = (items: readonly { kind: string }[]): string =>
+    `${items.length}件の${androidDragOut && items.some((i) => i.kind === 'dir') ? '項目' : 'ファイル'}`;
   const cardLabelText = (items: readonly { name: string; kind: string }[]): string =>
-    items.length > 1 ? `${items.length}件のファイル` : shownName(items[0]?.name ?? '');
+    items.length > 1 ? cardCountText(items) : shownName(items[0]?.name ?? '');
   const cardLabelHtml = (items: readonly { name: string; kind: string }[]): string => {
-    if (items.length > 1) return `${items.length}件のファイル`;
+    if (items.length > 1) return cardCountText(items);
     const first = items[0];
     if (!first) return '';
     const read = shownName(first.name);
@@ -3466,6 +3489,7 @@
       const dragId = registerOwnDrag({
         api,
         scopeKey: scopeSource.key(),
+        place: explorerBuffer,
         label: labels.root,
         items: allowed.map(transferItemOf),
         source: { api, urls: explorer.urls, index: dirIndex, trash: explorer.caps.trash },
@@ -3745,6 +3769,11 @@
   });
 
   /** True when dropping `item` into `destDir` would be a no-op (already in that folder, or a folder dropped into itself or its descendant). */
+  /** 自分が始めたドラッグの元が、いま見ている置き場所か（別のタブでも、同じ置き場所なら移動にする） */
+  function isOwnPlace(own: { api: unknown; scopeKey: string; place?: object }): boolean {
+    return (own.api === api || own.place === explorerBuffer) && own.scopeKey === scopeSource.key();
+  }
+
   function isNoopDrop(item: TransferItem, destDir: string): boolean {
     if (parentOf(item.path) === destDir) return true;
     return !item.trash && item.kind === 'dir' && (destDir === item.path || destDir.startsWith(item.path + '/'));
@@ -4859,7 +4888,7 @@
         />
       {:else}
         <nav class="file-explorer-crumbs" class:file-explorer-crumbs-clipped={crumbsClipped} bind:this={crumbsEl} aria-label="場所">
-          {@render crumbItem('', labels.root)}
+          {@render crumbItem('', rootCrumb)}
           {#each crumbs as c (c.path)}
             {@render crumbItem(c.path, c.name)}
           {/each}

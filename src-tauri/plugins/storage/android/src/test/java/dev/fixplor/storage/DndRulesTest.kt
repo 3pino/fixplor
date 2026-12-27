@@ -268,5 +268,19 @@ class DndRulesTest {
     sameRot.recordPosition(120f, 200f)
     assertFalse(sameRot.rotated)
     assertTrue(sameRot.moved)
+
+    // Released outside: the drag left the view and nothing was dropped in it.
+    val left = DndRules.OwnDragToken("own-left")
+    left.recordPosition(10f, 10f)
+    assertFalse(left.droppedOutside)
+    left.recordExit()
+    assertTrue(left.droppedOutside)
+    left.recordPosition(20f, 10f)
+    assertFalse(left.droppedOutside)
+    left.recordExit()
+    left.tryClaim()
+    assertFalse(left.droppedOutside)
+    // A drag of folders only is of a type this app's own external drop handling ignores.
+    assertTrue(DndRules.shouldIgnoreDragStart(false, listOf(DndRules.MIME_FOLDER_ONLY)))
   }
 }

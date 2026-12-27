@@ -40,6 +40,7 @@ afterEach(async () => {
   osDrop.handler = null;
   osDrop.hoverHandler = null;
   osDrop.ownDropHandler = null;
+  osDrop.dragEndHandler = null;
   resetOwnDrags();
   osDrop.readEntries.mockClear();
   osDrop.releaseId.mockClear();
@@ -3682,6 +3683,29 @@ describe('パス欄・同じフォルダへの貼り付け', () => {
     expect(input(el)).not.toBeNull();
   });
 
+  it('実際のパスを持つ置き場所（Android）は、パンくずのいちばん上とパス欄にそれを出す。置き場所の外のパスは本体が開く', async () => {
+    const openTypedElsewhere = vi.fn((text: string) => (text.startsWith('/storage/1A2B') ? Promise.resolve() : null));
+    explorer.api.fullPath = (path) => (path === '' ? '/storage/emulated/0' : `/storage/emulated/0/${path}`);
+    explorer.api.openTypedElsewhere = openTypedElsewhere;
+    try {
+      const el = await render();
+      expect(el.querySelector('.file-explorer-crumb')!.textContent).toBe('/storage/emulated/0');
+      field(el).click();
+      flushSync();
+      await vi.waitFor(() => expect(input(el)).not.toBeNull());
+      expect(input(el)!.value).toBe('/storage/emulated/0');
+      input(el)!.value = '/storage/1A2B-3C4D/DCIM';
+      input(el)!.dispatchEvent(new Event('input', { bubbles: true }));
+      input(el)!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+      await vi.waitFor(() => expect(input(el)).toBeNull());
+      expect(openTypedElsewhere).toHaveBeenLastCalledWith('/storage/1A2B-3C4D/DCIM');
+      expect(fileExplorer.dir).toBe('');
+    } finally {
+      delete explorer.api.fullPath;
+      delete explorer.api.openTypedElsewhere;
+    }
+  });
+
   it('パンくずのボタンを押しても、書き換えには入らない。Ctrl+L では入る', async () => {
     const el = await render();
     el.querySelector<HTMLElement>('.file-explorer-crumb')!.click();
@@ -4988,6 +5012,109 @@ describe('Android drag and drop', () => {
       vi.useRealTimers();
       document.elementFromPoint = origEfp;
       toastSpy.mockRestore();
+      explorer.host.platform.osName = origOs;
+      explorer.host.dragOut = origDragOut;
+      explorer.host.dragOutFilesOnly = origFilesOnly;
+    }
+  });
+
+  it('drags folders with files: moves them in the same place, refuses a folder into itself, and reports a drop outside the app', async () => {
+    const origOs = explorer.host.platform.osName;
+    const origDragOut = explorer.host.dragOut;
+    const origFilesOnly = explorer.host.dragOutFilesOnly;
+    const dragOut = vi.fn<NonNullable<typeof explorer.host.dragOut>>(() => Promise.resolve(true));
+    const toastSpy = vi.spyOn(explorer.host, 'toast');
+    explorer.host.platform.osName = () => 'android';
+    explorer.host.dragOut = dragOut;
+    explorer.host.dragOutFilesOnly = false;
+    h.list.mockImplementation(async (dir) => (dir === 'docs' || dir === 'work' ? [] : [...listing, entry('work', 'dir')]));
+    const origEfp = document.elementFromPoint;
+    vi.useFakeTimers();
+    try {
+      const el = await render();
+      await vi.waitFor(() => expect(osDrop.ownDropHandler).not.toBeNull());
+      await vi.waitFor(() => expect(osDrop.dragEndHandler).not.toBeNull());
+      const rowOf = (path: string) => el.querySelector<HTMLElement>(`li.file-explorer-item[data-path="${path}"]`)!;
+      const longPress = (path: string) => {
+        rowOf(path).dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: 20, clientY: 20 }));
+        vi.advanceTimersByTime(LONG_PRESS_MS + 20);
+        flushSync();
+        return (dragOut.mock.calls.at(-1)![2] as { dragId: string }).dragId;
+      };
+      const dropOn = async (path: string, dragId: string) => {
+        const target = el.querySelector<HTMLElement>(`[data-drop-dir="${path}"]`)!;
+        document.elementFromPoint = () => target;
+        await osDrop.ownDropHandler!({ dragId, position: { x: 200, y: 200 }, moved: true });
+      };
+      explorerSelection.replace(['docs', 'a.txt']);
+      flushSync();
+
+      // Long-pressing the selected folder starts the drag with everything selected.
+      let dragId = longPress('docs');
+      expect(dragOut.mock.calls[0][0].map((x: Entry) => x.path).sort()).toEqual(['a.txt', 'docs']);
+      expect(rowOf('docs').classList.contains('is-dragging')).toBe(true);
+
+      // Dropped on the folder that is being dragged: it stays where it is, the file goes in.
+      await dropOn('docs', dragId);
+      await vi.waitFor(() => expect(h.move).toHaveBeenCalledTimes(1));
+      expect(h.move).toHaveBeenCalledWith('a.txt', 'docs/a.txt', false);
+
+      // Dropped on another folder: both move.
+      h.move.mockClear();
+      explorerSelection.replace(['docs', 'a.txt']);
+      flushSync();
+      dragId = longPress('docs');
+      await dropOn('work', dragId);
+      await vi.waitFor(() => expect(h.move).toHaveBeenCalledTimes(2));
+      expect(h.move.mock.calls.map((c) => [c[0], c[1]]).sort()).toEqual([['a.txt', 'work/a.txt'], ['docs', 'work/docs']]);
+
+      // A folder alone dropped on itself does nothing.
+      h.move.mockClear();
+      explorerSelection.replace(['docs']);
+      flushSync();
+      dragId = longPress('docs');
+      await dropOn('docs', dragId);
+      expect(h.move).not.toHaveBeenCalled();
+      expect(h.copy).not.toHaveBeenCalled();
+
+      // Released outside the app: a folder cannot be handed over, and the user is told.
+      explorerSelection.replace(['docs']);
+      flushSync();
+      dragId = longPress('docs');
+      toastSpy.mockClear();
+      osDrop.dragEndHandler!({ dragId, accepted: false, outside: true });
+      expect(toastSpy).toHaveBeenCalledWith('フォルダは他のアプリに渡せません', 'error');
+
+      // Cancelled inside the app, or files only dropped outside: nothing to say.
+      toastSpy.mockClear();
+      explorerSelection.replace(['docs']);
+      flushSync();
+      dragId = longPress('docs');
+      osDrop.dragEndHandler!({ dragId, accepted: false, outside: false });
+      explorerSelection.replace(['a.txt']);
+      flushSync();
+      dragId = longPress('a.txt');
+      osDrop.dragEndHandler!({ dragId, accepted: true, outside: true });
+      expect(toastSpy).not.toHaveBeenCalled();
+
+      // Another tab of the same place (same buffer, its own api object) is a move, not a copy.
+      h.move.mockClear();
+      const tabId = registerOwnDrag({
+        api: { ...explorer.api },
+        scopeKey: explorer.scope.key(),
+        place: explorerBuffer,
+        label: 'PC',
+        items: [{ path: 'other/sub', kind: 'dir' }],
+        source: { api: explorer.api, urls: explorer.urls, index: dirIndex, trash: false },
+      });
+      await dropOn('work', tabId);
+      await vi.waitFor(() => expect(h.move).toHaveBeenCalledWith('other/sub', 'work/sub', false));
+      expect(h.copy).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+      h.list.mockImplementation(async () => listing);
+      toastSpy.mockRestore();
+      document.elementFromPoint = origEfp;
       explorer.host.platform.osName = origOs;
       explorer.host.dragOut = origDragOut;
       explorer.host.dragOutFilesOnly = origFilesOnly;

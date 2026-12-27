@@ -157,6 +157,7 @@ export const osDrop = {
   hoverHandler: null as ((ev: import('../types').NativeDropEvent) => void) | null,
   ownDropHandler: null as ((ev: import('../types').OwnDropEvent) => void | Promise<void>) | null,
   handler: null as ((ev: OsDropEvent) => void | Promise<void>) | null,
+  dragEndHandler: null as ((ev: import('../types').DragEndEvent) => void) | null,
   readEntries: vi.fn(async (_id: number): Promise<{ entries: OsDropEntry[]; skipped: string[] }> => ({ entries: [], skipped: [] })),
   releaseId: vi.fn(async (_id: number) => {}),
 };
@@ -256,6 +257,10 @@ const host: ExplorerHost = {
     listenOwnDrop: async (handler) => {
       osDrop.ownDropHandler = handler;
       return () => void (osDrop.ownDropHandler = null);
+    },
+    listenDragEnd: async (handler) => {
+      osDrop.dragEndHandler = handler;
+      return () => void (osDrop.dragEndHandler = null);
     },
     listen: async (handler) => {
       osDrop.handler = handler;

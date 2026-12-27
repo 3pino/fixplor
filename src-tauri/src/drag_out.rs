@@ -9,6 +9,9 @@ pub struct DeferredDragItem {
     pub name: String,
     pub mime: Option<String>,
     pub size: i64,
+    /// A folder is dragged inside this app only: nothing of it is handed to another app.
+    #[serde(default)]
+    pub dir: bool,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -168,9 +171,10 @@ pub async fn start(
         .iter()
         .map(|p| {
             let abs = crate::fs::abs(p)?;
+            // フォルダは、アプリの中の移動・コピーのために受ける（他のアプリへ渡さないことは Android の側が決める）
             let meta = std::fs::metadata(&abs).map_err(|e| FsError::io(&e, &abs))?;
-            if !meta.is_file() {
-                return Err(FsError::new("unsupported", "ファイル以外はドラッグできません"));
+            if !meta.is_file() && !meta.is_dir() {
+                return Err(FsError::new("unsupported", "この項目はドラッグできません"));
             }
             // Android の側は文字列で受けるので、UTF-8 でない名前は渡せない（別のファイルを渡さない）
             abs.to_str().map(str::to_string).ok_or_else(|| FsError::new("bad_name", "この名前のファイルは、他のアプリに渡せません"))
@@ -209,7 +213,7 @@ pub async fn start_deferred(
     }
     let payload: Vec<serde_json::Value> = items
         .into_iter()
-        .map(|i| serde_json::json!({ "key": i.key, "name": i.name, "mime": i.mime, "size": i.size }))
+        .map(|i| serde_json::json!({ "key": i.key, "name": i.name, "mime": i.mime, "size": i.size, "dir": i.dir }))
         .collect();
     tokio::task::spawn_blocking(move || {
         tauri_plugin_fixplor_storage::start_drag_deferred(&payload, drag_id.as_deref(), shadow_style.as_ref())

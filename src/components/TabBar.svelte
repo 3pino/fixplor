@@ -347,7 +347,7 @@
             }
           }}
         >
-          <button class="tab-main" type="button" role="tab" aria-selected={t.id === activeId} title={t.title} onclick={() => onselect(t.id)}>
+          <button class="tab-main" type="button" role="tab" data-spring aria-selected={t.id === activeId} title={t.title} onclick={() => onselect(t.id)}>
             {#if t.icon}<span class="tab-icon" style:color={t.iconColor} aria-hidden="true"><Icon icon={t.icon} size={14} /></span>{/if}
             <span class="tab-label">{t.label}</span>
           </button>

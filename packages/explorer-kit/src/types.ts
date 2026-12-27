@@ -158,6 +158,16 @@ export interface ExplorerApi {
   resolveInputPath?(text: string, cwd: string): string;
   /** The full path to show and copy, when the place writes this path in its own way (Windows WSL). Null or absent: the default form */
   displayPath?(path: string): string | null;
+  /**
+   * The real path of a screen path, for a place whose screen paths are not the OS paths (Android). Shown in the path field,
+   * the top of the breadcrumbs, the properties and the preview. Unlike `displayPath`, names (crumbs, hints) stay as they are
+   */
+  fullPath?(path: string): string;
+  /**
+   * A path typed into the path field that is outside this place (another Android storage): the host opens it there.
+   * Null when the text is for this place. Rejects when the folder cannot be opened
+   */
+  openTypedElsewhere?(text: string): Promise<void> | null;
   /** A place that supports `signal` stops counting and rejects. Others ignore it */
   size(path: string, signal?: AbortSignal): Promise<Size>;
   /**
@@ -282,6 +292,8 @@ export type Rules = {
   trashDir?: string | null;
   /** 名前の規則。使えるなら null、使えないなら理由 */
   nameError(dir: string, name: string): string | null;
+  /** フォルダのパスを文に書くときの形（省くと画面のパス） */
+  pathText?(dir: string): string;
   /** 利用者へ出す文（省くと一般の文） */
   texts?: RuleTexts;
 };
@@ -319,7 +331,8 @@ export type ClipboardPeek = { text: boolean; image: boolean } | 'unknown';
 export type OsDropEntry = { rel: string; dir: true } | { rel: string; dir: false; size: number; read: () => Promise<Blob>; nativePath?: string };
 export type NativeDropEvent = { type: 'enter' | 'over' | 'drop' | 'leave'; paths: string[]; position: { x: number; y: number } | null; own?: boolean; dragId?: string };
 export type OwnDropEvent = { dragId: string; position: { x: number; y: number } | null; moved?: boolean; rotated?: boolean };
-export type DragEndEvent = { dragId: string; accepted: boolean };
+/** outside: アプリの画面の外で指を離した */
+export type DragEndEvent = { dragId: string; accepted: boolean; outside?: boolean };
 export type OsDropEvent = { id: number | null; error?: string | null; position: { x: number; y: number } | null };
 
 /**

@@ -10,6 +10,7 @@ class DragShadowSpecTest {
   fun formatLabelUsesCountForMultipleItems() {
     assertEquals("report.pdf", DragShadowSpec.formatLabel("report.pdf", 1))
     assertEquals("3件のファイル", DragShadowSpec.formatLabel("report.pdf", 3))
+    assertEquals("3件の項目", DragShadowSpec.formatLabel("docs", 3, hasFolder = true))
   }
 
   @Test

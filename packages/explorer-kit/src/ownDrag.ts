@@ -6,6 +6,8 @@ export type ActiveOwnDrag = {
   dragId: string;
   api: ExplorerApi;
   scopeKey: string;
+  /** 置き場所の印（同じ置き場所のタブどうしで共通のもの）。タブごとに api を作り直す置き場所でも、同じ場所と分かるようにする */
+  place?: object;
   label: string;
   items: TransferItem[];
   source: CrossSource;
