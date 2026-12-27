@@ -22,8 +22,6 @@ export type TaskHandle = {
   fail(error: string): void;
 };
 
-const MAX_KEEP = 20;
-
 export class ExplorerTasks {
   list = $state<ExplorerTask[]>([]);
   #seq = 0;
@@ -42,7 +40,8 @@ export class ExplorerTasks {
     const self = this;
     const id = ++this.#seq;
     const task: ExplorerTask = { id, label, done: 0, total, status: 'running', ...(cancel ? { cancel } : {}) };
-    this.list = [task, ...this.list].slice(0, MAX_KEEP);
+    // 件数で捨てない（捨てると、実行中の作業が一覧から消え、中止も、更新前の中断もできなくなる）
+    this.list = [task, ...this.list];
     const update = (patch: Partial<ExplorerTask>): void => {
       this.list = this.list.map((t) => (t.id === id ? { ...t, ...patch } : t));
     };

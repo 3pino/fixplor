@@ -48,6 +48,7 @@
       {:else}
         <p class="muted icon-picker-none">「{query}」に合うアイコンはありません</p>
       {/each}
+      {#if hits.length > MAX}<p class="muted icon-picker-more">他 {hits.length - MAX} 件</p>{/if}
     </div>
   {/if}
 </div>
@@ -116,7 +117,8 @@
     border-color: var(--accent);
     background: var(--accent-soft);
   }
-  .icon-picker-none {
+  .icon-picker-none,
+  .icon-picker-more {
     grid-column: 1 / -1;
     margin: var(--space-3);
     text-align: center;

@@ -4,7 +4,7 @@
 // `viewChosen` is written by hosts with a default view setting: true marks a view the user picked, false a view
 // stored along with a sort order. Entries without it are read by isViewChosen and markDetailsBelowGrid.
 // Every entry keeps a `view`, so that versions which do not know the mark still read all of them.
-// Limits: 200 folders and 24 KiB (the ones changed longest ago are dropped). Unreadable and unknown values are dropped.
+// There is no limit on the number of folders: what the user chose is not forgotten. Unreadable and unknown values are dropped.
 // Note: object key order puts number-like keys first, and a host may reorder keys when it stores them,
 //       so "the last changed folder is last" holds only as far as the key order is kept.
 
@@ -19,9 +19,6 @@ export type DirViewMap = Record<string, SavedDirView>;
 /** The view types and their on-screen names, in the order of the view menu and of the default view choices */
 export const VIEW_LABELS: Readonly<Record<ViewMode, string>> = { details: '詳細', grid: 'アイコン' };
 export const VIEW_MODES = Object.keys(VIEW_LABELS) as readonly ViewMode[];
-
-export const EXPLORER_DIRS_MAX = 200;
-export const EXPLORER_DIRS_MAX_BYTES = 24 * 1024;
 
 export const DEFAULT_DIR_VIEW: DirView = { view: 'details', sortKey: 'name', sortOrder: 'asc' };
 const KEYS: readonly string[] = ['name', 'kind', 'modified', 'created', 'size'];
@@ -40,7 +37,7 @@ function parseDirView(v: unknown): SavedDirView | null {
   return { view, ...(typeof o.viewChosen === 'boolean' ? { viewChosen: o.viewChosen } : {}), sortKey: o.sortKey as SortKey, sortOrder: o.sortOrder as SortOrder };
 }
 
-/** 保存された値を読む。知らない項目は捨て、残りは順番のまま。上限を超えたら古いもの（先頭）から捨てる */
+/** 保存された値を読む。知らない項目は捨て、残りは順番のまま */
 export function parseDirViewMap(raw: unknown): DirViewMap {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
   const entries: [string, SavedDirView][] = [];
@@ -48,28 +45,13 @@ export function parseDirViewMap(raw: unknown): DirViewMap {
     const dv = parseDirView(v);
     if (dv) entries.push([dir, dv]);
   }
-  return fitDirViewMap(entries);
-}
-
-function byteLength(s: string): number {
-  return new TextEncoder().encode(s).length;
-}
-
-/** 件数と大きさの上限に収める（先頭＝古いものから捨てる）。1 件だけでも大きさを超えるなら、その件は保存しない */
-function fitDirViewMap(entries: [string, SavedDirView][]): DirViewMap {
-  let kept = entries.length > EXPLORER_DIRS_MAX ? entries.slice(entries.length - EXPLORER_DIRS_MAX) : entries;
-  let out = Object.fromEntries(kept);
-  while (kept.length > 0 && byteLength(JSON.stringify(out)) > EXPLORER_DIRS_MAX_BYTES) {
-    kept = kept.slice(1);
-    out = Object.fromEntries(kept);
-  }
-  return out;
+  return Object.fromEntries(entries);
 }
 
 export function withDirView(map: DirViewMap, dir: string, v: SavedDirView): DirViewMap {
   const entries = Object.entries(map).filter(([d]) => d !== dir);
   entries.push([dir, v]);
-  return fitDirViewMap(entries);
+  return Object.fromEntries(entries);
 }
 
 /** The nearest stored entry, of this folder or of one above it, that matches */

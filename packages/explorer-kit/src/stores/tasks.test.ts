@@ -1,6 +1,17 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ExplorerTasks } from './tasks.svelte';
 
+describe('作業の一覧', () => {
+  it('件数で捨てない: 実行中の作業は全部残り、中止できる', () => {
+    const tasks = new ExplorerTasks();
+    const cancel = vi.fn();
+    for (let i = 0; i < 50; i++) tasks.start(`作業 ${i}`, 0, cancel);
+    expect(tasks.runningCount).toBe(50);
+    tasks.interrupt();
+    expect(cancel).toHaveBeenCalledTimes(50);
+  });
+});
+
 describe('更新のための中断', () => {
   it('中止できる作業を中止して一覧に残し、次の作業を始めるまで closing', () => {
     const tasks = new ExplorerTasks();

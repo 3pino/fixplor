@@ -35,6 +35,14 @@ class DndDeferredRegistryTest {
   }
 
   @Test
+  fun keepsEveryFileOfALargeDrag() {
+    val reg = DndDeferredRegistry()
+    val tokens = (0 until 1000).map { reg.register("k$it", "f$it.txt", "text/plain", 1L, nowMs = 100L) }
+    assertEquals("f0.txt", reg.queryMeta(tokens.first(), nowMs = 200L)!!.displayName)
+    assertEquals("f999.txt", reg.queryMeta(tokens.last(), nowMs = 200L)!!.displayName)
+  }
+
+  @Test
   fun downloadsOnlyOnOpenFileAndSupportsConcurrentWaiters() {
     val root = Files.createTempDirectory("fixplor-deferred-test").toFile()
     val threads = ArrayList<Thread>()
