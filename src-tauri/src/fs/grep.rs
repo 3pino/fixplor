@@ -134,7 +134,7 @@ fn spawn_rg(root: &Path, text: &str, opts: GrepOptions, ignore: &Ignore) -> Opti
     }
     cmd.arg("--").arg(text).arg(".");
     cmd.current_dir(root);
-    cmd.spawn().ok()
+    tauri_kit::session_end::spawn(&mut cmd).ok()
 }
 
 /// `rg` は、UTF-8 でないものを `bytes`（base64）で返す
@@ -287,7 +287,7 @@ fn grep_rg(
 fn rg_lines(path: &Path, text: &str, case_sensitive: bool, skip: usize, take: usize, stop: &dyn Fn() -> bool) -> Option<Vec<GrepMatch>> {
     let mut cmd = rg_command(case_sensitive, skip.saturating_add(take));
     cmd.arg("--").arg(text).arg(path);
-    let mut child = cmd.spawn().ok()?;
+    let mut child = tauri_kit::session_end::spawn(&mut cmd).ok()?;
     let (mut any, mut seen) = (false, 0usize);
     let mut out = Vec::new();
     for raw in BufReader::new(child.stdout.take()?).lines() {

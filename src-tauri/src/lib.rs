@@ -11,6 +11,8 @@ mod media_relay;
 #[cfg(not(target_os = "android"))]
 mod other_apps;
 pub mod pinohub_share;
+#[cfg(all(test, windows))]
+mod session_end_test;
 pub mod settings;
 pub mod sftp;
 pub mod smbnet;
@@ -958,7 +960,9 @@ pub fn run() {
         // 診断ログ（記録・レポート・サーバーへの送信）。書いてよい行は diagnostics.rs が決める
         .plugin(diagnostics::plugin(logs))
         // デバイスの事実（OS・デスクトップか・Android か）。fixplor はアプリごとの方針を持たないので capabilities は null
-        .with_platform(PLATFORM_GLOBAL, &PlatformInfo::detect());
+        .with_platform(PLATFORM_GLOBAL, &PlatformInfo::detect())
+        // Windows: no process starts once a sign-out or shutdown begins (it would show a dialog that holds it up)
+        .with_session_end();
     // Android の全ファイルへのアクセス（確認）と、Shizuku を通して付ける「直す」
     #[cfg(target_os = "android")]
     let builder = builder.plugin(tauri_plugin_fixplor_storage::init()).plugin(tauri_plugin_shizuku::init());

@@ -156,10 +156,8 @@ fn wsl_places() -> Vec<Place> {
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
-        let out = std::process::Command::new("wsl.exe")
-            .args(["-l", "-q"])
-            .creation_flags(CREATE_NO_WINDOW)
-            .output();
+        // Not started while the Windows session ends
+        let out = tauri_kit::session_end::output(std::process::Command::new("wsl.exe").args(["-l", "-q"]).creation_flags(CREATE_NO_WINDOW));
         let _ = tx.send(out);
     });
     let Ok(Ok(out)) = rx.recv_timeout(Duration::from_secs(2)) else {

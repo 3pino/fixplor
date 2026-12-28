@@ -33,7 +33,7 @@ fn version_of(name: &str) -> Option<String> {
         use std::os::windows::process::CommandExt;
         cmd.creation_flags(0x0800_0000);
     }
-    let mut child = cmd.spawn().ok()?;
+    let mut child = tauri_kit::session_end::spawn(&mut cmd).ok()?;
     let mut out = child.stdout.take()?;
     // 出力は別のスレッドで読む（答えないコマンドを、時間で打ち切れるように）
     let (tx, rx) = channel::<String>();
