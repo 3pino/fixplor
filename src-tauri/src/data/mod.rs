@@ -111,7 +111,7 @@ pub fn move_into_app(identifier: &str) -> Option<&'static str> {
                 return Err(std::io::Error::other("another Fixplor runs"));
             }
         }
-        Ok(())
+        app_paths::layout::alone()
     };
     // The errors can hold paths with the user name, so only the names and the kind go to standard error
     match app_paths::layout::move_into_app(&app, &[], stop) {
