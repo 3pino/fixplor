@@ -29,7 +29,7 @@ const EVENTS: &[&str] = &[
     "drag-shadow-height", "drag-image",
     // the move of the data (data/)
     "data-no-home", "data-moved", "data-move-failed", "data-take-over-failed", "data-taken-over", "data-record-unreadable",
-    "data-kept-backup",
+    "data-kept-backup", "data-app-folder-left",
     // the NTFS index service (fs/ntfs_service/)
     "ntfs-unsupported", "ntfs-msi-identity", "ntfs-msi-open", "ntfs-msi-location", "ntfs-msi-moved", "ntfs-msi-mismatch",
     "ntfs-msi-missing", "ntfs-system-dir", "ntfs-msiexec-launch", "ntfs-msiexec", "ntfs-sc-launch", "ntfs-sc-wait", "ntfs-sc",

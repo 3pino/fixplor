@@ -836,7 +836,12 @@ pub fn run() {
     other_apps::set_webview_env();
     // 状態（資格情報・証明書の固定・一時の送信）は setup で作る
     let context = tauri::generate_context!();
-    // Held while this process runs: a later version does not move the data folder into `app/` meanwhile
+    // Before anything keeps a path of the data folder: what Fixplor manages moves into its `app/`
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    let not_moved = data::move_into_app(&context.config().identifier);
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    let not_moved: Option<&'static str> = None;
+    // Held while this process runs: nothing moves under it
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     let _in_use = data::hold();
     // Desktop: move the data to the unified folder before anything reads it (the window-state plugin reads
@@ -879,6 +884,9 @@ pub fn run() {
                 app.manage(locations.clone());
             }
             diagnostics::record(app.handle(), "native-startup", 0);
+            if let Some(event) = not_moved {
+                diagnostics::record(app.handle(), event, 0);
+            }
             for (event, detail) in events.into_iter().flatten() {
                 diagnostics::record(app.handle(), event, detail);
             }
