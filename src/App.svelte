@@ -19,7 +19,6 @@
   import PlacesNav, { type NavEntry } from './components/PlacesNav.svelte';
   import { bookmarks } from './lib/bookmarks.svelte';
   import { visits, visitScore } from './lib/visits.svelte';
-  import { indexIgnore } from './lib/indexIgnore.svelte';
   import { jumpQuery, type JumpAnchor, type JumpItem } from './lib/jump';
   import { createJumpSearcher } from './lib/jumpSearcher';
   import { createNetworkJumpIndex } from './lib/networkJumpIndex';
@@ -286,6 +285,8 @@
 
   /** The server the two places were last matched to in this window */
   let followed: string | null = null;
+  /** Done once settings.jsonc is read: the places are matched in its list, not in what was stored before it */
+  let configRead: Promise<unknown> = Promise.resolve();
   /** The share's account is being saved: it is connected to after that */
   let shareCred: Promise<void> = Promise.resolve();
   /** The two places follow the server Pinohub holds. Without one from it (starting, updating, not set) they stay as they are */
@@ -293,6 +294,9 @@
     const url = disnansUrlOf(server);
     if (!url || url === followed) return;
     followed = url;
+    await configRead;
+    // another server arrived meanwhile: that call matches the places
+    if (followed !== url) return;
     const before = saved.list;
     const trashMoved = shareServer !== url;
     shareServer = url;
@@ -766,7 +770,9 @@
 
   onMount(() => {
     let stopConfig: (() => void) | undefined;
-    void initConfigPersistence({ onChanged: applyFileChange, onError: () => host.toast('設定ファイルを読み込めないため、変更は保存されません', 'error'), onSharedUnreadable: () => host.toast('設定ファイルを読み込めません', 'error') }).then((stop) => (stopped ? stop() : (stopConfig = stop)));
+    const config = initConfigPersistence({ onChanged: applyFileChange, onError: () => host.toast('設定ファイルを読み込めないため、変更は保存されません', 'error'), onSharedUnreadable: () => host.toast('設定ファイルを読み込めません', 'error') });
+    configRead = config.catch(() => {});
+    void config.then((stop) => (stopped ? stop() : (stopConfig = stop)));
     void checkAllFiles();
     // OS のキーチェーンに保管していた認証情報を、fixplor 独自の保管先へ移す（済んでいれば何もしない。置き場所を開くときの読み込みでも、同じことをする）
     if (saved.list.length > 0) {
@@ -788,11 +794,8 @@
     void (async () => {
       try {
         localFs = await createLocalFs({ showHidden: () => settings.showHidden, openElsewhere: openVolume });
-        // ディスク全体のインデックス（デスクトップだけ）。入れないものを変えていれば、起動時の再作成に使うよう渡す
-        if (!isAndroid()) {
-          indexFs = localFs;
-          if (indexIgnore.custom) void localFs.dirIndexConfigure(indexIgnore.custom, false).catch(() => {});
-        }
+        // ディスク全体のインデックス（デスクトップだけ）の設定
+        if (!isAndroid()) indexFs = localFs;
         places = await localFs.places();
         seedBookmarks();
         // Pinohub Share and the file server follow the server Pinohub holds. Not awaited: the saved places are there from

@@ -7,7 +7,9 @@ import type { DavPlace } from './places.svelte';
 // 接続先は、Pinohub が持つサーバーの `/disnans`（Android も PC も `plugin:pinohub|server`）。共有フォルダは、その URL と同じホストの `smb://<ホスト>/pinohub-share/`。アカウントは決まっている（ユーザー名とパスワードが `pinohub`）ので、Fixplor が入れる。
 // 前の URL（WebDAV・`disnans` 共有）で保存した場所は、id を変えずにこの URL に書き換える。
 // 足した場所の id と、そのときのサーバーの URL を保存しておく。
-// - disnans の接続先が変わったら（サーバーの移行など）、足した場所の URL も変える
+// - このデバイスの disnans の接続先が変わったら（サーバーの移行など）、足した場所の URL も変える
+// - 場所の一覧は他のデバイスとそろう（Pinohub の「アプリの設定」）。同じサーバーを別の書き方で持つデバイスが足した場所は、
+//   書き換えずに使う（書き換えると、互いに書き換え続ける）
 // - 利用者が足した場所を外したら、もう足さない
 
 export const DISNANS_KEY = 'fixplor.disnans';
@@ -80,6 +82,11 @@ export type PlaceList = {
   update(id: string, name: string, url: string, jumpIndex?: boolean): { ok: true; place: DavPlace } | { ok: false; reason: string };
 };
 
+/** A Pinohub Share of some server, in the form it is added now */
+function isShareUrl(url: string): boolean {
+  return /^smb:\/\/[^/]+\/pinohub-share\/$/.test(url);
+}
+
 /**
  * Pinohub Share を、ネットワークの場所に揃える。足した（または前から足してある）場所の id を返す。
  * アプリ側で固定して管理するため、消えていても接続先があれば付け直す。接続先が無いときは null
@@ -92,15 +99,17 @@ export function syncDisnansPlace(server: string | null, places: PlaceList, store
     const p = places.get(rec.id);
     if (p) {
       const name = OLD_SHARE_NAMES.includes(p.name) ? SHARE_NAME : p.name;
-      if (rec.server !== server || name !== p.name || p.url !== url) {
-        if (!places.update(p.id, name, url, p.jumpIndex).ok) return null;
+      // The address is written again only when this device's server changed, or it has an earlier form
+      const moved = rec.server !== server || !isShareUrl(p.url);
+      if (moved || name !== p.name) {
+        if (!places.update(p.id, name, moved ? url : p.url, p.jumpIndex).ok) return null;
         store.write(DISNANS_KEY, JSON.stringify({ id: p.id, server }));
       }
       return p.id;
     }
   }
-  // 利用者が同じ URL を先に足していれば、それを使う
-  const same = places.list.find((p) => p.url === url);
+  // 利用者が同じ URL を先に足していれば、それを使う。他のデバイスが足したものも使う
+  const same = places.list.find((p) => p.url === url) ?? places.list.find((p) => p.name === SHARE_NAME && isShareUrl(p.url));
   const id = same?.id ?? (() => {
     const r = places.add(SHARE_NAME, url);
     return r.ok ? r.place.id : null;
@@ -164,8 +173,8 @@ export function syncFileServerPlace(server: string | null, places: PlaceList, st
     }
     return p.id;
   }
-  // 利用者が同じ URL を先に足していれば、それを使う
-  const same = places.list.find((p) => p.url === url);
+  // 利用者が同じ URL を先に足していれば、それを使う。他のデバイスが足したものも使う
+  const same = places.list.find((p) => p.url === url) ?? places.list.find((p) => p.name === FILE_SERVER_NAME && /^smb:\/\/[^/]+\/$/.test(p.url));
   const id = same?.id ?? (() => {
     const r = places.add(FILE_SERVER_NAME, url);
     return r.ok ? r.place.id : null;

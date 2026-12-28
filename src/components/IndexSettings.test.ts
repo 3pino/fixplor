@@ -2,7 +2,6 @@
 import { flushSync, mount, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import IndexSettings from './IndexSettings.svelte';
-import { indexIgnore } from '../lib/indexIgnore.svelte';
 
 const settle = async (): Promise<void> => {
   for (let i = 0; i < 8; i++) {
@@ -15,18 +14,21 @@ let app: ReturnType<typeof mount> | undefined;
 let target: HTMLElement;
 const DEFAULTS = ['.*', 'node_modules', '/proc'];
 
-function fakeFs(status = { building: false, count: 42 }) {
+function fakeFs(status = { building: false, count: 42 }, custom: string[] | null = null) {
+  let saved = custom;
   return {
     dirIndexStatus: vi.fn(async () => status),
     dirIndexDefaults: vi.fn(async () => DEFAULTS),
+    dirIndexIgnore: vi.fn(async () => saved),
+    dirIndexSave: vi.fn(async (ignore: string[] | null) => {
+      saved = ignore;
+    }),
     dirIndexConfigure: vi.fn(async (_ignore: string[], _rebuild: boolean) => {}),
     ntfsService: null,
   };
 }
 
 beforeEach(() => {
-  localStorage.clear();
-  indexIgnore.reload();
   target = document.createElement('div');
   document.body.append(target);
 });
@@ -65,25 +67,24 @@ describe('設定: フォルダのインデックス', () => {
     expect(btn('index-rebuild').disabled).toBe(true);
     btn('index-apply').click();
     await settle();
-    expect(indexIgnore.custom).toEqual(['node_modules', 'build-*', '/srv/cache']);
+    expect(fs.dirIndexSave).toHaveBeenCalledWith(['node_modules', 'build-*', '/srv/cache']);
     expect(fs.dirIndexConfigure).toHaveBeenCalledWith(['node_modules', 'build-*', '/srv/cache'], true);
     expect(area().value).toBe('node_modules\nbuild-*\n/srv/cache');
     expect(btn('index-apply').disabled).toBe(true);
   });
 
   it('保存した一覧を出す。「初期値に戻す」は、押しただけでは保存せず、保存すると「既定」に戻る', async () => {
-    indexIgnore.set(['only']);
-    const fs = fakeFs();
+    const fs = fakeFs(undefined, ['only']);
     app = mount(IndexSettings, { target, props: { fs } });
     await settle();
     expect(area().value).toBe('only');
     btn('index-reset').click();
     await settle();
     expect(area().value).toBe(DEFAULTS.join('\n'));
-    expect(indexIgnore.custom).toEqual(['only']);
+    expect(fs.dirIndexSave).not.toHaveBeenCalled();
     btn('index-apply').click();
     await settle();
-    expect(indexIgnore.custom).toBeNull();
+    expect(fs.dirIndexSave).toHaveBeenCalledWith(null);
     expect(fs.dirIndexConfigure).toHaveBeenCalledWith(DEFAULTS, true);
   });
 
