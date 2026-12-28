@@ -565,6 +565,114 @@ describe('Pinohub Share の場所', () => {
   });
 });
 
+describe('左の欄で、いま見ている置き場所を押す', () => {
+  const here = (): string => [...target.querySelectorAll('.file-explorer-crumb')].map((c) => c.textContent?.trim()).join('/');
+  const enter = async (name: string): Promise<void> => {
+    const item = [...target.querySelectorAll<HTMLElement>('.file-explorer-name-text')].find((n) => n.textContent === name)!.closest<HTMLElement>('.file-explorer-item')!;
+    item.querySelector<HTMLElement>('.file-explorer-row')!.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    await settle();
+  };
+  const press = async (label: string): Promise<void> => {
+    button(label).click();
+    await settle();
+  };
+  const tabs = (): string[] => [...target.querySelectorAll('[role="tab"] .tab-label')].map((t) => t.textContent ?? '');
+  const arrow = async (k: 'ArrowLeft' | 'ArrowRight'): Promise<void> => {
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: k, altKey: true, bubbles: true, cancelable: true }));
+    await settle();
+  };
+  /** Pinohub Share の docs/sub を開いた状態にする */
+  const deepInShare = async (): Promise<void> => {
+    fake.pinohub.server = server('connected');
+    fake.dav.set('docs/sub', { kind: 'dir', etag: 'sub' });
+    app = mount(App, { target });
+    await settle();
+    await press('Pinohub Share');
+    await enter('docs');
+    await enter('sub');
+    expect(here()).toBe('Pinohub Share/docs/sub');
+  };
+
+  it('Pinohub Share の中のフォルダから押すと、いちばん上へ移る。「戻る」「進む」で行き来できる', async () => {
+    await deepInShare();
+    await press('Pinohub Share');
+    expect(here()).toBe('Pinohub Share');
+    // いちばん上には、共有のゴミ箱（.trash）も並ぶ
+    expect(names()).toEqual(['.trash', 'docs', 'a.txt']);
+    await arrow('ArrowLeft');
+    expect(here()).toBe('Pinohub Share/docs/sub');
+    await arrow('ArrowRight');
+    expect(here()).toBe('Pinohub Share');
+  });
+
+  it('いちばん上で押しても、履歴は増えない', async () => {
+    await deepInShare();
+    await press('Pinohub Share');
+    await press('Pinohub Share');
+    await press('Pinohub Share');
+    await arrow('ArrowLeft');
+    expect(here()).toBe('Pinohub Share/docs/sub');
+  });
+
+  it('ほかの置き場所から押すと、前に開いていたフォルダに戻り、もう一度押すと、いちばん上へ移る', async () => {
+    await deepInShare();
+    await press('me');
+    await press('Pinohub Share');
+    expect(here()).toBe('Pinohub Share/docs/sub');
+    await press('Pinohub Share');
+    expect(here()).toBe('Pinohub Share');
+  });
+
+  it('利用者が足した場所・ファイルサーバーも同じ', async () => {
+    places.add('自宅', 'https://nas.example/dav/');
+    places.add('共有', 'smb://nas/');
+    app = mount(App, { target });
+    await settle();
+    await press('自宅');
+    await enter('docs');
+    await press('自宅');
+    expect(here()).toBe('自宅');
+    expect(names()).toEqual(['docs', 'a.txt']);
+    await press('共有');
+    await enter('public');
+    expect(here()).toBe('共有/public');
+    await press('共有');
+    expect(here()).toBe('共有');
+    expect(names()).toEqual(['public']);
+  });
+
+  it('「ブックマークから検索」で、いま見ている置き場所を選んでも、いちばん上へ移る', async () => {
+    await deepInShare();
+    key('F1');
+    await settle();
+    const pick = async (label: string, text: string): Promise<void> => {
+      const input = document.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)!;
+      input.value = text;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      await settle();
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+      await settle();
+    };
+    await pick('コマンドパレット', 'ブックマークから検索');
+    await pick('ブックマークから検索', 'Pinohub Share');
+    expect(here()).toBe('Pinohub Share');
+  });
+
+  it.each([
+    ['Ctrl+クリック', new MouseEvent('click', { ctrlKey: true, bubbles: true, cancelable: true })],
+    ['中クリック', new MouseEvent('auxclick', { button: 1, bubbles: true, cancelable: true })],
+  ])('%s は、いちばん上を新しいタブで開き、見ているタブは変えない', async (_, event) => {
+    await deepInShare();
+    button('Pinohub Share').dispatchEvent(event);
+    await settle();
+    expect(here()).toBe('Pinohub Share/docs/sub');
+    expect(tabs()).toEqual(['sub', 'Pinohub Share']);
+    target.querySelectorAll<HTMLElement>('[role="tab"]')[1].click();
+    await settle();
+    expect(here()).toBe('Pinohub Share');
+  });
+});
+
 describe('ネットワークの場所（SMB：アプリの中でつないで開く）', () => {
   it('共有名があっても無くても、アプリの中でつないで一覧を出す（dav_list は呼ばない）', async () => {
     app = mount(App, { target });
