@@ -1,6 +1,6 @@
 # 設計
 
-最終更新: v0.1.80-beta.4
+最終更新: v0.1.81
 
 ## 形
 
@@ -114,6 +114,8 @@ explorer-kit（共有の部品）          packages/explorer-kit（このリポ�
 ## 保存先
 
 `~/.3pino-works/fixplor/`（Android は `filesDir/3pino-works/fixplor/`。環境変数 `THREEPINO_WORKS_HOME` で変えられる）。場所と移行は `src-tauri/src/data/`、書き込みは 3pino/tauri-kit の `app-paths`。
+
+Windows・Linux では、下の表の `secrets/`・`local/`・`cache/`・`logs/` は `app/` の下にある。起動のときに一番上のものを `app/` に移し、移せないものは今の場所で使う（`data::move_into_app`）。Android は移さない。
 
 | ファイル | 中身 |
 |---|---|
