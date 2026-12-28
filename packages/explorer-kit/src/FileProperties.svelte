@@ -9,7 +9,8 @@
   import { kindLabel } from './listing';
   import { shownName } from './names';
   import { entryLabel, trashItemOf } from './trashFolder';
-  import { detailKind, readDetails, urlReader, type Detail } from './details';
+  import { urlReader } from '@3pino/viewer-kit-web/viewers/urlReader';
+  import { detailKind, readDetails, type Detail } from './details';
   import type { Entry, EntryProps, Size } from './types';
   import type { Explorer } from './explorer';
 

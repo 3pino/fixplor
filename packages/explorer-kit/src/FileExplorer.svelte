@@ -72,7 +72,7 @@
   import { formatSize, formatStamp } from './format';
   import { isAlphaImageName, isArchiveName, isSvgName, isVideoName } from './kinds';
   import ImageThumb from './ImageThumb.svelte';
-  import VideoThumb from './VideoThumb.svelte';
+  import VideoThumb from '@3pino/viewer-kit-web/viewers/VideoThumb.svelte';
   import type { Explorer } from './explorer';
   import { EXPLORER_HOTKEYS, matchesHotkey, type ExplorerHotkeyId, type Keymap } from './hotkeys';
   import { copyEntry, createEntry, crossCopyEntry, crossMoveEntry, explorerHistory, groupEntry, HistoryBlockedError, HistoryBusyError, HistoryDeclinedError, leftoverText, moveEntry, trashEntry, type HistoryEntry } from './history';
