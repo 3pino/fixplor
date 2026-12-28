@@ -97,6 +97,16 @@ pub struct Prepared {
     pub events: Vec<(&'static str, u32)>,
 }
 
+/// Marks that this process uses the unified folder ([`app_paths::layout::hold`]). For the start, before any path of
+/// the folder is kept; keep the result while the app runs
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub fn hold() -> Option<app_paths::layout::InUse> {
+    let app = WorksHome::resolve().and_then(|home| home.app(APP_ID)).ok()?;
+    app_paths::layout::hold(&app)
+        .map_err(|e| eprintln!("Fixplor: could not mark the data folder in use: {}", e.kind()))
+        .ok()
+}
+
 /// Linux and Windows. `None` only when the user has no home folder
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub fn prepare_desktop(identifier: &str) -> Option<Prepared> {

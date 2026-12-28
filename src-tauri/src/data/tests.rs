@@ -152,6 +152,33 @@ fn moves_the_old_files_and_keeps_them() {
     assert!(!fs::read_to_string(env.app.state_json()).unwrap().contains("creds"));
 }
 
+/// A later version moves what the app manages into `app/`: after going back to this version, it is read there
+#[test]
+fn follows_the_folders_into_app() {
+    let env = Env::with_old_data();
+    env.start();
+    let in_app = env.app.app_dir();
+    fs::create_dir(&in_app).unwrap();
+    for name in ["secrets", "local", "cache", "logs"] {
+        let at_top = env.app.root().join(name);
+        if at_top.exists() {
+            fs::rename(at_top, in_app.join(name)).unwrap();
+        }
+    }
+
+    let run = env.start();
+    assert!(run.events.is_empty(), "{:?}", run.events);
+    assert_eq!(run.locations.settings, env.app.root().join("settings.jsonc"));
+    assert_eq!(run.locations.creds, in_app.join("secrets/dav-creds.json"));
+    assert_eq!(run.locations.pins, in_app.join("local/dav-pins.json"));
+    assert_eq!(run.locations.index, in_app.join("cache/dir-index.txt"));
+    assert_eq!(run.locations.logs, in_app.join("logs"));
+    assert!(env.creds(&run.locations.creds).info("p1").unwrap().is_some());
+    for name in ["secrets", "local", "cache", "logs"] {
+        assert!(!env.app.root().join(name).exists(), "{name} is made again at the top");
+    }
+}
+
 fn ignore_list(locations: &Locations) -> Option<Vec<String>> {
     let settings = SettingsFile::new(Some(locations.settings.clone()));
     crate::settings::IndexIgnoreFile(Some(locations.index_ignore.clone())).read(&settings)
