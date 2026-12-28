@@ -100,7 +100,6 @@ const SECTION_COMMENTS: Record<string, string> = {
   hotkeys: '既定と異なるカスタムショートカット',
   bookmarks: '左ペインのブックマーク一覧',
   places: '追加されたネットワーク共有・クラウドの場所',
-  indexIgnore: 'ディスク検索インデックスから除外するパターン',
   dirs: 'フォルダごとの表示形式・ソート設定（"details" の指定には "viewChosen": true。false は指定なし）',
 };
 

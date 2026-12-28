@@ -1,8 +1,8 @@
 //! Where Fixplor keeps its data.
 //!
 //! The unified folder is `~/.3pino-works/fixplor/` (Android: `filesDir/3pino-works/fixplor/`):
-//! `settings.jsonc`, `secrets/dav-creds.json`, `local/` (certificate fingerprints and window state),
-//! `cache/dir-index.txt` and `logs/`.
+//! `settings.jsonc`, `secrets/dav-creds.json`, `local/` (certificate fingerprints, window state and the
+//! index exclusions), `cache/dir-index.txt` and `logs/`.
 //!
 //! The files of the folders that older versions use are copied once and never deleted. When the move
 //! fails, the whole run stays on the old folders and the next start tries again. After going back to an
@@ -11,7 +11,7 @@
 mod takeover;
 
 use app_paths::fs::FileLock;
-use app_paths::migrate::{self, ActiveSide, ItemOutcome};
+use app_paths::migrate::{self, ActiveSide, ItemOutcome, MigrateItem};
 use app_paths::{AppPaths, WorksHome};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -46,6 +46,7 @@ pub struct Locations {
     pub settings: PathBuf,
     pub creds: PathBuf,
     pub pins: PathBuf,
+    pub index_ignore: PathBuf,
     /// `None`: the place tauri-plugin-window-state chooses itself
     pub window_state: Option<PathBuf>,
     pub index: PathBuf,
@@ -60,6 +61,7 @@ impl Locations {
             settings: legacy.config.join(takeover::SETTINGS_FILE),
             creds: legacy.config.join(takeover::CREDS_FILE),
             pins: legacy.config.join(takeover::PINS_FILE),
+            index_ignore: legacy.config.join(INDEX_IGNORE_FILE),
             window_state: None,
             index: legacy.data.join(INDEX_FILE),
             index_old: legacy.cache.join(INDEX_FILE),
@@ -73,6 +75,7 @@ impl Locations {
             settings: app.settings_jsonc(),
             creds: app.secrets_dir().join(takeover::CREDS_FILE),
             pins: app.local_dir().join(takeover::PINS_FILE),
+            index_ignore: app.local_dir().join(INDEX_IGNORE_FILE),
             // The window-state plugin takes the path as a string
             window_state: Some(app.window_state_json()).filter(|p| desktop && p.to_str().is_some()),
             index: app.cache_dir().join(INDEX_FILE),
@@ -83,6 +86,10 @@ impl Locations {
 }
 
 const INDEX_FILE: &str = "dir-index.txt";
+const INDEX_IGNORE_FILE: &str = "index-ignore.json";
+/// Recorded in `migration-state.json`: never change it. Pinohub's 「アプリの設定」 synchronises Fixplor's settings
+/// only when it is recorded: the move of an earlier version would replace what arrived with its old files
+const INDEX_IGNORE_ID: &str = "index-ignore";
 
 pub struct Prepared {
     pub locations: Locations,
@@ -117,7 +124,13 @@ fn prepare(legacy: &Legacy, app: Option<AppPaths>, desktop: bool) -> Prepared {
     };
     let mut events = Vec::new();
     match adopt(legacy, &app, desktop, &mut events) {
-        Ok(()) => Prepared { locations: Locations::unified(&app, legacy, desktop), events },
+        Ok(()) => {
+            // Nothing is lost when it fails: the list is read from the settings until a later start moves it
+            if let Err(e) = move_index_ignore(&app, &Locations::old(legacy).index_ignore) {
+                eprintln!("Fixplor: could not move the index exclusions: {}", e.kind());
+            }
+            Prepared { locations: Locations::unified(&app, legacy, desktop), events }
+        }
         Err(e) => {
             eprintln!("Fixplor: the data stays in the old folders: {}", e.kind());
             events.push(("data-move-failed", 0));
@@ -156,6 +169,31 @@ fn adopt(legacy: &Legacy, app: &AppPaths, desktop: bool, events: &mut Vec<(&'sta
         }
         Err(e) => Err(e),
     }
+}
+
+/// Older versions kept the index exclusions in `settings.jsonc`: move them to `local/`, once. The entry in the
+/// settings stays, for going back to an earlier version
+fn move_index_ignore(app: &AppPaths, saved_on_the_old_folders: &Path) -> std::io::Result<()> {
+    if migrate::active_side(app, INDEX_IGNORE_ID)? == ActiveSide::New {
+        return Ok(());
+    }
+    let _lock = lock(app)?;
+    let file = app.local_dir().join(INDEX_IGNORE_FILE);
+    // one which is there is from a run that did not get to the record: it is newer
+    // A run which could not move saves its list on the old folders: that one is newer than the settings
+    if !file.exists() && !saved_on_the_old_folders.exists() {
+        let ignore = match std::fs::read(app.settings_jsonc()) {
+            // A broken file: tried again at a later start
+            Ok(bytes) => crate::settings::index_ignore(&app_paths::jsonc::parse_value(&bytes).map_err(std::io::Error::other)?),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            Err(e) => return Err(e),
+        };
+        // also the defaults are written: a list which arrives with another device's settings is not read
+        crate::settings::write_index_ignore(&file, ignore)?;
+    }
+    // copies the list of such a run, and records the move
+    migrate::migrate_files(app, &[MigrateItem::new(INDEX_IGNORE_ID, [saved_on_the_old_folders], file)])?;
+    Ok(())
 }
 
 /// The files already moved to the unified folder, and the ones not moved yet

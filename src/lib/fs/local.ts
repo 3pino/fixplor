@@ -86,6 +86,10 @@ export type LocalFs = {
   gitRoot(dir: string): Promise<string | null>;
   /** インデックスに入れないものの既定（Android は空） */
   dirIndexDefaults(): Promise<string[]>;
+  /** 利用者が変えた、入れないものの一覧。null なら既定（Android は null） */
+  dirIndexIgnore(): Promise<string[] | null>;
+  /** 利用者が変えた一覧を、このデバイスに保存する（null: 既定。Android は何もしない） */
+  dirIndexSave(ignore: string[] | null): Promise<void>;
   /** インデックスに入れないものを決める。rebuild が真なら、すぐ裏で作り直す（Android は何もしない） */
   dirIndexConfigure(ignore: string[], rebuild: boolean): Promise<void>;
   /** インデックスの状態（Android は null） */
@@ -686,6 +690,10 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
       return null;
     },
     dirIndexDefaults: async () => (android ? [] : run<string[]>('fs_dir_index_defaults')),
+    dirIndexIgnore: async () => (android ? null : run<string[] | null>('fs_dir_index_ignore')),
+    dirIndexSave: async (ignore) => {
+      if (!android) await run<void>('fs_dir_index_save', { ignore });
+    },
     dirIndexConfigure: async (ignore, rebuild) => {
       if (!android) await run<void>('fs_dir_index_configure', { ignore, rebuild });
     },

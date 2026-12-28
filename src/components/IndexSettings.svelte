@@ -1,19 +1,21 @@
 <script lang="ts">
-  import { onMount, untrack } from 'svelte';
+  import { onMount } from 'svelte';
   import RefreshCw from '@lucide/svelte/icons/refresh-cw';
   import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
   import Button from '@3pino/ui-kit-web/Button.svelte';
   import Section from '@3pino/ui-kit-web/Section.svelte';
   import StatusLine from '@3pino/ui-kit-web/StatusLine.svelte';
   import type { LocalFs, NtfsService, NtfsServiceStatus } from '../lib/fs/local';
-  import { cleanIgnore, indexIgnore } from '../lib/indexIgnore.svelte';
+  import { cleanIgnore } from '../lib/indexIgnore';
 
   // 設定の「インデックス」: 「ジャンプ」の、ディスク全体のインデックスに入れないもの（1 行に 1 つ）と、インデックスの状態。
   // 保存すると、インデックスをすぐ裏で作り直す。「初期値に戻す」は、書き換えを破棄して、既定の一覧にする（保存は、押すまでしない）。
   // Windows では、NTFS 索引サービス（任意）の様子と操作も出す。
-  let { fs }: { fs: Pick<LocalFs, 'dirIndexStatus' | 'dirIndexDefaults' | 'dirIndexConfigure' | 'ntfsService'> } = $props();
+  let { fs }: { fs: Pick<LocalFs, 'dirIndexStatus' | 'dirIndexDefaults' | 'dirIndexIgnore' | 'dirIndexSave' | 'dirIndexConfigure' | 'ntfsService'> } = $props();
 
   let defaults = $state.raw<string[]>([]);
+  /** 利用者が変えた一覧。null なら、既定のまま */
+  let custom = $state.raw<string[] | null>(null);
   /** 編集中の文字（保存済みの一覧、無ければ既定） */
   let text = $state('');
   let status = $state.raw<{ building: boolean; count: number } | null>(null);
@@ -24,21 +26,10 @@
   let timer: ReturnType<typeof setTimeout> | undefined;
   let gone = false;
 
-  const saved = $derived(indexIgnore.custom ?? defaults);
+  const saved = $derived(custom ?? defaults);
   const edited = $derived(cleanIgnore(text.split('\n')));
   const changed = $derived(edited.join('\n') !== saved.join('\n'));
   const isDefault = $derived(edited.join('\n') === defaults.join('\n'));
-
-  // When another window or an edit of settings.jsonc changes the list, follow it unless the text was edited here
-  let shown: string | null = null;
-  $effect(() => {
-    if (!loaded) return;
-    const next = saved.join('\n');
-    untrack(() => {
-      if (shown !== null && edited.join('\n') === shown) text = next;
-      shown = next;
-    });
-  });
 
   async function refresh(): Promise<void> {
     try {
@@ -78,7 +69,12 @@
       } catch {
         defaults = [];
       }
-      text = (indexIgnore.custom ?? defaults).join('\n');
+      try {
+        custom = await fs.dirIndexIgnore();
+      } catch {
+        custom = null;
+      }
+      text = (custom ?? defaults).join('\n');
       loaded = true;
       await refresh();
     })();
@@ -91,7 +87,9 @@
   /** 保存して、インデックスを作り直す（既定と同じなら、保存は「既定」に戻す） */
   async function apply(): Promise<void> {
     const list = edited;
-    indexIgnore.set(list.join('\n') === defaults.join('\n') ? null : list);
+    const next = list.join('\n') === defaults.join('\n') ? null : list;
+    await fs.dirIndexSave(next);
+    custom = next;
     text = list.join('\n');
     await fs.dirIndexConfigure(list, true);
     await refresh();

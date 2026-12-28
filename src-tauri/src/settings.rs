@@ -5,10 +5,10 @@
 //! is reported to every window with `works-config-changed` (app-kit-web `core/configFile.ts`).
 
 use crate::fs::{FsError, FsResult};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use tauri::{AppHandle, Emitter};
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -180,10 +180,42 @@ pub fn notify(app: &AppHandle, store: &SettingsFile) {
     }
 }
 
-/// The index exclusions written in the settings, if any
-#[cfg(any(windows, target_os = "linux"))]
+/// The index exclusions written in the settings, if any. Where older versions kept them
 pub fn index_ignore(settings: &Value) -> Option<Vec<String>> {
     serde_json::from_value(settings.get("indexIgnore")?.clone()).ok()
+}
+
+/// The file of the index exclusions, this device's: the list replaces the defaults of the OS, so it does not
+/// go with the settings to other devices
+pub struct IndexIgnoreFile(pub Option<PathBuf>);
+
+#[derive(Serialize, Deserialize)]
+struct Saved {
+    /// `None`: the defaults
+    ignore: Option<Vec<String>>,
+}
+
+impl IndexIgnoreFile {
+    /// The list the user changed (`None`: the defaults). While there is no file, the one in the settings
+    pub fn read(&self, settings: &SettingsFile) -> Option<Vec<String>> {
+        let saved = self.0.as_deref().and_then(|file| fs::read(file).ok());
+        match saved.and_then(|bytes| serde_json::from_slice::<Saved>(&bytes).ok()) {
+            Some(saved) => saved.ignore,
+            None => settings.read().ok().flatten().as_ref().and_then(index_ignore),
+        }
+    }
+
+    pub fn write(&self, ignore: Option<Vec<String>>) -> FsResult<()> {
+        let Some(file) = &self.0 else {
+            return Ok(());
+        };
+        write_index_ignore(file, ignore).map_err(|e| FsError::io(&e, file))
+    }
+}
+
+pub fn write_index_ignore(file: &Path, ignore: Option<Vec<String>>) -> std::io::Result<()> {
+    let bytes = serde_json::to_vec_pretty(&Saved { ignore })?;
+    app_paths::fs::atomic_write(file, &bytes)
 }
 
 #[cfg(test)]
@@ -196,13 +228,26 @@ mod tests {
         value.as_object().unwrap().clone()
     }
 
-    #[cfg(any(windows, target_os = "linux"))]
     #[test]
     fn reads_the_index_exclusions() {
         assert_eq!(index_ignore(&json!({"indexIgnore": ["build-*"]})), Some(vec!["build-*".into()]));
         assert_eq!(index_ignore(&json!({"indexIgnore": []})), Some(vec![]));
         assert_eq!(index_ignore(&json!({"indexIgnore": null})), None);
         assert_eq!(index_ignore(&json!({})), None);
+    }
+
+    #[test]
+    fn the_index_exclusions_of_this_device_win_over_the_settings() {
+        let tmp = tempdir().unwrap();
+        let settings = SettingsFile::new(Some(tmp.path().join("settings.jsonc")));
+        settings.create(r#"{"indexIgnore": ["old"]}"#).unwrap();
+        let file = IndexIgnoreFile(Some(tmp.path().join("local/index-ignore.json")));
+        assert_eq!(file.read(&settings), Some(vec!["old".into()]));
+        file.write(Some(vec!["mine".into()])).unwrap();
+        assert_eq!(file.read(&settings), Some(vec!["mine".into()]));
+        // back to the defaults: what the settings still hold is not used again
+        file.write(None).unwrap();
+        assert_eq!(file.read(&settings), None);
     }
 
     #[test]
