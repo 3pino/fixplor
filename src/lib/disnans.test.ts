@@ -98,6 +98,24 @@ describe('Pinohub Share の場所', () => {
     expect(store.map.size).toBe(0);
   });
 
+  it('同じサーバーを別の書き方で持つデバイスと、互いに書き換えない', () => {
+    // 場所の一覧はそろい、記録はデバイスごと
+    const places = fakePlaces();
+    const [a, b] = [fakeStore(), fakeStore()];
+    const id = syncDisnansPlace('http://h:8080', places, a)!;
+    const shared = places.list;
+    expect(syncDisnansPlace('http://h.example.ts.net:8080', places, b)).toBe(id);
+    for (let i = 0; i < 2; i++) {
+      expect(syncDisnansPlace('http://h:8080', places, a)).toBe(id);
+      expect(syncDisnansPlace('http://h.example.ts.net:8080', places, b)).toBe(id);
+    }
+    expect(places.list).toEqual(shared);
+    // 他のデバイスの一覧に置き換わって、記録の id が無くなっても、足さない
+    places.list = [{ id: 'theirs', name: 'Pinohub Share', url: 'smb://h/pinohub-share/' }];
+    expect(syncDisnansPlace('http://h.example.ts.net:8080', places, b)).toBe('theirs');
+    expect(places.list).toHaveLength(1);
+  });
+
   it('同じ URL の場所が先にあれば、それを使う', () => {
     const places = fakePlaces([{ id: 'mine', name: '共有', url: 'smb://h/pinohub-share/' }]);
     expect(syncDisnansPlace('http://h:8080', places, fakeStore())).toBe('mine');
@@ -220,6 +238,15 @@ describe('サーバー機の SMB（ファイルサーバー）', () => {
     const places = fakePlaces([{ id: 'mine', name: 'NAS', url: 'smb://100.83.29.24/' }]);
     expect(syncFileServerPlace(server, places, fakeStore())).toBe('mine');
     expect(places.list).toHaveLength(1);
+  });
+
+  it('他のデバイスが別の書き方で足したものを、書き換えずに使う', () => {
+    const theirs = { id: 'theirs', name: 'ファイルサーバー', url: 'smb://h.example.ts.net/' };
+    const places = fakePlaces([theirs]);
+    const store = fakeStore();
+    expect(syncFileServerPlace(server, places, store)).toBe('theirs');
+    expect(syncFileServerPlace(server, places, store)).toBe('theirs');
+    expect(places.list).toEqual([theirs]);
   });
 
   it('接続先が無ければ何もしない', () => {

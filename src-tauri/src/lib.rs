@@ -614,6 +614,18 @@ fn fs_dir_index_defaults() -> Vec<String> {
     fs::dirindex::default_ignore()
 }
 
+/// インデックスに入れないもののうち、利用者が変えた一覧（null: 既定）。このデバイスの値
+#[tauri::command]
+fn fs_dir_index_ignore(file: tauri::State<'_, std::sync::Arc<settings::IndexIgnoreFile>>, cfg: tauri::State<'_, std::sync::Arc<settings::SettingsFile>>) -> Option<Vec<String>> {
+    file.read(&cfg)
+}
+
+/// 利用者が変えた一覧を保存する（null: 既定）
+#[tauri::command]
+fn fs_dir_index_save(file: tauri::State<'_, std::sync::Arc<settings::IndexIgnoreFile>>, ignore: Option<Vec<String>>) -> FsResult<()> {
+    file.write(ignore)
+}
+
 /// 除外設定を更新する。`rebuild` が真なら、保存の状態にかかわらず作り直す。
 #[tauri::command]
 fn fs_dir_index_configure(index: tauri::State<'_, std::sync::Arc<fs::dirindex::DirIndex>>, ignore: Vec<String>, rebuild: bool) {
@@ -895,23 +907,18 @@ pub fn run() {
             ));
             // 初めて作るときは、ホームを先に読んで、読めた分から探せるようにする
             index.set_priority(dirs::home_dir().into_iter().collect());
+            let ignore_file = std::sync::Arc::new(settings::IndexIgnoreFile(locations.as_ref().map(|l| l.index_ignore.clone())));
             // ログイン時は画面を作らないため、索引を始める前に保存済みの除外設定を読む。
             #[cfg(any(windows, target_os = "linux"))]
             {
-                if let Some(ignore) = config.read().ok().flatten().as_ref().and_then(settings::index_ignore) {
+                if let Some(ignore) = ignore_file.read(&config) {
                     index.configure(&ignore);
                 }
-                // Edits by hand reach the windows and the index
-                let (handle, store, index) = (app.handle().clone(), config.clone(), index.clone());
-                config.watch(move || {
-                    settings::notify(&handle, &store);
-                    let Ok(Some(value)) = store.read() else { return };
-                    let ignore = settings::index_ignore(&value).unwrap_or_else(fs::dirindex::default_ignore);
-                    if index.set_ignore_if_changed(&ignore) {
-                        index.request_rebuild();
-                    }
-                });
+                // Changes of the file from outside (edits by hand, アプリの設定) reach the windows
+                let (handle, store) = (app.handle().clone(), config.clone());
+                config.watch(move || settings::notify(&handle, &store));
             }
+            app.manage(ignore_file);
             app.manage(config);
             app.manage(index.clone());
             fs::dirindex::spawn_background(&index);
@@ -1039,6 +1046,8 @@ pub fn run() {
             fs_rank_name_search,
             fs_dir_index_status,
             fs_dir_index_defaults,
+            fs_dir_index_ignore,
+            fs_dir_index_save,
             fs_dir_index_configure,
             fs_ntfs_service_status,
             fs_ntfs_service_run,

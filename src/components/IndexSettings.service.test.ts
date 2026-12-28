@@ -23,6 +23,8 @@ async function show(service: Partial<NtfsServiceStatus>, options: { count?: numb
   const fs = {
     dirIndexStatus: async () => ({ building: false, count: options.count ?? 0 }),
     dirIndexDefaults: async () => ['.*'],
+    dirIndexIgnore: async () => null,
+    dirIndexSave: async () => {},
     dirIndexConfigure: async () => {},
     ntfsService: { status, run },
   };

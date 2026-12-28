@@ -152,6 +152,54 @@ fn moves_the_old_files_and_keeps_them() {
     assert!(!fs::read_to_string(env.app.state_json()).unwrap().contains("creds"));
 }
 
+fn ignore_list(locations: &Locations) -> Option<Vec<String>> {
+    let settings = SettingsFile::new(Some(locations.settings.clone()));
+    crate::settings::IndexIgnoreFile(Some(locations.index_ignore.clone())).read(&settings)
+}
+
+fn moved(app: &AppPaths) -> bool {
+    migrate::active_side(app, INDEX_IGNORE_ID).unwrap() == ActiveSide::New
+}
+
+#[test]
+fn moves_the_index_exclusions_to_local_once() {
+    let env = Env::with_old_data();
+    let run = env.start();
+    let mine = Some(vec!["node_modules".to_string(), "build-*".to_string()]);
+    assert_eq!(run.locations.index_ignore, env.app.local_dir().join("index-ignore.json"));
+    assert!(moved(&env.app));
+    assert_eq!(ignore_list(&run.locations), mine);
+    // the settings keep their entry for an earlier version
+    assert_eq!(fs::read_to_string(&run.locations.settings).unwrap(), OLD_SETTINGS);
+
+    // the list of another device, which arrives with its settings, is not this one's
+    edit_settings(&run.locations.settings, "indexIgnore", json!(["theirs"]));
+    assert_eq!(ignore_list(&env.start().locations), mine);
+}
+
+#[test]
+fn a_new_install_records_the_move_and_takes_no_list_that_arrives_later() {
+    let env = Env::new();
+    let run = env.start();
+    assert!(moved(&env.app));
+    fs::write(&run.locations.settings, r#"{"indexIgnore": ["theirs"]}"#).unwrap();
+    let again = env.start();
+    assert!(again.events.is_empty(), "{:?}", again.events);
+    assert_eq!(ignore_list(&again.locations), None);
+}
+
+#[test]
+fn broken_settings_are_not_recorded_as_moved() {
+    let env = Env::with_old_data();
+    fs::write(env.old("settings.jsonc"), "{ broken").unwrap();
+    let run = env.start();
+    assert!(!moved(&env.app));
+    fs::write(&run.locations.settings, OLD_SETTINGS).unwrap();
+    env.start();
+    assert!(moved(&env.app));
+    assert_eq!(ignore_list(&run.locations).map(|list| list.len()), Some(2));
+}
+
 #[test]
 fn takes_the_logs_along_into_a_folder_that_is_already_there() {
     let env = Env::with_old_data();

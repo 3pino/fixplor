@@ -4,7 +4,6 @@ import { parseMenuLayouts } from '@3pino/explorer-kit';
 import { invoke } from '@tauri-apps/api/core';
 import { bookmarks, type Bookmark } from './bookmarks.svelte';
 import { hotkeys } from './hotkeys.svelte';
-import { indexIgnore } from './indexIgnore.svelte';
 import { formatSettingsJsonc } from './jsonc';
 import { places, type DavPlace } from './places.svelte';
 import { defaultRules } from './rules';
@@ -31,7 +30,6 @@ const FIELD_OF_KEY = {
   'fixplor.hotkeys': 'hotkeys',
   'fixplor.bookmarks': 'bookmarks',
   'fixplor.places': 'places',
-  'fixplor.indexIgnore': 'indexIgnore',
 } as const;
 
 export type SettingsField = (typeof FIELD_OF_KEY)[keyof typeof FIELD_OF_KEY];
@@ -50,7 +48,6 @@ export type SettingsDocument = {
   hotkeys: Record<string, string[]>;
   bookmarks: Bookmark[];
   places: DavPlace[];
-  indexIgnore: string[] | null;
   dirs: Record<string, unknown>;
 };
 
@@ -80,7 +77,6 @@ export function exportConfigDocument(): SettingsDocument {
     hotkeys: readJsonOr<Record<string, string[]>>('fixplor.hotkeys', {}),
     bookmarks: bookmarks.list,
     places: places.list,
-    indexIgnore: indexIgnore.custom,
     dirs: readJsonOr<Record<string, unknown>>('fixplor.dirs', {}),
   };
 }
@@ -100,7 +96,6 @@ export function defaultConfigDocument(): SettingsDocument {
     hotkeys: {},
     bookmarks: [],
     places: [],
-    indexIgnore: null,
     dirs: {},
   };
 }
@@ -118,7 +113,6 @@ const SHARED_ITEMS: { path: SettingsField; combine?: 'map' | 'list'; identity?: 
   { path: 'hotkeys', combine: 'map' },
   { path: 'bookmarks', combine: 'list', identity: ['id', 'place+dir'] },
   { path: 'places', combine: 'list', identity: ['id', 'url'] },
-  { path: 'indexIgnore', nullable: true },
   { path: 'dirs', combine: 'map' },
 ];
 
@@ -154,9 +148,6 @@ export function applyConfigDocument(doc: unknown): void {
     if (Array.isArray(d.places)) {
       write('fixplor.places', JSON.stringify(d.places));
     }
-    if (d.indexIgnore === null || Array.isArray(d.indexIgnore)) {
-      write('fixplor.indexIgnore', d.indexIgnore === null ? 'null' : JSON.stringify(d.indexIgnore));
-    }
     if (typeof d.dirs === 'object' && d.dirs !== null && !Array.isArray(d.dirs)) {
       write('fixplor.dirs', JSON.stringify(d.dirs));
     }
@@ -166,7 +157,6 @@ export function applyConfigDocument(doc: unknown): void {
   hotkeys.reload();
   bookmarks.reload();
   places.reload();
-  indexIgnore.reload();
 }
 
 /** What a stored string is in the file */
