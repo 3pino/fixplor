@@ -20,11 +20,36 @@ import { playableVideo } from './media';
 // 通知・確認・戻るの状態は、土台の Shell（@3pino/app-kit-web/shell）が持つ。
 
 /**
+ * 土台の Shell の「戻る」の層を、ふつうの配列でも持つ。層を外す関数は effect の後片付けから呼ばれ、後片付けの中で状態を読むと、Svelte は変わる前の値を返す。
+ * その値から外すと、同じ更新で足した層が消える（Android の引き出しを閉じながらフォルダを移ると、「戻る」でアプリの外へ出る）
+ */
+class LayerShell extends Shell<unknown, LightboxItem> {
+  #layers: { run: () => void }[] = [];
+
+  override addPluginBack(run: () => void): () => void {
+    const entry = { run };
+    this.#set([...this.#layers, entry]);
+    return () => this.#set(this.#layers.filter((e) => e !== entry));
+  }
+
+  override back(nav: () => boolean): boolean {
+    // 土台が外すのと同じ層を、先に外しておく（層の処理が、すぐに別の層を足すことがある）
+    if (!this.lightbox) this.#layers = this.#layers.slice(0, -1);
+    return super.back(nav);
+  }
+
+  #set(layers: { run: () => void }[]): void {
+    this.#layers = layers;
+    this.pluginBack = layers;
+  }
+}
+
+/**
  * 本体の画面の状態。通知・確認・「戻る」の層は土台の Shell（@3pino/app-kit-web/shell）が持ち、ここはその上の薄い包み。
  * 通知と確認の表示は、土台の Toasts.svelte・ConfirmDialog.svelte が `shell` を読んで出す。
  */
 export class HostState {
-  readonly shell = new Shell<unknown, LightboxItem>();
+  readonly shell: Shell<unknown, LightboxItem> = new LayerShell();
 
   toast(text: string, kind: ToastKind = 'info', action?: ToastAction): number {
     return this.shell.toast(text, kind, action);

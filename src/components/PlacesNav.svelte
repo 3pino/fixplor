@@ -299,6 +299,8 @@
     menu = null;
     run();
   }
+  /** 中クリック・Ctrl+クリック: ブラウザのリンクと同じく、新しいタブで開いて、いまのタブに残る */
+  const openStay = (e: NavEntry): void => (e.openTabStay ?? e.openTab)();
 
   const isDirDrag = (ev: DragEvent): boolean => !!ev.dataTransfer?.types.includes(EXPLORER_DRAG_TYPE) && !!ev.dataTransfer.types.includes(EXPLORER_DRAG_DIR_TYPE);
   function addOver(ev: DragEvent): void {
@@ -365,7 +367,17 @@
           return;
         }
         sortMode = false;
-        e.open();
+        if (ev.ctrlKey || ev.metaKey) openStay(e);
+        else e.open();
+      }}
+      onmousedown={(ev) => {
+        // 中ボタンを押しても、欄の自動スクロール（Windows）にしない
+        if (ev.button === 1) ev.preventDefault();
+      }}
+      onauxclick={(ev) => {
+        if (ev.button !== 1) return;
+        ev.preventDefault();
+        openStay(e);
       }}
       oncontextmenu={(ev) => openMenu(ev, e)}
     >

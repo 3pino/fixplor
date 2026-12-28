@@ -893,10 +893,12 @@
   }
 
   /**
-   * 場所（置き場所 + フォルダ）を開く。here: このタブで（フォルダを省くと、その置き場所で最後に見ていたところ）/ tab: 新しいタブで開いて移る / tabStay: 新しいタブで開く（このタブに残る）/ window: 新しいウィンドウで
+   * 場所（置き場所 + フォルダ）を開く。here: このタブで（フォルダを省くと、その置き場所で最後に見ていたところ。すでにその置き場所を見ているときは、いちばん上）/ tab: 新しいタブで開いて移る / tabStay: 新しいタブで開く（このタブに残る）/ window: 新しいウィンドウで
    * （ウィンドウの操作が無い環境では、新しいタブ）。設定のタブを見ているときは、設定を残して、新しいタブで開く
    */
   function openAt(place: string, dir?: string, how: 'here' | 'tab' | 'tabStay' | 'window' = 'here', select?: string): void {
+    // ドライブの行（SD カード・ネットワークの場所）はフォルダを渡さない。見ている置き場所を押したら、前のフォルダはいまのフォルダなので、いちばん上へ
+    if (dir === undefined && activeTab().currentId === place) dir = '';
     if (dir !== undefined && how !== 'here') recordVisit(place, dir);
     if (how === 'window' && windowControls) {
       void openTabInNewWindow({ place, dir: dir ?? startDir(place), ...(select ? { select } : {}) }).catch((e) => host.toast(`別のウィンドウで開けませんでした: ${failureText(e)}`, 'error'));
@@ -1193,6 +1195,7 @@
         current: !activeSettings && current?.id === LOCAL && explorer !== null && (p.path === '' ? explorer.nav.dir === '' : explorer.nav.dir === p.path || explorer.nav.dir.startsWith(`${p.path}/`)),
         open: () => openAt(LOCAL, p.path),
         openTab: () => openAt(LOCAL, p.path, 'tab'),
+        openTabStay: () => openAt(LOCAL, p.path, 'tabStay'),
         openWindow: () => openAt(LOCAL, p.path, 'window'),
         properties: () => showDriveProperties(LOCAL, p.path, placeLabel(p)),
         look: { icon: { iconName: 'hard-drive' } },
@@ -1203,6 +1206,7 @@
       current: !activeSettings && current?.id === SD + v.id,
       open: () => openAt(SD + v.id),
       openTab: () => openAt(SD + v.id, '', 'tab'),
+      openTabStay: () => openAt(SD + v.id, '', 'tabStay'),
       openWindow: () => openAt(SD + v.id, '', 'window'),
       properties: () => showDriveProperties(SD + v.id, '', v.name),
       look: { icon: { iconName: 'hard-drive' } },
@@ -1215,6 +1219,7 @@
       broken: broken(p.id),
       open: () => openAt(p.id),
       openTab: () => openAt(p.id, '', 'tab'),
+      openTabStay: () => openAt(p.id, '', 'tabStay'),
       openWindow: () => openAt(p.id, '', 'window'),
       edit: p.id === disnansId ? undefined : () => void openDialog(p),
       look: p.id === disnansId ? { icon: { iconName: 'pinohub-logo' }, color: hueColor(SHARE_HUE) } : { icon: { iconName: 'folder-sync' } },

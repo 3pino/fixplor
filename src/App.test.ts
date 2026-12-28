@@ -9,7 +9,7 @@ const fake = vi.hoisted(() => {
   const tree = new Map<string, 'file' | 'dir'>();
   const calls: [string, unknown][] = [];
   /** Android: すべてのファイルへのアクセスの許可と、権限の通知から開いたか */
-  const android = { granted: true, openRequest: false };
+  const android = { granted: true, openRequest: false, sd: false };
   const parent = (p: string): string => p.slice(0, p.lastIndexOf('/')) || '/';
   const entry = (path: string): FsEntry => ({
     name: path.slice(path.lastIndexOf('/') + 1), path, kind: tree.get(path)!, size: tree.get(path) === 'dir' ? null : 4, modified: 1_700_000_000_000,
@@ -19,7 +19,7 @@ const fake = vi.hoisted(() => {
     calls.push([cmd, args]);
     switch (cmd) {
       case 'fs_start_dir': return '/home/me';
-      case 'fs_places': return [{ kind: 'home', path: '/home/me', name: '' }, { kind: 'root', path: '/', name: '' }];
+      case 'fs_places': return [{ kind: 'home', path: '/home/me', name: '' }, { kind: 'root', path: '/', name: '' }, ...(android.sd ? [{ kind: 'volume', path: '/storage/1234-ABCD', name: 'SD カード' }] : [])];
       case 'fs_list': {
         if (tree.get(args!.path) !== 'dir') throw { code: 'not_found', message: args!.path };
         return [...tree.keys()].filter((p) => p !== '/' && parent(p) === args!.path).map(entry);
@@ -586,6 +586,31 @@ describe('Android の権限の不足', () => {
   });
 });
 
+describe('Android の SD カードの行', () => {
+  beforeEach(() => {
+    (window as unknown as Record<string, unknown>).__APP_PLATFORM__ = { os: 'android', desktop: false, android: true, capabilities: null };
+    fake.android.sd = true;
+    for (const d of ['/storage/1234-ABCD', '/storage/1234-ABCD/DCIM']) fake.tree.set(d, 'dir');
+  });
+  afterEach(() => {
+    delete (window as unknown as Record<string, unknown>).__APP_PLATFORM__;
+    fake.android.sd = false;
+  });
+
+  it('SD カードの中のフォルダから押すと、いちばん上へ移る', async () => {
+    app = mount(App, { target });
+    await settle();
+    button('SD カード').click();
+    await settle();
+    row('DCIM').querySelector<HTMLElement>('.file-explorer-row')!.click();
+    await settle();
+    expect(names()).toEqual([]);
+    button('SD カード').click();
+    await settle();
+    expect(names()).toEqual(['DCIM']);
+  });
+});
+
 /** Android の狭い画面: 右へのスワイプで場所の欄を出し、左へのスワイプ・外側・戻るで閉じる。デスクトップは、どんなに狭くても、いつも見える */
 describe('場所の欄（Android の狭い画面のドロワー）', () => {
   const platform = (android: boolean): void => {
@@ -617,6 +642,30 @@ describe('場所の欄（Android の狭い画面のドロワー）', () => {
   };
   const nav = (): HTMLElement => target.querySelector<HTMLElement>('nav.places')!;
   const isOpen = (): boolean => nav().classList.contains('places-open');
+
+  // 引き出しを閉じるのと、フォルダを移るのが同じ更新になっても、「戻る」の層を失わない
+  it('欄の項目を押して同じ置き場所の中を移ったあとも、「戻る」で前のフォルダへ戻れる', async () => {
+    for (const d of ['/storage/emulated/0', '/storage/emulated/0/pics', '/storage/emulated/0/pics/2026']) fake.tree.set(d, 'dir');
+    bookmarks.add('local', '', '内部ストレージ');
+    setNarrow(true);
+    app = mount(App, { target });
+    await settle();
+    for (const name of ['pics', '2026']) {
+      row(name).querySelector<HTMLElement>('.file-explorer-row')!.click();
+      await settle();
+    }
+    const here = (): string => [...target.querySelectorAll('.file-explorer-crumb')].map((c) => c.textContent?.trim()).join('/');
+    const inside = here();
+    swipe([40, 300], [220, 310]);
+    await settle();
+    button('内部ストレージ').click();
+    await settle();
+    expect(isOpen()).toBe(false);
+    expect(here()).not.toBe(inside);
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', altKey: true, bubbles: true }));
+    await settle();
+    expect(here()).toBe(inside);
+  });
 
   it('右へスワイプすると場所の欄が出る（バージョンの行も入っている）。左へスワイプすると閉じる', async () => {
     setNarrow(true);
