@@ -97,6 +97,34 @@ pub struct Prepared {
     pub events: Vec<(&'static str, u32)>,
 }
 
+/// Moves what Fixplor manages into `app/` of the unified folder ([`app_paths::layout::move_into_app`]), when no other
+/// process uses it. For the start, before [`hold`] and before any path of the folder is kept. What cannot be moved is
+/// used where it is, and a later start tries again: then this returns the event for the diagnostic log
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub fn move_into_app(identifier: &str) -> Option<&'static str> {
+    let app = WorksHome::resolve().and_then(|home| home.app(APP_ID)).ok()?;
+    let stop = || {
+        // A version which does not mark the folder holds its instance lock only
+        #[cfg(any(windows, target_os = "linux"))]
+        if let Some(legacy) = Legacy::desktop(identifier) {
+            if crate::desktop::another_runs(&legacy.data)? {
+                return Err(std::io::Error::other("another Fixplor runs"));
+            }
+        }
+        Ok(())
+    };
+    // The errors can hold paths with the user name, so only the names and the kind go to standard error
+    match app_paths::layout::move_into_app(&app, &[], stop) {
+        Ok(done) if done.left.is_empty() => return None,
+        Ok(done) => {
+            let names: Vec<&str> = done.left.iter().map(|(name, _)| name.as_str()).collect();
+            eprintln!("Fixplor: not moved into app/: {}", names.join(", "));
+        }
+        Err(e) => eprintln!("Fixplor: not moved into app/: {}", e.kind()),
+    }
+    Some("data-app-folder-left")
+}
+
 /// Marks that this process uses the unified folder ([`app_paths::layout::hold`]). For the start, before any path of
 /// the folder is kept; keep the result while the app runs
 #[cfg(not(any(target_os = "android", target_os = "ios")))]

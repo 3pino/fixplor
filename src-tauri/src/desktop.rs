@@ -28,6 +28,11 @@ pub fn claim_instance(dir: &Path) -> std::io::Result<bool> {
     Ok(true)
 }
 
+/// 別のプロセスが、`dir` の排他を持ち続けているか（再起動する前のプロセスは、待つ間に手放す）。ここでは持ち続けない
+pub fn another_runs(dir: &Path) -> std::io::Result<bool> {
+    Ok(lock_instance(dir, LOCK_WAIT)?.is_none())
+}
+
 /// 排他を取ったファイル。`wait` 待っても空かなければ None
 fn lock_instance(dir: &Path, wait: Duration) -> std::io::Result<Option<std::fs::File>> {
     std::fs::create_dir_all(dir)?;
