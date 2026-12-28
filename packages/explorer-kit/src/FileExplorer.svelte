@@ -5240,10 +5240,10 @@
 
 {#if mkdirOpen}
   <Modal title={mkdirAsDir ? '新しいフォルダ' : '新しいファイル'} onclose={() => (mkdirOpen = false)} width={380}>
-    <form class="file-explorer-mkdir" onsubmit={submitMkdir}>
+    <form class="modal-form file-explorer-mkdir" onsubmit={submitMkdir}>
       <TextInput bind:value={mkdirName} aria-label={mkdirAsDir ? 'フォルダの名前' : 'ファイルの名前'} />
-      {#if !mkdirAsDir}<p class="file-explorer-mkdir-hint">末尾を <code>/</code> にするとフォルダを作成します</p>{/if}
-      {#if mkdirError}<p class="file-explorer-mkdir-error" role="alert">{mkdirError}</p>{/if}
+      {#if !mkdirAsDir}<p class="field-hint file-explorer-mkdir-hint">末尾を <code>/</code> にするとフォルダを作成します</p>{/if}
+      {#if mkdirError}<p class="field-error file-explorer-mkdir-error" role="alert">{mkdirError}</p>{/if}
       <div class="modal-actions">
         <Button onclick={() => (mkdirOpen = false)}>キャンセル</Button>
         <Button type="submit" variant="primary" disabled={mkdirBusy}>作成</Button>
@@ -5254,7 +5254,7 @@
 
 {#if compressOpen}
   <Modal title="圧縮" onclose={() => (compressOpen = false)} width={400}>
-    <form class="file-explorer-mkdir" onsubmit={submitCompress}>
+    <form class="modal-form file-explorer-mkdir" onsubmit={submitCompress}>
       <TextInput bind:value={compressName} aria-label="書庫の名前" />
       <div class="file-explorer-compress-exts" role="radiogroup" aria-label="形式">
         {#each ['zip', '7z'] as const as ext (ext)}
@@ -5264,8 +5264,8 @@
           </label>
         {/each}
       </div>
-      <p class="file-explorer-mkdir-hint">出力: <code>{compressName.trim().replace(/\.(zip|7z)$/i, '').trim() || 'archive'}.{compressExt}</code></p>
-      {#if compressError}<p class="file-explorer-mkdir-error" role="alert">{compressError}</p>{/if}
+      <p class="field-hint file-explorer-mkdir-hint">出力: <code>{compressName.trim().replace(/\.(zip|7z)$/i, '').trim() || 'archive'}.{compressExt}</code></p>
+      {#if compressError}<p class="field-error file-explorer-mkdir-error" role="alert">{compressError}</p>{/if}
       <div class="modal-actions">
         <Button onclick={() => (compressOpen = false)}>キャンセル</Button>
         <Button type="submit" variant="primary" disabled={compressBusy}>圧縮</Button>
@@ -5563,21 +5563,6 @@
   .file-explorer-upload-failed .file-explorer-upload-error {
     color: var(--danger);
     overflow-wrap: anywhere;
-  }
-  .file-explorer-mkdir {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-4);
-  }
-  .file-explorer-mkdir-hint {
-    margin: 0;
-    color: var(--text-muted);
-    font-size: var(--fs-sm);
-  }
-  .file-explorer-mkdir-error {
-    margin: 0;
-    color: var(--danger);
-    font-size: var(--fs-sm);
   }
   .file-explorer-item {
     display: flex;
