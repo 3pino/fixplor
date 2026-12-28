@@ -67,6 +67,8 @@ describe('診断ログ', () => {
       // 隠れた一覧の位置は、ブラウザーが失う
       list.scrollTop = 0;
       const button = (text: string) => [...document.querySelectorAll('button')].find((b) => b.textContent?.trim() === text);
+      // The report is built when asked for
+      button('作成')!.click();
       await vi.waitFor(() => {
         flushSync();
         expect(button('保存')?.disabled).toBe(false);

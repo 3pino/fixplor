@@ -205,7 +205,7 @@ fn spawn_fd(root: &Path, text: &str, show_hidden: bool, ignore: &Ignore, limits:
             use std::os::windows::process::CommandExt;
             cmd.creation_flags(0x0800_0000);
         }
-        if let Ok(child) = cmd.spawn() {
+        if let Ok(child) = tauri_kit::session_end::spawn(&mut cmd) {
             return Some(child);
         }
     }

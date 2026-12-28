@@ -140,7 +140,8 @@ fn system_program(name: &str) -> Result<PathBuf, ActionError> {
 }
 
 fn msiexec(arguments: &str) -> Result<ActionOutcome, ActionError> {
-    let status = std::process::Command::new(system_program("msiexec.exe")?).raw_arg(arguments).status().map_err(|e| ActionError::new("ntfs-msiexec-launch", e.raw_os_error().unwrap_or(0) as u32))?;
+    // Windows のサインアウト中は、起動しない
+    let status = tauri_kit::session_end::status(std::process::Command::new(system_program("msiexec.exe")?).raw_arg(arguments)).map_err(|e| ActionError::new("ntfs-msiexec-launch", e.raw_os_error().unwrap_or(0) as u32))?;
     match status.code() {
         // 3010・1641: 済んだが、Windows の再起動が要る
         Some(0 | 3010 | 1641) => Ok(ActionOutcome::Completed),
@@ -180,6 +181,7 @@ pub fn start() -> Result<ActionOutcome, ActionError> {
         nShow: SW_HIDE.0,
         ..Default::default()
     };
+    tauri_kit::session_end::check().map_err(|e| ActionError::new("ntfs-sc-launch", e.raw_os_error().unwrap_or(0) as u32))?;
     // SAFETY: 文字列は、呼び出しのあいだ生きている。返ったプロセスのハンドルは Owned が閉じる
     unsafe {
         if let Err(e) = ShellExecuteExW(&mut info) {
