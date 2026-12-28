@@ -54,7 +54,7 @@
   }
 </script>
 
-<Modal title={previous ? `${subject}が変わりました` : `${subject}を確認`} {onclose}>
+<Modal title={previous ? `${subject}が変わりました` : `${subject}を確認`} {onclose} width={460}>
   <div class="cert">
     <p class="cert-target">{place.name}（{place.url}）</p>
     {#if phase.kind === 'loading'}

@@ -107,32 +107,42 @@
 </script>
 
 <Modal title="ネットワークの場所" {onclose}>
-  <form class="place-form" onsubmit={submit}>
-    <label class="field-label" for="place-url">URL</label>
-    <div class="place-row">
-      <Select id="place-scheme" class="place-scheme" label="プロトコル" value={scheme} options={SCHEME_OPTIONS} onchange={(v) => (scheme = v)} />
-      <TextInput id="place-url" class="place-rest" bind:value={rest} placeholder={scheme === 'smb://' ? 'host/' : 'host/path/'} inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false" required />
-    </div>
-    {#if plainFtp}
-      <p class="place-warn" role="note">ftp:// は暗号化されません。ftps:// を使ってください。</p>
-    {/if}
-    <label class="field-label" for="place-name">名前</label>
-    <TextInput id="place-name" bind:value={name} autocomplete="off" />
-    <label class="field-label" for="place-user">ユーザー名</label>
-    <TextInput id="place-user" bind:value={user} placeholder={scheme === 'smb://' ? 'ゲストの場合は空' : undefined} autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" />
-    {#if user.trim() !== ''}
-      <label class="field-label" for="place-password">{useKey ? 'パスフレーズ' : 'パスワード'}</label>
+  <form class="modal-form place-form" onsubmit={submit}>
+    <div class="field">
+      <label class="field-label" for="place-url">URL</label>
       <div class="place-row">
-        <!-- svelte-ignore a11y_autofocus -->
-        <TextInput id="place-password" class="place-rest" type={showPassword ? 'text' : 'password'} bind:value={password} autocomplete="new-password" autofocus={focusPassword} />
-        <IconButton class="place-eye" label={showPassword ? 'パスワードを隠す' : 'パスワードを表示'} onclick={() => (showPassword = !showPassword)}>{#if showPassword}<EyeOff size={16} />{:else}<Eye size={16} />{/if}</IconButton>
+        <Select id="place-scheme" class="place-scheme" label="プロトコル" value={scheme} options={SCHEME_OPTIONS} onchange={(v) => (scheme = v)} />
+        <TextInput id="place-url" class="place-rest" bind:value={rest} placeholder={scheme === 'smb://' ? 'host/' : 'host/path/'} inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false" required />
+      </div>
+      {#if plainFtp}
+        <p class="place-warn" role="note">ftp:// は暗号化されません。ftps:// を使ってください。</p>
+      {/if}
+    </div>
+    <div class="field">
+      <label class="field-label" for="place-name">名前</label>
+      <TextInput id="place-name" bind:value={name} autocomplete="off" />
+    </div>
+    <div class="field">
+      <label class="field-label" for="place-user">ユーザー名</label>
+      <TextInput id="place-user" bind:value={user} placeholder={scheme === 'smb://' ? 'ゲストの場合は空' : undefined} autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" />
+    </div>
+    {#if user.trim() !== ''}
+      <div class="field">
+        <label class="field-label" for="place-password">{useKey ? 'パスフレーズ' : 'パスワード'}</label>
+        <div class="place-row">
+          <!-- svelte-ignore a11y_autofocus -->
+          <TextInput id="place-password" class="place-rest" type={showPassword ? 'text' : 'password'} bind:value={password} autocomplete="new-password" autofocus={focusPassword} />
+          <IconButton class="place-eye" label={showPassword ? 'パスワードを隠す' : 'パスワードを表示'} onclick={() => (showPassword = !showPassword)}>{#if showPassword}<EyeOff size={16} />{:else}<Eye size={16} />{/if}</IconButton>
+        </div>
       </div>
     {/if}
     {#if sftp && user.trim() !== ''}
-      <label class="field-label" for="place-key">秘密鍵</label>
-      <div class="place-row place-row-top">
-        <textarea id="place-key" class="place-key place-rest" class:place-key-hidden={!showKey} bind:value={keyText} rows="4" autocapitalize="off" spellcheck="false" placeholder="-----BEGIN OPENSSH PRIVATE KEY-----"></textarea>
-        <IconButton class="place-key-eye" label={showKey ? '秘密鍵を隠す' : '秘密鍵を表示'} onclick={() => (showKey = !showKey)}>{#if showKey}<EyeOff size={16} />{:else}<Eye size={16} />{/if}</IconButton>
+      <div class="field">
+        <label class="field-label" for="place-key">秘密鍵</label>
+        <div class="place-row place-row-top">
+          <textarea id="place-key" class="place-key place-rest" class:place-key-hidden={!showKey} bind:value={keyText} rows="4" autocapitalize="off" spellcheck="false" placeholder="-----BEGIN OPENSSH PRIVATE KEY-----"></textarea>
+          <IconButton class="place-key-eye" label={showKey ? '秘密鍵を隠す' : '秘密鍵を表示'} onclick={() => (showKey = !showKey)}>{#if showKey}<EyeOff size={16} />{:else}<Eye size={16} />{/if}</IconButton>
+        </div>
       </div>
     {/if}
     {#if pin && place}
@@ -155,11 +165,6 @@
 </Modal>
 
 <style>
-  .place-form {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-2);
-  }
   .place-row {
     display: flex;
     align-items: center;
