@@ -28,7 +28,7 @@ describe('ExplorerNav（戻る・進む）', () => {
     expect(nav.forward()).toBe(false);
   });
 
-  it('同じフォルダを開き直しても、進む先は消えない。画面を開き直す・置き場所が変わったときは捨てる', () => {
+  it('同じフォルダをもう一度開いても、進む先は消えない。画面を初期化する・置き場所が変わったときは捨てる', () => {
     const nav = new ExplorerNav(index());
     nav.open('a');
     nav.back();

@@ -170,7 +170,7 @@ describe('アプリの更新', () => {
     h.state.holdDownload();
     await settle();
     expect(h.state.log.slice(-2)).toEqual(['download', 'relaunch']);
-    expect(modalText()).toContain('アップデートしています');
+    expect(modalText()).toContain('インストール中');
   });
 
   it('checks manually and reports when already on the latest version', async () => {
