@@ -8,6 +8,7 @@ pub mod fs;
 pub mod ftp;
 #[cfg(target_os = "linux")]
 mod media_relay;
+mod netindex;
 #[cfg(not(target_os = "android"))]
 mod other_apps;
 pub mod pinohub_share;
@@ -934,6 +935,7 @@ pub fn run() {
             app.manage(ignore_file);
             app.manage(config);
             app.manage(index.clone());
+            app.manage(netindex::NetworkIndex::new(locations.as_ref().map(|l| l.network_index.clone())));
             fs::dirindex::spawn_background(&index);
             #[cfg(any(windows, target_os = "linux"))]
             desktop::setup(app);
@@ -1032,6 +1034,8 @@ pub fn run() {
             fs_places,
             fs_start_dir,
             fs_path_variables,
+            netindex::network_index_load,
+            netindex::network_index_put,
             #[cfg(any(windows, target_os = "linux"))]
             desktop::fs_launch_dirs,
             #[cfg(any(windows, target_os = "linux"))]
