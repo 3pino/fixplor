@@ -555,7 +555,7 @@ describe('Android の権限の不足', () => {
     expect(tabs()).toHaveLength(101);
     expect(tabs()[1].getAttribute('aria-selected')).toBe('true');
     expect(permissionRows()).toEqual(['Android の権限', 'すべてのファイルへのアクセス']);
-    // 通知で開いた設定のタブを閉じて、場所の欄の印から開き直す
+    // 通知で開いた設定のタブを閉じて、場所の欄の印からもう一度開く
     button('「設定」のタブを閉じる').click();
     await settle();
     expect(tabs()).toHaveLength(100);

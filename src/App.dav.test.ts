@@ -359,7 +359,7 @@ describe('ネットワークの場所（WebDAV）', () => {
     expect(target.querySelector('.place-broken')).toBeNull();
   });
 
-  it('直す: 名前と URL を変えると、新しい接続先で開き直す。外す: 確認のあと一覧から外す（保存を消す）だけで、サーバーには何も送らない', async () => {
+  it('直す: 名前と URL を変えると、新しい接続先で読み込み直す。外す: 確認のあと一覧から外す（保存を消す）だけで、サーバーには何も送らない', async () => {
     places.add('自宅', 'https://nas.example/dav/');
     app = mount(App, { target });
     await settle();
@@ -888,7 +888,7 @@ describe('認証（Basic・認証情報は fixplor 独自の保管先）', () =>
     expect(fake.creds.size).toBe(0);
   });
 
-  it('認証が通らない（401）と、案内を出す。「認証情報を入れ直す」でパスワード欄から始まり、保存すると開き直す', async () => {
+  it('認証が通らない（401）と、案内を出す。「認証情報を入れ直す」でパスワード欄から始まり、保存するともう一度開く', async () => {
     const p = places.add('自宅', 'https://nas.example/dav/');
     if (!p.ok) throw new Error('x');
     fake.creds.set(p.place.id, { user: 'taro', base: 'https://nas.example/dav/' });

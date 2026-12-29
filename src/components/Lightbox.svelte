@@ -4,7 +4,6 @@
   import { cachedAlphaTone, isAlphaImageName, probeAlphaUrlTone, type CheckerTone } from '@3pino/explorer-kit';
   import { failureText, type HostState } from '../lib/host.svelte';
   import FixplorPdfViewer from './FixplorPdfViewer.svelte';
-  import FixplorTextViewer from './FixplorTextViewer.svelte';
   import AudioViewer from './AudioViewer.svelte';
   import VideoViewer from './VideoViewer.svelte';
 
@@ -15,7 +14,6 @@
   const viewers = {
     ...defaultViewers,
     pdf: FixplorPdfViewer,
-    text: FixplorTextViewer,
     audio: AudioViewer,
     video: VideoViewer,
   };
@@ -64,6 +62,7 @@
   item={host.shell.lightbox}
   gallery={host.shell.lightboxGallery}
   {viewers}
+  hideNeighbors
   closeOnEscape={false}
   openLabel="既定のアプリで開く"
   ondownload={(ev, item) => {
@@ -79,8 +78,6 @@
 <style>
   /* Keep the same compositing layer when the slide becomes current and the track resets. */
   :global(.lightbox-track) { will-change: transform; }
-  /* Keep preparing the next file offscreen, but do not expose its viewer until it is current. */
-  :global(.lightbox-slide:not(.lightbox-slide-current) > *) { opacity: 0; }
   :global(.lightbox-alpha .image-viewer-image) {
     background-color: #ffffff;
     background-image:
