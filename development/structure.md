@@ -1,7 +1,7 @@
 
 # 構成
 
-最終更新: v0.1.82-beta.1
+最終更新: v0.1.83-beta.1
 
 動かし方・確認の方法・リリースは [CONTRIBUTING.md](../CONTRIBUTING.md)。設計は [design.md](design.md)。
 
@@ -17,6 +17,7 @@ Fixplor は「このデバイス」を置き場所として渡しています（
 | `src-tauri/src/diagnostics.rs`・`src/lib/uiTrace.ts` | 診断ログに書いてよい行と、画面からの記録（画面・レポート・送信は共通の `tauri-plugin-diag` と app-kit-web の `diag`） |
 | `src-tauri/src/other_apps.rs`・`src/lib/openLink.ts` | ファイルと Web ページを他のアプリで開く（Linux は、Fixplor の WebView 用の環境変数を渡さない） |
 | `src-tauri/src/sftp/`・`ftp/`・`smbnet/` | SFTP・FTP／FTPS・SMB の操作とコマンド |
+| `src/lib/networkJumpIndex.ts`・`networkJumpStore.ts`・`src-tauri/src/netindex.rs` | ジャンプの、ネットワークの場所のインデックス（画面が読み、Rust が残す） |
 | `windows/index/`・`src-tauri/src/fs/ntfs_service/` | Windows の NTFS インデックスサービス（C++ と MSI。任意）と、そのクライアント・インストール。通信の形は `protocol.hpp` と `ntfs_service.rs` |
 | `src-tauri/src/clipboard/` | OS のクリップボードへのファイルの受け渡し（Windows・Linux） |
 | `src-tauri/plugins/storage/` | Android のファイル操作用の Tauri プラグイン |

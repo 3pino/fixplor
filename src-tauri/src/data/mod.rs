@@ -2,7 +2,7 @@
 //!
 //! The unified folder is `~/.3pino-works/fixplor/` (Android: `filesDir/3pino-works/fixplor/`):
 //! `settings.jsonc`, `secrets/dav-creds.json`, `local/` (certificate fingerprints, window state and the
-//! index exclusions), `cache/dir-index.txt` and `logs/`.
+//! index exclusions), `cache/dir-index.txt`, `cache/network-index.json` and `logs/`.
 //!
 //! The files of the folders that older versions use are copied once and never deleted. When the move
 //! fails, the whole run stays on the old folders and the next start tries again. After going back to an
@@ -52,6 +52,8 @@ pub struct Locations {
     pub index: PathBuf,
     /// Read while `index` does not exist yet
     pub index_old: PathBuf,
+    /// The jump index of the network places (`netindex.rs`)
+    pub network_index: PathBuf,
     pub logs: PathBuf,
 }
 
@@ -65,6 +67,7 @@ impl Locations {
             window_state: None,
             index: legacy.data.join(INDEX_FILE),
             index_old: legacy.cache.join(INDEX_FILE),
+            network_index: legacy.data.join(NETWORK_INDEX_FILE),
             logs: legacy.logs.clone(),
         }
     }
@@ -80,12 +83,14 @@ impl Locations {
             window_state: Some(app.window_state_json()).filter(|p| desktop && p.to_str().is_some()),
             index: app.cache_dir().join(INDEX_FILE),
             index_old: if old_index.exists() { old_index } else { legacy.cache.join(INDEX_FILE) },
+            network_index: app.cache_dir().join(NETWORK_INDEX_FILE),
             logs: app.logs_dir(),
         }
     }
 }
 
 const INDEX_FILE: &str = "dir-index.txt";
+const NETWORK_INDEX_FILE: &str = "network-index.json";
 const INDEX_IGNORE_FILE: &str = "index-ignore.json";
 /// Recorded in `migration-state.json`: never change it. Pinohub's 「アプリの設定」 synchronises Fixplor's settings
 /// only when it is recorded: the move of an earlier version would replace what arrived with its old files

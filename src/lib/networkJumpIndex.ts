@@ -5,6 +5,13 @@ export type NetworkJumpTarget = { id: string; url: string };
 export type NetworkJumpListing = { dirs: readonly string[]; files: readonly string[] };
 /** `partial` は、上限（フォルダ・ファイル・深さ・時間）で一部を入れなかった */
 type Cached = { target: NetworkJumpTarget; dirs: Set<string>; files: Set<string>; fileChars: number; partial: boolean; retryAt: number };
+/** What is kept of a place outside the window: what was read, and when to read it again (`until`). A place that could not be reached is kept with nothing */
+export type KeptNetworkPlace = { url: string; dirs: string[]; files: string[]; partial: boolean; until: number };
+export type NetworkJumpStore = {
+  load(): Promise<Record<string, unknown>>;
+  /** `null` drops the place */
+  put(id: string, place: KeptNetworkPlace | null): void;
+};
 const emptyCache = (target: NetworkJumpTarget, retryAt = 0): Cached => ({ target, dirs: new Set(), files: new Set(), fileChars: 0, partial: false, retryAt });
 
 const FRESH = 5 * 60_000;
@@ -27,11 +34,24 @@ function childOf(parent: string, path: string): boolean {
   return name !== '' && !name.startsWith('.') && !/[/\\\0\r\n]/.test(name);
 }
 
-/** 置き場所ごとのメモリ内インデックス。入力はこのインデックスを読むだけで、巡回は別に始める。 */
+const isPaths = (v: unknown): v is string[] => Array.isArray(v) && v.every((p) => typeof p === 'string');
+
+/** What was kept of this URL (null: none, or not in a shape this version reads) */
+function readKept(value: unknown, url: string): KeptNetworkPlace | null {
+  const v = value as Partial<KeptNetworkPlace> | null;
+  if (v?.url !== url || !isPaths(v.dirs) || !isPaths(v.files) || typeof v.until !== 'number') return null;
+  return { url, dirs: v.dirs, files: v.files, partial: v.partial === true, until: v.until };
+}
+
+/**
+ * 置き場所ごとのメモリ内インデックス。入力はこのインデックスを読むだけで、巡回は別に始める。
+ * `store` があれば、読み終えた分をウィンドウの外に残し、次のウィンドウや次の起動は、読み直す前からそれで探せる。
+ */
 export function createNetworkJumpIndex(
   list: (target: NetworkJumpTarget, dir: string) => Promise<NetworkJumpListing>,
   changed: () => void,
   pause: () => Promise<void> = () => new Promise((resolve) => setTimeout(resolve, GAP)),
+  store?: NetworkJumpStore,
 ) {
   const places = new Map<string, Cached>();
   const pending = new Set<Cached>();
@@ -41,8 +61,50 @@ export function createNetworkJumpIndex(
     for (const listen of listeners) listen();
   };
   let working = false;
+  // What was kept is put into the places once it is read and the places are known. No crawl starts before it is read
+  let loading = store !== undefined;
+  let wanted = false;
+  let kept: Record<string, unknown> | null = null;
+  let targeted = false;
+  /** Dropped before what was kept got into the places: it must not come back */
+  const dropped = new Set<string>();
+
+  function restore(): void {
+    if (!kept || !targeted) return;
+    for (const [id, value] of Object.entries(kept)) {
+      if (dropped.has(id)) continue;
+      const cache = places.get(id);
+      const old = cache && readKept(value, cache.target.url);
+      // 無効にした・消した・接続先を変えた置き場所の分は、残さない
+      if (!cache || !old) {
+        store?.put(id, null);
+        continue;
+      }
+      cache.dirs = new Set(old.dirs);
+      cache.files = new Set(old.files);
+      cache.fileChars = old.files.reduce((n, p) => n + p.length, 0);
+      cache.partial = old.partial;
+      // Never 0, which is a place not read yet
+      cache.retryAt = Math.max(1, Math.min(old.until, Date.now() + FRESH));
+    }
+    kept = null;
+    dropped.clear();
+    notify();
+  }
+
+  void store?.load()
+    .then((all) => { kept = all; }, () => {})
+    .then(() => {
+      loading = false;
+      restore();
+      if (wanted) refresh();
+    });
+
+  const keep = (cache: Cached) => store?.put(cache.target.id, { url: cache.target.url, dirs: [...cache.dirs], files: [...cache.files], partial: cache.partial, until: cache.retryAt });
 
   function forget(id: string): void {
+    if (loading || kept) dropped.add(id);
+    store?.put(id, null);
     const old = places.get(id);
     if (!old) return;
     pending.delete(old);
@@ -54,6 +116,8 @@ export function createNetworkJumpIndex(
     const urls = new Map(targets.map((p) => [p.id, p.url]));
     for (const [id, old] of places) if (old.target.url !== urls.get(id)) forget(id);
     for (const target of targets) if (!places.has(target.id)) places.set(target.id, emptyCache(target));
+    targeted = true;
+    restore();
   }
 
   async function walk(cache: Cached): Promise<void> {
@@ -121,6 +185,7 @@ export function createNetworkJumpIndex(
           cache.retryAt = Date.now() + RETRY;
           cache.partial = false;
           publish(new Set(), new Set(), 0);
+          keep(cache);
           return;
         }
         // 読めない範囲の以前の候補も出さない。他の範囲は読み続ける。
@@ -128,6 +193,7 @@ export function createNetworkJumpIndex(
           const retained = new Set([...cache.files].filter((p) => !p.startsWith(`${dir}/`)));
           const chars = [...retained].reduce((n, p) => n + p.length, 0);
           publish(new Set([...cache.dirs].filter((p) => p !== dir && !p.startsWith(`${dir}/`))), retained, chars);
+          keep(cache);
         }
       }
       if (first && fresh.size + files.size > publishedCount && Date.now() - publishedAt >= PUBLISH_EVERY) {
@@ -141,6 +207,7 @@ export function createNetworkJumpIndex(
     cache.retryAt = Date.now() + (failed ? RETRY : FRESH);
     cache.partial = partial;
     publish(fresh, files, fileChars);
+    keep(cache);
   }
 
   async function drain(): Promise<void> {
@@ -157,6 +224,10 @@ export function createNetworkJumpIndex(
   }
 
   function refresh(): void {
+    if (loading) {
+      wanted = true;
+      return;
+    }
     const now = Date.now();
     const before = pending.size;
     for (const cache of places.values()) if (cache.retryAt <= now) pending.add(cache);
@@ -171,7 +242,14 @@ export function createNetworkJumpIndex(
       const old = places.get(id);
       if (!old) return;
       forget(id);
-      places.set(id, emptyCache(old.target, Date.now() + RETRY));
+      const empty = emptyCache(old.target, Date.now() + RETRY);
+      places.set(id, empty);
+      keep(empty);
+    },
+    /** The screen goes away: stop reading. What is kept stays */
+    stop() {
+      places.clear();
+      pending.clear();
     },
     refresh,
     building: () => [...pending].some((cache) => cache.retryAt === 0),

@@ -172,6 +172,7 @@ fn follows_the_folders_into_app() {
     assert_eq!(run.locations.creds, in_app.join("secrets/dav-creds.json"));
     assert_eq!(run.locations.pins, in_app.join("local/dav-pins.json"));
     assert_eq!(run.locations.index, in_app.join("cache/dir-index.txt"));
+    assert_eq!(run.locations.network_index, in_app.join("cache/network-index.json"));
     assert_eq!(run.locations.logs, in_app.join("logs"));
     assert!(env.creds(&run.locations.creds).info("p1").unwrap().is_some());
     for name in ["secrets", "local", "cache", "logs"] {

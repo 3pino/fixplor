@@ -22,6 +22,7 @@
   import { jumpQuery, type JumpAnchor, type JumpItem } from './lib/jump';
   import { createJumpSearcher } from './lib/jumpSearcher';
   import { createNetworkJumpIndex } from './lib/networkJumpIndex';
+  import { createNetworkJumpStore } from './lib/networkJumpStore';
   import { openLink } from './lib/openLink';
   import BookmarkSearch, { type TypedSearch } from './components/BookmarkSearch.svelte';
   import CommandPalette, { type PaletteAction } from './components/CommandPalette.svelte';
@@ -112,7 +113,7 @@
   const davFsOf = new Map<string, ReturnType<typeof createDavFs>>();
   const networkIndex = createNetworkJumpIndex((target, dir) => davFsFor(target).indexEntries(dir), () => {
     networkRevision = untrack(() => networkRevision + 1);
-  });
+  }, undefined, createNetworkJumpStore());
   let networkRevision = $state(0);
   let networkSaving = $state<string | null>(null);
   /** 切り取り・コピーのバッファは、同じ置き場所のタブで共有する（別の置き場所とは共有しない。パスが別のものになる） */
@@ -881,7 +882,7 @@
       window.removeEventListener('focus', onFocus);
       permissionWatch?.stop();
       pinohubWatch?.stop();
-      networkIndex.setTargets([]);
+      networkIndex.stop();
     };
   });
 
