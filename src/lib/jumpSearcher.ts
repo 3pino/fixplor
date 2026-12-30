@@ -1,12 +1,13 @@
 import type { NavEntry } from '../components/PlacesNav.svelte';
 import type { Searcher } from '../components/BookmarkSearch.svelte';
-import { matchesJumpEntry, mergeRanked, type IndexState, type JumpAnchor, type JumpFound, type JumpItem } from './jump';
+import { mergeRanked, type IndexState, type JumpAnchor, type JumpFound, type JumpItem } from './jump';
 import type { LocalFs } from './fs/local';
+import type { NetworkFound, NetworkHit, NetworkSearch } from './networkJumpIndex';
 
 // 「フォルダへジャンプ」の探索（BookmarkSearch の `search`）。打つたびに、前の探索を止めて、新しく始める（古い結果は捨てる・Rust の処理も打ち切る）。
 //   1. 履歴・ブックマーク・ドライブ: すぐ Rust に並べてもらって出す（インデックスを待たない）
 //   2. インデックス: 候補と合わせて Rust が並べた結果が来たら、並びを置き換える（作成中は、読めた分だけ）
-//   3. ネットワークのインデックスからも、候補を受け取って合流する。
+//   3. ネットワークのインデックスも Rust に探してもらって、合流する。
 // 点数の式は Rust にだけある。ここでは Rust が付けた点数を比べて合わせるだけ。
 
 export type JumpDeps = {
@@ -21,8 +22,14 @@ export type JumpDeps = {
   here(): { place: string; dir: string } | null;
   /** インデックスで見つけたこのデバイスの項目 */
   foundEntry(path: string, file?: true): NavEntry;
-  /** 検索するだけ。走査の開始は画面側で管理する。`partial` は、上限で一部がインデックスに入っていない置き場所の名前 */
-  network?: { entries(words: readonly string[], dirsOnly: boolean): NavEntry[]; building(): boolean; partial(): string[]; subscribe(listen: () => void): () => void };
+  /** 検索するだけ。作成の開始は画面側で管理する。`partial` は、一部がインデックスに入っていない置き場所の名前 */
+  network?: {
+    search(req: Omit<NetworkSearch, 'places'>, job: string): Promise<NetworkFound>;
+    entry(hit: NetworkHit): NavEntry;
+    building(): boolean;
+    partial(): string[];
+    subscribe(listen: () => void): () => void;
+  };
   /** 出す数の上限 */
   limit: number;
 };
@@ -70,7 +77,6 @@ export function createJumpSearcher(deps: JumpDeps): Searcher {
     let networkHits: JumpFound[] = [];
     let networkMore = false;
     let networkDone = true;
-    let networkJob: string | null = null;
     let networkEntries = new Map<string, NavEntry>();
     let mainFull = false;
     let state: IndexState = 'ready';
@@ -119,46 +125,42 @@ export function createJumpSearcher(deps: JumpDeps): Searcher {
         emit();
       });
     }
-    // ネットワークの読み取りが進んでも、ローカルの検索はやり直さない。
+    // ネットワークのインデックスが変わっても、ローカルの検索はやり直さない。
     const network = deps.network;
     let unsubscribe: (() => void) | undefined;
     if (searching && network) {
-      const keyOf = ({ place, dir }: { place: string; dir: string }) => `${place}\n${dir}`;
-      const seen = new Set([...items.map(keyOf), ...(here ? [keyOf(here)] : [])]);
-      const searchNetwork = (updated: boolean) => {
-        const entries = network.entries(words, dirsOnly).filter((entry) => !(dirsOnly && entry.file) && matchesJumpEntry(entry, words));
-        const files = new Set(entries.filter((entry) => entry.file).map((entry) => entry.key));
-        const candidates = deps.items(entries).filter((item) => files.has(item.key) || !seen.has(keyOf(item)));
-        const keys = new Set(candidates.map((item) => item.key));
-        const changed = keys.size !== networkEntries.size || [...keys].some((key) => !networkEntries.has(key));
-        networkEntries = new Map(entries.filter((e) => keys.has(e.key)).map((e) => [e.key, e]));
-        if (!changed) {
-          if (updated) emit();
+      // 候補にあるフォルダと、いま見ているフォルダは、インデックスからは出さない
+      const seen = [...items, ...(here ? [here] : [])].map(({ place, dir }): [string, string] => [place, dir]);
+      const req = { words, dirsOnly, anchors, exclude: seen, limit: deps.limit };
+      let running = false;
+      let again = false;
+      const searchNetwork = (): void => {
+        // 変化は続けて届く。動いている探索は止めず、終わったら 1 回だけ探し直す
+        if (running) {
+          again = true;
           return;
         }
-        if (networkJob) {
-          pending.delete(networkJob);
-          void fs.cancelJob(networkJob);
-        }
-        networkJob = null;
-        networkHits = networkHits.filter((hit) => keys.has(hit.key));
-        networkDone = candidates.length === 0;
-        if (networkDone) networkMore = false;
-        if (updated) emit();
-        if (networkDone) return;
-        const job = `jump-${++jobs}`;
-        networkJob = job;
-        void start((id) => fs.jumpSearch({ ...base, items: candidates, index: false }, id), job).then((r) => {
-          if (!alive || networkJob !== job) return;
-          networkJob = null;
+        running = true;
+        void start((job) => network.search(req, job)).then((r) => {
+          running = false;
+          if (!alive) return;
           networkDone = true;
-          networkHits = r?.hits ?? [];
-          networkMore = r?.more === true;
+          if (r) {
+            const found = r.hits.map((hit) => ({ entry: network.entry(hit), score: hit.score }));
+            networkEntries = new Map(found.map(({ entry }) => [entry.key, entry]));
+            networkHits = found.map(({ entry, score }) => ({ key: entry.key, dir: null, score }));
+            networkMore = r.more;
+          }
           emit();
+          if (again) {
+            again = false;
+            searchNetwork();
+          }
         });
       };
-      unsubscribe = network.subscribe(() => searchNetwork(true));
-      searchNetwork(false);
+      networkDone = false;
+      unsubscribe = network.subscribe(searchNetwork);
+      searchNetwork();
     }
 
     return () => {

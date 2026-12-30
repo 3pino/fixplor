@@ -3549,6 +3549,9 @@
   const isAndroidDragging = (path: string): boolean =>
     androidDragActive && androidDragPaths.has(path);
   const DRAG_OUT_DISTANCE = 5;
+  const DRAG_OUT_PARTS = '.file-explorer-name-text, .file-explorer-icon, .file-explorer-thumb';
+  /** 直前に項目を押した場所（ExplorerHost.dragTrace の from） */
+  let pressedFrom = 0;
   let dragOutPress = $state.raw<{ entry: Entry; pointer: number; x: number; y: number; source: Element; started: boolean } | null>(null);
   const dragOutAllowed = (e: Entry) => !!host.dragOut && !e.trash && (!host.dragOutFilesOnly || e.kind === 'file');
   let dragOutClickPath: string | null = null;
@@ -3562,8 +3565,11 @@
     if (ev.button !== 0) return;
     dragOutClickPath = null;
     clearDragOut();
-    if (!dragOutOnPointer || ev.pointerType !== 'mouse' || !dragOutAllowed(e) || renamingPath === e.path) return;
-    const source = ev.target instanceof Element && ev.target.closest('.file-explorer-drag-out');
+    // 名前の入力欄の中のドラッグは文字の選択。入力欄を開いていても、名前を変えていなければ、アイコンからはドラッグできる
+    const editing = renamingPath === e.path && (pressInRename || renameTo !== shownBase(e.path));
+    if (!dragOutOnPointer || !explorerSelection.desktop || ev.pointerType !== 'mouse' || !dragOutAllowed(e) || editing) return;
+    // 「.file-explorer-drag-out」の印では見ない。直前がタッチ・ペンの押しだと、この押しの時点では印がまだ無く、アプリの中だけのドラッグになる
+    const source = ev.target instanceof Element && ev.target.closest(DRAG_OUT_PARTS);
     if (!source) return;
     dragOutPress = { entry: e, pointer: ev.pointerId, x: ev.clientX, y: ev.clientY, source, started: false };
     source.setPointerCapture?.(ev.pointerId);
@@ -3584,7 +3590,9 @@
     press.started = true;
     dragOutClickPath = press.entry.path;
     clearTimeout(renameTimer);
+    if (renamingPath === press.entry.path) renamingPath = null;
     pressEnd('native drag');
+    host.dragTrace?.('os', pressedFrom);
     dragOutItem(press.entry, () => {
       if (dragOutPress !== press || !press.source.isConnected) return false;
       clearDragOut();
@@ -3737,6 +3745,7 @@
     if (!ev.dataTransfer) return;
     const item = transferItemOf(e);
     const items = explorerSelection.active && explorerSelection.has(e.path) ? selectedItems : [item];
+    if (explorerSelection.desktop) host.dragTrace?.('page', pressedFrom);
     dragItems = items;
     pcDragDropHandled = false;
     pcDragPos = { x: ev.clientX, y: ev.clientY };
@@ -4860,6 +4869,7 @@
             draggable={!touchPointer && dragOutPress?.entry.path !== e.path && !(renaming && (pressInRename || renameTo !== shownBase(e.path)))}
             onpointerdown={(ev) => {
               pressInRename = ev.target instanceof Element && !!ev.target.closest('.file-explorer-rename');
+              pressedFrom = (ev.target instanceof Element && ev.target.closest(DRAG_OUT_PARTS) ? 1 : 2) + (renamingPath === e.path ? 10 : 0);
               pressStart(ev, e);
               armDragOut(ev, e);
             }}

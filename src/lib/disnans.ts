@@ -47,6 +47,20 @@ export function shareUrlOf(server: string | null | undefined): string | null {
   return root ? `${root}pinohub-share/` : null;
 }
 
+/** A place on Pinohub Share: its folder there (empty at the top). `roots` are the addresses of the share. null: elsewhere */
+export function shareFolderOf(url: string, roots: readonly (string | null | undefined)[]): string | null {
+  const root = roots.find((r): r is string => !!r && url.startsWith(r));
+  if (!root) return null;
+  const decode = (part: string): string => {
+    try {
+      return decodeURIComponent(part);
+    } catch {
+      return part;
+    }
+  };
+  return url.slice(root.length).split('/').filter(Boolean).map(decode).join('/');
+}
+
 /**
  * Pinohub Share に、決まっているアカウントを入れる。前に入れたアカウントは一度だけ置き換え、そのあと利用者が入れ直したものは変えない。
  * URL が変わったときと、消されているときは入れ直す

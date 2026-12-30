@@ -40,6 +40,14 @@ pub fn open_file(path: &str) -> Result<(), String> {
     call("openFile", serde_json::json!({ "path": path })).map(|_| ())
 }
 
+/// バッテリー セーバーがオンか（Kotlin の powerSaving）
+#[cfg(target_os = "android")]
+pub fn power_saving() -> Result<bool, String> {
+    let call = CALL.get().ok_or_else(|| "プラグインが登録されていません".to_string())?;
+    let answer = call("powerSaving", serde_json::json!({}))?;
+    Ok(answer.get("saving").and_then(serde_json::Value::as_bool).unwrap_or(false))
+}
+
 /// ファイル操作のあいだ前景サービスを動かす。作ってから捨てるまでが、操作 1 つ分
 #[cfg(target_os = "android")]
 pub struct ForegroundOperation(());
