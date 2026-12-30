@@ -24,6 +24,7 @@
 
 <script lang="ts">
   import Plus from '@lucide/svelte/icons/plus';
+  import Search from '@lucide/svelte/icons/search';
   import ArrowUpDown from '@lucide/svelte/icons/arrow-up-down';
   import Info from '@lucide/svelte/icons/info';
   import Pencil from '@lucide/svelte/icons/pencil';
@@ -51,6 +52,7 @@
     ondropdirs,
     onmovebookmark,
     onmoveinto,
+    onjump,
   }: {
     bookmarks: NavEntry[];
     drives: NavEntry[];
@@ -65,6 +67,8 @@
     ondropdirs: (paths: string[]) => void;
     onmovebookmark: (key: string, toIndex: number) => void;
     onmoveinto: (key: string, op: 'move' | 'copy') => void;
+    /** 「ジャンプ」を開く行（Android。デスクトップはホットキーで開く） */
+    onjump?: () => void;
   } = $props();
 
   let menu = $state.raw<{ entry: NavEntry; x: number; y: number } | null>(null);
@@ -393,6 +397,12 @@
   </div>
 {/snippet}
 
+{#if onjump}
+  <div class="place-row places-jump">
+    <button class="menu-item place-open" type="button" onclick={onjump}><span class="place-icon" aria-hidden="true"><Search size={16} /></span><span class="place-label">ジャンプ</span></button>
+  </div>
+{/if}
+
 <section class="places-section" aria-label="ブックマーク">
   <div class="places-head places-head-first">
     <span class="places-title">ブックマーク</span>
@@ -462,6 +472,9 @@
     flex-direction: column;
     flex: none;
     border-radius: var(--radius-sm);
+  }
+  .places-jump {
+    flex: none;
   }
   .places-trash {
     margin-top: var(--space-4);

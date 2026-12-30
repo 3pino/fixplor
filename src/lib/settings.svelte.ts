@@ -1,6 +1,7 @@
 import { getItem, setItem } from '@3pino/app-kit-web/core/storage';
 import { DEFAULT_DIR_VIEW, parseMenuLayouts, parseView, type ColumnWidths, type MenuLayouts, type SortKey, type ViewMode } from '@3pino/explorer-kit';
 import { wslPath } from './fs/mapping';
+import type { NetworkRebuild } from './networkJumpIndex';
 import { defaultRules, parseRules, withAddedDefaults, type AppearanceRule } from './rules';
 import { parseViews, type ViewSettings } from './views';
 
@@ -10,10 +11,13 @@ const initialRules = (raw: string | null): AppearanceRule[] => (raw === null ? d
 /** Reads the stored default view (details when there is none, or for a value it does not know) */
 export const parseDefaultView = (raw: string | null): ViewMode => parseView(raw) ?? DEFAULT_DIR_VIEW.view;
 
+/** ネットワークの場所のインデックスの再作成（無ければする） */
+export const parseNetworkRebuild = (raw: string | null): NetworkRebuild => (raw === 'battery' || raw === 'off' ? raw : 'on');
+
 // 各デバイスに保存する設定（localStorage）。隠しファイルを出すか・フォルダごとの表示方法と並び順。
 // 使うキーは localKeys.ts に登録する（試験が止める）。
 
-const KEYS = { showHidden: 'fixplor.showHidden', foldersFirst: 'fixplor.foldersFirst', dirs: 'fixplor.dirs', defaultView: 'fixplor.defaultView', columns: 'fixplor.columns', menus: 'fixplor.menus', rules: 'fixplor.rules', views: 'fixplor.views', haptics: 'fixplor.haptics' } as const;
+const KEYS = { showHidden: 'fixplor.showHidden', foldersFirst: 'fixplor.foldersFirst', dirs: 'fixplor.dirs', defaultView: 'fixplor.defaultView', columns: 'fixplor.columns', menus: 'fixplor.menus', rules: 'fixplor.rules', views: 'fixplor.views', haptics: 'fixplor.haptics', networkRebuild: 'fixplor.networkRebuild' } as const;
 
 /** 読む・書く（localStorage を直接は使わず、土台のストレージを通す。使えない環境や容量不足でも落ちない） */
 const writeListeners = new Set<(key: string, value: string) => void>();
@@ -102,6 +106,7 @@ class Settings {
   #rules = $state.raw<AppearanceRule[]>(initialRules(read(KEYS.rules)));
   #views = $state.raw<ViewSettings>(parseViews(read(KEYS.views)));
   #haptics = $state(read(KEYS.haptics) !== '0');
+  #networkRebuild = $state<NetworkRebuild>(parseNetworkRebuild(read(KEYS.networkRebuild)));
 
   get showHidden(): boolean {
     return this.#showHidden;
@@ -154,6 +159,15 @@ class Settings {
     write(KEYS.haptics, on ? '1' : '0');
   }
 
+  /** このデバイスでネットワークの場所のインデックスを再作成するか（他のデバイスとはそろえないので、settings.jsonc には入れない） */
+  get networkRebuild(): NetworkRebuild {
+    return this.#networkRebuild;
+  }
+  set networkRebuild(value: NetworkRebuild) {
+    this.#networkRebuild = value;
+    write(KEYS.networkRebuild, value);
+  }
+
   get views(): ViewSettings {
     return this.#views;
   }
@@ -190,6 +204,7 @@ class Settings {
     this.#rules = initialRules(read(KEYS.rules));
     this.#views = parseViews(read(KEYS.views));
     this.#haptics = read(KEYS.haptics) !== '0';
+    this.#networkRebuild = parseNetworkRebuild(read(KEYS.networkRebuild));
   }
 }
 

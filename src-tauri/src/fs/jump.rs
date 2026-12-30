@@ -17,9 +17,9 @@ use super::name;
 use super::ntfs_service::{path_drive_bit, Answer, Reply, ServiceHit};
 use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering as AtomicOrdering};
 
 /// 距離がこれだけ増えるごとに、加点が半分になる
 pub const HALF_DISTANCE: f64 = 3.0;
@@ -248,6 +248,59 @@ pub fn rank_items(items: &[Item], q: &Query, anchors: &Anchors) -> Vec<Hit> {
 pub fn score_found(path: &str, q: &Query, anchors: &Anchors, place: &str) -> f64 {
     let leaf = segments(path).last().unwrap_or("");
     finish(match_points(q, &[leaf], path), anchors.bonus(place, path), leaf.chars().count())
+}
+
+/// ネットワークの場所 1 つ分のインデックス（`netindex`）。`label` は場所の名前
+pub struct NetworkPlace<'a> {
+    pub id: &'a str,
+    pub label: &'a str,
+    pub dirs: &'a BTreeSet<String>,
+    pub files: &'a BTreeSet<String>,
+}
+
+/// ネットワークの場所で見つけた 1 件。`path` は場所の中のパス
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct NetworkHit {
+    pub place: String,
+    pub path: String,
+    pub file: bool,
+    pub score: f64,
+}
+
+/// ネットワークの場所から探して、上位 `limit` 件と、さらにあるかを返す。語は「場所の名前: パス」で照合する。
+/// `exclude`（場所とフォルダ）は、すでに候補にあるフォルダ。`cancel` が立ったら、途中でやめる
+#[allow(clippy::too_many_arguments)]
+pub fn search_network(words: &[String], anchors: &[Anchor], places: &[NetworkPlace], dirs_only: bool, exclude: &[(String, String)], limit: usize, cancel: &AtomicBool) -> (Vec<NetworkHit>, bool) {
+    let q = Query::new(words);
+    if q.words.is_empty() {
+        return (Vec::new(), false);
+    }
+    let anchors = Anchors::new(anchors, places.iter().map(|p| p.id));
+    let exclude: HashSet<(&str, &str)> = exclude.iter().map(|(place, dir)| (place.as_str(), dir.as_str())).collect();
+    let mut found: Vec<(f64, (usize, &String, bool))> = Vec::new();
+    let mut text = String::new();
+    for (at, place) in places.iter().enumerate() {
+        let files = (!dirs_only).then_some(place.files).into_iter().flatten().map(|path| (path, true));
+        let dirs = place.dirs.iter().filter(|dir| !exclude.contains(&(place.id, dir.as_str()))).map(|path| (path, false));
+        for (count, (path, file)) in dirs.chain(files).enumerate() {
+            if count % 1024 == 0 && cancel.load(AtomicOrdering::Relaxed) {
+                return (Vec::new(), false);
+            }
+            text.clear();
+            text.push_str(place.label);
+            text.push_str(": ");
+            text.push_str(path);
+            if !matches_path(&text, &q) {
+                continue;
+            }
+            let leaf = segments(path).last().unwrap_or("");
+            let score = finish(match_points(&q, &[leaf], path), anchors.bonus(place.id, path), leaf.chars().count());
+            found.push((score, (at, path, file)));
+        }
+    }
+    let more = found.len() > limit;
+    let hits = top(found, limit).into_iter().map(|(score, (at, path, file))| NetworkHit { place: places[at].id.to_string(), path: path.clone(), file, score }).collect();
+    (hits, more)
 }
 
 /// 上位 `limit` 件だけを取り出して、並べる（全部は並べない）

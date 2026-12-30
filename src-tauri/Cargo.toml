@@ -1,6 +1,6 @@
 [package]
 name = "fixplor"
-version = "0.1.86-beta.1"
+version = "0.1.86-beta.2"
 description = "fixplor: ファイルエクスプローラー"
 edition = "2021"
 publish = false
@@ -47,7 +47,9 @@ sha2 = "0.10"
 # PROPFIND の応答（XML）の解析
 quick-xml = "0.42"
 # 送信・受信のストリームと進み具合・ファイルへの書き込み（reqwest・tauri が使っているものと同じ）
-tokio = { version = "1", features = ["fs", "io-util", "time", "sync", "rt"] }
+tokio = { version = "1", features = ["fs", "io-util", "time", "sync", "rt", "macros"] }
+# ネットワークの場所のインデックス（netindex/）を、サーバーと gzip でやり取りする（zip が使っているものと同じ）
+flate2 = "1"
 futures-util = "0.3"
 bytes = "1"
 # 圧縮・解凍（zip・7z）。純 Rust（C 依存なし。Android でもそのままビルドできる）
@@ -95,6 +97,8 @@ notify = "8.2"
 # OS のクリップボードにファイルを書く（clipboard/）。Linux は GTK のクリップボード（tauri が使っているものと同じ）、Windows は Win32 の API
 [target.'cfg(target_os = "linux")'.dependencies]
 gtk = "0.19"
+# OS の省電力の設定（power-profiles-daemon。netindex/power.rs）。tauri が使っているものと同じ
+zbus = "5"
 # Launches the default app for a file or link, as tauri-plugin-opener does (which brings it in), with an environment of our own (other_apps.rs)
 open = "5"
 # ネットワークの場所の動画を再生するための、127.0.0.1 の中継（media_relay.rs）。hyper は reqwest が使っているもの
@@ -105,7 +109,7 @@ tokio = { version = "1", features = ["net"] }
 [target.'cfg(windows)'.dependencies]
 # Win32_Storage_FileSystem・Win32_System_Registry はゴミ箱の設定確認にも使う（fs/recycle.rs）。
 # Win32_NetworkManagement_WNet は、SMB の共有へ資格情報つきでつなぐ（smb/）。Win32_Storage_FileSystem は、ドライブの種類（フォルダのインデックスの根）。Win32_System_Threading は、インデックスを作るスレッドの優先度。Win32_System_Com・Win32_UI_Shell は、ショートカット（.lnk）を作る。Win32_System_Environment・Win32_Graphics_Gdi・Win32_UI_WindowsAndMessaging は、「アプリを選択して開く」の一覧のアイコン。Win32_Security・Win32_System_IO・Win32_System_Pipes・Win32_System_Services は NTFS の索引サービスとの通信、Win32_System_ApplicationInstallationAndServicing・Win32_System_Registry・Win32_System_SystemInformation はそのインストール（fs/ntfs_service/）
-windows = { version = "0.62", features = ["Win32_Foundation", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_NetworkManagement_WNet", "Win32_Storage_FileSystem", "Win32_System_Threading", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_UI_Shell", "Win32_System_Ole", "Win32_UI_Shell_Common", "Win32_UI_Input_KeyboardAndMouse", "Win32_System_Environment", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging", "Win32_Security", "Win32_System_IO", "Win32_System_Pipes", "Win32_System_Services", "Win32_System_ApplicationInstallationAndServicing", "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_Security_Authorization"] }
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_NetworkManagement_WNet", "Win32_Storage_FileSystem", "Win32_System_Threading", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_UI_Shell", "Win32_System_Ole", "Win32_UI_Shell_Common", "Win32_UI_Input_KeyboardAndMouse", "Win32_System_Environment", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging", "Win32_Security", "Win32_System_IO", "Win32_System_Pipes", "Win32_System_Services", "Win32_System_ApplicationInstallationAndServicing", "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_Security_Authorization", "Win32_System_Power"] }
 # 「アプリを選択して開く」のアイコン（HICON）を PNG にする（fs/openwith_win.rs）。tauri が使っているものと同じ
 png = "0.18"
 

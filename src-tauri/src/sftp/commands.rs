@@ -4,20 +4,27 @@
 use super::ops;
 use super::pool::{session, with};
 use crate::fs::{FsError, FsResult};
-use crate::webdav::commands::{download_dest, index_listing, reporter, run_job, run_stoppable, settle, stop_signal, until_stopped, working, Conns, Jobs, Puts};
+use crate::webdav::commands::{download_dest, reporter, run_job, run_stoppable, settle, stop_signal, until_stopped, working, Conns, Jobs, Puts};
 use crate::webdav::DavEntry;
 use tauri::State;
 use tauri_plugin_update_restart::WorkKind;
 
 #[tauri::command]
-pub async fn sftp_list(conns: State<'_, Conns>, place: String, base: String, path: String, index_only: Option<bool>) -> FsResult<Vec<DavEntry>> {
-    with(&conns, &place, &base, |c| {
+pub async fn sftp_list(conns: State<'_, Conns>, index: State<'_, crate::netindex::Shared>, place: String, base: String, path: String) -> FsResult<Vec<DavEntry>> {
+    let entries = with(&conns, &place, &base, |c| {
         let path = path.clone();
-        async move {
-            let indexing = index_only == Some(true);
-            let entries = ops::list(&c.sftp, &c.root, &path, indexing).await?;
-            Ok(if indexing { index_listing(entries) } else { entries })
-        }
+        async move { ops::list(&c.sftp, &c.root, &path, false).await }
+    })
+    .await?;
+    index.opened(&place, &base, &path, &entries);
+    Ok(entries)
+}
+
+/// A listing for the jump index of the network places (`netindex`)
+pub async fn index_list(conns: &Conns, place: &str, base: &str, path: &str) -> FsResult<Vec<DavEntry>> {
+    with(conns, place, base, |c| {
+        let path = path.to_string();
+        async move { ops::list(&c.sftp, &c.root, &path, true).await }
     })
     .await
 }
