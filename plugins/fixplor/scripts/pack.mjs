@@ -11,7 +11,9 @@ const manifest = JSON.parse(readFileSync(join(root, 'manifest.json'), 'utf8'));
 const out = join(root, '..', '..', 'dist-plugin', `${manifest.id}-${manifest.version}`);
 if (!existsSync(join(out, 'main.js'))) throw new Error(`${out}/main.js がありません（先に vite build）`);
 
-for (const f of ['manifest.json', 'icon.svg']) copyFileSync(join(root, f), join(out, f));
+copyFileSync(join(root, 'manifest.json'), join(out, 'manifest.json'));
+// the plugin's icon is the app's logo
+copyFileSync(join(root, '..', '..', 'icon.svg'), join(out, 'icon.svg'));
 const files = ['manifest.json', 'main.js', 'styles.css', 'icon.svg'];
 for (const f of files) if (!existsSync(join(out, f))) throw new Error(`${f} がありません`);
 
