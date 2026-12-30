@@ -11,6 +11,7 @@ vi.mock('@3pino/app-kit-web/core/platform', async (orig) => {
   };
 });
 
+import { setExplorerOsDragItems } from '@3pino/explorer-kit';
 import PlacesNav, { type NavEntry } from './PlacesNav.svelte';
 
 let instance: ReturnType<typeof mount> | undefined;
@@ -21,6 +22,48 @@ afterEach(async () => {
   target?.remove();
   instance = undefined;
   target = undefined;
+});
+
+describe('PlacesNav（他のアプリへ渡せるドラッグを落とす）', () => {
+  it('ブックマークへ移せて、フォルダはブックマークに足せる', () => {
+    platform.android = false;
+    const onmoveinto = vi.fn();
+    const ondropdirs = vi.fn();
+    const bookmarks: NavEntry[] = [{ key: 'b1', label: 'ドキュメント', current: false, open: () => {}, openTab: () => {}, remove: () => {} }];
+    target = document.createElement('div');
+    // 左の欄の外側（本体では App が付ける）。この上にフォルダが来ると、追加の欄が出る
+    target.className = 'places';
+    document.body.append(target);
+    instance = mount(PlacesNav, { target, props: { bookmarks, drives: [], canWindow: false, canAddBookmark: true, onaddbookmark: () => {}, onaddnetwork: () => {}, ondropdirs, onmovebookmark: () => {}, onmoveinto } });
+    flushSync();
+    /** OS のドラッグは、アプリの中では Files */
+    const fire = (el: Element, type: string): { dropEffect: string; prevented: boolean } => {
+      const ev = new MouseEvent(type, { bubbles: true, cancelable: true });
+      const dataTransfer = { types: ['Files'], getData: () => '', dropEffect: '' };
+      Object.defineProperty(ev, 'dataTransfer', { value: dataTransfer });
+      el.dispatchEvent(ev);
+      flushSync();
+      return { dropEffect: dataTransfer.dropEffect, prevented: ev.defaultPrevented };
+    };
+    const row = target.querySelector('.places-list .place-row')!;
+    setExplorerOsDragItems([{ path: 'docs', kind: 'dir' }]);
+    try {
+      // 渡すドラッグはコピーだけを許すので、移動のときも copy と答える
+      expect(fire(row, 'dragover')).toEqual({ dropEffect: 'copy', prevented: true });
+      // 行の上の dragover はウィンドウへ届かないので、欄の余白の上へ動かして追加の欄を出す
+      fire(target.querySelector('.places-section')!, 'dragover');
+      const slot = target.querySelector('.places-add-slot')!;
+      expect(fire(slot, 'dragover').prevented).toBe(true);
+      fire(slot, 'drop');
+      expect(ondropdirs).toHaveBeenCalledWith(['docs']);
+      fire(row, 'drop');
+      expect(onmoveinto).toHaveBeenCalledWith('b1', 'move');
+    } finally {
+      setExplorerOsDragItems(null);
+      platform.android = true;
+    }
+    expect(fire(row, 'dragover').prevented).toBe(false);
+  });
 });
 
 describe('PlacesNav (Android 並び替え)', () => {

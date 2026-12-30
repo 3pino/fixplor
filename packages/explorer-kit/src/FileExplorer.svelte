@@ -64,7 +64,7 @@
   import { isEscaped, shownBase, shownName, typedRealPath } from './names';
   import { VIEW_LABELS, VIEW_MODES, type ViewMode } from './dirs';
   import { baseName, parentOf, stagingName } from './path';
-  import { childPath, DOUBLE_CLICK_MS, EXPLORER_DRAG_DIR_TYPE, EXPLORER_DRAG_TYPE, inSpecialDir, setExplorerDragItems, overwriteConfirm, permanentDeleteConfirm, planUpload, readingAs, renameAllowed, renameTarget, ruleTexts, sameNameEntry } from './ops';
+  import { childPath, DOUBLE_CLICK_MS, EXPLORER_DRAG_DIR_TYPE, EXPLORER_DRAG_TYPE, explorerDropEffect, inSpecialDir, isExplorerDrag, setExplorerDragItems, setExplorerOsDragItems, overwriteConfirm, permanentDeleteConfirm, planUpload, readingAs, renameAllowed, renameTarget, ruleTexts, sameNameEntry } from './ops';
   import { runTransfer, transferFailure, type TransferItem, type TransferOp, type TransferResult } from './transfer';
   import { crossTransfer, renameStaged, type CrossApplied, type CrossResult, type CrossSource, type ForeignPaste } from './crossPlace';
   import { errorCodeOf, findEntry, folderReadingAs, inspectFailed, namesText, readTree, type PlaceRef, type TreeSnapshot } from './placeOps';
@@ -1610,7 +1610,9 @@
         const cur = pcOsDrag;
         if (!cur || (ev.dragId && ev.dragId !== cur.dragId)) return;
         pcOsDrag = null;
-        if (cur.dropHandled) return;
+        const droppedInApp = cur.dragId === ownOsDragId && pcDragDropHandled;
+        finishOsDrag(cur.dragId);
+        if (cur.dropHandled || droppedInApp) return;
         if (!ev.accepted && cur.inWindow) {
           void dragAnim.dropBack(cur.lastPos);
         } else {
@@ -3568,8 +3570,9 @@
     // 名前の入力欄の中のドラッグは文字の選択。入力欄を開いていても、名前を変えていなければ、アイコンからはドラッグできる
     const editing = renamingPath === e.path && (pressInRename || renameTo !== shownBase(e.path));
     if (!dragOutOnPointer || !explorerSelection.desktop || ev.pointerType !== 'mouse' || !dragOutAllowed(e) || editing) return;
-    // 「.file-explorer-drag-out」の印では見ない。直前がタッチ・ペンの押しだと、この押しの時点では印がまだ無く、アプリの中だけのドラッグになる
-    const source = ev.target instanceof Element && ev.target.closest(DRAG_OUT_PARTS);
+    // 元のファイルがこのデバイスにある置き場所は、項目のどこからでも渡せる。ダウンロードしてから渡す置き場所（dragOutFilesOnly）は名前とアイコンからだけ
+    // （それ以外の所からは、ダウンロードせずに、アプリの中で移せる）。「.file-explorer-drag-out」の印では見ない。直前がタッチ・ペンの押しだと、この押しの時点では印がまだ無い
+    const source = ev.target instanceof Element && (host.dragOutFilesOnly ? ev.target.closest(DRAG_OUT_PARTS) : ev.target);
     if (!source) return;
     dragOutPress = { entry: e, pointer: ev.pointerId, x: ev.clientX, y: ev.clientY, source, started: false };
     source.setPointerCapture?.(ev.pointerId);
@@ -3679,6 +3682,8 @@
       });
       let dragToken: number | null = null;
       let started = false;
+      // Windows は、アプリの中のフォルダ・タブ・ブックマークへも落とせるように、この OS のドラッグの項目を覚えておく
+      const items = allowed.map(transferItemOf);
       // N1: Delay visual grab & pcOsDrag until host.dragOut actually starts the OS drag
       // (after any network download completes and begin() confirms the button is still held).
       const startVisual = (): boolean => {
@@ -3699,9 +3704,17 @@
           nativeCard: !!dragImage,
         });
         pcOsDrag = { dragId, lastPos: { ...pos }, inWindow: true, dropHandled: false, token: dragToken };
+        if (dragOutOnPointer) {
+          ownOsDragId = dragId;
+          dragItems = items;
+          pcDragDropHandled = false;
+          pcDragPos = { ...pos };
+          setExplorerOsDragItems(items.map((i) => ({ path: i.path, kind: i.kind === 'dir' ? 'dir' : 'file' })));
+        }
         return true;
       };
       const resetDesktop = () => {
+        finishOsDrag(dragId);
         if (pcOsDrag?.dragId === dragId) pcOsDrag = null;
         if (dragToken !== null) dragAnim.restoreRows(dragToken);
       };
@@ -3711,6 +3724,7 @@
         else if (res && typeof (res as Promise<boolean>).then === 'function') {
           void (res as Promise<boolean>).then((ok) => {
             if (ok === false) resetDesktop();
+            else finishOsDrag(dragId);
           }, resetDesktop);
         }
       } catch {
@@ -3719,6 +3733,20 @@
       return;
     }
     host.dragOut?.(allowed, begin);
+  }
+
+  let ownOsDragId = '';
+  /** OS のドラッグが終わった。アプリの中に落としたときの drop が後から届いても受けられるように、待ってから忘れる */
+  function finishOsDrag(dragId: string): void {
+    setTimeout(() => {
+      if (ownOsDragId !== dragId) return;
+      ownOsDragId = '';
+      dragItems = null;
+      dragTarget = null;
+      dropHint.hide();
+      stopDragAutoScroll();
+      setExplorerOsDragItems(null);
+    });
   }
 
   function startItemDrag(ev: DragEvent, e: Entry): void {
@@ -3801,7 +3829,7 @@
   }
 
   function isInternalDrag(ev: DragEvent): boolean {
-    return !!ev.dataTransfer?.types.includes(EXPLORER_DRAG_TYPE);
+    return isExplorerDrag(ev.dataTransfer);
   }
 
   /** フォルダ項目の上（内部 DnD と外部 OS ファイルの両方を受ける） */
@@ -3815,7 +3843,7 @@
     }
     ev.preventDefault();
     ev.stopPropagation();
-    ev.dataTransfer!.dropEffect = external ? 'copy' : ev.ctrlKey ? 'copy' : 'move';
+    ev.dataTransfer!.dropEffect = external ? 'copy' : explorerDropEffect(ev);
     dragTarget = folderPath;
     if (external) dropHint.show(ev, dropHint.label(dropName(folderPath, labels.root), 'copy'));
     else dropHint.showMove(ev, dropName(folderPath, labels.root));
@@ -3864,7 +3892,7 @@
       if (dragItems.some((i) => i.path === dirPath || (i.kind === 'dir' && dirPath.startsWith(i.path + '/'))) || dragItems.every((i) => isNoopDrop(i, dirPath))) return;
     }
     ev.preventDefault();
-    ev.dataTransfer!.dropEffect = external ? 'copy' : ev.ctrlKey ? 'copy' : 'move';
+    ev.dataTransfer!.dropEffect = external ? 'copy' : explorerDropEffect(ev);
     dragTarget = '__crumb__' + dirPath;
     if (external) dropHint.show(ev, dropHint.label(dropName(dirPath, labels.root), 'copy'));
     else dropHint.showMove(ev, dropName(dirPath, labels.root));
@@ -4385,7 +4413,7 @@
     if (isInternalDrag(ev) && dragItems) {
       if (dragItems.every((i) => isNoopDrop(i, fileExplorer.dir))) return;
       ev.preventDefault();
-      ev.dataTransfer!.dropEffect = ev.ctrlKey ? 'copy' : 'move';
+      ev.dataTransfer!.dropEffect = explorerDropEffect(ev);
       dragTarget = '';
       dropHint.showMove(ev, dropName(fileExplorer.dir, labels.root));
       return;

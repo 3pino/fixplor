@@ -12,13 +12,48 @@ export const EXPLORER_DRAG_TYPE = 'application/x-explorer-kit-items';
 /** ドラッグする項目にフォルダがあるときだけ付ける印（ドロップ先が、落とす前にフォルダかを見分ける） */
 export const EXPLORER_DRAG_DIR_TYPE = 'application/x-explorer-kit-has-dir';
 
+type DragItems = readonly { path: string; kind: 'file' | 'dir' }[];
 /** いまドラッグしている項目（パスと種類）。ドラッグの間だけ在る。落とす前（dragover）には、DataTransfer の中身は読めないので、ドロップ先が名前を見せるときに使う */
-let draggingItems: readonly { path: string; kind: 'file' | 'dir' }[] | null = null;
-export function setExplorerDragItems(items: readonly { path: string; kind: 'file' | 'dir' }[] | null): void {
+let draggingItems: DragItems | null = null;
+export function setExplorerDragItems(items: DragItems | null): void {
   draggingItems = items;
 }
-export function explorerDragItems(): readonly { path: string; kind: 'file' | 'dir' }[] | null {
-  return draggingItems;
+export function explorerDragItems(): DragItems | null {
+  return draggingItems ?? osDragItems;
+}
+
+/**
+ * 他のアプリへ渡せるドラッグ（OS のドラッグ。Windows）の間の、このアプリの項目。このドラッグは、アプリの中では DataTransfer が
+ * ファイル（Files）になるので、これがある間は項目のドラッグとして扱う。他のウィンドウにも伝える（タブの欄へ落として開けるように）
+ */
+let osDragItems: DragItems | null = null;
+const osDragChannel = typeof window !== 'undefined' && typeof BroadcastChannel === 'function' ? new BroadcastChannel('explorer-kit:os-drag') : null;
+if (osDragChannel) {
+  osDragChannel.onmessage = (ev: MessageEvent) => {
+    osDragItems = ev.data as DragItems | null;
+  };
+  (osDragChannel as { unref?: () => void }).unref?.();
+  // ドラッグの間は押し直せないので、新しい押しがあれば終わっている（終わりが伝わらなかったときに備える）
+  window.addEventListener('pointerdown', () => (osDragItems = null), true);
+}
+export function setExplorerOsDragItems(items: DragItems | null): void {
+  osDragItems = items;
+  osDragChannel?.postMessage(items);
+}
+
+/** 項目のドラッグか（アプリの中だけのドラッグと、このアプリが始めた OS のドラッグ） */
+export function isExplorerDrag(dt: Pick<DataTransfer, 'types'> | null): boolean {
+  return !!dt && (dt.types.includes(EXPLORER_DRAG_TYPE) || (osDragItems !== null && dt.types.includes('Files')));
+}
+/** 項目のドラッグで、フォルダを含むか */
+export function isExplorerFolderDrag(dt: Pick<DataTransfer, 'types'> | null): boolean {
+  if (!dt || !isExplorerDrag(dt)) return false;
+  if (dt.types.includes(EXPLORER_DRAG_TYPE)) return dt.types.includes(EXPLORER_DRAG_DIR_TYPE);
+  return !!osDragItems?.some((i) => i.kind === 'dir');
+}
+/** 項目を落とせる所が答える効果。OS のドラッグはコピーだけを許すので、移動のときも copy と答える（移動かコピーかはアプリが決める） */
+export function explorerDropEffect(ev: { ctrlKey: boolean; dataTransfer: Pick<DataTransfer, 'types'> | null }): 'copy' | 'move' {
+  return ev.ctrlKey || !ev.dataTransfer?.types.includes(EXPLORER_DRAG_TYPE) ? 'copy' : 'move';
 }
 
 /** ダブルクリックとみなす間隔（ms）。名前の文字を押してから、書き換えに入るまでの待ち時間にも使う */
