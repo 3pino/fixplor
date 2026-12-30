@@ -12,6 +12,8 @@
 //! - An id holds a stamp of the record, checked right before an item is moved or deleted: after an item left the trash,
 //!   another one can get the same record name
 //! - A trash of a drive is only used when it is ours and nothing in it leads elsewhere (`sys::usable` on Linux)
+//! - On a FUSE mount that only this user can reach, the shown owner need not be ours (sshfs): items are listed and
+//!   restored there, but never deleted for good, because the owner was not checked
 
 use super::error::{FsError, FsResult};
 use super::name;
@@ -51,6 +53,8 @@ pub(super) struct Record {
     pub within: Option<PathBuf>,
     /// Of the content of the record (Linux: and of the time it was written)
     pub stamp: String,
+    /// Whether it may be deleted for good (not where the owner of the trash could not be checked)
+    pub deletable: bool,
 }
 
 impl Record {
@@ -173,6 +177,9 @@ pub fn purge(id: &str) -> FsResult<()> {
 }
 
 pub(super) fn delete(r: &Record) -> FsResult<()> {
+    if !r.deletable {
+        return Err(FsError::new("unsupported", "この場所は所有者を確認できないため、完全削除できません"));
+    }
     match fs::symlink_metadata(&r.data) {
         Ok(meta) => remove_item(&r.data, &meta).map_err(|e| FsError::io(&e, &r.data))?,
         Err(e) if e.kind() == io::ErrorKind::NotFound => {}
@@ -214,9 +221,18 @@ pub(super) mod sys {
     use std::collections::HashSet;
     use std::ffi::{OsStr, OsString};
     use std::fs;
+    use std::os::fd::AsRawFd;
     use std::os::unix::ffi::{OsStrExt, OsStringExt};
-    use std::os::unix::fs::MetadataExt;
+    use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
     use std::path::{Component, Path, PathBuf};
+
+    /// What may be done with a trash folder that is used
+    #[derive(Debug, Clone, Copy, PartialEq)]
+    pub enum Use {
+        All,
+        /// The owner could not be checked: listed and restored from, never deleted from
+        Restore,
+    }
 
     /// What is in the home trash and in the trash folders of the mounted drives
     pub fn all() -> FsResult<Vec<Record>> {
@@ -239,19 +255,60 @@ pub(super) mod sys {
     }
 
     /// The home trash is the choice of the user. A trash of a drive can be made by anyone who can write there (another
-    /// user on `/dev/shm`, a prepared USB stick), so it must be ours, and nothing in it may lead elsewhere
-    pub fn usable(folder: &Path) -> bool {
+    /// user on `/dev/shm`, a prepared USB stick), so it must be ours, and nothing in it may lead elsewhere.
+    ///
+    /// sshfs shows the owners of the other side (root, or another number), so ours does not look like ours. On a mount
+    /// that `private_mount` accepts, a trash folder with the same owner as the top of the drive is restored from too.
+    /// Nothing is deleted there: the owner can be the same for everyone (a Windows server), and with `follow_symlinks`,
+    /// which the mount table does not show, a link looks like what it points to
+    pub fn usable(folder: &Path) -> Option<Use> {
         if home().as_deref() == Some(folder) {
-            return true;
+            return Some(Use::All);
         }
         // SAFETY: getuid has no preconditions
         let uid = unsafe { libc::getuid() };
         // `.Trash/$uid`: `.Trash` is a folder with the sticky bit, not a link
         let shared = folder.parent().filter(|p| p.file_name() == Some(OsStr::new(".Trash")));
         if shared.is_some_and(|p| !fs::symlink_metadata(p).is_ok_and(|m| m.is_dir() && m.mode() & libc::S_ISVTX != 0)) {
-            return false;
+            return None;
         }
-        [folder.to_path_buf(), folder.join("info"), folder.join("files")].iter().all(|p| fs::symlink_metadata(p).is_ok_and(|m| m.is_dir() && m.uid() == uid))
+        // Held open until the end: its mount stays, and the number of the mount is not given to another one
+        let held = fs::OpenOptions::new().read(true).custom_flags(libc::O_PATH | libc::O_DIRECTORY | libc::O_NOFOLLOW).open(folder).ok()?;
+        let dev = held.metadata().ok()?.dev();
+        let parts = [folder.to_path_buf(), folder.join("info"), folder.join("files")].map(|p| fs::symlink_metadata(p).ok().filter(fs::Metadata::is_dir));
+        let [Some(own), Some(info), Some(files)] = parts else { return None };
+        let parts = [own, info, files];
+        if parts.iter().all(|m| m.uid() == uid) {
+            return Some(Use::All);
+        }
+        let top = fs::symlink_metadata(shared.unwrap_or(folder).parent()?).ok()?;
+        let same = top.dev() == dev && parts.iter().all(|m| m.dev() == dev && m.uid() == top.uid());
+        (same && private_mount(&held, uid)).then_some(Use::Restore)
+    }
+
+    /// A FUSE mount that this user made and that no other local user can reach
+    fn private_mount(held: &fs::File, uid: u32) -> bool {
+        let Ok(info) = fs::read_to_string(format!("/proc/self/fdinfo/{}", held.as_raw_fd())) else { return false };
+        let Some(id) = info.lines().find_map(|line| line.strip_prefix("mnt_id:")) else { return false };
+        fs::read("/proc/self/mountinfo").is_ok_and(|table| private_fuse(&table, id.trim(), uid))
+    }
+
+    /// Whether the line of `/proc/self/mountinfo` for this mount is a FUSE mount of this user without `allow_other` and
+    /// `allow_root`. Not `fuseblk`: that is a disk, which someone else may have prepared
+    pub fn private_fuse(table: &[u8], mount_id: &str, uid: u32) -> bool {
+        let user = format!("user_id={uid}");
+        table.split(|&b| b == b'\n').any(|line| {
+            // Spaces in names are written as `\040`
+            let mut fields = line.split(|&b| b == b' ');
+            if fields.next() != Some(mount_id.as_bytes()) {
+                return false;
+            }
+            // After the optional fields: `-`, the type, the source and the options of the filesystem
+            let mut fields = fields.skip_while(|&f| f != b"-").skip(1);
+            let (Some(kind), Some(_), Some(options)) = (fields.next(), fields.next(), fields.next()) else { return false };
+            let has = |name: &str| options.split(|&b| b == b',').any(|o| o == name.as_bytes());
+            (kind == b"fuse" || kind.starts_with(b"fuse.")) && has(&user) && !has("allow_other") && !has("allow_root")
+        })
     }
 
     /// `$XDG_DATA_HOME/Trash`
@@ -261,11 +318,9 @@ pub(super) mod sys {
     }
 
     pub fn records(folder: &Path) -> Vec<Record> {
-        if !usable(folder) {
-            return Vec::new();
-        }
+        let Some(allowed) = usable(folder) else { return Vec::new() };
         let Ok(dir) = fs::read_dir(folder.join("info")) else { return Vec::new() };
-        dir.filter_map(|entry| read(entry.ok()?.path(), folder)).collect()
+        dir.filter_map(|entry| read(entry.ok()?.path(), folder, allowed)).collect()
     }
 
     /// Looks items up by their id, in the trash folders that are there now
@@ -279,14 +334,14 @@ pub(super) mod sys {
         let (stamp, info) = super::split_id(id)?;
         let info = crate::fs::entry::abs(info)?;
         fs::symlink_metadata(&info).map_err(|e| if e.kind() == std::io::ErrorKind::NotFound { gone() } else { FsError::io(&e, &info) })?;
-        let folder = info
+        let (folder, allowed) = info
             .parent()
             .filter(|p| p.file_name() == Some(OsStr::new("info")))
             .and_then(Path::parent)
-            .filter(|f| known.iter().any(|k| k == f) && usable(f))
-            .map(Path::to_path_buf)
+            .filter(|f| known.iter().any(|k| k == f))
+            .and_then(|f| Some((f.to_path_buf(), usable(f)?)))
             .ok_or_else(super::not_an_item)?;
-        read(info, &folder).filter(|r| r.stamp == stamp).ok_or_else(gone)
+        read(info, &folder, allowed).filter(|r| r.stamp == stamp).ok_or_else(gone)
     }
 
     pub fn key(r: &Record) -> &Path {
@@ -296,7 +351,7 @@ pub(super) mod sys {
     /// File managers watch the folders themselves
     pub fn left(_data: &Path, _to: Option<&Path>) {}
 
-    fn read(info: PathBuf, folder: &Path) -> Option<Record> {
+    fn read(info: PathBuf, folder: &Path, allowed: Use) -> Option<Record> {
         let meta = fs::symlink_metadata(&info).ok()?;
         if info.extension()? != "trashinfo" || !meta.is_file() {
             return None;
@@ -342,6 +397,7 @@ pub(super) mod sys {
             info,
             original,
             deleted_at: date.unwrap_or(0),
+            deletable: allowed == Use::All,
         })
     }
 
@@ -472,7 +528,7 @@ pub(super) mod sys {
         let (path, deleted_at) = bin_record(&bytes)?;
         let original = PathBuf::from(OsString::from_wide(&path));
         let stamp = super::stamp(&[&bytes]);
-        (original.is_absolute() && original.file_name().is_some()).then_some(Record { info, data, original, deleted_at, within: None, stamp })
+        (original.is_absolute() && original.file_name().is_some()).then_some(Record { info, data, original, deleted_at, within: None, stamp, deletable: true })
     }
 
     /// Tells Explorer that an item left the bin (moved `to`, or deleted), so that its window and icon follow
