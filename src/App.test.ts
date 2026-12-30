@@ -682,6 +682,27 @@ describe('場所の欄（Android の狭い画面のドロワー）', () => {
     expect(isOpen()).toBe(false);
   });
 
+  it('欄は上のバーの下に出る。開いたまま上のバーの「戻る」を押すと、欄を閉じるだけで、フォルダは移らない', async () => {
+    for (const d of ['/storage/emulated/0', '/storage/emulated/0/pics']) fake.tree.set(d, 'dir');
+    setNarrow(true);
+    app = mount(App, { target });
+    await settle();
+    row('pics').querySelector<HTMLElement>('.file-explorer-row')!.click();
+    await settle();
+    const here = (): string => [...target.querySelectorAll('.file-explorer-crumb')].map((c) => c.textContent?.trim()).join('/');
+    const inside = here();
+    swipe([40, 300], [220, 310]);
+    await settle();
+    expect(isOpen()).toBe(true);
+    target.querySelector<HTMLButtonElement>('.file-explorer-bar button[aria-label="戻る"]')!.click();
+    await settle();
+    expect(isOpen()).toBe(false);
+    expect(here()).toBe(inside);
+    target.querySelector<HTMLButtonElement>('.file-explorer-bar button[aria-label="戻る"]')!.click();
+    await settle();
+    expect(here()).not.toBe(inside);
+  });
+
   it('デスクトップは、狭くても、スワイプで出す引き出しにしない（場所の欄は、いつもの場所に見えている）', async () => {
     platform(false);
     setNarrow(true);
@@ -731,6 +752,20 @@ describe('場所の欄（Android の狭い画面のドロワー）', () => {
     const body = target.querySelector<HTMLElement>('.file-explorer-body')!;
     body.style.overflowX = 'auto';
     Object.defineProperty(body, 'scrollLeft', { value: 80, configurable: true });
+    swipe([40, 300], [220, 310], body);
+    flushSync();
+    expect(isOpen()).toBe(false);
+  });
+
+  it('少しだけ横にずれた一覧を指で戻すスワイプは、途中で左端に着いても、場所の欄を出さない', async () => {
+    setNarrow(true);
+    app = mount(App, { target });
+    await settle();
+    const body = target.querySelector<HTMLElement>('.file-explorer-body')!;
+    body.style.overflowX = 'auto';
+    // 触れたときは 30。指に付いて、すぐ 0 になる（一覧のスクロール）
+    let reads = 0;
+    Object.defineProperty(body, 'scrollLeft', { get: () => (reads++ === 0 ? 30 : 0), set: () => {}, configurable: true });
     swipe([40, 300], [220, 310], body);
     flushSync();
     expect(isOpen()).toBe(false);

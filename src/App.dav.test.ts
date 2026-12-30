@@ -359,6 +359,36 @@ describe('ネットワークの場所（WebDAV）', () => {
     expect(target.querySelector('.place-broken')).toBeNull();
   });
 
+  it('つながらなくても、読んであるインデックスで候補に出る。選ぶと、いつもの接続のエラーを出す', async () => {
+    places.add('自宅', 'https://nas.example/dav/', true);
+    app = mount(App, { target });
+    await settle();
+    const hits = () => document.querySelector('.bookmark-search-list')?.textContent ?? '';
+    openJump();
+    await settle();
+    query('in.txt');
+    await vi.waitFor(() => expect(hits()).toContain('自宅: docs/in.txt'));
+    key('Escape');
+    document.querySelector<HTMLInputElement>('input[aria-label="フォルダやファイルにジャンプ"]')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await settle();
+    expect(document.querySelector('.bookmark-search-list')).toBeNull();
+
+    // 開こうとしてつながらなかったあとも、候補は残る
+    fake.state.offline = true;
+    button('自宅').click();
+    await settle();
+    expect(target.querySelector('.file-explorer-error')!.textContent).toContain('接続できません');
+    openJump();
+    await settle();
+    query('in.txt');
+    await vi.waitFor(() => expect(hits()).toContain('自宅: docs/in.txt'));
+    fake.calls.length = 0;
+    document.querySelector<HTMLInputElement>('input[aria-label="フォルダやファイルにジャンプ"]')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await settle();
+    expect(called('dav_list')).toContainEqual({ place: places.list[0].id, base: 'https://nas.example/dav/', path: 'docs' });
+    expect(target.querySelector('.file-explorer-error')!.textContent).toContain('接続できません');
+  });
+
   it('直す: 名前と URL を変えると、新しい接続先で読み込み直す。外す: 確認のあと一覧から外す（保存を消す）だけで、サーバーには何も送らない', async () => {
     places.add('自宅', 'https://nas.example/dav/');
     app = mount(App, { target });
@@ -458,6 +488,23 @@ describe('Pinohub Share の場所', () => {
     expect(called('smbnet_list')).toEqual([{ place: place.id, base: place.url, path: '' }]);
     expect(document.querySelector('.bookmark-search-list')?.textContent ?? '').not.toContain('Pinohub Share: docs/in.txt');
     expect(called('dav_list')).toEqual([]);
+  });
+
+  it('Pinohub が停止中でも、読んであるインデックスは消さずに探せる', async () => {
+    fake.pinohub.server = server('connected');
+    app = mount(App, { target });
+    await settle();
+    const hits = () => document.querySelector('.bookmark-search-list')?.textContent ?? '';
+    openJump();
+    await settle();
+    query('in.txt');
+    await vi.waitFor(() => expect(hits()).toContain('Pinohub Share: docs/in.txt'));
+    fake.calls.length = 0;
+    tell(server('stopped'));
+    await settle();
+    expect(hits()).toContain('Pinohub Share: docs/in.txt');
+    expect((called('network_index_put') as { id: string; place: unknown }[]).filter((a) => a.id === places.list[0].id && a.place === null)).toEqual([]);
+    expect(shareLists()).toEqual([]);
   });
 
   it('Pinohub にサーバーが無ければ、何も足さない', async () => {

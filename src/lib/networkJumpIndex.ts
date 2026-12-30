@@ -1,11 +1,12 @@
 import { shownName } from '@3pino/explorer-kit';
 import { FsError } from './fs/types';
 
-export type NetworkJumpTarget = { id: string; url: string };
+/** `held`: つながらないと分かっている間（認証・証明書・Pinohub）。読まずに、読み終えた分で探せる */
+export type NetworkJumpTarget = { id: string; url: string; held?: boolean };
 export type NetworkJumpListing = { dirs: readonly string[]; files: readonly string[] };
 /** `partial` は、上限（フォルダ・ファイル・深さ・時間）で一部を入れなかった */
 type Cached = { target: NetworkJumpTarget; dirs: Set<string>; files: Set<string>; fileChars: number; partial: boolean; retryAt: number };
-/** What is kept of a place outside the window: what was read, and when to read it again (`until`). A place that could not be reached is kept with nothing */
+/** What is kept of a place outside the window: what was read, and when to read it again (`until`) */
 export type KeptNetworkPlace = { url: string; dirs: string[]; files: string[]; partial: boolean; until: number };
 export type NetworkJumpStore = {
   load(): Promise<Record<string, unknown>>;
@@ -54,6 +55,7 @@ export function createNetworkJumpIndex(
   store?: NetworkJumpStore,
 ) {
   const places = new Map<string, Cached>();
+  let held = new Set<string>();
   const pending = new Set<Cached>();
   const listeners = new Set<() => void>();
   const notify = () => {
@@ -116,6 +118,7 @@ export function createNetworkJumpIndex(
     const urls = new Map(targets.map((p) => [p.id, p.url]));
     for (const [id, old] of places) if (old.target.url !== urls.get(id)) forget(id);
     for (const target of targets) if (!places.has(target.id)) places.set(target.id, emptyCache(target));
+    held = new Set(targets.filter((p) => p.held).map((p) => p.id));
     targeted = true;
     restore();
   }
@@ -182,17 +185,30 @@ export function createNetworkJumpIndex(
         failed = true;
         const code = e instanceof FsError ? e.code : 'io';
         if (dir === '' || code === 'offline' || code === 'auth' || code === 'tls' || code === 'cert_changed') {
+          // つながらない・途中で切れた: 前に読み終えた分はそのまま残す（はじめての読み込みで出した途中の分は、取り下げる）
           cache.retryAt = Date.now() + RETRY;
-          cache.partial = false;
-          publish(new Set(), new Set(), 0);
+          if (first) publish(new Set(), new Set(), 0);
           keep(cache);
           return;
         }
-        // 読めない範囲の以前の候補も出さない。他の範囲は読み続ける。
-        if (cache.dirs.has(dir)) {
-          const retained = new Set([...cache.files].filter((p) => !p.startsWith(`${dir}/`)));
+        const under = (p: string) => p.startsWith(`${dir}/`);
+        if (code !== 'denied' && code !== 'not_found' && code !== 'not_dir') {
+          // 一時的な失敗: このフォルダの下は、前の分を引き継ぐ（一部だけの結果に置き換えない）
+          for (const p of cache.dirs) if (p === dir || under(p)) fresh.add(p);
+          for (const p of cache.files) {
+            if (!under(p) || files.has(p)) continue;
+            if (files.size >= fileCountLimit || fileChars + p.length > fileCharsLimit) {
+              partial = true;
+              continue;
+            }
+            files.add(p);
+            fileChars += p.length;
+          }
+        } else if (cache.dirs.has(dir)) {
+          // 読めない範囲の以前の候補も出さない。他の範囲は読み続ける。
+          const retained = new Set([...cache.files].filter((p) => !under(p)));
           const chars = [...retained].reduce((n, p) => n + p.length, 0);
-          publish(new Set([...cache.dirs].filter((p) => p !== dir && !p.startsWith(`${dir}/`))), retained, chars);
+          publish(new Set([...cache.dirs].filter((p) => p !== dir && !under(p))), retained, chars);
           keep(cache);
         }
       }
@@ -215,7 +231,7 @@ export function createNetworkJumpIndex(
     try {
       // 置き場所をまたいでも 1 並列。無効化しても、進行中の一覧が返るまでは次を呼ばない。
       for (const cache of pending) {
-        await walk(cache);
+        if (!held.has(cache.target.id)) await walk(cache);
         pending.delete(cache);
       }
     } finally {
@@ -230,7 +246,7 @@ export function createNetworkJumpIndex(
     }
     const now = Date.now();
     const before = pending.size;
-    for (const cache of places.values()) if (cache.retryAt <= now) pending.add(cache);
+    for (const cache of places.values()) if (!held.has(cache.target.id) && cache.retryAt <= now) pending.add(cache);
     if (pending.size !== before) notify();
     if (!working && pending.size > 0) void drain();
   }
@@ -238,13 +254,10 @@ export function createNetworkJumpIndex(
   return {
     setTargets,
     forget,
+    /** つながらなかった: 読み終えた分は残し、少しの間、読みに行かない */
     suspend(id: string) {
-      const old = places.get(id);
-      if (!old) return;
-      forget(id);
-      const empty = emptyCache(old.target, Date.now() + RETRY);
-      places.set(id, empty);
-      keep(empty);
+      const cache = places.get(id);
+      if (cache) cache.retryAt = Date.now() + RETRY;
     },
     /** The screen goes away: stop reading. What is kept stays */
     stop() {
