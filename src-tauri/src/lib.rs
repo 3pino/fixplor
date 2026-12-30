@@ -973,16 +973,15 @@ pub fn run() {
         .plugin(tauri_plugin_pinohub::init())
         // 診断ログ（記録・レポート・サーバーへの送信）。書いてよい行は diagnostics.rs が決める
         .plugin(diagnostics::plugin(logs))
-        // 全アプリ共通のテーマ（Android は未対応）。ファイルは、Fixplor と同じ開き方で開く
-        .plugin(
-            tauri_plugin_theme::Builder::new("fixplor")
-                .opener(|app, path| other_apps::open_file(app, path.to_path_buf()).map_err(|e| e.message))
-                .build(),
-        )
         // デバイスの事実（OS・デスクトップか・Android か）。fixplor はアプリごとの方針を持たないので capabilities は null
         .with_platform(PLATFORM_GLOBAL, &PlatformInfo::detect())
         // Windows: no process starts once a sign-out or shutdown begins (it would show a dialog that holds it up)
         .with_session_end();
+    // 全アプリ共通のテーマ（Android は未対応）。PC は、ファイルを Fixplor と同じ開き方で開く
+    let theme = tauri_plugin_theme::Builder::new("fixplor");
+    #[cfg(not(target_os = "android"))]
+    let theme = theme.opener(|app, path| other_apps::open_file(app, path.to_path_buf()).map_err(|e| e.message));
+    let builder = builder.plugin(theme.build());
     // Android の全ファイルへのアクセス（確認）と、Shizuku を通して付ける「直す」
     #[cfg(target_os = "android")]
     let builder = builder.plugin(tauri_plugin_fixplor_storage::init()).plugin(tauri_plugin_shizuku::init());

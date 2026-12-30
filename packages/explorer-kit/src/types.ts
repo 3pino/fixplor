@@ -366,6 +366,8 @@ export interface ExplorerHost {
   viewerKind(name: string, mime?: string | null): string | null;
   /** プレビュー（Space など）で開ける種類。省くと viewerKind を使う */
   previewKind?: (name: string, mime?: string | null) => string | null;
+  /** タッチの画面では、押して開くファイルも、プレビューと同じ表（previewKind と、名前で決まらないファイルは中身）で拡大表示に開く */
+  previewOnTap?: boolean;
   isImage(name: string, mime?: string | null): boolean;
   errorText(e: unknown): string;
   log(level: 'info' | 'warn' | 'error', text: string): void;
