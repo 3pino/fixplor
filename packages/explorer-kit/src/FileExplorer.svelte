@@ -2121,8 +2121,8 @@
   }
 
   /** ゴミ箱の直下の項目（選んだもの）の、押した時点の ID と名前。確認のあとも、この分だけ扱う */
-  function wholeTargets(): { id: string; alias: string; label: string }[] {
-    return selectedEntries
+  function wholeTargets(entries: readonly Entry[] = selectedEntries): { id: string; alias: string; label: string }[] {
+    return entries
       .filter((e) => trashPlace(e) === 'item')
       .map((e) => ({ id: trashItemOf(e)!.id, alias: e.path, label: shownName(entryLabel(e)) }));
   }
@@ -2154,6 +2154,7 @@
         }
         done.push({ alias: t.alias });
         dirIndex.invalidate(t.alias);
+        search.forget(t.alias);
         if (r && typeof r === 'object' && typeof r.path === 'string') dirIndex.invalidate(r.path);
       } catch (err) {
         if (!scope.alive()) {
@@ -2205,9 +2206,9 @@
   }
 
   /** 完全に削除する（名前を出して確認。取り消せない。ゴミ箱の項目だけ）。確認から終わりまで 1 つの操作 */
-  function purgeSelected(): Promise<void> {
+  function purgeSelected(hit: Entry | null = null): Promise<void> {
     return exclusive(async () => {
-      const targets = wholeTargets();
+      const targets = wholeTargets(hit ? [hit] : undefined);
       if (targets.length === 0) return;
       const scope = beginScope();
       const names = targets.map((t) => t.label);
@@ -2224,14 +2225,15 @@
 
   function removeSelected(): void {
     const hit = selectedHit();
-    if (!hit && allWhole) void purgeSelected();
+    // ゴミ箱の項目（直下の 1 件）の削除は、検索の結果でも完全な削除
+    if (hit ? trashPlace(hit) === 'item' : allWhole) void purgeSelected(hit);
     else void deleteSelected(false, hit);
   }
 
   /** 完全に削除する（Shift+Delete）。確認してから。ゴミ箱を通さない（置き場所が完全な削除を持たなければ、ゴミ箱へ入れてから消す） */
   function removeSelectedForever(): void {
     const hit = selectedHit();
-    if (!hit && allWhole) void purgeSelected();
+    if (hit ? trashPlace(hit) === 'item' : allWhole) void purgeSelected(hit);
     else void deleteSelected(true, hit);
   }
 
@@ -5123,7 +5125,7 @@
           {:else if id === 'cut'}
             <MenuItem icon={Scissors} disabled={cutBlockedReason(rules, [item]) !== null} onclick={() => runHit(e, (h) => copyHit(h, 'move'))}>切り取り</MenuItem>
           {:else if id === 'delete'}
-            <MenuItem icon={Trash} danger disabled={deleteBlockedReason(rules, [e], [item]) !== null || actionBusy} onclick={() => runHit(e, (h) => void deleteSelected(false, h))}>削除</MenuItem>
+            <MenuItem icon={Trash} danger disabled={deleteBlockedReason(rules, [e], [item]) !== null || actionBusy} onclick={() => runHit(e, (h) => void (trashPlace(h) === 'item' ? purgeSelected(h) : deleteSelected(false, h)))}>{trashPlace(e) === 'item' ? '完全削除' : '削除'}</MenuItem>
           {:else if id === 'properties'}
             <MenuItem icon={Info} onclick={() => runHit(e, (h) => (propsEntries = [h]))}>プロパティ</MenuItem>
           {/if}
