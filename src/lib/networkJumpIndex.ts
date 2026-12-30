@@ -22,7 +22,7 @@ export type NetworkSearch = {
 /** 見つけた 1 件。`path` は場所の中のパス。点数は Rust のもの */
 export type NetworkHit = { place: string; path: string; file: boolean; score: number };
 export type NetworkFound = { hits: NetworkHit[]; more: boolean };
-/** `building`: まだ何も無い場所を読んでいる。`partial`: 一部がインデックスに入っていない場所の id */
+/** `building`: まだ何も持っていない場所のインデックスを、作成しているか受け取っている。`partial`: 一部がインデックスに入っていない場所の id */
 export type NetworkStatus = { building: boolean; partial: string[] };
 
 export function createNetworkJumpIndex() {

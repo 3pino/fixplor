@@ -383,7 +383,7 @@ describe('ネットワークの場所（WebDAV）', () => {
     expect(target.querySelector('.place-broken')).toBeNull();
   });
 
-  it('つながらなくても、読んであるインデックスで候補に出る。選ぶと、いつもの接続のエラーを出す', async () => {
+  it('つながらなくても、持っているインデックスで候補に出る。選ぶと、いつもの接続のエラーを出す', async () => {
     places.add('自宅', 'https://nas.example/dav/', true);
     app = mount(App, { target });
     await settle();
@@ -518,7 +518,7 @@ describe('Pinohub Share の場所', () => {
     expect(called('dav_list')).toEqual([]);
   });
 
-  it('Pinohub が停止中でも、読んであるインデックスは消さずに探せる', async () => {
+  it('Pinohub が停止中でも、持っているインデックスは消さずに探せる', async () => {
     fake.pinohub.server = server('connected');
     app = mount(App, { target });
     await settle();
