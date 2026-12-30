@@ -4,7 +4,7 @@ import { flushSync, mount, unmount } from 'svelte';
 import FileExplorer from './FileExplorer.svelte';
 import { createExplorer, type Explorer } from './explorer';
 import { PLAIN_RULES, dir, fakeApi, fakeHost, fakeUrls, file } from './test-support/fakes';
-import type { Entry, ExplorerApi, ExplorerHost, SearchOutcome, SearchQuery } from './types';
+import type { Entry, ExplorerApi, ExplorerHost, Rules, SearchOutcome, SearchQuery } from './types';
 
 // 検索の画面: 名前の絞り込み（フォルダの一覧を、名前で絞る）と、サブフォルダも探す（置き場所の search）。
 
@@ -26,13 +26,13 @@ const TREE = [dir('docs'), dir('docs/sub'), file('a.txt'), file('Cat.png'), file
 
 type Searcher = (q: SearchQuery, on: { hits(e: Entry[]): void; signal: AbortSignal }) => Promise<SearchOutcome>;
 
-function open(opts: { search?: Searcher; grep?: ExplorerApi['grep']; tree?: Entry[]; host?: Partial<ExplorerHost>; rankNameSearch?: Explorer['rankNameSearch'] } = {}) {
+function open(opts: { search?: Searcher; grep?: ExplorerApi['grep']; tree?: Entry[]; host?: Partial<ExplorerHost>; rankNameSearch?: Explorer['rankNameSearch']; rules?: Rules } = {}) {
   const api: ExplorerApi & { tree: Map<string, Entry> } = fakeApi(opts.tree ?? TREE);
   if (opts.search) api.search = opts.search;
   if (opts.grep) api.grep = opts.grep;
   const host = fakeHost(opts.host);
   const explorer: Explorer = createExplorer({
-    api, urls: fakeUrls, rules: PLAIN_RULES, host, labels: { root: 'いちばん上', upload: 'アップロード' },
+    api, urls: fakeUrls, rules: opts.rules ?? PLAIN_RULES, host, labels: { root: 'いちばん上', upload: 'アップロード' },
     viewStore: { read: () => ({}), write: () => {} }, searchDelayMs: 0, rankNameSearch: opts.rankNameSearch,
   });
   explorer.selection.desktop = true;
@@ -67,6 +67,33 @@ const key = async (init: KeyboardEventInit): Promise<void> => {
   window.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init }));
   await tick();
 };
+
+describe('ゴミ箱の中の検索', () => {
+  it('結果のゴミ箱の項目は、Delete でもメニューの「完全削除」でも、確認のうえで完全に削除する', async () => {
+    const item: Entry = { ...file('.trash/a'), name: 'a', trash: { kind: 'item', entry: { id: 'id-a', original_path: 'docs/a.txt', kind: 'file', size: 1, deleted_at: 0 } } };
+    const root: Entry = { ...dir('.trash'), trash: { kind: 'root' } };
+    const t = open({ rules: { ...PLAIN_RULES, trashDir: '.trash' }, tree: [root, item], search: async (_q, on) => (on.hits([{ ...item, name: 'a.txt' }]), { partial: null }) });
+    await tick();
+    t.explorer.nav.open('.trash');
+    await tick();
+    await t.openBar();
+    await t.type('a');
+    const row = (): HTMLElement => t.target.querySelector<HTMLElement>('.file-explorer-hit-row')!;
+    await key({ key: 'Home' });
+    expect(t.explorer.selection.paths()).toEqual(['.trash/a']);
+    await key({ key: 'Delete' });
+    expect(t.host.confirm).toHaveBeenCalledTimes(1);
+    expect(t.api.purge).toHaveBeenCalledWith('id-a');
+    await t.type('');
+    await t.type('a');
+    row().dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+    await tick();
+    [...t.target.querySelectorAll<HTMLButtonElement>('.file-explorer-context [role="menuitem"]')].find((b) => b.textContent?.trim() === '完全削除')!.click();
+    await tick();
+    expect(t.api.purge).toHaveBeenCalledTimes(2);
+    expect(t.api.trash).not.toHaveBeenCalled();
+  });
+});
 
 describe('名前の絞り込み', () => {
   it('虫めがねで検索の欄が開く（入力にフォーカス）。入力で、いまのフォルダの一覧を名前で絞る（大文字小文字は区別しない）。閉じると戻る', async () => {

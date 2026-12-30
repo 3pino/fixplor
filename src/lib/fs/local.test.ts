@@ -233,7 +233,7 @@ describe('このデバイスの置き場所（Windows）', () => {
     const { call, calls } = fake({ fs_places: [{ kind: 'home', path: 'C:\\Users\\me', name: '' }, { kind: 'volume', path: 'C:\\', name: 'C:' }, { kind: 'volume', path: 'D:\\', name: 'D:' }], fs_list: [raw('C:\\Users')] }, 'C:\\Users\\me');
     const fs = await createLocalFs({ call });
     expect([fs.windows, fs.start]).toEqual([true, 'C:/Users/me']);
-    expect((await fs.api.list('')).map((e) => [e.name, e.path, e.kind])).toEqual([['C:', 'C:', 'dir'], ['D:', 'D:', 'dir']]);
+    expect((await fs.api.list('')).map((e) => [e.name, e.path, e.kind])).toEqual([['C:', 'C:', 'dir'], ['D:', 'D:', 'dir'], ['ゴミ箱', 'ゴミ箱', 'dir']]);
     expect((await fs.api.list('C:')).map((e) => e.path)).toEqual(['C:/Users']);
     expect(calls.at(-1)).toEqual(['fs_list', { path: 'C:\\' }]);
     await expect(fs.api.mkdir('')).rejects.toMatchObject({ code: 'unsupported' });
@@ -261,7 +261,7 @@ describe('このデバイスの置き場所（Windows）', () => {
   it('いちばん上には、ドライブのあとに、登録した共有（\\\\ホスト\\共有）も並ぶ。共有の中も開ける', async () => {
     const { call, calls } = fake({ fs_places: [{ kind: 'volume', path: 'C:\\', name: 'C:' }], fs_list: [raw('\\\\nas\\pub\\docs', { kind: 'dir', size: null, modified: null })] }, 'C:\\Users\\me');
     const fs = await createLocalFs({ call, networkRoots: () => ['\\\\nas\\pub', '\\\\10.0.0.2\\share'] });
-    expect((await fs.api.list('')).map((e) => [e.name, e.path])).toEqual([['C:', 'C:'], ['\\\\nas\\pub', '\\\\nas\\pub'], ['\\\\10.0.0.2\\share', '\\\\10.0.0.2\\share']]);
+    expect((await fs.api.list('')).map((e) => [e.name, e.path])).toEqual([['C:', 'C:'], ['\\\\nas\\pub', '\\\\nas\\pub'], ['\\\\10.0.0.2\\share', '\\\\10.0.0.2\\share'], ['ゴミ箱', 'ゴミ箱']]);
     expect((await fs.api.list('\\\\nas\\pub')).map((e) => e.path)).toEqual(['\\\\nas\\pub/docs']);
     expect(calls.at(-1)).toEqual(['fs_list', { path: '\\\\nas\\pub\\' }]);
   });
@@ -304,6 +304,7 @@ describe('WSL paths (Windows)', () => {
       ['C:', undefined],
       ['\\\\wsl$\\Ubuntu', '\\\\wsl.localhost\\Ubuntu'],
       ['\\\\wsl$\\Ubuntu-22.04', '\\\\wsl.localhost\\Ubuntu-22.04'],
+      ['ゴミ箱', undefined],
     ]);
   });
 
@@ -364,6 +365,97 @@ describe('WSL の中は、ゴミ箱へ移せない（確認のうえ完全に削
     // Linux: gio mount した共有（GVFS）は移せない
     expect(lin.api.trashable?.('run/user/1000/gvfs/smb-share:server=nas,share=pub/a.txt')).toBe(false);
     expect(lin.api.trashable?.('run/user/abc/gvfs/x')).toBe(true);
+  });
+});
+
+describe('OS のゴミ箱（デスクトップ）', () => {
+  const TRASH = '/home/me/.local/share/Trash';
+  const item = (name: string, original: string, deleted_at: number, over: Record<string, unknown> = {}) => ({
+    id: `${TRASH}/info/${name}.trashinfo`, data: `${TRASH}/files/${name}`, original_path: original, kind: 'file', size: 3, deleted_at, ...over,
+  });
+  // Newest first, as Rust gives them
+  const items = [item('a.txt.2', '/home/me/b/a.txt', 200), item('a.txt', '/home/me/a.txt', 100), item('photos', '/home/me/photos', 50, { kind: 'dir', size: 0 })];
+
+  it('いちばん上にゴミ箱のフォルダを出す。中身は元の場所つきで、同じ名前は番号で区別する', async () => {
+    const fs = await createLocalFs({ call: fake({ fs_list: [], fs_os_trash_list: items }).call });
+    expect(fs.rules.trashDir).toBe('ゴミ箱');
+    expect((await fs.api.list('')).map((e) => [e.path, e.trash?.kind])).toEqual([['ゴミ箱', 'root']]);
+    const listed = await fs.api.list('ゴミ箱');
+    expect(listed.map((e) => [e.name, e.path, e.trash?.kind === 'item' ? e.trash.entry.original_path : null])).toEqual([
+      ['a.txt (2)', 'ゴミ箱/a.txt (2)', 'home/me/b/a.txt'],
+      ['a.txt', 'ゴミ箱/a.txt', 'home/me/a.txt'],
+      ['photos', 'ゴミ箱/photos', 'home/me/photos'],
+    ]);
+    expect(listed[0].trash?.kind === 'item' && listed[0].trash.entry.original_text).toBe('/home/me/b/a.txt');
+    // A newer item of the same name does not move the others
+    const again = await createLocalFs({ call: fake({ fs_os_trash_list: items.slice(1) }).call });
+    expect((await again.api.list('ゴミ箱'))[0].path).toBe('ゴミ箱/a.txt');
+  });
+
+  it('読むときだけ実体のパスを使う。ゴミ箱の中への書き込みは、Rust へ届かない', async () => {
+    const { call, calls } = fake({ fs_os_trash_list: items, fs_list: [raw(`${TRASH}/files/photos/x.png`)], fs_copy: raw('/home/me/a.txt') });
+    const fs = await createLocalFs({ call, newChannel: async () => ({ onmessage: () => {} }) });
+    // A window that starts inside an item has not listed the trash yet
+    const inside = await fs.api.list('ゴミ箱/photos');
+    expect(inside.map((e) => [e.path, e.trash])).toEqual([['ゴミ箱/photos/x.png', { kind: 'descendant', id: items[2].id }]]);
+    expect(calls.at(-1)).toEqual(['fs_list', { path: `${TRASH}/files/photos` }]);
+    expect(fs.urls.thumbUrl(inside[0])).toBe(`asset://${TRASH}/files/photos/x.png`);
+    await fs.api.copy('ゴミ箱/a.txt (2)', 'home/me/a.txt');
+    expect(calls.at(-1)).toEqual(['fs_copy', { from: `${TRASH}/files/a.txt.2`, to: '/home/me/a.txt', overwrite: false }]);
+    const before = calls.length;
+    for (const write of [
+      () => fs.api.trash('ゴミ箱/a.txt'),
+      () => fs.api.remove!('ゴミ箱/a.txt'),
+      () => fs.api.write('ゴミ箱/a.txt', 'x'),
+      () => fs.api.mkdir('ゴミ箱/d'),
+      () => fs.api.copy('home/me/a.txt', 'ゴミ箱/a.txt'),
+      () => fs.api.move('home/me/z', 'ゴミ箱/a.txt'),
+      () => fs.api.move('ゴミ箱/a.txt', 'home/me/elsewhere.txt'),
+      () => fs.open('ゴミ箱/a.txt'),
+      () => fs.api.compress!(['ゴミ箱/a.txt'], 'home/me/a.zip', 'zip'),
+    ]) {
+      await expect(write()).rejects.toMatchObject({ code: 'unsupported' });
+    }
+    expect(calls.length).toBe(before);
+    await fs.api.sizeLive!(['ゴミ箱'], { progress: () => {}, signal: new AbortController().signal }).catch(() => {});
+    expect(calls.find((c) => c[0] === 'fs_size_live')?.[1]).toMatchObject({ paths: items.map((t) => t.data) });
+    // Not for the clipboard of the OS either
+    expect(fs.osPath('ゴミ箱/a.txt')).toBe('');
+    expect(fs.shownPath('ゴミ箱/a.txt')).toBe('ゴミ箱/a.txt');
+  });
+
+  it('完全な削除は OS の印で。切り取って元の場所へ貼ると戻り、取り消すと入れ直し、やり直すとまた戻る', async () => {
+    const anew = `${TRASH}/info/a.txt.3.trashinfo`;
+    const answers: Record<string, unknown> = { fs_os_trash_list: items, fs_os_trash_restore: '/home/me/a.txt', fs_stat: raw('/home/me/a.txt'), fs_trash: anew };
+    const { call, calls } = fake(answers);
+    const fs = await createLocalFs({ call });
+    await fs.api.list('ゴミ箱');
+    await fs.api.purge(items[0].id);
+    expect(calls.at(-1)).toEqual(['fs_os_trash_purge', { id: items[0].id }]);
+    const restored = () => calls.filter((c) => c[0] === 'fs_os_trash_restore').map((c) => (c[1] as { id: string }).id);
+    expect((await fs.api.move('ゴミ箱/a.txt', 'home/me/a.txt')).path).toBe('home/me/a.txt');
+    await fs.api.move('home/me/a.txt', 'ゴミ箱/a.txt');
+    expect(calls.at(-1)).toEqual(['fs_trash', { path: '/home/me/a.txt' }]);
+    answers.fs_os_trash_list = [{ ...items[1], id: anew }];
+    await fs.api.move('ゴミ箱/a.txt', 'home/me/a.txt');
+    expect(restored()).toEqual([items[1].id, anew]);
+  });
+
+  it('ゴミ箱の中の検索は、見える名前で絞る', async () => {
+    const fs = await createLocalFs({ call: fake({ fs_os_trash_list: items }).call });
+    const hits: string[] = [];
+    await fs.api.search!({ dir: 'ゴミ箱', text: 'A.T' }, { hits: (es) => hits.push(...es.map((e) => `${e.name} @ ${e.path}`)), signal: new AbortController().signal });
+    expect(hits).toEqual(['a.txt @ ゴミ箱/a.txt (2)', 'a.txt @ ゴミ箱/a.txt']);
+  });
+
+  it('Windows: ごみ箱の中のフォルダは、$R の実体を読む', async () => {
+    const data = 'C:\\$Recycle.Bin\\S-1-5-21-1\\$RABC';
+    const { call, calls } = fake({ fs_os_trash_list: [{ id: data, data, original_path: 'C:\\Users\\me\\dir', kind: 'dir', size: 0, deleted_at: 1 }], fs_list: [raw(`${data}\\a.txt`)] }, 'C:\\Users\\me');
+    const fs = await createLocalFs({ call });
+    const [dir] = await fs.api.list('ゴミ箱');
+    expect(dir.trash).toMatchObject({ kind: 'item', entry: { id: data, original_path: 'C:/Users/me/dir' } });
+    expect((await fs.api.list(dir.path)).map((e) => e.path)).toEqual(['ゴミ箱/dir/a.txt']);
+    expect(calls.at(-1)).toEqual(['fs_list', { path: data }]);
   });
 });
 

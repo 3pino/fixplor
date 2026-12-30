@@ -14,6 +14,8 @@ export type TrashEntry = {
   size: number;
   deleted_at: number;
   trash_path?: string;
+  /** 元の場所の見せ方（置き場所のパスの書き方が違うとき。デスクトップの OS のゴミ箱） */
+  original_text?: string;
 };
 
 /** ゴミ箱の仮想のフォルダの中での位置（root: フォルダそのもの / item: 直下の 1 件 / descendant: その中身） */

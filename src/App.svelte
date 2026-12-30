@@ -40,7 +40,7 @@
   import { updateRestart } from '@3pino/app-kit-web/core/updateRestart';
   import Lightbox from './components/Lightbox.svelte';
   import FileProperties from '@3pino/explorer-kit/FileProperties.svelte';
-  import { ANDROID_ROOT, createLocalFs, type LocalFs } from './lib/fs/local';
+  import { ANDROID_ROOT, createLocalFs, OS_TRASH_DIR, type LocalFs } from './lib/fs/local';
   import { createAndroidOsDrop } from './lib/androidDrop';
   import { springLoad } from './lib/springLoad';
   import { createDavFs } from './lib/fs/webdav';
@@ -1228,6 +1228,22 @@
     })),
   ]);
 
+  /** 左の欄の「ゴミ箱」の行（デスクトップだけ。Android は、一覧のいちばん上のフォルダから開く） */
+  const trashRow = $derived<NavEntry | undefined>(
+    !localFs || isAndroid()
+      ? undefined
+      : {
+          key: 'trash',
+          label: 'ゴミ箱',
+          current: !activeSettings && current?.id === LOCAL && explorer !== null && (explorer.nav.dir === OS_TRASH_DIR || explorer.nav.dir.startsWith(`${OS_TRASH_DIR}/`)),
+          open: () => openAt(LOCAL, OS_TRASH_DIR),
+          openTab: () => openAt(LOCAL, OS_TRASH_DIR, 'tab'),
+          openTabStay: () => openAt(LOCAL, OS_TRASH_DIR, 'tabStay'),
+          openWindow: () => openAt(LOCAL, OS_TRASH_DIR, 'window'),
+          look: { icon: { iconName: 'trash-2' } },
+        },
+  );
+
   /** ドライブ（このデバイスのドライブ・SD カード・ネットワークの場所）を、検索の候補にした一覧。同じフォルダのブックマークがあれば、そちらだけ出す。このデバイスのドライブには、パスを添える */
   const searchDrives = $derived<NavEntry[]>(
     driveEntries
@@ -1737,6 +1753,7 @@
         <PlacesNav
           bookmarks={bookmarkEntries}
           drives={driveEntries}
+          trash={trashRow}
           canWindow={windowControls}
           canAddBookmark={canAddBookmark}
           onaddbookmark={addBookmarkHere}

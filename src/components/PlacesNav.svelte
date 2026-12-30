@@ -43,6 +43,7 @@
   let {
     bookmarks,
     drives,
+    trash,
     canWindow,
     canAddBookmark,
     onaddbookmark,
@@ -53,6 +54,8 @@
   }: {
     bookmarks: NavEntry[];
     drives: NavEntry[];
+    /** OS のゴミ箱の行（デスクトップだけ。欄の末尾に出す） */
+    trash?: NavEntry;
     /** 新しいウィンドウで開けるか（デスクトップだけ） */
     canWindow: boolean;
     /** 「いま見ているフォルダ」を足せるか（設定を見ているとき・すでにあるときは足せない） */
@@ -424,6 +427,12 @@
   {/each}
 </section>
 
+{#if trash}
+  <section class="places-section places-trash" aria-label="ゴミ箱">
+    {@render row(trash)}
+  </section>
+{/if}
+
 {#if menu}
   {@const entry = menu.entry}
   <div class="places-menu-anchor" style:left="{menu.x}px" style:top="{menu.y}px">
@@ -453,6 +462,9 @@
     flex-direction: column;
     flex: none;
     border-radius: var(--radius-sm);
+  }
+  .places-trash {
+    margin-top: var(--space-4);
   }
   .places-list {
     position: relative;

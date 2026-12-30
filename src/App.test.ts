@@ -110,7 +110,7 @@ describe('Fixplor の画面（このデバイスのファイル）', () => {
     expect(names()).toEqual(['docs', 'a.txt']);
     expect([...target.querySelectorAll('.file-explorer-crumb')].map((c) => c.textContent)).toEqual(['コンピュータ', 'home', 'me']);
     expect(target.querySelector('input[aria-label="場所"]')).toBeNull();
-    expect([...target.querySelectorAll('.places .menu-item')].map((b) => b.textContent)).toEqual(['me', 'コンピュータ']);
+    expect([...target.querySelectorAll('.places .menu-item')].map((b) => b.textContent)).toEqual(['me', 'コンピュータ', 'ゴミ箱']);
   });
 
   describe('一覧の横のビュー（親フォルダ・プレビュー）', () => {
@@ -151,7 +151,7 @@ describe('Fixplor の画面（このデバイスのファイル）', () => {
       expect([...target.querySelectorAll('.file-explorer-crumb')].map((c) => c.textContent)).toEqual(['コンピュータ', 'home']);
       await vi.waitFor(() => expect(selectedInMain()).toEqual(['me']));
       expect(document.activeElement).toBe(row('me').querySelector('.file-explorer-row'));
-      await vi.waitFor(() => expect(parentRows()).toEqual(['home']));
+      await vi.waitFor(() => expect(parentRows()).toEqual(['home', 'ゴミ箱']));
     });
 
     it('プレビュー: カーソルが無ければ何も出さない。フォルダは直下、テキストは先頭を色付きで、SVG は市松模様の上に', async () => {
