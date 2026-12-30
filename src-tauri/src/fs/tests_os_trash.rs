@@ -240,7 +240,7 @@ mod linux {
         let record = |name: &str| {
             let info = there.path().join(format!("{name}.trashinfo"));
             stdfs::write(&info, "").unwrap();
-            Record { info, data: there.path().join(name), original: here.path().join(name), deleted_at: 0, within: None, stamp: String::new() }
+            Record { info, data: there.path().join(name), original: here.path().join(name), deleted_at: 0, within: None, stamp: String::new(), deletable: true }
         };
         stdfs::create_dir_all(there.path().join("folder/inner")).unwrap();
         stdfs::write(there.path().join("folder/inner/c.txt"), "c").unwrap();
@@ -347,7 +347,7 @@ mod linux {
             } else {
                 symlink(&moved, &link).unwrap();
             }
-            assert!(!sys::usable(&d.trash), "{part}");
+            assert_eq!(sys::usable(&d.trash), None, "{part}");
             assert!(sys::records(&d.trash).is_empty(), "{part}");
             assert_eq!(d.purge(&id).unwrap_err().code, "invalid", "{part}");
             assert_eq!(d.restore(&id).unwrap_err().code, "invalid", "{part}");
@@ -364,13 +364,114 @@ mod linux {
         stdfs::create_dir_all(own.join("info")).unwrap();
         stdfs::create_dir_all(own.join("files")).unwrap();
         mode(&shared, 0o777);
-        assert!(!sys::usable(&own));
+        assert_eq!(sys::usable(&own), None);
         mode(&shared, 0o1777);
-        assert!(sys::usable(&own));
+        assert_eq!(sys::usable(&own), Some(sys::Use::All));
         let real = top.path().join("real");
         stdfs::rename(&shared, &real).unwrap();
         symlink(&real, &shared).unwrap();
-        assert!(!sys::usable(&own));
+        assert_eq!(sys::usable(&own), None);
+    }
+
+    #[test]
+    fn only_a_fuse_mount_that_this_user_alone_can_reach_counts() {
+        let line = |kind: &str, options: &str| format!("67 29 0:60 / /home/me/mnt/a\\040b rw,nosuid,nodev,relatime shared:9 - {kind} me@host:\\040x {options}\n");
+        let other = "36 29 8:2 / / rw,relatime shared:1 - ext4 /dev/sda2 rw\n";
+        let check = |text: String| sys::private_fuse(format!("{other}{text}").as_bytes(), "67", 1000);
+        let mine = "rw,user_id=1000,group_id=1000";
+        assert!(check(line("fuse.sshfs", mine)));
+        assert!(check(line("fuse", "rw,user_id=1000,group_id=1000,default_permissions")));
+        // Without optional fields
+        assert!(check(format!("67 29 0:60 / /m rw - fuse.sshfs h: {mine}\n")));
+        for options in [
+            "rw,user_id=1000,group_id=1000,allow_other",
+            "rw,user_id=1000,group_id=1000,allow_root",
+            "rw,user_id=0,group_id=0",
+            "rw,user_id=10000,group_id=1000",
+            "rw,group_id=1000",
+        ] {
+            assert!(!check(line("fuse.sshfs", options)), "{options}");
+        }
+        // A disk (`fuseblk`), and what is not FUSE
+        for kind in ["fuseblk", "fusectl", "nfs4", "tmpfs", "ext4"] {
+            assert!(!check(line(kind, mine)), "{kind}");
+        }
+        // Only the line of this mount, and only its options: not the name of the source, not the mount point
+        assert!(!check(line("fuse.sshfs", mine).replacen("67 ", "670 ", 1)));
+        assert!(!check(format!("67 29 0:60 / /m rw - fuse.sshfs {mine} rw\n")));
+        assert!(!check(format!("67 29 0:60 / /m {mine}\n")));
+        assert!(!check(String::new()));
+    }
+
+    #[test]
+    fn what_cannot_be_deleted_stays() {
+        let d = Drive::new();
+        let id = d.file("a", "a", "a");
+        let mut record = d.find(&id).unwrap();
+        record.deletable = false;
+        assert_eq!(delete(&record).unwrap_err().code, "unsupported");
+        assert_eq!(read(&d.data("a")), "a");
+        assert!(d.info("a").exists());
+    }
+
+    /// Real sshfs mounts that CI makes (`.github/workflows/ci.yml`), each of the folder `<name>-remote`: `mine` like the
+    /// mount of a user (`follow_symlinks`, owners shown as root), `open` with `allow_other`, and `planted`, which shows
+    /// the owners as they are and holds a trash that another user (root) put there
+    #[test]
+    fn the_trash_of_an_sshfs_mount() {
+        use crate::fs::ops::trash_many;
+        use crate::fs::os_trash::{list, purge, restore};
+        let Some(base) = std::env::var_os("FIXPLOR_SSHFS_TEST").map(std::path::PathBuf::from) else { return };
+        let trash_one = |path: &Path| trash_many(&[path.to_path_buf()]).unwrap().remove(0);
+        let listed = |mount: &Path| list().unwrap().into_iter().filter(|item| Path::new(&item.data).starts_with(mount)).collect::<Vec<_>>();
+
+        let mine = base.join("mine");
+        assert_ne!(stdfs::metadata(&mine).unwrap().uid(), uid());
+        let file = mine.join("a.txt");
+        stdfs::write(&file, "a").unwrap();
+        let folder = mine.join("b");
+        stdfs::create_dir(&folder).unwrap();
+        stdfs::write(folder.join("c"), "c").unwrap();
+        // Delete and undo
+        let id = trash_one(&file).expect("undo is offered");
+        let folder_id = trash_one(&folder).expect("undo is offered");
+        assert_eq!(listed(&mine).len(), 2);
+        // Listed and restored, never deleted for good
+        assert_eq!(purge(&id).unwrap_err().code, "unsupported");
+        restore(&folder_id).unwrap();
+        assert_eq!(read(&folder.join("c")), "c");
+        // A taken name is not replaced
+        stdfs::write(&file, "new").unwrap();
+        assert_eq!(restore(&id).unwrap_err().code, "exists");
+        assert_eq!(read(&file), "new");
+        stdfs::remove_file(&file).unwrap();
+        restore(&id).unwrap();
+        assert_eq!(read(&file), "a");
+        assert!(listed(&mine).is_empty());
+
+        // With `follow_symlinks` a link cannot be seen: `files` that leads elsewhere looks like a folder
+        let victim = base.join("victim");
+        stdfs::create_dir_all(victim.join("x")).unwrap();
+        stdfs::write(victim.join("x/keep"), "k").unwrap();
+        let remote = base.join("mine-remote").join(format!(".Trash-{}", uid()));
+        stdfs::rename(remote.join("files"), remote.join("files.old")).unwrap();
+        symlink(&victim, remote.join("files")).unwrap();
+        stdfs::write(mine.join(format!(".Trash-{}/info/x.trashinfo", uid())), format!("[Trash Info]\nPath=x\nDeletionDate={DATE}\n")).unwrap();
+        let planted = listed(&mine);
+        assert_eq!(planted.len(), 1);
+        assert_eq!(purge(&planted[0].id).unwrap_err().code, "unsupported");
+        assert_eq!(read(&victim.join("x/keep")), "k");
+
+        // Others can reach the mount: as before, nothing of it is listed
+        let open = base.join("open");
+        stdfs::write(open.join("a.txt"), "a").unwrap();
+        assert_eq!(trash_one(&open.join("a.txt")), None);
+        assert!(listed(&open).is_empty());
+
+        // A trash of another user
+        let other = base.join("planted");
+        assert!(other.join(format!(".Trash-{}/files/x", uid())).exists());
+        assert!(listed(&other).is_empty());
     }
 
     #[test]

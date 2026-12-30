@@ -65,6 +65,25 @@ jobs:
           printf '[fixplor]\n  path = /srv/fixplor\n  read only = no\n  valid users = fixplor\n[fixplor_alias]\n  path = /srv/fixplor\n  read only = no\n  valid users = fixplor\n[fixplor2]\n  path = /srv/fixplor2\n  read only = no\n  valid users = fixplor\n' | sudo tee -a /etc/samba/smb.conf
           printf 'fixplor-test\nfixplor-test\n' | sudo smbpasswd -a -s fixplor
           sudo systemctl restart smbd
+      # sshfs のマウントのゴミ箱の試験（tests_os_trash.rs）。相手は同じマシンの sftp-server。他の利用者は root
+      - name: sshfs
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y sshfs openssh-sftp-server
+          echo user_allow_other | sudo tee -a /etc/fuse.conf
+          d="$RUNNER_TEMP/sshfs"
+          mkdir -p "$d"/{mine,open,planted} "$d"/{mine,open,planted}-remote
+          printf '#!/bin/sh\nexec /usr/lib/openssh/sftp-server\n' > "$d/sftp.sh"
+          chmod +x "$d/sftp.sh"
+          attach() { sshfs -o "ssh_command=$d/sftp.sh,$2" "localhost:$d/$1-remote" "$d/$1"; }
+          attach mine follow_symlinks,uid=0,gid=0
+          attach open allow_other,uid=0,gid=0
+          attach planted follow_symlinks
+          trash="$d/planted-remote/.Trash-$(id -u)"
+          sudo mkdir -p "$trash/info" "$trash/files/x"
+          printf '[Trash Info]\nPath=x\nDeletionDate=2026-01-01T00:00:00\n' | sudo tee "$trash/info/x.trashinfo" > /dev/null
+          grep sshfs /proc/self/mountinfo
+          echo "FIXPLOR_SSHFS_TEST=$d" >> "$GITHUB_ENV"
       # Windows の索引サービス（windows/index/）: MSI を作ってから Rust をビルドする（アプリにハッシュを埋め込むため）
       - name: 索引サービスの単体試験・計測と MSI
         if: runner.os == 'Windows'
