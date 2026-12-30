@@ -138,7 +138,7 @@ describe('WSL on Windows', () => {
     target.querySelector<HTMLElement>('.file-explorer-crumb')!.click();
     await settle();
     // names starting with `\\` sort first, as before
-    expect(names()).toEqual(['\\\\wsl.localhost\\Ubuntu', 'C:']);
+    expect(names()).toEqual(['\\\\wsl.localhost\\Ubuntu', 'C:', 'ゴミ箱']);
   });
 
   it('reads folders saved in the `\\\\wsl.localhost` form as the same folders', async () => {

@@ -157,7 +157,8 @@ const submit = (): void => {
   document.querySelector<HTMLFormElement>('.modal form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
   flushSync();
 };
-const sideNames = (): string[] => [...target.querySelectorAll('.places .menu-item')].map((b) => b.textContent?.replace('!', '').trim() ?? '');
+// The bookmarks and drives (the trash row at the end is not a saved place)
+const sideNames = (): string[] => [...target.querySelectorAll('.places .places-section:not(.places-trash) .menu-item')].map((b) => b.textContent?.replace('!', '').trim() ?? '');
 const key = (k: string, ctrlKey = false) => window.dispatchEvent(new KeyboardEvent('keydown', { key: k, ctrlKey, bubbles: true, cancelable: true }));
 const openJump = () => key('j', true);
 const DISNANS = 'http://100.1.2.3:8100/disnans';

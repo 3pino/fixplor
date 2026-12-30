@@ -110,7 +110,7 @@ describe('Fixplor の画面（このデバイスのファイル）', () => {
     expect(names()).toEqual(['docs', 'a.txt']);
     expect([...target.querySelectorAll('.file-explorer-crumb')].map((c) => c.textContent)).toEqual(['コンピュータ', 'home', 'me']);
     expect(target.querySelector('input[aria-label="場所"]')).toBeNull();
-    expect([...target.querySelectorAll('.places .menu-item')].map((b) => b.textContent)).toEqual(['me', 'コンピュータ']);
+    expect([...target.querySelectorAll('.places .menu-item')].map((b) => b.textContent)).toEqual(['me', 'コンピュータ', 'ゴミ箱']);
   });
 
   describe('一覧の横のビュー（親フォルダ・プレビュー）', () => {
