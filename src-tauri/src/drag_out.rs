@@ -39,7 +39,9 @@ struct DecodedDragImage {
 
 #[cfg(any(windows, target_os = "linux"))]
 fn emit_drag_ended(window: &tauri::WebviewWindow, drag_id: Option<&str>, accepted: bool) {
-    use tauri::Emitter;
+    use tauri::{Emitter, Manager};
+    // 渡し先が受け取ったか（不具合の調査用の記録。名前やパスは書かない）
+    crate::diagnostics::record(window.app_handle(), "drag-end", accepted as u32);
     let Some(id) = drag_id else { return };
     if id.is_empty() {
         return;
