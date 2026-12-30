@@ -9,7 +9,7 @@
   import IconButton from '@3pino/ui-kit-web/IconButton.svelte';
   import Menu from '@3pino/ui-kit-web/Menu.svelte';
   import MenuItem from '@3pino/ui-kit-web/MenuItem.svelte';
-  import { baseName, EXPLORER_DRAG_DIR_TYPE, EXPLORER_DRAG_TYPE, explorerDragItems, shownName } from '@3pino/explorer-kit';
+  import { baseName, EXPLORER_DRAG_TYPE, explorerDragItems, isExplorerFolderDrag, shownName } from '@3pino/explorer-kit';
   import WindowControls from './WindowControls.svelte';
   import { endedOutside, leafName } from '../lib/tabs';
   import { wslRoot } from '../lib/fs/mapping';
@@ -193,7 +193,7 @@
   }
   const isTabDrag = (ev: DragEvent): boolean => !!ev.dataTransfer?.types.includes(TAB_DRAG);
   // フォルダを含むドラッグだけを受ける（ファイルだけのドラッグでは、何も見せない。落とされても、タブを作る機能が無いので）
-  const isFolderDrag = (ev: DragEvent): boolean => !!ev.dataTransfer?.types.includes(EXPLORER_DRAG_TYPE) && !!ev.dataTransfer.types.includes(EXPLORER_DRAG_DIR_TYPE);
+  const isFolderDrag = (ev: DragEvent): boolean => isExplorerFolderDrag(ev.dataTransfer);
 
   function draggedFolderLabel(): string {
     const dirs = (explorerDragItems() ?? []).filter((i) => i.kind === 'dir');

@@ -5,7 +5,7 @@
   import type { Explorer } from './explorer';
   import type { Entry, EntryStyle } from './types';
   import { dropHint, dropName } from './stores/dropHint.svelte';
-  import { EXPLORER_DRAG_TYPE, explorerDragItems } from './ops';
+  import { explorerDragItems, explorerDropEffect, isExplorerDrag } from './ops';
   import { parentOf } from './path';
 
   // 横のビュー（親フォルダ・プレビュー）の、フォルダの中身の小さな一覧。見た目と、一覧からのドラッグの受け方は、どちらも同じ。
@@ -59,7 +59,7 @@
   /** 落とす先のパス。落とすところでなければ null */
   let dropTarget = $state<string | null>(null);
   function canDrop(ev: DragEvent, dest: string): boolean {
-    if (!ev.dataTransfer?.types.includes(EXPLORER_DRAG_TYPE)) return false;
+    if (!isExplorerDrag(ev.dataTransfer)) return false;
     const items = explorerDragItems();
     if (!items || !explorer.dropDragged) return false;
     return !items.some((i) => i.path === dest || (i.kind === 'dir' && dest.startsWith(i.path + '/'))) && items.some((i) => parentOf(i.path) !== dest);
@@ -68,7 +68,7 @@
     if (!canDrop(ev, dest)) return;
     ev.preventDefault();
     ev.stopPropagation();
-    ev.dataTransfer!.dropEffect = ev.ctrlKey ? 'copy' : 'move';
+    ev.dataTransfer!.dropEffect = explorerDropEffect(ev);
     dropTarget = dest;
     dropHint.showMove(ev, dropName(dest, explorer.labels.root, (p) => explorer.api.displayPath?.(p) ?? null));
   }

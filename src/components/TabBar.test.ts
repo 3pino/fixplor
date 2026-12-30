@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { flushSync, mount, unmount } from 'svelte';
-import { setExplorerDragItems } from '@3pino/explorer-kit';
+import { isExplorerDrag, setExplorerDragItems, setExplorerOsDragItems } from '@3pino/explorer-kit';
 import TabBar from './TabBar.svelte';
 
 // タブの欄: 狭い画面も、広い画面と同じ表示（一覧の切り替えは無い）。最後の 1 つにも × を出す
@@ -101,6 +101,42 @@ describe('TabBar', () => {
     Object.defineProperty(ev, 'dataTransfer', { value: { types: ['application/x-explorer-kit-items', 'application/x-explorer-kit-has-dir'], getData: () => '', setData: () => {}, dropEffect: '' } });
     return ev;
   };
+
+  /** 他のアプリへ渡せるドラッグ（アプリの中では Files）を、タブの欄に落とす */
+  function dropFiles(): string[][] {
+    const ondropfolders = vi.fn();
+    const { target, component } = render({ ondropfolders });
+    const ev = folderDrag('drop');
+    Object.assign((ev as DragEvent).dataTransfer!, { types: ['Files'] });
+    target.querySelector('.tabbar')!.dispatchEvent(ev);
+    flushSync();
+    unmount(component);
+    return ondropfolders.mock.calls.map((c) => c[0]);
+  }
+
+  it('他のアプリへ渡せるドラッグでも、フォルダを新しいタブに開く。ほかのファイルは受けない', () => {
+    setExplorerOsDragItems([{ path: 'docs', kind: 'dir' }]);
+    try {
+      expect(dropFiles()).toEqual([['docs']]);
+    } finally {
+      setExplorerOsDragItems(null);
+    }
+    expect(dropFiles()).toEqual([]);
+  });
+
+  it('ほかのウィンドウで始めたドラッグのフォルダも、タブに開く', async () => {
+    const other = new BroadcastChannel('explorer-kit:os-drag');
+    try {
+      other.postMessage([{ path: 'music', kind: 'dir' }]);
+      await vi.waitFor(() => expect(dropFiles()).toEqual([['music']]));
+      // 他のウィンドウの項目は、このウィンドウのフォルダへは移さず、ファイルとして受ける
+      expect(isExplorerDrag({ types: ['Files'] })).toBe(false);
+      other.postMessage(null);
+      await vi.waitFor(() => expect(dropFiles()).toEqual([]));
+    } finally {
+      other.close();
+    }
+  });
 
   it('名前に | を含むフォルダも、そのままのパスで新しいタブに開く', () => {
     const paths = ['a|b', `x/${String.fromCodePoint(0x10fe83)}|`];

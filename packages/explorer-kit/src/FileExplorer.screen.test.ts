@@ -2898,13 +2898,6 @@ describe('ドラッグの印（EXPLORER_DRAG_TYPE）', () => {
     pointer(window, 'pointermove', 40, 1);
     expect(dragOut).toHaveBeenCalledTimes(1);
     expect(dragOut.mock.calls[0][0].map((entry) => entry.path).sort()).toEqual(['a.txt', 'docs']);
-    // The next press outside the name or icon still goes through the browser drag path.
-    const body = row.querySelector('.file-explorer-row')!;
-    pointer(body, 'pointerdown', 10, 1);
-    const internal = dragEvent('dragstart', []);
-    body.dispatchEvent(internal.ev);
-    pointer(body, 'pointerup', 25, 0);
-    expect(internal.data[EXPLORER_DRAG_TYPE].split('|').sort()).toEqual(['a.txt', 'docs']);
   });
 
   /** 押す・動かす（pointerType を選べる） */
@@ -2949,14 +2942,68 @@ describe('ドラッグの印（EXPLORER_DRAG_TYPE）', () => {
     expect(el.querySelector('.file-explorer-rename')).toBeNull();
   });
 
-  it('項目のほかの所からの、アプリの中だけのドラッグは、押した場所を記録する', async () => {
+  /** 行の、名前とアイコンでない所から運ぶ */
+  async function dragFromRow(name: string, extra: Partial<typeof explorer.host> = {}) {
     dsk.desktop = true;
+    const dragOut = vi.fn<NonNullable<typeof explorer.host.dragOut>>((_entries, begin) => { begin?.(); });
     const dragTrace = vi.fn();
-    const el = await render({ explorer: { ...explorer, host: { ...explorer.host, dragOut: vi.fn(), dragTrace } } });
-    const body = rowOf(el, 'a.txt').querySelector('.file-explorer-row')!;
+    const el = await render({ explorer: { ...explorer, host: { ...explorer.host, dragOut, dragTrace, ...extra } } });
+    const body = rowOf(el, name).querySelector('.file-explorer-row')!;
     press(body, 'pointerdown', 10, 1);
-    body.dispatchEvent(dragEvent('dragstart', []).ev);
+    press(window, 'pointermove', 25, 1);
+    const internal = dragEvent('dragstart', []);
+    body.dispatchEvent(internal.ev);
+    flushSync();
+    return { el, dragOut, dragTrace, internal };
+  }
+
+  it('行の、名前とアイコンでない所からも、他のアプリへ渡す', async () => {
+    const { dragOut, dragTrace, internal } = await dragFromRow('a.txt');
+    expect(dragOut).toHaveBeenCalledTimes(1);
+    expect(dragOut.mock.calls[0][0].map((e) => e.path)).toEqual(['a.txt']);
+    expect(dragTrace).toHaveBeenCalledWith('os', 2);
+    expect(internal.ev.defaultPrevented).toBe(true);
+    expect(internal.data[EXPLORER_DRAG_TYPE]).toBeUndefined();
+  });
+
+  it('ダウンロードしてから渡す置き場所では、行のほかの所はアプリの中だけのドラッグのまま', async () => {
+    const { dragOut, dragTrace, internal } = await dragFromRow('a.txt', { dragOutFilesOnly: true });
+    expect(dragOut).not.toHaveBeenCalled();
     expect(dragTrace).toHaveBeenCalledWith('page', 2);
+    expect(internal.data[EXPLORER_DRAG_TYPE]).toBe('a.txt');
+  });
+
+  /** OS のドラッグが画面に戻ってきたときの出来事（種類は Files） */
+  const fileDrag = (target: Element, type: string) => {
+    const ev = new Event(type, { bubbles: true, cancelable: true });
+    const dataTransfer = { types: ['Files'], dropEffect: '', files: [], items: [], getData: () => '' };
+    Object.defineProperties(ev, { dataTransfer: { value: dataTransfer }, clientX: { value: 30 }, clientY: { value: 30 }, ctrlKey: { value: false } });
+    target.dispatchEvent(ev);
+    flushSync();
+    return { ev, dataTransfer };
+  };
+
+  it('他のアプリへ渡せるドラッグを、アプリの中のフォルダに落とすと、移動する', async () => {
+    h.list.mockImplementation(async (path?: string) => (path === 'docs' ? [] : listing));
+    const { el } = await dragFromRow('a.txt');
+    const folder = rowOf(el, 'docs');
+    const over = fileDrag(folder, 'dragover');
+    expect(over.ev.defaultPrevented).toBe(true);
+    // 渡すドラッグはコピーだけを許すので、移動のときも copy と答える
+    expect(over.dataTransfer.dropEffect).toBe('copy');
+    fileDrag(folder, 'drop');
+    await vi.waitFor(() => expect(h.move).toHaveBeenCalled());
+    expect(h.move.mock.calls[0].slice(0, 2)).toEqual(['a.txt', 'docs/a.txt']);
+  });
+
+  it('ドラッグが終わったあとに入ってくるファイルは、運んでいた項目として扱わない', async () => {
+    const { el, dragOut } = await dragFromRow('a.txt');
+    osDrop.dragEndHandler!({ dragId: dragOut.mock.calls[0][2]!.dragId, accepted: false });
+    await new Promise((r) => setTimeout(r, 0));
+    fileDrag(rowOf(el, 'docs'), 'dragover');
+    fileDrag(rowOf(el, 'docs'), 'drop');
+    await new Promise((r) => setTimeout(r, 0));
+    expect(h.move).not.toHaveBeenCalled();
   });
 
   it('hands icon drags on Linux to the host', async () => {

@@ -38,7 +38,7 @@
   import Icon from '@3pino/ui-kit-web/Icon.svelte';
   import Menu from '@3pino/ui-kit-web/Menu.svelte';
   import MenuItem from '@3pino/ui-kit-web/MenuItem.svelte';
-  import { dropHint, EXPLORER_DRAG_DIR_TYPE, EXPLORER_DRAG_TYPE, explorerDragItems, type EntryStyle } from '@3pino/explorer-kit';
+  import { dropHint, explorerDragItems, explorerDropEffect, isExplorerDrag, isExplorerFolderDrag, type EntryStyle } from '@3pino/explorer-kit';
 
 
   let {
@@ -109,7 +109,7 @@
 
   const indexOf = (key: string): number => bookmarks.findIndex((b) => b.key === key);
   const isBookmarkDrag = (ev: DragEvent): boolean => !!ev.dataTransfer?.types.includes(BOOKMARK_DRAG);
-  const isItemDrag = (ev: DragEvent): boolean => !isBookmarkDrag(ev) && !!ev.dataTransfer?.types.includes(EXPLORER_DRAG_TYPE);
+  const isItemDrag = (ev: DragEvent): boolean => !isBookmarkDrag(ev) && isExplorerDrag(ev.dataTransfer);
 
   /**
    * ポインターの y が、何番目の行の「席」の上か。席は、ずらす前の（レイアウトの）位置で決める。
@@ -156,7 +156,7 @@
     } else if (isItemDrag(ev)) {
       ev.preventDefault();
       ev.stopPropagation();
-      if (ev.dataTransfer) ev.dataTransfer.dropEffect = ev.ctrlKey ? 'copy' : 'move';
+      if (ev.dataTransfer) ev.dataTransfer.dropEffect = explorerDropEffect(ev);
       moveInto = e.key;
       dropHint.showMove(ev, e.label);
     }
@@ -309,7 +309,7 @@
   /** 中クリック・Ctrl+クリック: ブラウザのリンクと同じく、新しいタブで開いて、いまのタブに残る */
   const openStay = (e: NavEntry): void => (e.openTabStay ?? e.openTab)();
 
-  const isDirDrag = (ev: DragEvent): boolean => !!ev.dataTransfer?.types.includes(EXPLORER_DRAG_TYPE) && !!ev.dataTransfer.types.includes(EXPLORER_DRAG_DIR_TYPE);
+  const isDirDrag = (ev: DragEvent): boolean => isExplorerFolderDrag(ev.dataTransfer);
   function addOver(ev: DragEvent): void {
     if (!isDirDrag(ev)) return;
     ev.preventDefault();
