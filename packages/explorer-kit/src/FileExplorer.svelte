@@ -46,8 +46,9 @@
   import { matchesName, preferPrefix } from './stores/search.svelte';
   import { explorerTasks } from './stores/tasks.svelte';
   import { isTextCandidate } from '@3pino/viewer-kit-web/viewers/textKinds';
+  import { decodeTextBytes, readHead } from '@3pino/viewer-kit-web/viewers/textDecode';
   import { scrollVertically } from './scrollVertical';
-  import { isKnownBinary } from './textVerdict';
+  import { isKnownBinary, noteVerdict } from './textVerdict';
   import { watchDirSlide } from './slideAnim.svelte';
   import { needsLoad } from './types';
   import { dropHint, dropName as dropNameIn } from './stores/dropHint.svelte';
@@ -2416,6 +2417,7 @@
     clearTimeout(ctxTimer);
     clearTimeout(pastePreviewTimer);
     clearInterval(scrollTimer);
+    contentRead?.abort();
   });
   let pressFrom: { x: number; y: number } | null = null;
   let longPressed = false;
@@ -2874,8 +2876,41 @@
   }
 
   function openFile(e: Entry, pool?: readonly Entry[]): void {
-    if ((explorerSelection.desktop && !host.openViewableOnDesktop) || entryAction(e, host.viewerKind) === 'file') downloadEntry(e);
-    else openViewer(e, pool);
+    if (explorerSelection.desktop && !host.openViewableOnDesktop) return downloadEntry(e);
+    const tap = entryAction(e, host.viewerKind) === 'file' ? tapOpens(e) : 'viewer';
+    if (tap === 'viewer') openViewer(e, pool);
+    else if (tap === 'content') void openByContent(e, pool);
+    else downloadEntry(e);
+  }
+
+  /**
+   * 拡大表示の種類（viewerKind）が無いファイルを、押して（開いて）どこで開くか。host.previewOnTap のタッチの画面では、
+   * PC のプレビュー（Space）と同じ表で決める。'content' は、名前では決まらないので、先頭を読んで決める。'app' は別のアプリ
+   */
+  function tapOpens(e: Entry): 'viewer' | 'content' | 'app' {
+    if (explorerSelection.desktop || !host.previewOnTap || e.trash || openKindOf(e) === null) return 'app';
+    return previewKindOf(e) === null ? 'content' : 'viewer';
+  }
+
+  let contentRead: AbortController | null = null;
+  /** 名前で種類が決まらないファイル: 文字なら拡大表示、違えば別のアプリ（判定は拡大表示と同じ） */
+  async function openByContent(e: Entry, pool?: readonly Entry[]): Promise<void> {
+    contentRead?.abort();
+    const ctl = (contentRead = new AbortController());
+    if (api.refusal?.(e.path)) return openViewer(e, pool);
+    const dir = fileExplorer.dir;
+    let text = false;
+    try {
+      const { bytes, more } = await readHead(urls.readUrl(e), ctl.signal);
+      text = decodeTextBytes(bytes, more) !== null;
+      if (!text) noteVerdict(e, 'binary');
+    } catch {
+      // 読めないときは、別のアプリに任せる
+    }
+    // 読んでいる間に、別のファイルを押した・フォルダを移ったときは、何もしない
+    if (ctl.signal.aborted || fileExplorer.dir !== dir) return;
+    if (text) openViewer(e, pool);
+    else downloadEntry(e);
   }
 
   function downloadEntry(e: Entry): void {
@@ -4921,7 +4956,8 @@
                    ファイルは <a>、他は <button>。選択モード（タッチの長押し・PC の常時）の間は、押すと選ぶ・外す（開くのは PC のダブルクリック・Enter）。
                    選択モードの <a> は、リンクにしない（href を付けない） -->
               {@const sel = explorerSelection.active}
-              {@const link = action === 'file'}
+              {@const tap = action === 'file' ? tapOpens(e) : 'viewer'}
+              {@const link = action === 'file' && tap !== 'viewer'}
               <svelte:element
                 this={link ? 'a' : 'button'}
                 class="file-explorer-row"
@@ -4940,6 +4976,7 @@
                     if (sel) return;
                     if (action === 'enter') fileExplorer.open(e.path);
                     else if (!e.trash && isArchiveName(e.name) && api.extract) { ev.preventDefault(); void extractArchive(e); }
+                    else if (tap === 'content') { ev.preventDefault(); void openByContent(e); }
                     else if (link) host.download.intercept(ev, { url: urls.href(e), name: e.name });
                     else openViewer(e);
                   })}

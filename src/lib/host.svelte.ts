@@ -363,6 +363,7 @@ export function createHost(state: HostState, fs: OpenSource): ExplorerHost {
     // 動画も、画像と同じ操作で拡大表示に開く（タッチの押しで開く。PC の「開く」は、画像と同じく既定のアプリ）
     viewerKind: (name, mime) => basicViewerKind(name, mime) ?? (isVideoName(name, mime) ? 'video' : null),
     previewKind: basicPreviewKind,
+    previewOnTap: true,
     playableVideo,
     isImage: isImageName,
     errorText: failureText,

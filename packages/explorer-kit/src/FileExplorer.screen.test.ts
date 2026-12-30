@@ -5,6 +5,7 @@ import { LONG_PRESS_MS } from '@3pino/ui-kit-web/sortable';
 import { defineBuiltinIcon } from '@3pino/ui-kit-web/icons';
 import FileExplorer from './FileExplorer.svelte';
 import { DOUBLE_CLICK_MS, EXPLORER_DRAG_TYPE } from './ops';
+import { basicPreviewKind } from './kinds';
 import { registerOwnDrag, resetOwnDrags } from './ownDrag';
 import { explorerTasks } from './stores/tasks.svelte';
 import { explorerHistory } from './history';
@@ -5331,5 +5332,47 @@ describe('Android drag and drop', () => {
       explorer.host.dragOut = origDragOut;
       explorer.host.dragOutFilesOnly = origFilesOnly;
     }
+  });
+});
+
+describe('タッチで押したファイルは、PC のプレビューと同じ表で拡大表示に開く（previewOnTap）', () => {
+  const bodies: Record<string, Uint8Array> = { Makefile: new TextEncoder().encode('all:\n\techo ok\n'), 'data.xyz': new Uint8Array([0, 1, 2, 0, 0, 255, 0, 3]) };
+
+  async function show(): Promise<HTMLElement> {
+    h.current = ['a.json', 'b.mp3', 'c.docx', 'Makefile', 'data.xyz'].map((n) => entry(n));
+    vi.stubGlobal('fetch', async (url: string) => new Response(bodies[url.split('/').at(-1)!] as BodyInit));
+    onTestFinished(() => {
+      h.current = null;
+      vi.unstubAllGlobals();
+    });
+    ui.lightbox = null;
+    return render({ explorer: { ...explorer, host: { ...explorer.host, previewKind: basicPreviewKind, previewOnTap: true } } });
+  }
+  const tap = (el: HTMLElement, name: string): void => {
+    rowOf(el, name).querySelector<HTMLElement>('.file-explorer-row')!.click();
+    flushSync();
+  };
+
+  it('JSON は文字、mp3 は音声として開く。表示できない種類は開かない', async () => {
+    const el = await show();
+    tap(el, 'a.json');
+    expect(ui.lightbox).toMatchObject({ alt: 'a.json', kind: 'text' });
+    ui.lightbox = null;
+    tap(el, 'b.mp3');
+    expect(ui.lightbox).toMatchObject({ alt: 'b.mp3', kind: 'audio' });
+    ui.lightbox = null;
+    tap(el, 'c.docx');
+    expect(ui.lightbox).toBeNull();
+  });
+
+  it('名前で種類が決まらないファイルは、中身が文字なら拡大表示、違えば別のアプリ', async () => {
+    const el = await show();
+    tap(el, 'Makefile');
+    await vi.waitFor(() => expect(ui.lightbox).toMatchObject({ alt: 'Makefile', kind: 'text' }));
+    expect(downloadFile).not.toHaveBeenCalled();
+    ui.lightbox = null;
+    tap(el, 'data.xyz');
+    await vi.waitFor(() => expect(downloadFile).toHaveBeenCalledWith(expect.objectContaining({ name: 'data.xyz' })));
+    expect(ui.lightbox).toBeNull();
   });
 });
