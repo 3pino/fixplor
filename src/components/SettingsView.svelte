@@ -18,8 +18,6 @@
   import DiagnosticsRow from '@3pino/app-kit-web/diag/DiagnosticsRow.svelte';
   import type { Updater } from '@3pino/app-kit-web/updater';
   import UpdateSettings from '@3pino/app-kit-web/updater/UpdateSettings.svelte';
-  import ThemeSettings from '@3pino/app-kit-web/theme/ThemeSettings.svelte';
-  import { theme } from '../lib/theme';
   import SettingChecks from '@3pino/app-kit-web/android/SettingChecks.svelte';
   import { PERMISSIONS } from '../lib/allFiles';
   import Toggle from '@3pino/ui-kit-web/Toggle.svelte';
@@ -208,12 +206,6 @@
                   <Toggle checked={settings.haptics} label="長押しメニューの表示時に振動する" onchange={(on) => (settings.haptics = on)} />
                 {/snippet}
               </SettingRow>
-            </Section>
-          {/if}
-
-          {#if theme.state?.available}
-            <Section title="外観" class="settings-appearance">
-              <ThemeSettings {theme} />
             </Section>
           {/if}
 
