@@ -236,7 +236,21 @@
     target: () => bodyEl?.querySelector<HTMLElement>('.file-explorer-list, .file-explorer-status') ?? null,
     ready: () => listing?.kind === 'ok',
     keepPending: () => listing === undefined || listing.kind === 'loading' || listing.kind === 'ok',
+    beforePlay: holdSidewaysScroll,
   });
+
+  // ui-kit は、横にスクロールできる箱の中身を横に滑らせず、フェードにする。詳細の一覧は横にスクロールするので、
+  // フォルダを移る動き（180ms）の間だけ止めて、左端から始める
+  let sidewaysHeld: ReturnType<typeof setTimeout> | undefined;
+  function holdSidewaysScroll(): void {
+    if (!bodyEl) return;
+    bodyEl.scrollLeft = 0;
+    bodyEl.style.overflowX = 'hidden';
+    clearTimeout(sidewaysHeld);
+    sidewaysHeld = setTimeout(() => {
+      if (bodyEl) bodyEl.style.overflowX = '';
+    }, 200);
+  }
 
   // ---- タスクがすべて完了したら 1 秒だけ緑のチェックを出す ----
   let tasksJustDone = $state(false);
@@ -5485,8 +5499,11 @@
     position: relative;
     flex: 1;
     min-height: 0;
-    overflow-x: hidden;
     padding: var(--space-4);
+  }
+  /* 詳細は、横にもスクロールする（.scroll-x）。部品の指定はスコープ付きで .scroll-x に勝つので、横を切るのは詳細でないときだけにする */
+  .file-explorer-body:not(.file-explorer-body-details) {
+    overflow-x: hidden;
   }
   /* タッチ: 項目の長押しは、文字の選択（ブラウザが指の操作を取り上げ、なぞりでの範囲の選択が途切れる）にしない。名前の書き換えの入力欄は、そのまま */
   @media (pointer: coarse) {

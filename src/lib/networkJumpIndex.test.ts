@@ -71,7 +71,7 @@ describe('ネットワークのフォルダのインデックス', () => {
     expect(dirsOf(index)).toEqual([]);
   });
 
-  it('再検査で改名を反映し、権限を失った範囲や切断した接続先は出さない', async () => {
+  it('再検査で改名を反映し、権限を失った範囲は出さない。つながらない接続先は、前の分のまま', async () => {
     let now = 0;
     vi.spyOn(Date, 'now').mockImplementation(() => now);
     let recheck = false;
@@ -100,7 +100,107 @@ describe('ネットワークのフォルダのインデックス', () => {
     now += 2 * 60_000;
     index.refresh();
     await flush();
+    expect(dirsOf(index).map(({ dir }) => dir)).toEqual(['new']);
+  });
+
+  it('接続に失敗しても前の分で探せて、残した分も消えない。次に読み終えたときに置き換える', async () => {
+    let now = 0;
+    vi.spyOn(Date, 'now').mockImplementation(() => now);
+    const { kept, store } = memoryStore();
+    (await readOnce(store)).stop();
+    for (const code of ['offline', 'auth', 'tls', 'cert_changed', 'io'] as const) {
+      now += 6 * 60_000;
+      const down = vi.fn(async (): Promise<ReturnType<typeof listing>> => { throw new FsError(code, code); });
+      const next = createNetworkJumpIndex(down, () => {}, noWait, store);
+      next.setTargets([web]);
+      await flush();
+      next.refresh();
+      await flush();
+      expect(down).toHaveBeenCalledTimes(1);
+      expect(dirsOf(next)).toEqual([{ place: web.id, dir: 'old' }]);
+      expect(next.find(['txt'], false, () => '')).toHaveLength(1);
+      expect(next.has(web.id, web.url, 'old')).toBe(true);
+      expect(kept.get(web.id)).toEqual({ url: web.url, dirs: ['old'], files: ['a.txt'], partial: false, until: now + 60_000 });
+      next.stop();
+    }
+    now += 6 * 60_000;
+    const back = createNetworkJumpIndex(async (_p, dir) => (dir === '' ? listing(['new']) : listing()), () => {}, noWait, store);
+    back.setTargets([web]);
+    await flush();
+    back.refresh();
+    await flush();
+    expect(dirsOf(back)).toEqual([{ place: web.id, dir: 'new' }]);
+    expect(kept.get(web.id)).toMatchObject({ dirs: ['new'], files: [] });
+  });
+
+  it('読み直しの途中で切れたら、途中の結果には置き換えない', async () => {
+    let now = 0;
+    vi.spyOn(Date, 'now').mockImplementation(() => now);
+    let cut: 'offline' | 'io' | null = null;
+    const { kept, store } = memoryStore();
+    const index = createNetworkJumpIndex(async (_p, dir) => {
+      if (dir === '') return listing(cut ? ['b', 'a', 'c'] : ['a', 'b'], cut ? ['top2.txt'] : ['top.txt']);
+      if (dir === 'b' && cut) throw new FsError(cut, cut);
+      return dir === 'a' || dir === 'b' ? listing([`${dir}/sub`], [`${dir}/in.txt`]) : listing();
+    }, () => {}, noWait, store);
+    index.setTargets([smb]);
+    index.refresh();
+    await flush();
+    const before = ['a', 'b', 'a/sub', 'b/sub'];
+    expect(dirsOf(index).map(({ dir }) => dir)).toEqual(before);
+
+    // つながりが切れた: 全部を前のまま
+    cut = 'offline';
+    now += 6 * 60_000;
+    index.refresh();
+    await flush();
+    expect(dirsOf(index).map(({ dir }) => dir)).toEqual(before);
+    expect(kept.get(smb.id)).toMatchObject({ dirs: before, files: ['top.txt', 'a/in.txt', 'b/in.txt'] });
+
+    // フォルダ 1 つだけの一時的な失敗: その下は前の分を引き継ぎ、他は新しくする
+    cut = 'io';
+    now += 2 * 60_000;
+    index.refresh();
+    await flush();
+    expect(dirsOf(index).map(({ dir }) => dir).sort()).toEqual(['a', 'a/sub', 'b', 'b/sub', 'c']);
+    expect(index.find(['txt'], false, () => '').map((h) => h.path).sort()).toEqual(['a/in.txt', 'b/in.txt', 'top2.txt']);
+  });
+
+  it('はじめての読み込みで切れたら、途中の分は残さない', async () => {
+    let now = 0;
+    vi.spyOn(Date, 'now').mockImplementation(() => (now += 300));
+    const { kept, store } = memoryStore();
+    const index = createNetworkJumpIndex(async (_p, dir) => {
+      if (dir === '') return listing(['a']);
+      throw new FsError('offline', 'offline');
+    }, () => {}, noWait, store);
+    index.setTargets([web]);
+    index.refresh();
+    await flush();
     expect(dirsOf(index)).toEqual([]);
+    expect(kept.get(web.id)).toMatchObject({ dirs: [], files: [] });
+  });
+
+  it('つながらないと分かっている間は、読まずに前の分で探す', async () => {
+    let now = 0;
+    vi.spyOn(Date, 'now').mockImplementation(() => now);
+    const { kept, store } = memoryStore();
+    (await readOnce(store)).stop();
+    now += 6 * 60_000;
+    const list = vi.fn(async (_p: NetworkJumpTarget, _dir: string) => listing());
+    const next = createNetworkJumpIndex(list, () => {}, noWait, store);
+    next.setTargets([{ ...web, held: true }]);
+    await flush();
+    next.refresh();
+    await flush();
+    expect(list).not.toHaveBeenCalled();
+    expect(next.building()).toBe(false);
+    expect(dirsOf(next)).toEqual([{ place: web.id, dir: 'old' }]);
+    expect(kept.get(web.id)).toMatchObject({ dirs: ['old'], files: ['a.txt'] });
+    next.setTargets([web]);
+    next.refresh();
+    await flush();
+    expect(list).toHaveBeenCalledTimes(1);
   });
 
   it('次のウィンドウは、読み直す前から前の結果で探せる。古くなっていれば裏で読み、終わるまで前の結果を出す', async () => {
@@ -174,26 +274,38 @@ describe('ネットワークのフォルダのインデックス', () => {
     expect(dirsOf(raced)).toEqual([]);
   });
 
-  it('つながらない接続先は名前を残さず、次のウィンドウでも「作成中」にしない', async () => {
+  it('つながらないと分かったら少し待つ。一度も読めていない接続先は、次のウィンドウでも「作成中」にしない', async () => {
     let now = 0;
     vi.spyOn(Date, 'now').mockImplementation(() => now);
     const { kept, store } = memoryStore();
     const index = await readOnce(store);
+    now += 6 * 60_000;
     index.suspend(web.id);
-    expect(kept.get(web.id)).toMatchObject({ dirs: [], files: [] });
+    index.refresh();
+    expect(dirsOf(index)).toEqual([{ place: web.id, dir: 'old' }]);
+    expect(kept.get(web.id)).toMatchObject({ dirs: ['old'], files: ['a.txt'] });
+    index.stop();
+    kept.clear();
 
     const list = vi.fn(async (): Promise<ReturnType<typeof listing>> => { throw new FsError('offline', 'offline'); });
+    const first = createNetworkJumpIndex(list, () => {}, noWait, store);
+    first.setTargets([web]);
+    await flush();
+    first.refresh();
+    await flush();
+    expect(kept.get(web.id)).toEqual({ url: web.url, dirs: [], files: [], partial: false, until: now + 60_000 });
+    first.stop();
+
     const next = createNetworkJumpIndex(list, () => {}, noWait, store);
     next.setTargets([web]);
     await flush();
     next.refresh();
-    expect(list).not.toHaveBeenCalled();
+    expect(list).toHaveBeenCalledTimes(1);
     now += 2 * 60_000;
     next.refresh();
     expect(next.building()).toBe(false);
     await flush();
-    expect(list).toHaveBeenCalledTimes(1);
-    expect(kept.get(web.id)).toEqual({ url: web.url, dirs: [], files: [], partial: false, until: now + 60_000 });
+    expect(list).toHaveBeenCalledTimes(2);
   });
 
   it('残す呼び出しは順に送り、前の失敗で止まらない', async () => {
