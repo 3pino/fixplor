@@ -346,7 +346,10 @@
   });
 
   $effect(() => {
-    const targets = saved.list.filter((p) => networkJumpEnabled(p) && p.id !== networkSaving && !authFailed[p.id] && !certIssue[p.id] && !(pinohubBlocked && fromPinohub(p.id)));
+    // つながらない間（認証・証明書・Pinohub）は読まないが、読み終えた分は残して探せる
+    const targets = saved.list
+      .filter((p) => networkJumpEnabled(p) && p.id !== networkSaving)
+      .map((p) => ({ id: p.id, url: p.url, held: !!authFailed[p.id] || !!certIssue[p.id] || (pinohubBlocked && fromPinohub(p.id)) }));
     const open = jumpOpen;
     untrack(() => {
       networkIndex.setTargets(targets);
@@ -455,12 +458,10 @@
       onAuthError: () => {
         if (!currentConnection()) return;
         authFailed = { ...authFailed, [p.id]: true };
-        networkIndex.forget(p.id);
       },
       onCertError: (code) => {
         if (!currentConnection()) return;
         certIssue = { ...certIssue, [p.id]: code };
-        networkIndex.forget(p.id);
       },
       onOffline: () => {
         if (!currentConnection()) return;
@@ -1666,7 +1667,7 @@
   /** 一覧の横のビュー（親フォルダ・プレビュー）を出せる画面か（デスクトップで、設定でない。Android は出さない） */
   const sideViews = $derived(!android && !activeSettings && explorer !== null);
   const windowControls = hasWindowControls();
-  let swipe: { x: number; y: number; target: EventTarget | null; dir: 'h' | 'v' | null } | null = null;
+  let swipe: { x: number; y: number; scrolled: boolean; dir: 'h' | 'v' | null } | null = null;
 
   /** 指の下に、右へ動かすと横にスクロールするもの（左へ戻れる、横に長い一覧）があるか。あれば、スワイプはそちらの操作 */
   function scrollsBackLeft(target: EventTarget | null): boolean {
@@ -1683,7 +1684,8 @@
     if (!android || activeSettings || ev.touches.length !== 1 || typeof window.matchMedia !== 'function' || !window.matchMedia(NARROW_QUERY).matches) return;
     if (document.querySelector('.file-explorer[data-touch-dragging]')) return;
     if (ev.target instanceof Element && ev.target.closest('input, textarea, dialog, [role="dialog"], [role="menu"], .menu-backdrop')) return;
-    swipe = { x: ev.touches[0].clientX, y: ev.touches[0].clientY, target: ev.target, dir: null };
+    // 横の位置は、触れたときに見る（指に付いて一覧が左端まで戻ったあとに見ると、戻すだけのスワイプで欄が開く）
+    swipe = { x: ev.touches[0].clientX, y: ev.touches[0].clientY, scrolled: scrollsBackLeft(ev.target), dir: null };
   }
 
   function swipeMove(ev: TouchEvent): void {
@@ -1700,7 +1702,7 @@
       swipe.dir = Math.abs(dx) > Math.abs(dy) * 1.5 ? 'h' : 'v';
     }
     if (swipe.dir === 'v' || Math.abs(dx) < NAV_SWIPE_PX) return;
-    if (dx > 0 && !navOpen && !scrollsBackLeft(swipe.target)) navOpen = true;
+    if (dx > 0 && !navOpen && !swipe.scrolled) navOpen = true;
     else if (dx < 0 && navOpen) navOpen = false;
     swipe = null;
   }
@@ -1708,12 +1710,19 @@
   function swipeEnd(): void {
     swipe = null;
   }
+
+  // 場所の欄は上のバーの下から出る（幕も同じ）。タブや上のバーを押したら、欄は閉じる。
+  // 閉じるのは、押したボタンが動いたあと（「戻る」は欄を閉じるだけにする。先に閉じると、前のフォルダへ戻る）
+  function closeNavFromBars(ev: MouseEvent): void {
+    if (navOpen && ev.target instanceof Element && ev.target.closest('.tabbar, .file-explorer-bar')) setTimeout(() => (navOpen = false));
+  }
 </script>
 
 <svelte:window onkeydown={onKey} onmouseup={onMouseUp} ontouchstart={swipeStart} ontouchmove={swipeMove} ontouchend={swipeEnd} ontouchcancel={swipeEnd} />
 <svelte:document onvisibilitychange={() => (inFront = document.visibilityState !== 'hidden')} />
 
-<div class="app" class:app-android={android} inert={host.shell.lightbox !== null}>
+<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+<div class="app" class:app-android={android} inert={host.shell.lightbox !== null} onclickcapture={closeNavFromBars}>
   {#if failed}
     <p class="status-line status-line-error start-error" role="alert">起動できませんでした: {failed}</p>
   {:else if current && explorer}
@@ -1731,7 +1740,7 @@
       {windowControls}
     />
 
-    <div class="body">
+    <div class="body" class:body-headed={!activeSettings}>
       <!-- 設定の画面では、場所の欄（と、狭い画面の幕）は出さない（設定は、タブの 1 つ。場所を選ぶ必要がない）。
            デスクトップでは、設定の「ビュー」で場所の欄を「出さない」にできる。Android は、右スワイプで引き出す画面（この欄）を選ぶ -->
       {#if !activeSettings && (android ? settings.views.swipe === 'places' : viewShown(settings.views, 'places'))}
@@ -1920,6 +1929,24 @@
     display: flex;
     flex: 1;
     min-height: 0;
+    position: relative;
+    --head-height: calc(34px + var(--space-4) + var(--space-3) + 1px);
+  }
+  /* 上のバー（一覧の部品の header.top-bar）は、ウィンドウの横幅いっぱい。横の欄（ブックマーク・親フォルダ・プレビュー）は、その下から始まる。
+     バーは部品の中に置いたまま、位置だけを外枠に合わせる（高さは、上の余白・ボタン・下の余白・線） */
+  .body-headed {
+    padding-top: var(--head-height);
+  }
+  /* 部品は自分を位置の基準にしているので、外す（バーの位置は .body が基準）。部品の中の他の絶対配置は、それぞれ近くに基準がある */
+  .body-headed :global(.file-explorer) {
+    position: static;
+  }
+  .body-headed :global(.file-explorer-bar.top-bar) {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: var(--head-height);
   }
   .places {
     display: flex;
@@ -2014,14 +2041,16 @@
       display: none;
     }
     .app-android .places {
-      position: fixed;
-      inset-block: 0;
-      inset-inline-start: 0;
+      /* 上のバーの下から、画面の下端まで */
+      position: absolute;
+      top: var(--head-height);
+      bottom: 0;
+      left: calc(-1 * env(safe-area-inset-left, 0px));
       z-index: var(--z-drawer, 50);
-      /* 幅を変えるつまみは無いので、決まった幅。画面の左の端と上下の安全域は、自分で取る */
+      /* 幅を変えるつまみは無いので、決まった幅。画面の左の端と下の安全域は、自分で取る */
       width: min(280px, 85vw) !important;
       box-sizing: border-box;
-      padding-top: calc(env(safe-area-inset-top) + var(--space-3));
+      padding-top: var(--space-3);
       padding-bottom: calc(env(safe-area-inset-bottom) + var(--space-3));
       padding-left: calc(env(safe-area-inset-left) + var(--space-3));
       background: var(--bg);
@@ -2037,8 +2066,11 @@
     }
     .app-android .nav-scrim {
       display: block;
-      position: fixed;
-      inset: 0;
+      position: absolute;
+      top: var(--head-height);
+      bottom: 0;
+      left: calc(-1 * env(safe-area-inset-left, 0px));
+      right: calc(-1 * env(safe-area-inset-right, 0px));
       z-index: calc(var(--z-drawer, 50) - 1);
       background: rgb(0 0 0 / 0.5);
       opacity: 0;

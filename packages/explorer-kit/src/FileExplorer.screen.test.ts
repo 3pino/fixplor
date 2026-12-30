@@ -1400,6 +1400,30 @@ describe('クリップボードから貼ったら、すぐ名前の書き換え'
   });
 });
 
+describe('詳細の横のスクロール', () => {
+  it('詳細の一覧は、横を切らない（横にスワイプして、種類・サイズなどの列を見る）。アイコン表示は、横に動かさない', async () => {
+    const { readFileSync } = await import('node:fs');
+    const el = await render();
+    const body = el.querySelector<HTMLElement>('.file-explorer-body')!;
+    // 部品の指定はスコープ付きで、design-system の .scroll-x より優先される。本文に当たる指定が、横を切っていないかを見る
+    const style = document.createElement('style');
+    style.textContent = readFileSync(KIT + 'FileExplorer.svelte', 'utf8').split('<style>')[1].split('</style>')[0];
+    document.head.append(style);
+    onTestFinished(() => style.remove());
+    const clipping = (): string[] =>
+      [...style.sheet!.cssRules]
+        .filter((r): r is CSSStyleRule => r instanceof CSSStyleRule)
+        .filter((r) => [r.style.getPropertyValue('overflow'), r.style.getPropertyValue('overflow-x')].includes('hidden') && !r.selectorText.includes(':global') && body.matches(r.selectorText))
+        .map((r) => r.selectorText);
+    expect(body.classList.contains('scroll-x')).toBe(true);
+    expect(clipping()).toEqual([]);
+    explorerView.setView('', 'grid');
+    flushSync();
+    expect(body.classList.contains('scroll-x')).toBe(false);
+    expect(clipping()).not.toEqual([]);
+  });
+});
+
 describe('詳細の見出し', () => {
   it('縦にスクロールしても上端に残し、文字は選べない', async () => {
     const { readFileSync } = await import('node:fs');
