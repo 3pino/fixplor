@@ -260,6 +260,12 @@ describe('拡大表示（写真・PDF）', () => {
     expect(host.viewerKind('noext', 'application/pdf')).toBe('pdf');
   });
 
+  it('タッチで押したときも、プレビューと同じ表で開く（JSON・文字・音声を含む）', () => {
+    const host = createHost(new HostState(), { open: vi.fn(), sources: createSources() });
+    expect(host.previewOnTap).toBe(true);
+    expect(['a.json', 'a.md', 'a.mp3', 'a.png', 'a.pdf', 'a.mp4', 'a.docx'].map((n) => host.previewKind!(n))).toEqual(['text', 'text', 'audio', 'image', 'pdf', 'video', null]);
+  });
+
   it('開くと本体の状態に載る。「保存」の URL は、元のパスの open の URL になる（表示の URL が分かるものだけ）。前後の一覧も同じ', () => {
     const s = new HostState();
     const sources = createSources();
