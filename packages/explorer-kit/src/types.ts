@@ -371,6 +371,11 @@ export interface ExplorerHost {
   isImage(name: string, mime?: string | null): boolean;
   errorText(e: unknown): string;
   log(level: 'info' | 'warn' | 'error', text: string): void;
+  /**
+   * PC で項目のドラッグが始まった（不具合の調査用の記録。名前やパスは渡さない）。'os' は他のアプリへ渡せるドラッグ、'page' はアプリの中だけのドラッグ。
+   * from: 押した場所（1 = 名前の文字・アイコン、2 = それ以外の項目の上。名前の入力欄を開いていた項目は +10）
+   */
+  dragTrace?: (kind: 'os' | 'page', from: number) => void;
   platform: {
     isTauri(): boolean;
     /** 'windows'・'linux'・'android' など（分からなければ空文字） */

@@ -760,8 +760,12 @@ async fn fs_drag_out(
     shadow_style: Option<serde_json::Value>,
     drag_image: Option<drag_out::DragImageArg>,
 ) -> FsResult<()> {
+    let app = tauri::Manager::app_handle(&window).clone();
     let result = drag_out::start(window, paths, drag_id, shadow_style, drag_image).await;
     trace("fs_drag_out", &result);
+    if result.is_err() {
+        diagnostics::record(&app, "drag-failed", 0);
+    }
     result
 }
 

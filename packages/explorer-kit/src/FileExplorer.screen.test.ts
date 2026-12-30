@@ -2907,6 +2907,58 @@ describe('ドラッグの印（EXPLORER_DRAG_TYPE）', () => {
     expect(internal.data[EXPLORER_DRAG_TYPE].split('|').sort()).toEqual(['a.txt', 'docs']);
   });
 
+  /** 押す・動かす（pointerType を選べる） */
+  const press = (target: EventTarget, type: string, x: number, buttons: number, pointerType = 'mouse') => {
+    const ev = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, button: 0, buttons });
+    Object.defineProperties(ev, { pointerType: { value: pointerType }, pointerId: { value: 1 } });
+    target.dispatchEvent(ev);
+  };
+
+  it('ペンやタッチで押した直後の、マウスの最初のドラッグも、他のアプリへ渡す', async () => {
+    dsk.desktop = true;
+    const dragOut = vi.fn<NonNullable<typeof explorer.host.dragOut>>((_entries, begin) => { begin?.(); });
+    const dragTrace = vi.fn();
+    const el = await render({ explorer: { ...explorer, host: { ...explorer.host, dragOut, dragTrace } } });
+    const other = rowOf(el, 'docs').querySelector('.file-explorer-row')!;
+    press(other, 'pointerdown', 10, 1, 'pen');
+    press(other, 'pointerup', 10, 0, 'pen');
+    flushSync();
+    const name = rowOf(el, 'a.txt').querySelector('.file-explorer-name-text')!;
+    press(name, 'pointerdown', 10, 1);
+    press(window, 'pointermove', 25, 1);
+    expect(dragOut).toHaveBeenCalledTimes(1);
+    expect(dragTrace).toHaveBeenCalledWith('os', 1);
+  });
+
+  it('名前の入力欄を開いていても、名前を変えていなければ、アイコンから他のアプリへ渡せる', async () => {
+    dsk.desktop = true;
+    const dragOut = vi.fn<NonNullable<typeof explorer.host.dragOut>>((_entries, begin) => { begin?.(); });
+    const el = await render({ explorer: { ...explorer, host: { ...explorer.host, dragOut } } });
+    vi.useFakeTimers();
+    onTestFinished(() => void vi.useRealTimers());
+    rowOf(el, 'a.txt').querySelector<HTMLElement>('.file-explorer-name-text')!.click();
+    vi.advanceTimersByTime(DOUBLE_CLICK_MS + 20);
+    flushSync();
+    expect(el.querySelector('.file-explorer-rename')).not.toBeNull();
+    // 入力欄の中の名前は textContent に出ないので、パスで探す
+    const icon = el.querySelector('li.file-explorer-item[data-path="a.txt"] .file-explorer-icon')!;
+    press(icon, 'pointerdown', 10, 1);
+    press(window, 'pointermove', 25, 1);
+    flushSync();
+    expect(dragOut).toHaveBeenCalledTimes(1);
+    expect(el.querySelector('.file-explorer-rename')).toBeNull();
+  });
+
+  it('項目のほかの所からの、アプリの中だけのドラッグは、押した場所を記録する', async () => {
+    dsk.desktop = true;
+    const dragTrace = vi.fn();
+    const el = await render({ explorer: { ...explorer, host: { ...explorer.host, dragOut: vi.fn(), dragTrace } } });
+    const body = rowOf(el, 'a.txt').querySelector('.file-explorer-row')!;
+    press(body, 'pointerdown', 10, 1);
+    body.dispatchEvent(dragEvent('dragstart', []).ev);
+    expect(dragTrace).toHaveBeenCalledWith('page', 2);
+  });
+
   it('hands icon drags on Linux to the host', async () => {
     dsk.desktop = true;
     const dragOut = vi.fn();

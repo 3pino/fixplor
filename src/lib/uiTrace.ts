@@ -2,7 +2,7 @@ import { isTauri } from '@3pino/app-kit-web/core/platform';
 import { diagBackend, installDiagCapture } from '@3pino/app-kit-web/diag';
 import type { ShadowMetricName } from './androidDrop';
 
-export type UiEvent = 'startup' | 'settings-close' | 'settings-closed' | 'settings-frame' | `drag-${ShadowMetricName}`;
+export type UiEvent = 'startup' | 'settings-close' | 'settings-closed' | 'settings-frame' | 'drag-os' | 'drag-page' | `drag-${ShadowMetricName}`;
 
 let pending = Promise.resolve();
 

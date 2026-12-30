@@ -15,6 +15,7 @@ import { canWriteFiles, fileClipboard, peekClipboard } from './osClipboard';
 import { createAndroidOsDrop, recordShadowMetrics } from './androidDrop';
 import { readDragShadowStyle } from './dragShadowStyle';
 import { playableVideo } from './media';
+import { uiTrace } from './uiTrace';
 
 // 共有の部品（エクスプローラー）へ貸す、本体の機能: 通知・確認・「戻る」・ファイルを開く・クリップボード・このデバイスの種類。
 // 通知・確認・戻るの状態は、土台の Shell（@3pino/app-kit-web/shell）が持つ。
@@ -368,6 +369,7 @@ export function createHost(state: HostState, fs: OpenSource): ExplorerHost {
     isImage: isImageName,
     errorText: failureText,
     log: (level, text) => console[level](text),
+    dragTrace: (kind, from) => uiTrace(kind === 'os' ? 'drag-os' : 'drag-page', from),
     PdfThumb: FixplorPdfThumb,
     pdfInfo: fixplorPdfInfo,
     platform: {
