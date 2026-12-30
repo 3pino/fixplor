@@ -325,7 +325,7 @@ pub(super) fn bin_record(bytes: &[u8]) -> Option<(Vec<u16>, i64)> {
         }
         _ => return None,
     };
-    let path: Vec<u16> = path.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|&u| u != 0).collect();
+    let path: Vec<u16> = path.as_chunks::<2>().0.iter().map(|&c| u16::from_le_bytes(c)).take_while(|&u| u != 0).collect();
     // 100 ns since 1601
     let deleted = (number(16)? / 10_000) as i64 - 11_644_473_600_000;
     (!path.is_empty()).then_some((path, deleted.max(0)))
