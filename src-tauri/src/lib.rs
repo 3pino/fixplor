@@ -973,6 +973,12 @@ pub fn run() {
         .plugin(tauri_plugin_pinohub::init())
         // 診断ログ（記録・レポート・サーバーへの送信）。書いてよい行は diagnostics.rs が決める
         .plugin(diagnostics::plugin(logs))
+        // 全アプリ共通のテーマ（Android は未対応）。ファイルは、Fixplor と同じ開き方で開く
+        .plugin(
+            tauri_plugin_theme::Builder::new("fixplor")
+                .opener(|app, path| other_apps::open_file(app, path.to_path_buf()).map_err(|e| e.message))
+                .build(),
+        )
         // デバイスの事実（OS・デスクトップか・Android か）。fixplor はアプリごとの方針を持たないので capabilities は null
         .with_platform(PLATFORM_GLOBAL, &PlatformInfo::detect())
         // Windows: no process starts once a sign-out or shutdown begins (it would show a dialog that holds it up)
