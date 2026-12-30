@@ -3829,7 +3829,8 @@
   }
 
   function isInternalDrag(ev: DragEvent): boolean {
-    return isExplorerDrag(ev.dataTransfer);
+    // OS のドラッグは、この部品が始めたものだけを項目のドラッグとして扱う（他からはファイルとして受ける）
+    return !!ev.dataTransfer?.types.includes(EXPLORER_DRAG_TYPE) || (ownOsDragId !== '' && isExplorerDrag(ev.dataTransfer));
   }
 
   /** フォルダ項目の上（内部 DnD と外部 OS ファイルの両方を受ける） */

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { flushSync, mount, unmount } from 'svelte';
-import { setExplorerDragItems, setExplorerOsDragItems } from '@3pino/explorer-kit';
+import { isExplorerDrag, setExplorerDragItems, setExplorerOsDragItems } from '@3pino/explorer-kit';
 import TabBar from './TabBar.svelte';
 
 // タブの欄: 狭い画面も、広い画面と同じ表示（一覧の切り替えは無い）。最後の 1 つにも × を出す
@@ -129,6 +129,8 @@ describe('TabBar', () => {
     try {
       other.postMessage([{ path: 'music', kind: 'dir' }]);
       await vi.waitFor(() => expect(dropFiles()).toEqual([['music']]));
+      // 他のウィンドウの項目は、このウィンドウのフォルダへは移さず、ファイルとして受ける
+      expect(isExplorerDrag({ types: ['Files'] })).toBe(false);
       other.postMessage(null);
       await vi.waitFor(() => expect(dropFiles()).toEqual([]));
     } finally {
