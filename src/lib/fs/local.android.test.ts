@@ -42,12 +42,16 @@ describe('このデバイス（Android）', () => {
 
   it('ゴミ箱の中身は fs_trash_list の答えを、画面の形にする', async () => {
     const { call } = fake({
-      fs_trash_list: [{ id: '0001-000001', original_path: `${ROOT}/Download/a.txt`, kind: 'file', size: 5, deleted_at: 1000 }],
+      fs_trash_list: [
+        { id: '0001-000001', original_path: `${ROOT}/Download/a.txt`, kind: 'file', size: 5, deleted_at: 1000 },
+        { id: '0001-000000', original_path: `${ROOT}/a.txt`, kind: 'file', size: 4, deleted_at: 900 },
+      ],
     });
     const fs = await createLocalFs({ call });
     const items = await fs.api.list('.fixplor-trash');
-    expect(items).toHaveLength(1);
-    expect(items[0]).toMatchObject({ name: 'a.txt', path: '.fixplor-trash/0001-000001', trash: { kind: 'item', entry: { id: '0001-000001', original_path: 'Download/a.txt' } } });
+    // Items of one name are told apart (a listing is keyed by name); the screen shows the name from original_path
+    expect(items.map((e) => e.name)).toEqual(['0001-000001', '0001-000000']);
+    expect(items[0]).toMatchObject({ path: '.fixplor-trash/0001-000001', trash: { kind: 'item', entry: { id: '0001-000001', original_path: 'Download/a.txt' } } });
   });
 
   it('戻す・完全に消すは Rust の id で呼ぶ（戻したあとは fs_stat の形）', async () => {

@@ -213,6 +213,14 @@
     if (needsLoad(dirIndex.state(''))) untrack(() => dirIndex.ensure(''));
     if (dir !== trashDir && needsLoad(dirIndex.state(trashDir))) untrack(() => dirIndex.ensure(trashDir));
   });
+  // ゴミ箱の中身は、他のフォルダでの削除や他のアプリで変わる。開くたびに、いまの一覧を見せたまま読み直す
+  $effect(() => {
+    const dir = fileExplorer.dir;
+    if (props.cover || !trashDir || dir !== trashDir) return;
+    untrack(() => {
+      if (dirIndex.state(dir)?.kind === 'ok') dirIndex.invalidate(`${dir}/.`);
+    });
+  });
   const now = Date.now();
   const thumbTones = new SvelteMap<string, CheckerTone>();
 

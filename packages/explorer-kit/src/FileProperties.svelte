@@ -201,7 +201,7 @@
     {:else}
       {@render copyable(label, '名前')}
       {@render copyable(explorer.api.displayPath?.(entry.path) ?? explorer.api.fullPath?.(entry.path) ?? info?.path ?? entry.path, 'パス')}
-      {#if trashed}{@render copyable(explorer.api.fullPath?.(trashed.original_path) ?? trashed.original_path, '元の場所')}{/if}
+      {#if trashed}{@render copyable(trashed.original_text ?? explorer.api.fullPath?.(trashed.original_path) ?? trashed.original_path, '元の場所')}{/if}
       <dt>種類</dt>
       <dd>{kindLabel(entry, explorer.host.isImage)}{#if entry.mime} <span class="muted">（{entry.mime}）</span>{/if}</dd>
       {@render row('開くアプリ', info?.openWith)}

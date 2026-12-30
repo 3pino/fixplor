@@ -268,7 +268,7 @@ pub fn trash_many(paths: &[PathBuf]) -> FsResult<Vec<Option<String>>> {
         super::recycle::check(path)?;
     }
     #[cfg(any(windows, target_os = "linux"))]
-    let before = trash::os_limited::list().ok().map(|items| items.into_iter().map(|i| i.id).collect());
+    let before = super::os_trash::records().ok().map(|records| records.iter().map(super::os_trash::Record::id).collect());
     trash::delete_all(paths).map_err(|e| trash_failure(paths, &e))?;
     #[cfg(any(windows, target_os = "linux"))]
     if let Some(ids) = before {
@@ -315,20 +315,18 @@ pub(crate) fn normalize_trash_key(path: &Path, case_insensitive: bool) -> String
 
 /// Only an unambiguous new id can identify the just-trashed item.
 #[cfg(any(target_os = "windows", target_os = "linux"))]
-fn os_trash_ids(paths: &[PathBuf], before: &std::collections::HashSet<std::ffi::OsString>) -> Vec<Option<String>> {
-    let Ok(items) = trash::os_limited::list() else {
+fn os_trash_ids(paths: &[PathBuf], before: &std::collections::HashSet<String>) -> Vec<Option<String>> {
+    let Ok(records) = super::os_trash::records() else {
         return vec![None; paths.len()];
     };
-    let items = items.into_iter().filter(|i| !before.contains(&i.id));
     let ci = cfg!(windows);
     let mut by_key: std::collections::HashMap<String, std::collections::VecDeque<String>> =
         std::collections::HashMap::new();
-    for item in items {
-        let key = normalize_trash_key(&item.original_path(), ci);
-        by_key
-            .entry(key)
-            .or_default()
-            .push_back(name::wire(&item.id));
+    for record in records {
+        let id = record.id();
+        if !before.contains(&id) {
+            by_key.entry(normalize_trash_key(&record.original, ci)).or_default().push_back(id);
+        }
     }
     let mut parent_cache: std::collections::HashMap<&Path, Option<PathBuf>> =
         std::collections::HashMap::new();
@@ -450,90 +448,6 @@ pub fn remove_many(paths: &[PathBuf]) -> Vec<BatchUnitResult> {
 pub(crate) fn restore_collision_message(path: &Path) -> String {
     let name = path.file_name().map_or_else(|| name::wire(path), name::wire);
     format!("「{name}」は元の場所に同じ名前があるため、戻せません")
-}
-
-/// OS のゴミ箱から、元の場所へ戻す。戻したパスを返す。元の場所に同じ名前があれば、戻さない（`exists`）
-#[cfg(any(target_os = "windows", target_os = "linux"))]
-pub fn os_trash_restore(id: &str) -> FsResult<String> {
-    let item = trash::os_limited::list()
-        .map_err(|e| FsError::new("io", format!("ゴミ箱を読めませんでした: {e}")))?
-        .into_iter()
-        .find(|i| name::wire(&i.id) == id)
-        .ok_or_else(|| FsError::new("not_found", "ゴミ箱に見つかりません（空にしたか、他で戻したようです）"))?;
-    let path = item.original_path();
-    trash::os_limited::restore_all([item]).map_err(|e| match e {
-        trash::Error::RestoreCollision { .. } => FsError::new("exists", restore_collision_message(&path)),
-        e => FsError::new("io", format!("ゴミ箱から戻せませんでした: {e}")),
-    })?;
-    Ok(name::wire(path))
-}
-
-/// 複数の項目を OS のゴミ箱から一括で戻す（ゴミ箱一覧の読み取りは 1 回だけ）
-#[cfg(any(target_os = "windows", target_os = "linux"))]
-pub fn os_trash_restore_many(ids: &[String]) -> FsResult<Vec<BatchPathResult>> {
-    if ids.is_empty() {
-        return Ok(Vec::new());
-    }
-    let list = trash::os_limited::list()
-        .map_err(|e| FsError::new("io", format!("ゴミ箱を読めませんでした: {e}")))?;
-    let mut by_id: std::collections::HashMap<String, trash::TrashItem> =
-        std::collections::HashMap::with_capacity(list.len());
-    for item in list {
-        by_id.insert(name::wire(&item.id), item);
-    }
-    let mut matched: Vec<Option<trash::TrashItem>> = Vec::with_capacity(ids.len());
-    for id in ids {
-        matched.push(by_id.remove(id));
-    }
-    // すべて見つかれば OS の一括復元を 1 回で試す
-    if matched.iter().all(Option::is_some) {
-        let items: Vec<trash::TrashItem> = matched.iter().filter_map(|x| x.clone()).collect();
-        let orig_paths: Vec<String> = items.iter().map(|i| name::wire(i.original_path())).collect();
-        if trash::os_limited::restore_all(items).is_ok() {
-            return Ok(orig_paths
-                .into_iter()
-                .map(|p| BatchPathResult { path: Some(p), error: None })
-                .collect());
-        }
-    }
-    // 一部欠損または衝突時は 1 件ずつ戻して項目ごとの成否を返す（list の再取得はしない）
-    Ok(matched
-        .into_iter()
-        .map(|opt| {
-            let Some(item) = opt else {
-                return BatchPathResult {
-                    path: None,
-                    error: Some("ゴミ箱に見つかりません（空にしたか、他で戻したようです）".into()),
-                };
-            };
-            let path = item.original_path();
-            let path_str = name::wire(&path);
-            match trash::os_limited::restore_all([item]) {
-                Ok(()) => BatchPathResult { path: Some(path_str), error: None },
-                Err(trash::Error::RestoreCollision { .. }) => BatchPathResult {
-                    path: None,
-                    error: Some(restore_collision_message(&path)),
-                },
-                Err(e) => BatchPathResult {
-                    path: None,
-                    error: Some(format!("ゴミ箱から戻せませんでした: {e}")),
-                },
-            }
-        })
-        .collect())
-}
-
-#[cfg(not(any(target_os = "windows", target_os = "linux")))]
-pub fn os_trash_restore(_id: &str) -> FsResult<String> {
-    Err(FsError::new("unsupported", "この OS のゴミ箱からは、アプリからは戻せません"))
-}
-
-#[cfg(not(any(target_os = "windows", target_os = "linux")))]
-pub fn os_trash_restore_many(ids: &[String]) -> FsResult<Vec<BatchPathResult>> {
-    if ids.is_empty() {
-        return Ok(Vec::new());
-    }
-    Err(FsError::new("unsupported", "この OS のゴミ箱からは、アプリからは戻せません"))
 }
 
 /// Android: アプリの中のゴミ箱（内部ストレージの `.fixplor-trash/`。同じ保存領域の中だけ移す）。画面は trashDir で見せる

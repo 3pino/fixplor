@@ -2285,6 +2285,24 @@ describe('ゴミ箱は、ふつうのフォルダとして開く（.trash）', (
     await vi.waitFor(() => expect(h.move).toHaveBeenCalledWith(ALIAS1, 'docs/report.pdf', false));
   });
 
+  it('ゴミ箱は、開くたびに読み直す（他のフォルダでの削除や、他のアプリで中身が変わる）', async () => {
+    serve({ '': rootList(), '.trash': trashList(), docs: [entry('a.txt')] });
+    const el = await render();
+    const reads = () => h.list.mock.calls.filter((c) => (c as unknown[])[0] === '.trash').length;
+    fileExplorer.open('.trash');
+    flushSync();
+    await vi.waitFor(() => expect(names(el)).toHaveLength(trashList().length));
+    expect(reads()).toBe(1);
+    fileExplorer.open('docs');
+    flushSync();
+    await vi.waitFor(() => expect(names(el)).toEqual(['a.txt']));
+    serve({ '': rootList(), '.trash': [trashItem(ID2, 'a/x.txt')], docs: [entry('a.txt')] });
+    fileExplorer.open('.trash');
+    flushSync();
+    await vi.waitFor(() => expect(names(el)).toEqual(['x.txt']));
+    expect(reads()).toBe(2);
+  });
+
   it('本当の（実在の）.trash は、ふつうのフォルダ。書けて、新しいファイルも作れる', async () => {
     serve({ '': [entry('.trash', 'dir'), entry('docs', 'dir')], '.trash': [entry('memo.txt')] });
     const el = await render();

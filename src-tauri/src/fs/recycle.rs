@@ -15,8 +15,8 @@ use std::path::Path;
 pub fn check(path: &Path) -> FsResult<()> {
     #[cfg(windows)]
     {
-        // The library cannot list the Recycle Bin at all once one item in it has a name like this (an unpaired surrogate),
-        // so nothing else could be restored either
+        // A name with an unpaired surrogate is not handed to the shell. Items like this that other apps put in the bin
+        // are still listed and restored (`os_trash.rs`)
         if path.file_name().is_some_and(|n| n.to_str().is_none()) {
             return Err(no_trash(path, "この名前はゴミ箱に入れられません"));
         }

@@ -151,7 +151,7 @@ describe('Fixplor の画面（このデバイスのファイル）', () => {
       expect([...target.querySelectorAll('.file-explorer-crumb')].map((c) => c.textContent)).toEqual(['コンピュータ', 'home']);
       await vi.waitFor(() => expect(selectedInMain()).toEqual(['me']));
       expect(document.activeElement).toBe(row('me').querySelector('.file-explorer-row'));
-      await vi.waitFor(() => expect(parentRows()).toEqual(['home']));
+      await vi.waitFor(() => expect(parentRows()).toEqual(['home', 'ゴミ箱']));
     });
 
     it('プレビュー: カーソルが無ければ何も出さない。フォルダは直下、テキストは先頭を色付きで、SVG は市松模様の上に', async () => {

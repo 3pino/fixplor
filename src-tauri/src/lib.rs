@@ -427,7 +427,19 @@ fn config_open(app: tauri::AppHandle, cfg: tauri::State<'_, std::sync::Arc<setti
     other_apps::open_file(&app, path)
 }
 
-/// OS のゴミ箱から、元の場所へ戻す（元に戻す・Ctrl+Z）。戻したパスを返す
+/// OS のゴミ箱の中身（デスクトップ。他のアプリで捨てたものも）
+#[tauri::command]
+async fn fs_os_trash_list() -> FsResult<Vec<fs::OsTrashItem>> {
+    blocking("fs_os_trash_list", fs::os_trash_list).await
+}
+
+/// OS のゴミ箱の 1 件を、完全に削除する
+#[tauri::command]
+async fn fs_os_trash_purge(work: Work<'_>, id: String) -> FsResult<()> {
+    operate(&work, "fs_os_trash_purge", move || fs::os_trash_purge(&id)).await
+}
+
+/// OS のゴミ箱から、元の場所へ戻す（ゴミ箱の「元に戻す」・Ctrl+Z）。戻したパスを返す
 #[tauri::command]
 async fn fs_os_trash_restore(work: Work<'_>, index: tauri::State<'_, Index>, id: String) -> FsResult<String> {
     let index = index.inner().clone();
@@ -1017,6 +1029,8 @@ pub fn run() {
             config_create,
             config_path,
             config_open,
+            fs_os_trash_list,
+            fs_os_trash_purge,
             fs_os_trash_restore,
             fs_os_trash_restore_many,
             fs_remove,

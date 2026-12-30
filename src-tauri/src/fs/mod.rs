@@ -13,6 +13,7 @@ mod lnk;
 pub mod name;
 pub mod ntfs_service;
 mod ops;
+mod os_trash;
 #[cfg(windows)]
 mod streams;
 pub(crate) use ops::{move_streams, publish, put_zone};
@@ -36,7 +37,8 @@ pub use props::{props, sha256, Props};
 pub use recycle::drives_without_trash;
 #[cfg(test)]
 pub use ops::{copy, rename};
-pub use ops::{commit_new, copy_many, copy_until, mkdir, move_many, os_trash_restore, os_trash_restore_many, remove, remove_empty, remove_many, rename_until, size, size_live, size_within, trash, trash_many, write_file, write_new_file, write_temp_for, BatchEntryResult, BatchPathResult, BatchUnitResult, Size};
+pub use ops::{commit_new, copy_many, copy_until, mkdir, move_many, remove, remove_empty, remove_many, rename_until, size, size_live, size_within, trash, trash_many, write_file, write_new_file, write_temp_for, BatchEntryResult, BatchPathResult, BatchUnitResult, Size};
+pub use os_trash::{list as os_trash_list, purge as os_trash_purge, restore as os_trash_restore, restore_many as os_trash_restore_many, OsTrashItem};
 pub use places::{places, start_dir, Place};
 pub use search::{search, Limits, Outcome, Partial};
 pub use launch::launch_dir;
@@ -47,5 +49,7 @@ pub use shortcut::create_shortcut;
 
 #[cfg(test)]
 mod tests;
+#[cfg(all(test, any(windows, target_os = "linux")))]
+mod tests_os_trash;
 #[cfg(all(test, target_os = "linux"))]
 mod tests_names;

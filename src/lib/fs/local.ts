@@ -10,6 +10,8 @@ export const ANDROID_ROOT = '/storage/emulated/0';
 const FOLDER_SIZE_LIMIT = 50_000;
 /** Android: アプリの中のゴミ箱（内部ストレージの直下。Rust の trash.rs と同じ名前） */
 export const TRASH_DIR = '.fixplor-trash';
+/** デスクトップ: OS のゴミ箱を見せる仮想のフォルダ（いちばん上。中身は Rust の os_trash.rs） */
+export const OS_TRASH_DIR = 'ゴミ箱';
 import { runCancellable, runner, tauriCall, toFsError, type Call } from './call';
 import { createSources, PROXY_SCHEME, type Sources } from './sources';
 import { FsError, type FsEntry, type FsPlace, type FsSize } from './types';
@@ -213,7 +215,11 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
   const base = options.volume ?? ANDROID_ROOT;
   /** ゴミ箱があるのは内部ストレージだけ。SD カードは削除＝完全に消す（隠れたゴミ箱を作らない） */
   const internal = android && base === ANDROID_ROOT;
-  const toOsPath = (path: string): string | null => (android ? (path === '' ? base : `${base}/${path}`) : toOs(path, windows));
+  const inOsTrash = (path: string): boolean => !android && (path === OS_TRASH_DIR || path.startsWith(OS_TRASH_DIR + '/'));
+  /** 画面のパス → OS のパス。OS のゴミ箱の中は null（書き込みを実体へ届かせない。読むときは readPath） */
+  const toOsPath = (path: string): string | null => (inOsTrash(path) ? null : android ? (path === '' ? base : `${base}/${path}`) : toOs(path, windows));
+  /** パスとして見せる文字 */
+  const shownPath = (path: string): string => (inOsTrash(path) ? path : (windows ? wslText(path) : null) ?? toOsPath(path) ?? '');
   /** OS のパス → 画面のパス。Android で根の外は null */
   const relOf = (abs: string): string | null => {
     if (!android) return fromOs(abs);
@@ -232,7 +238,7 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
   /** OS のパス（無い場所なら、この操作はできない） */
   const os = (path: string): string => {
     const abs = toOsPath(path);
-    if (abs === null) throw new FsError('unsupported', 'ここでは、この操作はできません（ドライブを開いてください）');
+    if (abs === null) throw new FsError('unsupported', inOsTrash(path) ? 'ゴミ箱の中では、この操作はできません' : 'ここでは、この操作はできません（ドライブを開いてください）');
     return abs;
   };
   const entry = (raw: FsEntry): Entry => {
@@ -311,25 +317,86 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
   };
 
   type TrashRaw = { id: string; original_path: string; kind: 'file' | 'dir'; size: number; deleted_at: number };
-  const trashEntry = (t: TrashRaw): Entry => {
-    const original = relOf(t.original_path) ?? t.original_path;
-    return {
-      name: original.slice(original.lastIndexOf('/') + 1),
-      path: `${TRASH_DIR}/${t.id}`,
-      kind: t.kind,
-      size: t.size,
-      modified: t.deleted_at,
-      mime: null,
-      trash: { kind: 'item', entry: { id: t.id, original_path: original, kind: t.kind, size: t.size, deleted_at: t.deleted_at } },
-    };
-  };
-  const trashItems = async (): Promise<Entry[]> => (await run<TrashRaw[]>('fs_trash_list', { volume: ANDROID_ROOT })).map(trashEntry);
+  // `name` はパスの最後の段（一覧は名前で項目を区別する）。見せる名前は、部品が original_path から出す
+  const trashEntry = (dir: string, key: string, t: TrashRaw, original: string, text?: string): Entry => ({
+    name: key,
+    path: `${dir}/${key}`,
+    kind: t.kind,
+    size: t.size,
+    modified: t.deleted_at,
+    mime: null,
+    trash: { kind: 'item', entry: { id: t.id, original_path: original, kind: t.kind, size: t.size, deleted_at: t.deleted_at, ...(text ? { original_text: text } : {}) } },
+  });
+  const trashItems = async (): Promise<Entry[]> =>
+    (await run<TrashRaw[]>('fs_trash_list', { volume: ANDROID_ROOT })).map((t) => trashEntry(TRASH_DIR, t.id, t, relOf(t.original_path) ?? t.original_path));
   /** ゴミ箱の中（1 件の中のフォルダ・ファイル）。読む・コピーだけ（書き込みは部品が止める） */
   const trashInside = async (path: string): Promise<Entry[]> => {
     const id = path.split('/')[1] ?? '';
     const all = await run<FsEntry[]>('fs_list', { path: os(path) });
     return (showHidden() ? all : all.filter((e) => !e.hidden)).map((raw) => ({ ...entry(raw), trash: { kind: 'descendant' as const, id } }));
   };
+
+  // ---- デスクトップ: OS のゴミ箱 ----
+  const OS_TRASH_ROOT: Entry = { name: OS_TRASH_DIR, path: OS_TRASH_DIR, kind: 'dir', size: 0, modified: 0, mime: null, trash: { kind: 'root' } };
+  type OsTrashRaw = TrashRaw & { data: string };
+  // A segment of the screen path stands for one item: the name it had, numbered when taken. It is never given to another
+  // item while this window lives, so that a selection and a cut keep pointing at the same one
+  const keyOfId = new Map<string, string>();
+  const takenKeys = new Set<string>();
+  const nextNumber = new Map<string, number>();
+  const keyFor = (id: string, name: string): string => {
+    let key = keyOfId.get(id);
+    if (key === undefined) {
+      let n = nextNumber.get(name) ?? 2;
+      key = name;
+      while (takenKeys.has(key)) key = `${name} (${n++})`;
+      nextNumber.set(name, n);
+      takenKeys.add(key);
+      keyOfId.set(id, key);
+    }
+    return key;
+  };
+  /** The items listed so far. One that has left the trash stays here: what reads it then finds nothing */
+  const held = new Map<string, { id: string; data: string; original: string }>();
+  const osTrashItems = async (): Promise<Entry[]> => {
+    const raw = await run<OsTrashRaw[]>('fs_os_trash_list');
+    const out = new Array<Entry>(raw.length);
+    // Oldest first, so that a new item does not take the plain name of an older one
+    for (let i = raw.length - 1; i >= 0; i--) {
+      const t = raw[i];
+      const original = relOf(t.original_path) ?? t.original_path;
+      const key = keyFor(t.id, original.slice(original.lastIndexOf('/') + 1));
+      held.set(key, { id: t.id, data: t.data, original });
+      out[i] = trashEntry(OS_TRASH_DIR, key, t, original, shownPath(original));
+    }
+    return out;
+  };
+  /** Where a path in the trash is on disk. Null until it was listed */
+  const trashData = (path: string): string | null => {
+    const [, key, ...rest] = path.split('/');
+    const item = held.get(key);
+    return item ? [item.data, ...rest].join(windows ? '\\' : '/') : null;
+  };
+  /** The OS path for an operation that only reads */
+  const readPath = (path: string): string => {
+    if (!inOsTrash(path)) return os(path);
+    const abs = trashData(path);
+    if (abs === null) throw new FsError('not_found', '見つかりません');
+    return abs;
+  };
+  const osTrashList = async (path: string, everything: boolean): Promise<Entry[]> => {
+    if (path === OS_TRASH_DIR) return osTrashItems();
+    // A window that opens inside an item (a saved tab) has not listed the trash yet
+    if (trashData(path) === null) await osTrashItems();
+    const all = await run<FsEntry[]>('fs_list', { path: readPath(path) });
+    const id = held.get(path.split('/')[1])!.id;
+    return (everything || showHidden() ? all : all.filter((e) => !e.hidden)).map((raw) => {
+      const e = entry(raw);
+      return { ...e, path: `${path}/${e.name}`, trash: { kind: 'descendant' as const, id } };
+    });
+  };
+  /** Cut items that were pasted back where they were (screen path in the trash → that place), for undo */
+  const pastedBack = new Map<string, string>();
 
   /** Windows: drives without a Recycle Bin (`Z:\`; network drives, USB sticks). Items there would be deleted for good */
   let noTrashDrives: string[] | null = null;
@@ -347,9 +414,9 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
     return runCancellable(signal, () => run<boolean>('fs_search_cancel', { job }), () => run<T>(cmd, { ...args, job }));
   };
   type BatchRaw = { entry?: FsEntry; error?: string; code?: string };
-  const many = async (cmd: string, pairs: readonly { from: string; to: string; overwrite?: boolean }[], signal: AbortSignal | undefined): Promise<{ entry?: Entry; error?: string; code?: string }[]> => {
+  const many = async (cmd: string, pairs: readonly { from: string; to: string; overwrite?: boolean }[], source: (path: string) => string, signal: AbortSignal | undefined): Promise<{ entry?: Entry; error?: string; code?: string }[]> => {
     if (pairs.length === 0) return [];
-    const res = await stoppable<BatchRaw[]>(cmd, { pairs: pairs.map((p) => ({ from: os(p.from), to: os(p.to), overwrite: p.overwrite === true })) }, signal);
+    const res = await stoppable<BatchRaw[]>(cmd, { pairs: pairs.map((p) => ({ from: source(p.from), to: os(p.to), overwrite: p.overwrite === true })) }, signal);
     return res.map((r) => (r.entry ? { entry: entry(r.entry) } : { error: r.error && wslInText(r.error), ...(r.code ? { code: r.code } : {}) }));
   };
   const writeFile = async (path: string, body: Blob | ArrayBuffer | string, createOnly: boolean): Promise<Entry> => {
@@ -362,17 +429,39 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
     throw e;
   };
 
+  /** A cut item of the trash goes back only to where it was (a restore). Undoing that paste moves it to the trash again */
+  const moveTrash = async (from: string, to: string): Promise<Entry> => {
+    if (inOsTrash(from)) {
+      if (trashData(from) === null) await osTrashItems();
+      const item = held.get(from.slice(OS_TRASH_DIR.length + 1));
+      if (!item) throw new FsError('not_found', '見つかりません');
+      if (item.original !== to) throw new FsError('unsupported', 'ゴミ箱の項目は「元に戻す」で戻してください');
+      const restored = await api.restore(item.id);
+      pastedBack.set(from, to);
+      return restored;
+    }
+    if (pastedBack.get(to) !== from) throw new FsError('unsupported', 'ゴミ箱の中には書き込めません');
+    const { id } = await api.trash(from);
+    const key = to.slice(OS_TRASH_DIR.length + 1);
+    // The same item is in the trash again: it keeps its path, so that redo finds it
+    if (id) keyOfId.set(id, key);
+    held.delete(key);
+    pastedBack.delete(to);
+    return { name: key, path: to, kind: 'file', size: 0, modified: Date.now(), mime: null };
+  };
+
   const api: ExplorerApi = {
     // 更新のために途中で終わっても、取り込みの途中のフォルダを完成したものに見せない
     stageFolders: true,
     // Android's storage takes names as text
     nameForm: windows ? 'utf16' : android ? 'text' : 'bytes',
     ...(windows ? {
-      moveStreams: (path: string) => run<number[] | null>('fs_move_streams', { path: os(path) }),
+      moveStreams: async (path: string) => run<number[] | null>('fs_move_streams', { path: readPath(path) }),
       putZone: (path: string, data: number[]) => run<void>('fs_put_zone', { path: os(path), data }),
     } : {}),
     /** サブフォルダも探す（Rust が、浅いほうから。上限で止めたら partial に理由）。Windows のいちばん上は、ドライブを 1 つずつ */
     async grep(query, on) {
+      if (inOsTrash(query.dir)) throw new FsError('unsupported', 'ゴミ箱の中では、この操作はできません');
       const abs = toOsPath(query.dir);
       const roots = abs === null ? (await run<FsPlace[]>('fs_places')).filter((p) => p.kind === 'volume' && !p.path.startsWith('\\\\')).map((p) => p.path) : [abs];
       let partial: SearchOutcome['partial'] = null;
@@ -389,6 +478,13 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
       return runCancellable(signal, () => run<boolean>('fs_search_cancel', { job }), () => run<{ line: number; text: string }[]>('fs_grep_lines', args));
     },
     async search(query, on) {
+      // The trash is searched by the names it shows, in the folder that is open
+      if (inOsTrash(query.dir)) {
+        const word = query.text.toLowerCase();
+        const shown = (await osTrashList(query.dir, false)).map((e) => (e.trash?.kind === 'item' ? { ...e, name: baseName(e.trash.entry.original_path) } : e));
+        if (!on.signal.aborted) on.hits(shown.filter((e) => e.name.toLowerCase().includes(word) && (query.dirsOnly !== true || e.kind === 'dir')));
+        return { partial: null };
+      }
       const abs = toOsPath(query.dir);
       // 全ドライブを探す。WSL（\\wsl$\…）は、ディストリを起動してしまううえ遅いので、入れない（開いて探すときは、その中を探す）
       const roots = abs === null ? (await run<FsPlace[]>('fs_places')).filter((p) => p.kind === 'volume' && !p.path.startsWith('\\\\')).map((p) => p.path) : [abs];
@@ -404,30 +500,41 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
     async list(path) {
       if (internal && path === TRASH_DIR) return trashItems();
       if (internal && path.startsWith(TRASH_DIR + '/')) return trashInside(path);
+      if (inOsTrash(path)) return osTrashList(path, false);
       const abs = toOsPath(path);
       if (abs === null) {
         await refreshDrives();
         const drives = (await places()).filter((p) => p.kind === 'volume').map((p) => p.path);
         const shares = (options.networkRoots?.() ?? []).map(fromOs).filter((s) => !drives.includes(s));
-        return [...drives, ...shares].map((path) => {
+        const listed = [...drives, ...shares].map((path): Entry => {
           const label = wslText(path);
-          return { name: path, path, kind: 'dir' as const, size: 0, modified: 0, mime: null, ...(label ? { label } : {}) };
+          return { name: path, path, kind: 'dir', size: 0, modified: 0, mime: null, ...(label ? { label } : {}) };
         });
+        return [...listed, OS_TRASH_ROOT];
       }
       const all = await run<FsEntry[]>('fs_list', { path: abs });
       const shown = (showHidden() ? all : all.filter((e) => !e.hidden)).map(entry);
       // Android のいちばん上に、ゴミ箱の印（仮想のフォルダ。実体は隠しフォルダ）
       if (internal && path === '') shown.push({ name: TRASH_DIR, path: TRASH_DIR, kind: 'dir', size: 0, modified: 0, mime: null, trash: { kind: 'root' } });
+      // デスクトップ（Windows のいちばん上は、上で出す）
+      if (!android && path === '') shown.push(OS_TRASH_ROOT);
       return shown;
     },
     // 置き場所をまたぐ貼り付け用。隠しファイルも含めて並べる（フォルダごと移すとき、隠しファイルを置き去りにしない）
     async listAll(path) {
+      if (inOsTrash(path)) return osTrashList(path, true);
       const abs = toOsPath(path);
       if (abs === null || (internal && (path === TRASH_DIR || path.startsWith(TRASH_DIR + '/')))) return api.list(path);
       return (await run<FsEntry[]>('fs_list', { path: abs })).map(entry);
     },
     async stat(path) {
       if (internal && (path === TRASH_DIR || path.startsWith(TRASH_DIR + '/'))) throw new FsError('unsupported', 'ゴミ箱の中は、一覧から読んでください');
+      if (inOsTrash(path)) {
+        if (path === OS_TRASH_DIR) return OS_TRASH_ROOT;
+        const found = (await osTrashList(parentOf(path), true)).find((e) => e.path === path);
+        if (!found) throw new FsError('not_found', '見つかりません');
+        return found;
+      }
       return entry(await run<FsEntry>('fs_stat', { path: os(path) }));
     },
     write: (path, body) => writeFile(path, body, false),
@@ -484,17 +591,18 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
       : {
           openWith: {
             list: async (path: string) => {
+              if (inOsTrash(path)) return null;
               const apps = await run<{ id: string; name: string; icon?: string }[] | null>('fs_open_with_list', { path: os(path) });
               return apps && apps.map((a) => ({ id: a.id, name: a.name, ...(a.icon ? { icon: convertFileSrc(a.icon) } : {}) }));
             },
-            run: (path: string, app: string | null) => run<void>('fs_open_with', { path: os(path), app }),
+            run: async (path: string, app: string | null) => run<void>('fs_open_with', { path: os(path), app }),
           },
         }),
     // 項目へのショートカットを同じフォルダに作る（Windows: .lnk、Linux: シンボリックリンク。Android は無い）
     ...(android ? {} : { createShortcut: async (path: string) => entry(await run<FsEntry>('fs_create_shortcut', { path: os(path) })) }),
     // フォルダへのショートカット（Windows の .lnk）のリンク先。フォルダでない・読めないときは null
     linkTarget: async (path) => {
-      if (android) return null;
+      if (android || inOsTrash(path)) return null;
       const target = await run<string | null>('fs_link_dir', { path: os(path) });
       const dir = target ? relOf(target) : null;
       return dir === null ? null : wslPath(dir);
@@ -525,23 +633,30 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
         }
       : {}),
     purge: async (id) => {
-      if (!internal) throw new FsError('unsupported', 'OS のゴミ箱から削除してください');
-      await run<void>('fs_trash_purge', { volume: base, id });
+      if (internal) await run<void>('fs_trash_purge', { volume: base, id });
+      else if (android) throw new FsError('unsupported', 'OS のゴミ箱から削除してください');
+      else await run<void>('fs_os_trash_purge', { id });
     },
     async size(path) {
-      const s = await run<FsSize>('fs_size', { path: os(path) });
+      const s = await run<FsSize>('fs_size', { path: readPath(path) });
       return { size: s.size, files: s.files, dirs: s.dirs };
     },
     async sizeLive(paths, { progress, signal }) {
       const job = `size-${++searchSeq}`;
       const channel = await makeChannel<FsSize>();
       channel.onmessage = (s) => progress({ size: s.size, files: s.files, dirs: s.dirs });
-      const args = { paths: paths.map(os), job, onProgress: channel };
+      // The trash folder itself: what is in it
+      const real: string[] = [];
+      for (const path of paths) {
+        if (path === OS_TRASH_DIR && !android) real.push(...(await run<OsTrashRaw[]>('fs_os_trash_list')).map((t) => t.data));
+        else real.push(readPath(path));
+      }
+      const args = { paths: real, job, onProgress: channel };
       const s = await runCancellable(signal, () => run<boolean>('fs_search_cancel', { job }), () => run<FsSize>('fs_size_live', args));
       return { size: s.size, files: s.files, dirs: s.dirs };
     },
     async properties(path) {
-      const props = await run<EntryProps>('fs_props', { path: os(path) });
+      const props = await run<EntryProps>('fs_props', { path: readPath(path) });
       const target = props.linkTarget;
       if (!target) return props;
       // A link in WSL can name a Linux path: give it as the full path in the same distribution.
@@ -554,19 +669,32 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
       const job = `hash-${++searchSeq}`;
       const channel = await makeChannel<number>();
       channel.onmessage = progress;
-      const args = { path: os(path), job, onProgress: channel };
+      const args = { path: readPath(path), job, onProgress: channel };
       return await runCancellable(signal, () => run<boolean>('fs_search_cancel', { job }), () => run<string>('fs_hash', args));
     },
     // 一覧の「サイズ」の列用。巨大なフォルダ（ホーム・ドライブ全体など）で長く掛からないよう、調べる項目に上限を置く
     async folderSize(path) {
-      const s = await run<FsSize>('fs_size', { path: os(path), limit: FOLDER_SIZE_LIMIT });
+      const s = await run<FsSize>('fs_size', { path: readPath(path), limit: FOLDER_SIZE_LIMIT });
       return { size: s.size, partial: s.partial };
     },
-    move: async (from, to, overwrite, signal) => entry(await stoppable<FsEntry>('fs_move', { from: os(from), to: os(to), overwrite: overwrite === true }, signal)),
-    moveMany: (pairs, signal) => many('fs_move_many', pairs, signal),
-    copy: async (from, to, overwrite, signal) => entry(await stoppable<FsEntry>('fs_copy', { from: os(from), to: os(to), overwrite: overwrite === true }, signal)),
+    async move(from, to, overwrite, signal) {
+      if (inOsTrash(from) || inOsTrash(to)) return moveTrash(from, to);
+      return entry(await stoppable<FsEntry>('fs_move', { from: os(from), to: os(to), overwrite: overwrite === true }, signal));
+    },
+    async moveMany(pairs, signal) {
+      if (!pairs.some((p) => inOsTrash(p.from) || inOsTrash(p.to))) return many('fs_move_many', pairs, os, signal);
+      const out: { entry?: Entry; error?: string; code?: string }[] = [];
+      for (const p of pairs) {
+        out.push(await api.move(p.from, p.to, p.overwrite, signal).then(
+          (moved) => ({ entry: moved }),
+          (e: unknown) => { const { code, message } = toFsError(e); return { error: message, code }; },
+        ));
+      }
+      return out;
+    },
+    copy: async (from, to, overwrite, signal) => entry(await stoppable<FsEntry>('fs_copy', { from: readPath(from), to: os(to), overwrite: overwrite === true }, signal)),
     copyLocalFile: async (fromAbs, toPath, overwrite) => entry(await run<FsEntry>('fs_copy', { from: fromAbs, to: os(toPath), overwrite })),
-    copyMany: (pairs, signal) => many('fs_copy_many', pairs, signal),
+    copyMany: (pairs, signal) => many('fs_copy_many', pairs, readPath, signal),
     upload(path, file, onProgress, opts) {
       // デバイスの中の書き込みなので、途中の進み具合は出さない（終わったら 1）。途中では止められない
       const promise = writeFile(path, file, opts?.createOnly === true).then((e) => {
@@ -576,7 +704,7 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
       return { promise, abort: () => {} };
     },
     // 置き場所をまたぐ貼り付けで、ネットワークの置き場所が、中身を画面に通さずに読み書きする（SMB の putNative・getNative）
-    nativePath: (path) => toOsPath(path),
+    nativePath: (path) => (inOsTrash(path) ? trashData(path) : toOsPath(path)),
     async compress(sources, destPath, format, on) {
       const job = `zip-${++searchSeq}`;
       const channel = await makeChannel<{ done: number; total: number }>();
@@ -614,7 +742,7 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
         on?.signal?.removeEventListener('abort', stop);
       }
     },
-    exeIcon: android ? undefined : (path) => run<string | null>('fs_exe_icon', { path: os(path) }),
+    exeIcon: android ? undefined : async (path) => run<string | null>('fs_exe_icon', { path: readPath(path) }),
   };
 
   const sources = createSources();
@@ -622,7 +750,8 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
   // those through its own scheme (`webdav/proxy.rs`)
   const rawUrl = (abs: string, e: Entry): string => `${convertFileSrc(`local/${encodeURIComponent('local:')}/${encodeURIComponent(abs)}`, PROXY_SCHEME)}?v=${e.modified}-${e.size}`;
   const asset = (e: Entry): string => {
-    const abs = os(e.path);
+    // An item that has left the trash has nothing to show (no error while the list is drawn)
+    const abs = inOsTrash(e.path) ? (trashData(e.path) ?? '') : os(e.path);
     return sources.note(isEscaped(abs) ? rawUrl(abs, e) : convertFileSrc(abs), e.path);
   };
   const urls: EntryUrls = {
@@ -635,8 +764,8 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
 
   const rules: Rules = {
     specialDir: null,
-    // Android は、内部ストレージの直下の仮想のゴミ箱。デスクトップは OS のゴミ箱（仮想のフォルダは無い）
-    trashDir: internal ? TRASH_DIR : null,
+    // 仮想のゴミ箱のフォルダ。Android はアプリの中のもの（SD カードには無い）、デスクトップは OS のゴミ箱
+    trashDir: internal ? TRASH_DIR : android ? null : OS_TRASH_DIR,
     ...(android ? { pathText: (dir: string) => (dir === '' ? base : `${base}/${dir}`) } : {}),
     nameError(_dir, name) {
       const basic = basicNameError(name);
@@ -665,7 +794,10 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
       const dirs = await run<string[]>('fs_launch_dirs').catch(() => []);
       return dirs.map(relOf).filter((dir) => dir !== null).map(wslPath);
     },
-    open: (path) => run<void>('fs_open', { path: os(path) }),
+    async open(path) {
+      if (inOsTrash(path)) throw new FsError('unsupported', 'ゴミ箱の中のファイルは開けません。元に戻してから開いてください');
+      await run<void>('fs_open', { path: os(path) });
+    },
     jumpSearch: async (req, job) => {
       const r = await run<RawJump>('fs_jump_search', { job, req });
       return { hits: foundOf(r.hits), more: r.more, index: r.index };
@@ -700,7 +832,7 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
     dirIndexStatus: async () => (android ? null : run<{ building: boolean; count: number }>('fs_dir_index_status')),
     ntfsService: windows ? { status: () => run('fs_ntfs_service_status'), run: (action) => run('fs_ntfs_service_run', { action }) } : null,
     osPath: (path) => toOsPath(path) ?? '',
-    shownPath: (path) => (windows ? wslText(path) : null) ?? toOsPath(path) ?? '',
+    shownPath,
     fromOsPath: (abs) => relOf(abs) ?? abs,
     isMissing: (e) => e instanceof FsError && (e.code === 'not_found' || e.code === 'not_dir'),
     // OS のゴミ箱（デスクトップ。元に戻せる）。Android の SD カードは、隠れたゴミ箱を作らないため、ゴミ箱は無い扱い

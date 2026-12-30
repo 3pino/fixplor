@@ -45,6 +45,7 @@ const fake = vi.hoisted(() => {
         return [...tree.keys()].filter((p) => p !== '/' && parent(p) === dir).map(entry);
       }
       case 'fs_search_cancel': return false;
+      case 'fs_os_trash_list': return [];
       // Rust の「フォルダへジャンプ」（照合・並べ替え。本物は src-tauri/src/fs/jump.rs で試す）のごく簡単な偉物: 開いたことがあるものを先に、点数の高い順。インデックスの候補は、後ろ
       case 'fs_jump_search': {
         const r = (args as unknown as { req: { words: string[]; items: { key: string; freq: number | null }[]; index: boolean; dirsOnly?: boolean; exclude: string[]; limit: number } }).req;
@@ -1016,6 +1017,17 @@ describe('左の欄: ブックマークとドライブ・戻る／進む', () =>
     expect(marks()).toEqual(['me']);
     expect(drives()).toEqual(['自宅']);
     expect(JSON.parse(localStorage.getItem('fixplor.bookmarks')!).map((b: { name: string }) => b.name)).toEqual(['me']);
+  });
+
+  it('欄の末尾の「ゴミ箱」の行から、OS のゴミ箱を開く', async () => {
+    await start();
+    const sections = target.querySelectorAll('nav.places .places-section');
+    const row = sections[sections.length - 1].querySelector('.place-open')!;
+    expect(row.textContent?.trim()).toBe('ゴミ箱');
+    await click(row);
+    expect(fake.calls.some(([c]) => c === 'fs_os_trash_list')).toBe(true);
+    expect(row.getAttribute('aria-current')).toBe('page');
+    expect(activeLabel()).toBe('ゴミ箱');
   });
 
   it('ビューの設定で、場所の欄（デスクトップ）を出さないにできる（もとに戻すと出る）', async () => {
