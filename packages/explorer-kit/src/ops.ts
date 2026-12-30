@@ -27,7 +27,7 @@ export function explorerDragItems(): DragItems | null {
  * ファイル（Files）になるので、これがある間は項目のドラッグとして扱う。他のウィンドウにも伝える（タブの欄へ落として開く・ブックマークに足せるように）
  */
 let osDragItems: DragItems | null = null;
-/** このウィンドウで始めた OS のドラッグか。他のウィンドウの項目は移せないので、フォルダへ落とすとファイルのコピーになる */
+/** このウィンドウで始めた OS のドラッグか。他のウィンドウの項目は移せないので、一覧・ブックマークでは項目のドラッグとして扱わない */
 let osDragOwn = false;
 const osDragChannel = typeof window !== 'undefined' && typeof BroadcastChannel === 'function' ? new BroadcastChannel('explorer-kit:os-drag') : null;
 if (osDragChannel) {
