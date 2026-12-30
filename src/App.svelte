@@ -238,6 +238,7 @@
   let bookmarkSearchOpen = $state(false);
   /** 「ジャンプ」を開いているか */
   let jumpOpen = $state(false);
+  $effect(() => (jumpOpen ? untrack(() => host.addBack(() => (jumpOpen = false))) : undefined));
   const networkJumpEnabled = (p: DavPlace): boolean => p.jumpIndex ?? (p.id === disnansId);
   /** What stands in place of the listing on screen (null: the listing) */
   const cover = $derived(current && !activeSettings && fromPinohub(current.id) ? pinohubCover(pinohub, explorer?.index.state(explorer.nav.dir)) : null);

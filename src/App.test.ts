@@ -703,6 +703,28 @@ describe('場所の欄（Android の狭い画面のドロワー）', () => {
     expect(here()).not.toBe(inside);
   });
 
+  it('欄の「ジャンプ」から開いた画面は、「戻る」で閉じるだけで、フォルダは移らない', async () => {
+    for (const d of ['/storage/emulated/0', '/storage/emulated/0/pics']) fake.tree.set(d, 'dir');
+    setNarrow(true);
+    app = mount(App, { target });
+    await settle();
+    row('pics').querySelector<HTMLElement>('.file-explorer-row')!.click();
+    await settle();
+    const here = (): string => [...target.querySelectorAll('.file-explorer-crumb')].map((c) => c.textContent?.trim()).join('/');
+    const inside = here();
+    const dialog = () => document.querySelector('input[aria-label="フォルダやファイルにジャンプ"]');
+    swipe([40, 300], [220, 310]);
+    await settle();
+    button('ジャンプ').click();
+    await settle();
+    expect(isOpen()).toBe(false);
+    expect(dialog()).not.toBeNull();
+    target.querySelector<HTMLButtonElement>('.file-explorer-bar button[aria-label="戻る"]')!.click();
+    await settle();
+    expect(dialog()).toBeNull();
+    expect(here()).toBe(inside);
+  });
+
   it('デスクトップは、狭くても、スワイプで出す引き出しにしない（場所の欄は、いつもの場所に見えている）', async () => {
     platform(false);
     setNarrow(true);
