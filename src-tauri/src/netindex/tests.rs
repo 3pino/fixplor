@@ -241,6 +241,14 @@ async fn what_was_saved_is_searched_at_the_next_start() {
     first.sync(target(URL, None), config(None, Rebuild::On));
     refresh(&first).await;
     fake.asked();
+    // they hold file names: for the current user only
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        for entry in std::fs::read_dir(tmp.path()).unwrap() {
+            assert_eq!(entry.unwrap().metadata().unwrap().permissions().mode() & 0o777, 0o600);
+        }
+    }
 
     let next = index(&fake, Some(tmp.path()));
     next.sync(target(URL, None), config(None, Rebuild::On));
