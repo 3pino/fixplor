@@ -613,6 +613,19 @@ async fn fs_jump_search(searches: tauri::State<'_, Searches>, index: tauri::Stat
     result
 }
 
+/// ネットワークの場所のインデックスから探して、上位を返す（順位は `fs::jump`）。`job` で `fs_search_cancel` から止められる
+#[tauri::command]
+async fn network_jump_search(searches: tauri::State<'_, Searches>, index: tauri::State<'_, netindex::Shared>, job: String, req: netindex::SearchRequest) -> FsResult<netindex::SearchResponse> {
+    let mut req = req;
+    req.limit = req.limit.min(1000);
+    let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    searches.0.lock().unwrap().insert(job.clone(), cancel.clone());
+    let index = index.inner().clone();
+    let result = blocking("network_jump_search", move || Ok(index.search(&req, &cancel))).await;
+    searches.0.lock().unwrap().remove(&job);
+    result
+}
+
 /// Rank name search matches using the same scores as Jump, without searching the index.
 #[tauri::command]
 async fn fs_rank_name_search(words: Vec<String>, items: Vec<fs::jump::Item>, anchors: Vec<fs::jump::Anchor>) -> FsResult<Vec<String>> {
@@ -947,7 +960,12 @@ pub fn run() {
             app.manage(ignore_file);
             app.manage(config);
             app.manage(index.clone());
-            app.manage(netindex::NetworkIndex::new(locations.as_ref().map(|l| l.network_index.clone())));
+            // ネットワークの場所のインデックス。場所ごとのファイルを置くフォルダは、前の 1 つのファイルの名前から作る（前のファイルは消す。作成し直せる）
+            let network_old = locations.as_ref().map(|l| l.network_index.clone());
+            if let Some(old) = &network_old {
+                let _ = std::fs::remove_file(old);
+            }
+            app.manage(netindex::new(app.handle().clone(), network_old.map(|old| old.with_extension(""))));
             fs::dirindex::spawn_background(&index);
             #[cfg(any(windows, target_os = "linux"))]
             desktop::setup(app);
@@ -1048,8 +1066,12 @@ pub fn run() {
             fs_places,
             fs_start_dir,
             fs_path_variables,
-            netindex::network_index_load,
-            netindex::network_index_put,
+            netindex::network_index_sync,
+            netindex::network_index_refresh,
+            netindex::network_index_suspend,
+            netindex::network_index_forget,
+            netindex::network_index_unshare,
+            network_jump_search,
             #[cfg(any(windows, target_os = "linux"))]
             desktop::fs_launch_dirs,
             #[cfg(any(windows, target_os = "linux"))]

@@ -22,7 +22,6 @@
   import { jumpQuery, type JumpAnchor, type JumpItem } from './lib/jump';
   import { createJumpSearcher } from './lib/jumpSearcher';
   import { createNetworkJumpIndex } from './lib/networkJumpIndex';
-  import { createNetworkJumpStore } from './lib/networkJumpStore';
   import { openLink } from './lib/openLink';
   import BookmarkSearch, { type TypedSearch } from './components/BookmarkSearch.svelte';
   import CommandPalette, { type PaletteAction } from './components/CommandPalette.svelte';
@@ -60,7 +59,7 @@
   import { allFilesGranted, fixAllFiles, PERMISSIONS } from './lib/allFiles';
   import { places as saved, type DavPlace } from './lib/places.svelte';
   import { withShareTrash } from './lib/shareTrash';
-  import { FILE_SERVER_NAME, SHARE_HUE, disnansUrlOf, ensureShareCred, pinohubCover, readDisnansId, readFileServer, readShareServer, syncDisnansPlace, syncFileServerPlace } from './lib/disnans';
+  import { FILE_SERVER_NAME, SHARE_HUE, disnansUrlOf, ensureShareCred, pinohubCover, readDisnansId, readFileServer, readShareServer, shareFolderOf, shareUrlOf, syncDisnansPlace, syncFileServerPlace } from './lib/disnans';
   import { blockedView, causeView, openPinohub, watchPinohubServer, type PinohubServer, type PinohubWatch } from '@3pino/app-kit-web/pinohub';
   import ConnectionState from '@3pino/app-kit-web/pinohub/ConnectionState.svelte';
   import { hueColor } from './lib/rules';
@@ -111,10 +110,7 @@
   /** このデバイスのインデックス（デスクトップ。設定に「インデックス」を出す） */
   let indexFs = $state.raw<LocalFs | null>(null);
   const davFsOf = new Map<string, ReturnType<typeof createDavFs>>();
-  const networkIndex = createNetworkJumpIndex((target, dir) => davFsFor(target).indexEntries(dir), () => {
-    networkRevision = untrack(() => networkRevision + 1);
-  }, undefined, createNetworkJumpStore());
-  let networkRevision = $state(0);
+  const networkIndex = createNetworkJumpIndex();
   let networkSaving = $state<string | null>(null);
   /** 切り取り・コピーのバッファは、同じ置き場所のタブで共有する（別の置き場所とは共有しない。パスが別のものになる） */
   const bufferOf = new Map<string, ExplorerBuffer>();
@@ -157,7 +153,7 @@
   /** アプリ側で固定する Pinohub Share の id */
   let disnansId = $state<string | null>(readDisnansId({ read }));
   /** Pinohub Share のゴミ箱の API の接続先（最後に Pinohub から受け取ったもの。無ければゴミ箱は付かない） */
-  let shareServer = readShareServer({ read });
+  let shareServer = $state.raw(readShareServer({ read }));
   /** The file server's place as it was added from Pinohub */
   let fileServer = $state.raw(readFileServer({ read }));
   /** What Pinohub says. null until its first answer, and outside the app */
@@ -346,19 +342,36 @@
   });
 
   $effect(() => {
-    // つながらない間（認証・証明書・Pinohub）は読まないが、読み終えた分は残して探せる
+    // つながらない間（認証・証明書・Pinohub）は走査しないが、持っている分で探せる
+    const roots = [shareUrlOf(shareServer), disnansId ? saved.list.find((p) => p.id === disnansId)?.url : undefined];
     const targets = saved.list
       .filter((p) => networkJumpEnabled(p) && p.id !== networkSaving)
-      .map((p) => ({ id: p.id, url: p.url, held: !!authFailed[p.id] || !!certIssue[p.id] || (pinohubBlocked && fromPinohub(p.id)) }));
+      .map((p) => ({ id: p.id, url: p.url, held: !!authFailed[p.id] || !!certIssue[p.id] || (pinohubBlocked && fromPinohub(p.id)), share: shareFolderOf(p.url, roots) }));
+    const config = { server: shareServer?.replace(/\/disnans$/, '') ?? null, rebuild: settings.networkRebuild };
     const open = jumpOpen;
     untrack(() => {
-      networkIndex.setTargets(targets);
+      networkIndex.sync(targets, config);
       if (open) networkIndex.refresh();
     });
     if (open && targets.length > 0) {
       const timer = setInterval(() => networkIndex.refresh(), 60_000);
       return () => clearInterval(timer);
     }
+  });
+  // PC では、場所を開いたときにも見直す
+  const openedNetworkPlace = $derived(!isAndroid() && current?.dav ? current.id : null);
+  $effect(() => {
+    const id = openedNetworkPlace;
+    if (id) untrack(() => networkIndex.refresh(id));
+  });
+  // 検索対象から外したアドレス（場所を外した・検索対象をオフにした・接続先を変えた）は、サーバーに置いた分も消す
+  let searchedUrls: ReadonlySet<string> = new Set();
+  $effect(() => {
+    const urls = new Set(saved.list.filter(networkJumpEnabled).map((p) => p.url));
+    untrack(() => {
+      for (const url of searchedUrls) if (!urls.has(url)) networkIndex.unshare(url);
+      searchedUrls = urls;
+    });
   });
   /** コマンドパレットを開いているか */
   let commandPaletteOpen = $state(false);
@@ -1137,10 +1150,8 @@
   const JUMP_HITS = 100;
   function jumpAvailable(entry: NavEntry): boolean {
     if (!entry.key.startsWith('network-index:')) return true;
-    void networkRevision;
-    const { place, dir } = jumpTargetOf(entry.key, new Map());
-    const p = saved.get(place);
-    return !!p && networkJumpEnabled(p) && networkIndex.has(place, p.url, dir, entry.file);
+    const p = saved.get(jumpTargetOf(entry.key, new Map()).place);
+    return !!p && networkJumpEnabled(p);
   }
 
   const jumpSearcher = createJumpSearcher({
@@ -1154,7 +1165,8 @@
     here: hereOf,
     foundEntry: (path, file) => placeEntry(`index:${path}`, LOCAL, path, file),
     network: {
-      entries: (words, dirsOnly) => networkIndex.find(words, dirsOnly, placeName).map(({ place, path, file }) => placeEntry(`network-index:${place}\n${path}`, place, path, file)),
+      search: (req, job) => networkIndex.search({ ...req, places: saved.list.filter(networkJumpEnabled).map((p) => ({ id: p.id, label: placeName(p.id) })) }, job),
+      entry: ({ place, path, file }) => placeEntry(`network-index:${place}\n${path}`, place, path, file || undefined),
       building: networkIndex.building,
       partial: () => networkIndex.partial().map(placeName),
       subscribe: networkIndex.subscribe,
@@ -1761,6 +1773,7 @@
           ondropdirs={(paths) => addBookmarks(paths)}
           onmovebookmark={moveBookmark}
           onmoveinto={moveIntoBookmark}
+          onjump={android ? () => (jumpOpen = true) : undefined}
         />
         <!-- 版と、アプリの更新（新しい版があるときは点）。押すと「設定」のタブ -->
         <button class="about-row" type="button" onclick={needAllFiles ? showPermissions : openSettings}>

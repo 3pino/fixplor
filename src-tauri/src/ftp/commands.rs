@@ -5,23 +5,29 @@ use super::ops;
 use super::pool::{lease, with};
 use crate::fs::{FsError, FsResult};
 use crate::sftp::commands::SftpSize;
-use crate::webdav::commands::{download_dest, index_listing, reporter, run_job, run_stoppable, settle, stop_signal, until_stopped, working, Conns, Jobs, Puts};
+use crate::webdav::commands::{download_dest, reporter, run_job, run_stoppable, settle, stop_signal, until_stopped, working, Conns, Jobs, Puts};
 use crate::webdav::DavEntry;
 use std::time::Duration;
 use tauri::State;
 use tauri_plugin_update_restart::WorkKind;
 
 #[tauri::command]
-pub async fn ftp_list(conns: State<'_, Conns>, place: String, base: String, path: String, index_only: Option<bool>) -> FsResult<Vec<DavEntry>> {
-    let list = with(&conns, &place, &base, |c| {
+pub async fn ftp_list(conns: State<'_, Conns>, index: State<'_, crate::netindex::Shared>, place: String, base: String, path: String) -> FsResult<Vec<DavEntry>> {
+    let entries = with(&conns, &place, &base, |c| {
         let path = path.clone();
-        async move {
-            if index_only == Some(true) { ops::index_entries(&c, &path).await.map(index_listing) } else { ops::list(&c, &path).await }
-        }
+        async move { ops::list(&c, &path).await }
+    })
+    .await?;
+    index.opened(&place, &base, &path, &entries);
+    Ok(entries)
+}
+
+/// A listing for the jump index of the network places (`netindex`)
+pub async fn index_list(conns: &Conns, place: &str, base: &str, path: &str) -> FsResult<Vec<DavEntry>> {
+    let list = with(conns, place, base, |c| {
+        let path = path.to_string();
+        async move { ops::index_entries(&c, &path).await }
     });
-    if index_only != Some(true) {
-        return list.await;
-    }
     // データ接続の返事が来ないとき、他の置き場所のインデックスを待たせない。
     // タイムアウトで借りた接続はプールに戻らない。
     tokio::time::timeout(Duration::from_secs(20), list).await.map_err(|_| FsError::new("offline", "接続がタイムアウトしました"))?

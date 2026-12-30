@@ -16,6 +16,7 @@ export const LOCAL_KEYS: readonly LocalKey[] = [
   { key: 'fixplor.rules', owner: 'lib/settings.svelte.ts', purpose: '見た目のルール（条件に合うファイル・フォルダのアイコン・色）', kind: 'state' },
   { key: 'fixplor.views', owner: 'lib/settings.svelte.ts', purpose: 'ビュー（ブックマークビューなど）の表示・非表示（デスクトップ）と、右スワイプで引き出す画面（Android）', kind: 'state' },
   { key: 'fixplor.haptics', owner: 'lib/settings.svelte.ts', purpose: '長押しメニューの表示時の振動（Android。無ければする）', kind: 'state' },
+  { key: 'fixplor.networkRebuild', owner: 'lib/settings.svelte.ts', purpose: 'ネットワークの場所のインデックスの再作成（無ければする）。このデバイスのみ', kind: 'state' },
   { key: 'fixplor.hotkeys', owner: 'lib/hotkeys.svelte.ts', purpose: '既定値から変更したホットキー', kind: 'state' },
   { key: 'fixplor.tabs', owner: 'App.svelte', purpose: '開いているタブ（置き場所と開いているフォルダ）と、見ているタブ。起動で戻す', kind: 'state' },
   { key: 'fixplor.placesWidth', owner: 'App.svelte', purpose: 'ブックマークビューの幅（px）', kind: 'state' },

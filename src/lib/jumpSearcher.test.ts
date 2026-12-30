@@ -3,6 +3,7 @@ import type { NavEntry } from '../components/PlacesNav.svelte';
 import type { SearchAnswer } from '../components/BookmarkSearch.svelte';
 import { createJumpSearcher, indexNote, type JumpDeps } from './jumpSearcher';
 import { byRank, jumpQuery, matchesJumpEntry, mergeRanked, type JumpFound, type JumpRequest, type JumpResult } from './jump';
+import type { NetworkFound } from './networkJumpIndex';
 
 const entry = (key: string, label = key): NavEntry => ({ key, label, current: false, open: () => {}, openTab: () => {} });
 
@@ -146,43 +147,60 @@ describe('探索', () => {
   });
 });
 
+/** 答えを手で返せる、ネットワークのインデックスの偽物 */
+function fakeNetwork(partial: string[] = []) {
+  const searches: { req: Parameters<NonNullable<JumpDeps['network']>['search']>[0]; job: string; resolve: (r: NetworkFound) => void }[] = [];
+  const listeners = new Set<() => void>();
+  const network: NonNullable<JumpDeps['network']> = {
+    search: (req, job) => new Promise((resolve) => searches.push({ req, job, resolve })),
+    entry: (hit) => entry(`network-index:${hit.place}\n${hit.path}`, hit.path),
+    building: () => false,
+    partial: () => partial,
+    subscribe: (listen) => {
+      listeners.add(listen);
+      return () => { listeners.delete(listen); };
+    },
+  };
+  const changed = () => { for (const listen of listeners) listen(); };
+  return { network, searches, listeners, changed };
+}
+const hit = (path: string, score = 0) => ({ place: 'nas', path, file: false, score });
+
 describe('ネットワークのインデックス', () => {
-  it('空欄では使わず、候補を別に並べ、更新してもローカルの検索はやり直さない', async () => {
-    let entries = [entry('nas:seen', 'new visited'), entry('nas:here'), entry('nas:new')];
-    const listeners = new Set<() => void>();
-    const t = setup({
-      items: (es) => es.map((e) => ({ key: e.key, place: 'nas', dir: e.key.split(':')[1], names: [e.label], freq: null })),
-      network: {
-        entries: () => entries,
-        building: () => false,
-        partial: () => [],
-        subscribe: (listen) => {
-          listeners.add(listen);
-          return () => { listeners.delete(listen); };
-        },
-      },
-    });
+  it('空欄では使わず、候補のフォルダを外すよう依頼し、変わってもローカルの検索はやり直さない', async () => {
+    const nas = fakeNetwork();
+    const t = setup({ network: nas.network });
     t.run([], [])();
-    expect(t.searches).toHaveLength(1);
-    expect(listeners.size).toBe(0);
+    expect(nas.searches).toHaveLength(0);
+    expect(nas.listeners.size).toBe(0);
     const stop = t.run(['new'], [entry('visit:seen')], true);
-    expect(t.searches[3].req.items.map((x) => x.key)).toEqual(['nas:new']);
-    expect(t.searches[3].req.dirsOnly).toBe(true);
-    t.searches[3].resolve({ hits: [item('nas:new', 2)], index: ready });
+    expect(nas.searches[0].req).toMatchObject({ words: ['new'], dirsOnly: true, exclude: [['local', 'seen'], ['local', 'home/me']], limit: 100 });
+    t.searches[2].resolve({ hits: [], index: ready });
     await flush();
-    expect(keys(t.answers.at(-1))).toEqual(['nas:new']);
-    entries = [entry('nas:next', 'new folder')];
-    for (const listen of listeners) listen();
-    expect(keys(t.answers.at(-1))).toEqual([]);
-    expect(t.searches).toHaveLength(5);
+    expect(t.answers.at(-1)?.done).toBe(false);
+    nas.searches[0].resolve({ hits: [hit('new', 2)], more: false });
+    await flush();
+    expect(keys(t.answers.at(-1))).toEqual(['network-index:nas\nnew']);
+    expect(t.answers.at(-1)?.done).toBe(true);
+
+    // 探索中の変化は、まとめて 1 回だけ探し直す
+    nas.changed();
+    nas.changed();
+    nas.changed();
+    expect(nas.searches).toHaveLength(2);
+    nas.searches[1].resolve({ hits: [hit('next')], more: true });
+    await flush();
+    expect(keys(t.answers.at(-1))).toEqual(['network-index:nas\nnext']);
+    expect(t.answers.at(-1)?.more).toBe(true);
+    expect(nas.searches).toHaveLength(3);
+    expect(t.searches).toHaveLength(3);
     stop();
-    expect(listeners.size).toBe(0);
+    expect(nas.listeners.size).toBe(0);
+    expect(t.cancelled).toContain(nas.searches[2].job);
   });
 });
 
 describe('出していない候補・インデックスに無い場所', () => {
-  const network = (partial: string[]) => ({ entries: () => [], building: () => false, partial: () => partial, subscribe: () => () => {} });
-
   it('Rust に続きがあるとき・合わせて上限を超えるときは more。語が無い一覧（履歴）は別', async () => {
     const t = setup({ limit: 2 });
     t.run(['a'], []);
@@ -199,8 +217,8 @@ describe('出していない候補・インデックスに無い場所', () => {
     expect(t.answers.at(-1)).toMatchObject({ more: false });
   });
 
-  it('上限で一部が入っていない置き場所があれば、その名前を案内に出す。語が無いときは出さない', async () => {
-    const t = setup({ network: network(['NAS']) });
+  it('一部が入っていない置き場所があれば、その名前を案内に出す。語が無いときは出さない', async () => {
+    const t = setup({ network: fakeNetwork(['NAS']).network });
     t.run(['a'], []);
     t.searches[1].resolve({ hits: [], index: ready });
     await flush();

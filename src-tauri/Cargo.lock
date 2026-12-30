@@ -1603,6 +1603,7 @@ dependencies = [
  "bytes",
  "dirs 6.0.0",
  "encoding_rs",
+ "flate2",
  "futures-util",
  "gtk",
  "http-body-util",
@@ -1651,6 +1652,7 @@ dependencies = [
  "webpki-roots",
  "windows",
  "wiremock",
+ "zbus",
  "zip",
 ]
 

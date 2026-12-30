@@ -17,6 +17,17 @@ const fake = vi.hoisted(() => {
     modified: 1_700_000_000_000, hidden: false, mime: null, etag: dav.get(path)!.etag,
   });
   const parent = (p: string): string => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '');
+  // Rust のインデックスの代わり: 検索対象の場所は、WebDAV の偽物の木をそのまま持っている
+  let indexed: { id: string }[] = [];
+  type Search = { words: string[]; dirsOnly: boolean; places: { id: string; label: string }[]; exclude: [string, string][] };
+  const search = ({ words, dirsOnly, places, exclude }: Search) => places
+    .filter((p) => indexed.some((t) => t.id === p.id))
+    .flatMap((p) => [...dav].flatMap(([path, { kind }]) => {
+      const file = kind === 'file';
+      const text = `${p.label}: ${path}`.toLowerCase();
+      const left = file ? dirsOnly : exclude.some(([place, dir]) => place === p.id && dir === path);
+      return left || !words.every((w) => text.includes(w)) ? [] : [{ place: p.id, path, file, score: 0 }];
+    }));
   const invoke = async (cmd: string, args?: Record<string, string>, opt?: { headers?: Record<string, string> }): Promise<unknown> => {
     calls.push([cmd, args, opt?.headers]);
     switch (cmd) {
@@ -26,6 +37,14 @@ const fake = vi.hoisted(() => {
         return { index: { state: 'ready', count: 0 }, hits: items.map((e) => ({ key: e.key, path: '', score: 0 })) };
       }
       case 'fs_search_cancel': return false;
+      case 'network_index_sync':
+        indexed = (args as unknown as { targets: { id: string }[] }).targets;
+        return { building: false, partial: [] };
+      case 'network_index_refresh':
+      case 'network_index_suspend':
+      case 'network_index_forget':
+      case 'network_index_unshare': return null;
+      case 'network_jump_search': return { hits: search((args as unknown as { req: Search }).req), more: false };
       case 'fs_places': return [{ kind: 'home', path: '/home/me', name: '' }];
       case 'fs_list': return [{ name: 'local.txt', path: '/home/me/local.txt', kind: 'file', size: 1, modified: 0, hidden: false, readonly: false, symlink: false }];
       case 'dav_cred_info':
@@ -65,8 +84,7 @@ const fake = vi.hoisted(() => {
         // Pinohub Share は、WebDAV の偽物と同じ木を見せる
         if (String(args!.base).endsWith('/pinohub-share/')) return [...dav.keys()].filter((p) => parent(p) === args!.path && p !== '').map(rawOf);
         const share = (name: string) => ({ name, path: name, kind: 'dir', size: null, modified: 0, hidden: false, mime: null, etag: null });
-        if (args!.path === '') return args!.indexOnly ? [share('private'), share('public')] : [share('public')];
-        if (args!.path === 'private') throw { code: 'denied', message: '共有を読めません' };
+        if (args!.path === '') return [share('public')];
         return args!.path === 'public' && dav.has('public/indexed.txt') ? [rawOf('public/indexed.txt')] : [];
       }
       case 'dav_download': return `/tmp/${args!.path}`;
@@ -114,6 +132,7 @@ beforeEach(() => {
   bookmarks.reload();
   for (const p of [...places.list]) places.remove(p.id);
   settings.showHidden = false;
+  settings.networkRebuild = 'on';
   settings.dirs = {};
   localStorage.clear();
   fake.calls.length = 0;
@@ -222,13 +241,17 @@ describe('ネットワークの場所（WebDAV）', () => {
     await settle();
     const input = query('pro');
     await vi.waitFor(() => expect(document.querySelector('.bookmark-search-list')?.textContent).toContain('自宅: docs/project'));
-    expect(called('dav_list')).toEqual(['', 'docs', 'docs/project'].map((path) => ({ place: places.list[0].id, base: places.list[0].url, path, indexOnly: true })));
+    expect(called('network_index_sync').at(-1)).toEqual({ targets: [{ id: places.list[0].id, url: places.list[0].url, held: false, share: null }], config: { server: null, rebuild: 'on' } });
+    expect(called('network_index_refresh')).toContainEqual({ place: null });
+    expect(called('network_jump_search').at(-1)).toMatchObject({ req: { words: ['pro'], places: [{ id: places.list[0].id, label: '自宅' }] } });
     query('project');
     await settle();
-    expect(called('dav_list')).toHaveLength(3);
+    expect(called('dav_list')).toEqual([]);
     input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
     await settle();
     expect(called('dav_list')).toContainEqual({ place: places.list[0].id, base: places.list[0].url, path: 'docs/project' });
+    // PC では、場所を開いたときにも見直す
+    expect(called('network_index_refresh')).toContainEqual({ place: places.list[0].id });
     expect(names()).toEqual(['found.txt']);
     openJump();
     await settle();
@@ -390,8 +413,8 @@ describe('ネットワークの場所（WebDAV）', () => {
     expect(target.querySelector('.file-explorer-error')!.textContent).toContain('接続できません');
   });
 
-  it('直す: 名前と URL を変えると、新しい接続先で読み込み直す。外す: 確認のあと一覧から外す（保存を消す）だけで、サーバーには何も送らない', async () => {
-    places.add('自宅', 'https://nas.example/dav/');
+  it('直す: 名前と URL を変えると、新しい接続先で読み込み直す。外す: 確認のあと一覧から外す（保存を消す）だけで、場所のファイルは消さない', async () => {
+    places.add('自宅', 'https://nas.example/dav/', true);
     app = mount(App, { target });
     await settle();
     button('自宅').click();
@@ -416,6 +439,8 @@ describe('ネットワークの場所（WebDAV）', () => {
     expect(places.list).toEqual([]);
     expect(names()).toEqual(['local.txt']);
     expect(called('dav_remove')).toEqual([]);
+    // 検索対象でなくなったアドレスは、サーバーに置いたインデックスを消す
+    expect(called('network_index_unshare')).toEqual([{ url: 'https://nas.example/dav/' }, { url: 'https://old.example/dav/' }]);
   });
 
   it('外すのを取り消せば、そのまま残る', async () => {
@@ -454,7 +479,8 @@ describe('Pinohub Share の場所', () => {
     await settle();
     query('in.txt');
     await vi.waitFor(() => expect(document.querySelector('.bookmark-search-list')?.textContent).toContain('Pinohub Share: docs/in.txt'));
-    expect(called('smbnet_list')).toContainEqual({ place: places.list[0].id, base: places.list[0].url, path: 'docs', indexOnly: true });
+    // サーバーの一覧を受け取れるように、共有の中のフォルダとサーバーを伝える
+    expect(called('network_index_sync').at(-1)).toEqual({ targets: [{ id: places.list[0].id, url: places.list[0].url, held: false, share: '' }], config: { server: 'http://100.1.2.3:8100', rebuild: 'on' } });
     expect(called('dav_list')).toEqual([]);
   });
 
@@ -478,6 +504,7 @@ describe('Pinohub Share の場所', () => {
     await settle();
     expect(opt.checked).toBe(false);
     expect(places.get(place.id)).toEqual({ ...place, jumpIndex: false });
+    expect(called('network_index_unshare')).toContainEqual({ url: place.url });
     // 入れたのは起動のときの共有のアカウントだけ（検索の設定では触らない）
     expect(called('dav_cred_set')).toHaveLength(1);
     expect(called('dav_cred_clear')).toEqual([]);
@@ -504,8 +531,26 @@ describe('Pinohub Share の場所', () => {
     tell(server('stopped'));
     await settle();
     expect(hits()).toContain('Pinohub Share: docs/in.txt');
-    expect((called('network_index_put') as { id: string; place: unknown }[]).filter((a) => a.id === places.list[0].id && a.place === null)).toEqual([]);
+    expect(called('network_index_sync').at(-1)).toMatchObject({ targets: [{ id: places.list[0].id, held: true }] });
+    expect(called('network_index_forget')).toEqual([]);
     expect(shareLists()).toEqual([]);
+  });
+
+  it('設定の「インデックスの再作成」は、このデバイスに保存して伝える', async () => {
+    places.add('自宅', 'https://nas.example/dav/', true);
+    app = mount(App, { target });
+    await settle();
+    key(',', true);
+    await settle();
+    target.querySelector<HTMLButtonElement>('.settings-link-network')!.click();
+    await settle();
+    const select = target.querySelector<HTMLSelectElement>('.network-rebuild select')!;
+    expect(select.value).toBe('on');
+    select.value = 'off';
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+    await settle();
+    expect(localStorage.getItem('fixplor.networkRebuild')).toBe('off');
+    expect(called('network_index_sync').at(-1)).toMatchObject({ config: { rebuild: 'off' } });
   });
 
   it('Pinohub にサーバーが無ければ、何も足さない', async () => {
@@ -740,7 +785,7 @@ describe('ネットワークの場所（SMB：アプリの中でつないで開�
     expect(names()).toEqual(['public']);
   });
 
-  it('共有名の無い SMB を検索対象にし、読めない共有を飛ばしてファイルを選べる', async () => {
+  it('共有名の無い SMB を検索対象にし、見つけたファイルを選べる', async () => {
     places.add('ホスト', 'smb://nas');
     fake.dav.set('public/indexed.txt', { kind: 'file', etag: 'smb-file' });
     app = mount(App, { target });
@@ -756,12 +801,7 @@ describe('ネットワークの場所（SMB：アプリの中でつないで開�
     await settle();
     const input = query('indexed.txt');
     await vi.waitFor(() => expect(document.querySelector('.bookmark-search-list')?.textContent).toContain('ホスト: public/indexed.txt'));
-    expect(called('smbnet_list')).toEqual(['', 'private', 'public'].map((path) => ({ place: place.id, base: place.url, path, indexOnly: true })));
-    query('private');
-    await settle();
-    expect(document.querySelector('.bookmark-search-list')?.textContent ?? '').not.toContain('private');
-    query('indexed.txt');
-    await settle();
+    expect(called('network_index_sync').at(-1)).toMatchObject({ targets: [{ id: place.id, url: 'smb://nas/', share: null }] });
     input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
     await settle();
     expect(target.querySelector('[data-path="public/indexed.txt"].file-explorer-item-selected')).not.toBeNull();

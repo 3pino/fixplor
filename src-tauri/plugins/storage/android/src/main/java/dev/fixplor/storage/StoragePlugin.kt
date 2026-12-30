@@ -3,10 +3,12 @@ package dev.fixplor.storage
 import android.app.Activity
 import android.content.ClipData
 import android.content.ClipDescription
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Environment
+import android.os.PowerManager
 import android.provider.OpenableColumns
 import android.net.Uri
 import android.security.keystore.KeyGenParameterSpec
@@ -911,6 +913,15 @@ class StoragePlugin(private val activity: Activity) : Plugin(activity) {
     val args = invoke.parseArgs(FileOperationsArgs::class.java)
     FileOperationService.set(activity.applicationContext, args.active)
     invoke.resolve()
+  }
+
+  /** バッテリー セーバーがオンか。Rust（ネットワークの場所のインデックス）からだけ呼ぶ */
+  @Command
+  fun powerSaving(invoke: Invoke) {
+    val power = activity.getSystemService(Context.POWER_SERVICE) as PowerManager
+    val ret = JSObject()
+    ret.put("saving", power.isPowerSaveMode)
+    invoke.resolve(ret)
   }
 
   @Command
