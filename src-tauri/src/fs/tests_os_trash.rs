@@ -2,7 +2,7 @@
 //! listed or changed. (Moving into the real trash with a temporary `XDG_DATA_HOME` and coming back is in
 //! `tests_names.rs`.)
 
-use super::os_trash::{bin_record, purge, restore};
+use super::os_trash::bin_record;
 use std::fs as stdfs;
 use std::path::{Path, PathBuf};
 use tempfile::{tempdir, TempDir};
@@ -46,8 +46,10 @@ fn the_record_of_the_recycle_bin_is_read() {
 #[cfg(target_os = "linux")]
 mod linux {
     use super::*;
+    use crate::fs::error::FsResult;
     use crate::fs::name;
-    use crate::fs::os_trash::{items, put_back, restore_many, sys, Record};
+    use crate::fs::ops::{claim, rename_over_reserved, BatchPathResult};
+    use crate::fs::os_trash::{delete, items, put_back, restore_each, sys, Record};
     use std::ffi::OsString;
     use std::os::unix::ffi::{OsStrExt, OsStringExt};
     use std::os::unix::fs::{symlink, MetadataExt, PermissionsExt};
@@ -97,7 +99,31 @@ mod linux {
         /// Writes a record as an app would (`path` is the text of `Path=`), and gives its id
         fn record(&self, name: &str, path: &str, date: &str) -> String {
             stdfs::write(self.info(name), format!("[Trash Info]\nPath={path}\nDeletionDate={date}\n")).unwrap();
-            wire(&self.info(name))
+            self.id(name)
+        }
+
+        /// The id the list gives, or a made up one for a record that is not listed
+        fn id(&self, name: &str) -> String {
+            let info = self.info(name);
+            let listed = sys::records(&self.trash).into_iter().find(|r| r.info == info);
+            listed.map_or_else(|| format!("0000000000000000:{}", wire(&info)), |r| r.id())
+        }
+
+        // The trash of a temporary folder is not on the list of mounted drives, so it is given here
+        fn find(&self, id: &str) -> FsResult<Record> {
+            sys::record_in(id, std::slice::from_ref(&self.trash))
+        }
+
+        fn restore(&self, id: &str) -> FsResult<String> {
+            put_back(&self.find(id)?)
+        }
+
+        fn purge(&self, id: &str) -> FsResult<()> {
+            delete(&self.find(id)?)
+        }
+
+        fn restore_many(&self, ids: &[String]) -> Vec<BatchPathResult> {
+            restore_each(ids, |id| self.find(id))
         }
 
         fn file(&self, name: &str, path: &str, content: &str) -> String {
@@ -136,7 +162,7 @@ mod linux {
         assert_eq!(listed[2].deleted_at, 0);
         assert_eq!(listed[1].data, wire(&d.data("a.txt")));
         // The name comes back byte for byte
-        restore(&listed[2].id).unwrap();
+        d.restore(&listed[2].id).unwrap();
         assert_eq!(read(&sjis), "xy");
     }
 
@@ -146,13 +172,13 @@ mod linux {
         stdfs::create_dir(d.at("docs")).unwrap();
         let file = d.file("a.txt", "docs/a.txt", "a");
         let folder = d.folder("b", "b");
-        assert_eq!(restore(&file).unwrap(), wire(&d.at("docs/a.txt")));
-        restore(&folder).unwrap();
+        assert_eq!(d.restore(&file).unwrap(), wire(&d.at("docs/a.txt")));
+        d.restore(&folder).unwrap();
         assert_eq!(read(&d.at("docs/a.txt")), "a");
         assert_eq!(read(&d.at("b/inner/c.txt")), "c");
         assert_eq!(stdfs::read_dir(d.trash.join("info")).unwrap().count(), 0);
         assert_eq!(stdfs::read_dir(d.trash.join("files")).unwrap().count(), 0);
-        assert_eq!(restore(&file).unwrap_err().code, "not_found");
+        assert_eq!(d.restore(&file).unwrap_err().code, "not_found");
     }
 
     #[test]
@@ -162,15 +188,15 @@ mod linux {
         stdfs::create_dir(d.at("b")).unwrap();
         let file = d.file("a.txt", "a.txt", "old");
         let folder = d.folder("b", "b");
-        assert_eq!(restore(&file).unwrap_err().code, "exists");
+        assert_eq!(d.restore(&file).unwrap_err().code, "exists");
         // Not even an empty folder
-        assert_eq!(restore(&folder).unwrap_err().code, "exists");
+        assert_eq!(d.restore(&folder).unwrap_err().code, "exists");
         assert_eq!(read(&d.at("a.txt")), "new");
         assert_eq!(stdfs::read_dir(d.at("b")).unwrap().count(), 0);
         assert_eq!(read(&d.data("a.txt")), "old");
         assert_eq!(items(sys::records(&d.trash)).len(), 2);
         let free = d.file("c", "c", "c");
-        let out = restore_many(&[file, free]).unwrap();
+        let out = d.restore_many(&[file, free]);
         assert_eq!(out[0].error.as_deref(), Some("「a.txt」は元の場所に同じ名前があるため、戻せません"));
         assert_eq!(out[1].path, Some(wire(&d.at("c"))));
         assert_eq!(read(&d.data("a.txt")), "old");
@@ -180,12 +206,12 @@ mod linux {
     fn a_missing_folder_is_not_made_again() {
         let d = Drive::new();
         let id = d.file("a.txt", "gone/a.txt", "a");
-        assert_eq!(restore(&id).unwrap_err().code, "parent_missing");
+        assert_eq!(d.restore(&id).unwrap_err().code, "parent_missing");
         assert!(!d.at("gone").exists());
         assert!(d.info("a.txt").exists());
-        assert_eq!(restore_many(std::slice::from_ref(&id)).unwrap()[0].error.as_deref(), Some("「a.txt」は元のフォルダがないため、戻せません"));
+        assert_eq!(d.restore_many(std::slice::from_ref(&id))[0].error.as_deref(), Some("「a.txt」は元のフォルダがないため、戻せません"));
         stdfs::create_dir(d.at("gone")).unwrap();
-        restore(&id).unwrap();
+        d.restore(&id).unwrap();
         assert_eq!(read(&d.at("gone/a.txt")), "a");
     }
 
@@ -197,7 +223,7 @@ mod linux {
         symlink(elsewhere.path(), d.at("way")).unwrap();
         let linked = d.file("b", "way/b", "x");
         for id in [absolute, linked] {
-            assert_eq!(restore(&id).unwrap_err().code, "unsupported");
+            assert_eq!(d.restore(&id).unwrap_err().code, "unsupported");
         }
         assert_eq!(stdfs::read_dir(elsewhere.path()).unwrap().count(), 0);
         assert!(d.data("a").exists() && d.data("b").exists());
@@ -214,7 +240,7 @@ mod linux {
         let record = |name: &str| {
             let info = there.path().join(format!("{name}.trashinfo"));
             stdfs::write(&info, "").unwrap();
-            Record { info, data: there.path().join(name), original: here.path().join(name), deleted_at: 0, within: None }
+            Record { info, data: there.path().join(name), original: here.path().join(name), deleted_at: 0, within: None, stamp: String::new() }
         };
         stdfs::create_dir_all(there.path().join("folder/inner")).unwrap();
         stdfs::write(there.path().join("folder/inner/c.txt"), "c").unwrap();
@@ -247,7 +273,7 @@ mod linux {
         stdfs::create_dir(d.at("locked")).unwrap();
         mode(&d.at("locked"), 0o500);
         let file = d.file("a.txt", "locked/a.txt", "a");
-        let refused = restore(&file).map_err(|e| e.code);
+        let refused = d.restore(&file).map_err(|e| e.code);
         mode(&d.at("locked"), 0o700);
         assert_eq!(refused, Err("denied"));
         assert_eq!(read(&d.data("a.txt")), "a");
@@ -255,11 +281,11 @@ mod linux {
         // A delete that fails keeps the record, so it can be tried again
         let folder = d.folder("b", "b");
         mode(&d.data("b").join("inner"), 0o500);
-        let refused = purge(&folder).map_err(|e| e.code);
+        let refused = d.purge(&folder).map_err(|e| e.code);
         mode(&d.data("b").join("inner"), 0o700);
         assert_eq!(refused, Err("denied"));
         assert!(d.info("b").exists());
-        purge(&folder).unwrap();
+        d.purge(&folder).unwrap();
         assert!(!d.data("b").exists() && !d.info("b").exists());
     }
 
@@ -269,8 +295,9 @@ mod linux {
         let id = d.file("a", "a", "a");
         stdfs::remove_dir_all(&d.trash).unwrap();
         assert!(items(sys::records(&d.trash)).is_empty());
-        assert_eq!(restore(&id).unwrap_err().code, "not_found");
-        assert_eq!(purge(&id).unwrap_err().code, "not_found");
+        assert_eq!(d.restore(&id).unwrap_err().code, "not_found");
+        // The drive is no longer on the list either
+        assert_eq!(sys::record_in(&id, &[]).unwrap_err().code, "not_found");
         assert!(!d.at("a").exists());
     }
 
@@ -281,28 +308,146 @@ mod linux {
         stdfs::write(outside.path().join("keep"), "k").unwrap();
         symlink(outside.path(), d.data("link")).unwrap();
         let link = d.record("link", "link", DATE);
-        purge(&link).unwrap();
+        d.purge(&link).unwrap();
         stdfs::create_dir(d.data("folder")).unwrap();
         symlink(outside.path(), d.data("folder").join("link")).unwrap();
-        purge(&d.record("folder", "folder", DATE)).unwrap();
+        d.purge(&d.record("folder", "folder", DATE)).unwrap();
         assert_eq!(read(&outside.path().join("keep")), "k");
         assert_eq!(stdfs::read_dir(d.trash.join("files")).unwrap().count(), 0);
         symlink("nowhere", d.data("broken")).unwrap();
-        restore(&d.record("broken", "broken", DATE)).unwrap();
+        d.restore(&d.record("broken", "broken", DATE)).unwrap();
         assert_eq!(stdfs::read_link(d.at("broken")).unwrap(), Path::new("nowhere"));
     }
 
     #[test]
     fn only_items_of_a_trash_are_touched() {
+        // A folder that only has the name of a drive's trash, and was not found on a mounted drive
+        let d = Drive::new();
+        let other = Drive::new();
+        let id = d.file("x", "y", "x");
+        assert_eq!(sys::record_in(&id, std::slice::from_ref(&other.trash)).unwrap_err().code, "invalid");
+        assert_eq!(d.purge(&wire(&d.info("x"))).unwrap_err().code, "invalid");
+        assert_eq!(read(&d.data("x")), "x");
+    }
+
+    #[test]
+    fn a_drive_trash_that_leads_elsewhere_is_not_used() {
+        let victim = tempdir().unwrap();
+        stdfs::create_dir(victim.path().join("Documents")).unwrap();
+        stdfs::write(victim.path().join("Documents/keep"), "k").unwrap();
+        // `files`, `info` or the trash folder itself is a link
+        for part in ["files", "info", ""] {
+            let d = Drive::new();
+            let id = d.file("Documents", "Documents", "x");
+            let link = if part.is_empty() { d.trash.clone() } else { d.trash.join(part) };
+            let moved = d.at("moved");
+            stdfs::rename(&link, &moved).unwrap();
+            if part == "files" {
+                symlink(victim.path(), &link).unwrap();
+            } else {
+                symlink(&moved, &link).unwrap();
+            }
+            assert!(!sys::usable(&d.trash), "{part}");
+            assert!(sys::records(&d.trash).is_empty(), "{part}");
+            assert_eq!(d.purge(&id).unwrap_err().code, "invalid", "{part}");
+            assert_eq!(d.restore(&id).unwrap_err().code, "invalid", "{part}");
+            assert_eq!(read(&victim.path().join("Documents/keep")), "k");
+            assert!(!d.at("Documents").exists());
+        }
+    }
+
+    #[test]
+    fn a_shared_trash_needs_the_sticky_bit() {
+        let top = tempdir().unwrap();
+        let shared = top.path().join(".Trash");
+        let own = shared.join(uid().to_string());
+        stdfs::create_dir_all(own.join("info")).unwrap();
+        stdfs::create_dir_all(own.join("files")).unwrap();
+        mode(&shared, 0o777);
+        assert!(!sys::usable(&own));
+        mode(&shared, 0o1777);
+        assert!(sys::usable(&own));
+        let real = top.path().join("real");
+        stdfs::rename(&shared, &real).unwrap();
+        symlink(&real, &shared).unwrap();
+        assert!(!sys::usable(&own));
+    }
+
+    #[test]
+    fn an_old_id_does_not_reach_the_item_that_took_its_record() {
+        let d = Drive::new();
+        let shown = d.file("a.txt", "one/a.txt", "one");
+        // Elsewhere, the item leaves the trash and another one gets the same record name
+        let again = |path: &str, content: &str| {
+            stdfs::remove_file(d.info("a.txt")).unwrap();
+            stdfs::remove_file(d.data("a.txt")).unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            d.file("a.txt", path, content)
+        };
+        let other = again("two/a.txt", "two");
+        assert_ne!(shown, other);
+        assert_eq!(d.purge(&shown).unwrap_err().code, "not_found");
+        assert_eq!(d.restore(&shown).unwrap_err().code, "not_found");
+        assert_eq!(read(&d.data("a.txt")), "two");
+        // Also when the record reads the same
+        let same = again("two/a.txt", "three");
+        assert_ne!(other, same);
+        assert_eq!(d.purge(&other).unwrap_err().code, "not_found");
+        d.purge(&same).unwrap();
+    }
+
+    #[test]
+    fn a_record_that_names_the_folder_itself_is_not_read() {
+        let d = Drive::new();
+        d.file("keep", "keep", "k");
+        for name in ["..", "."] {
+            let id = d.record(name, "x", DATE);
+            assert!(d.purge(&id).is_err(), "{name}");
+            assert!(d.restore(&id).is_err(), "{name}");
+        }
+        assert_eq!(items(sys::records(&d.trash)).len(), 1);
+        assert_eq!(read(&d.data("keep")), "k");
+        assert!(d.info("keep").exists());
+    }
+
+    /// What a restore does where the filesystem cannot rename without replacing (NFS, sshfs)
+    #[test]
+    fn a_name_is_taken_before_anything_goes_there() {
         let t = tempdir().unwrap();
-        stdfs::create_dir_all(t.path().join("info")).unwrap();
-        stdfs::create_dir_all(t.path().join("files")).unwrap();
-        stdfs::write(t.path().join("files/x"), "x").unwrap();
-        stdfs::write(t.path().join("info/x.trashinfo"), "[Trash Info]\nPath=y\n").unwrap();
-        let id = wire(&t.path().join("info/x.trashinfo"));
-        assert_eq!(restore(&id).unwrap_err().code, "invalid");
-        assert_eq!(purge(&id).unwrap_err().code, "invalid");
-        assert_eq!(read(&t.path().join("files/x")), "x");
+        let (from, to) = (t.path().join("from"), t.path().join("to"));
+        // With a hard link, and with an empty file where there are none
+        let ways: [fn(&Path, &Path) -> std::io::Result<()>; 2] = [claim, |a, b| rename_over_reserved(a, b, false)];
+        for way in ways {
+            stdfs::write(&from, "old").unwrap();
+            stdfs::write(&to, "new").unwrap();
+            assert_eq!(way(&from, &to).unwrap_err().kind(), std::io::ErrorKind::AlreadyExists);
+            assert_eq!((read(&from), read(&to)), ("old".into(), "new".into()));
+            stdfs::remove_file(&to).unwrap();
+            way(&from, &to).unwrap();
+            assert_eq!(read(&to), "old");
+            assert!(!from.exists());
+            stdfs::remove_file(&to).unwrap();
+        }
+        // A link moves as a link
+        symlink("nowhere", &from).unwrap();
+        claim(&from, &to).unwrap();
+        assert_eq!(stdfs::read_link(&to).unwrap(), Path::new("nowhere"));
+        stdfs::remove_file(&to).unwrap();
+        // Not even an empty folder is replaced
+        stdfs::create_dir(&from).unwrap();
+        stdfs::write(from.join("c"), "c").unwrap();
+        stdfs::create_dir(&to).unwrap();
+        assert_eq!(claim(&from, &to).unwrap_err().kind(), std::io::ErrorKind::AlreadyExists);
+        assert_eq!(stdfs::read_dir(&to).unwrap().count(), 0);
+        stdfs::remove_dir(&to).unwrap();
+        claim(&from, &to).unwrap();
+        assert_eq!(read(&to.join("c")), "c");
+        // A move that fails leaves no empty file or folder behind
+        for dir in [false, true] {
+            let free = t.path().join("free");
+            assert!(rename_over_reserved(&t.path().join("missing"), &free, dir).is_err());
+            assert!(!free.exists());
+        }
     }
 }
 
@@ -311,7 +456,7 @@ mod windows {
     use super::*;
     use crate::fs::name;
     use crate::fs::ops::normalize_trash_key;
-    use crate::fs::os_trash::records;
+    use crate::fs::os_trash::{purge, records, restore, sys};
     use std::ffi::OsString;
     use std::os::windows::ffi::{OsStrExt, OsStringExt};
 
@@ -344,7 +489,7 @@ mod windows {
         fn record(&self, name: &str, original: &Path) -> String {
             let units: Vec<u16> = original.as_os_str().encode_wide().collect();
             stdfs::write(self.info(name), bin_bytes(2, &units)).unwrap();
-            name::wire(self.data(name))
+            sys::read(self.info(name), self.data(name)).unwrap().id()
         }
 
         fn file(&self, name: &str, original: &str, content: &str) -> String {
@@ -413,10 +558,23 @@ mod windows {
     fn only_items_of_the_bin_are_touched() {
         let t = tempdir().unwrap();
         stdfs::write(t.path().join("$Rx"), "x").unwrap();
-        let id = name::wire(t.path().join("$Rx"));
-        assert_eq!(restore(&id).unwrap_err().code, "invalid");
-        assert_eq!(purge(&id).unwrap_err().code, "invalid");
+        let path = name::wire(t.path().join("$Rx"));
+        for id in [format!("0000000000000000:{path}"), path] {
+            assert_eq!(restore(&id).unwrap_err().code, "invalid");
+            assert_eq!(purge(&id).unwrap_err().code, "invalid");
+        }
         assert!(t.path().join("$Rx").exists());
+    }
+
+    #[test]
+    fn an_old_id_does_not_reach_the_item_that_took_its_record() {
+        let bin = Bin::new();
+        let shown = bin.file("a", "one", "one");
+        let other = bin.file("a", "two", "two");
+        assert_ne!(shown, other);
+        assert_eq!(purge(&shown).unwrap_err().code, "not_found");
+        assert_eq!(restore(&shown).unwrap_err().code, "not_found");
+        assert_eq!(read(&bin.data("a")), "two");
     }
 
     /// With the real bin of the machine, so only on CI

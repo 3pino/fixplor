@@ -56,6 +56,74 @@ pub fn rename_until(from: &Path, to: &Path, overwrite: bool, cancel: &AtomicBool
     entry_of(to)
 }
 
+/// A restore from the trash: `rename_until` without replacing, where nothing is replaced even if the filesystem cannot
+/// rename that way (NFS, sshfs), because the name is taken first
+pub(super) fn rename_new(from: &Path, to: &Path) -> FsResult<()> {
+    check_target(from, to, false)?;
+    match publish_new(from, to) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == io::ErrorKind::CrossesDevices => move_by_copy_with(from, to, false, &AtomicBool::new(false), publish_new),
+        Err(e) => Err(FsError::io(&e, from)),
+    }
+}
+
+fn publish_new(from: &Path, to: &Path) -> io::Result<()> {
+    #[cfg(target_os = "linux")]
+    {
+        use rustix::fs::{renameat_with, RenameFlags, CWD};
+        use rustix::io::Errno;
+        match renameat_with(CWD, from, CWD, to, RenameFlags::NOREPLACE) {
+            Ok(()) => Ok(()),
+            Err(Errno::INVAL | Errno::NOSYS | Errno::OPNOTSUPP) => claim(from, to),
+            Err(code) => Err(code.into()),
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    publish(from, to, false)
+}
+
+/// Moves `from` to a name that must be free. A file is hard linked there, which refuses a taken name also on NFS.
+/// Where that cannot be done, and for a folder, the name is taken as in `rename_over_reserved`
+#[cfg(target_os = "linux")]
+pub(super) fn claim(from: &Path, to: &Path) -> io::Result<()> {
+    use std::os::unix::fs::MetadataExt;
+    let source = fs::symlink_metadata(from)?;
+    if !source.is_dir() {
+        match fs::hard_link(from, to) {
+            Ok(()) => {
+                return fs::remove_file(from).inspect_err(|_| {
+                    // The new name goes again, unless something else is there by now
+                    if fs::symlink_metadata(to).is_ok_and(|m| (m.dev(), m.ino()) == (source.dev(), source.ino())) {
+                        let _ = fs::remove_file(to);
+                    }
+                });
+            }
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => return Err(e),
+            // No hard links here
+            Err(_) => {}
+        }
+    }
+    rename_over_reserved(from, to, source.is_dir())
+}
+
+/// Takes `to` with an empty file or folder, which fails on a taken name, and renames `from` onto it
+#[cfg(target_os = "linux")]
+pub(super) fn rename_over_reserved(from: &Path, to: &Path, dir: bool) -> io::Result<()> {
+    if dir {
+        fs::create_dir(to)?;
+    } else {
+        fs::File::create_new(to)?;
+    }
+    fs::rename(from, to).inspect_err(|_| {
+        // Only while it is empty: never something that was written there meanwhile
+        if dir {
+            let _ = fs::remove_dir(to);
+        } else if fs::symlink_metadata(to).is_ok_and(|m| m.is_file() && m.len() == 0) {
+            let _ = fs::remove_file(to);
+        }
+    })
+}
+
 /// Enforcement belongs to the rename itself, not the earlier existence check.
 pub(crate) fn publish(from: &Path, to: &Path, overwrite: bool) -> io::Result<()> {
     if overwrite {
@@ -128,6 +196,11 @@ fn record(path: &Path, files: &mut Manifest) -> FsResult<()> {
 
 /// Moves to another device: copies, compares, and only then removes the source
 pub(super) fn move_by_copy(from: &Path, to: &Path, overwrite: bool, cancel: &AtomicBool) -> FsResult<()> {
+    move_by_copy_with(from, to, overwrite, cancel, |a, b| publish(a, b, overwrite))
+}
+
+/// `place` gives the finished copy its name
+fn move_by_copy_with(from: &Path, to: &Path, overwrite: bool, cancel: &AtomicBool, place: impl Fn(&Path, &Path) -> io::Result<()>) -> FsResult<()> {
     check_target(from, to, overwrite)?;
     if cancel.load(Ordering::Relaxed) { return Err(aborted()); }
     check_parents(from)?;
@@ -152,7 +225,7 @@ pub(super) fn move_by_copy(from: &Path, to: &Path, overwrite: bool, cancel: &Ato
         record(from, &mut check)?;
         if before != check { return Err(FsError::new("io", "移動中に元が変更されました")); }
         run.check()?;
-        publish(&tmp, to, overwrite).map_err(|e| FsError::io(&e, to))
+        place(&tmp, to).map_err(|e| FsError::io(&e, to))
     })();
     if let Err(e) = ready {
         for path in created.iter().rev() { discard_temp(path); }

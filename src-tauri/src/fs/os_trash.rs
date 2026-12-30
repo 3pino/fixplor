@@ -9,20 +9,24 @@
 //! - Restore never replaces anything (`exists`) and never creates folders (`parent_missing`): a folder that was trashed
 //!   too could not come back once its name is taken
 //! - The record of an item is removed only after the item has arrived, or is gone
+//! - An id holds a stamp of the record, checked right before an item is moved or deleted: after an item left the trash,
+//!   another one can get the same record name
+//! - A trash of a drive is only used when it is ours and nothing in it leads elsewhere (`sys::usable` on Linux)
 
 use super::error::{FsError, FsResult};
 use super::name;
 use super::ops::{restore_collision_message, BatchPathResult};
 use serde::Serialize;
+#[cfg(any(windows, target_os = "linux"))]
+use sha2::{Digest, Sha256};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::AtomicBool;
 
 /// One item of the trash, as the screen gets it
 #[derive(Debug, Clone, Serialize)]
 pub struct OsTrashItem {
-    /// Linux: the `.trashinfo` file. Windows: the `$R…` file
+    /// `<stamp>:<path>`, with the path of the `.trashinfo` (Linux) or of the `$R…` file (Windows)
     pub id: String,
     /// Where the trashed file or folder is now
     pub data: String,
@@ -45,12 +49,34 @@ pub(super) struct Record {
     pub deleted_at: i64,
     /// A drive's own trash (`$topdir/.Trash…`) must not restore out of that drive
     pub within: Option<PathBuf>,
+    /// Of the content of the record (Linux: and of the time it was written)
+    pub stamp: String,
 }
 
 impl Record {
     pub(super) fn id(&self) -> String {
-        name::wire(sys::key(self))
+        format!("{}:{}", self.stamp, name::wire(sys::key(self)))
     }
+}
+
+#[cfg(any(windows, target_os = "linux"))]
+fn stamp(parts: &[&[u8]]) -> String {
+    let mut hash = Sha256::new();
+    for part in parts {
+        hash.update(part);
+    }
+    hash.finalize()[..8].iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// The stamp and the path of an id
+#[cfg(any(windows, target_os = "linux"))]
+fn split_id(id: &str) -> FsResult<(&str, &str)> {
+    id.split_once(':').filter(|(stamp, _)| stamp.len() == 16).ok_or_else(not_an_item)
+}
+
+#[cfg(any(windows, target_os = "linux"))]
+fn not_an_item() -> FsError {
+    FsError::new("invalid", "ゴミ箱の項目ではありません")
 }
 
 pub fn list() -> FsResult<Vec<OsTrashItem>> {
@@ -88,22 +114,25 @@ fn gone() -> FsError {
 
 /// Puts an item back where it was, and gives that path
 pub fn restore(id: &str) -> FsResult<String> {
-    put_back(&sys::record(id)?)
+    put_back(&sys::finder()?(id)?)
 }
 
 pub fn restore_many(ids: &[String]) -> FsResult<Vec<BatchPathResult>> {
     // Refused as a whole where there is no OS trash
-    sys::supported()?;
-    Ok(ids
-        .iter()
-        .map(|id| match sys::record(id) {
+    Ok(restore_each(ids, sys::finder()?))
+}
+
+/// Each record is read right before its item is moved
+pub(super) fn restore_each(ids: &[String], find: impl Fn(&str) -> FsResult<Record>) -> Vec<BatchPathResult> {
+    ids.iter()
+        .map(|id| match find(id) {
             Ok(r) => match put_back(&r) {
                 Ok(path) => BatchPathResult { path: Some(path), error: None },
                 Err(e) => BatchPathResult { path: None, error: Some(reason(&e, &r.original)) },
             },
             Err(e) => BatchPathResult { path: None, error: Some(e.message) },
         })
-        .collect())
+        .collect()
 }
 
 /// Why an item of a batch stayed in the trash
@@ -128,8 +157,8 @@ pub(super) fn put_back(r: &Record) -> FsResult<String> {
             }
         }
     }
-    // Refuses a taken name in the rename itself. Another drive: copy, compare, then remove
-    super::ops::rename_until(&r.data, &r.original, false, &AtomicBool::new(false))?;
+    // Refuses a taken name in the move itself. Another drive: copy, compare, then remove
+    super::ops::rename_new(&r.data, &r.original)?;
     if let Err(e) = fs::remove_file(&r.info) {
         // A record without an item is not listed. ログ（標準エラー）にパスを書かない
         eprintln!("[fs] ゴミ箱の記録を削除できませんでした: {}", e.kind());
@@ -140,7 +169,7 @@ pub(super) fn put_back(r: &Record) -> FsResult<String> {
 
 /// Deletes an item of the trash for good
 pub fn purge(id: &str) -> FsResult<()> {
-    delete(&sys::record(id)?)
+    delete(&sys::finder()?(id)?)
 }
 
 pub(super) fn delete(r: &Record) -> FsResult<()> {
@@ -189,27 +218,40 @@ pub(super) mod sys {
     use std::os::unix::fs::MetadataExt;
     use std::path::{Component, Path, PathBuf};
 
-    pub fn supported() -> FsResult<()> {
-        Ok(())
-    }
-
     /// What is in the home trash and in the trash folders of the mounted drives
     pub fn all() -> FsResult<Vec<Record>> {
-        Ok(folders()?.iter().flat_map(|folder| records(folder)).collect())
-    }
-
-    fn folders() -> FsResult<Vec<PathBuf>> {
-        let mut found: Vec<PathBuf> = match trash::os_limited::trash_folders() {
-            Ok(folders) => folders.into_iter().collect(),
-            // Nothing was ever trashed
-            Err(_) if !home().is_some_and(|h| h.exists()) => Vec::new(),
-            Err(e) => return Err(FsError::new("io", format!("ゴミ箱を読めませんでした: {e}"))),
-        };
+        let mut folders = found()?;
         // One folder can be mounted at two places
         let mut seen = HashSet::new();
-        found.sort();
-        found.retain(|f| fs::metadata(f).is_ok_and(|m| seen.insert((m.dev(), m.ino()))));
-        Ok(found)
+        folders.sort();
+        folders.retain(|f| fs::metadata(f).is_ok_and(|m| seen.insert((m.dev(), m.ino()))));
+        Ok(folders.iter().flat_map(|folder| records(folder)).collect())
+    }
+
+    /// The home trash and what looks like a trash on the mounted drives (before `usable`)
+    fn found() -> FsResult<Vec<PathBuf>> {
+        match trash::os_limited::trash_folders() {
+            Ok(folders) => Ok(folders.into_iter().collect()),
+            // Nothing was ever trashed
+            Err(_) if !home().is_some_and(|h| h.exists()) => Ok(Vec::new()),
+            Err(e) => Err(FsError::new("io", format!("ゴミ箱を読めませんでした: {e}"))),
+        }
+    }
+
+    /// The home trash is the choice of the user. A trash of a drive can be made by anyone who can write there (another
+    /// user on `/dev/shm`, a prepared USB stick), so it must be ours, and nothing in it may lead elsewhere
+    pub fn usable(folder: &Path) -> bool {
+        if home().as_deref() == Some(folder) {
+            return true;
+        }
+        // SAFETY: getuid has no preconditions
+        let uid = unsafe { libc::getuid() };
+        // `.Trash/$uid`: `.Trash` is a folder with the sticky bit, not a link
+        let shared = folder.parent().filter(|p| p.file_name() == Some(OsStr::new(".Trash")));
+        if shared.is_some_and(|p| !fs::symlink_metadata(p).is_ok_and(|m| m.is_dir() && m.mode() & libc::S_ISVTX != 0)) {
+            return false;
+        }
+        [folder.to_path_buf(), folder.join("info"), folder.join("files")].iter().all(|p| fs::symlink_metadata(p).is_ok_and(|m| m.is_dir() && m.uid() == uid))
     }
 
     /// `$XDG_DATA_HOME/Trash`
@@ -219,28 +261,32 @@ pub(super) mod sys {
     }
 
     pub fn records(folder: &Path) -> Vec<Record> {
+        if !usable(folder) {
+            return Vec::new();
+        }
         let Ok(dir) = fs::read_dir(folder.join("info")) else { return Vec::new() };
         dir.filter_map(|entry| read(entry.ok()?.path(), folder)).collect()
     }
 
-    /// The record of one item, by the path of its `.trashinfo`
-    pub fn record(id: &str) -> FsResult<Record> {
-        let info = crate::fs::entry::abs(id)?;
-        let folder = info.parent().filter(|p| p.file_name() == Some(OsStr::new("info"))).and_then(Path::parent).filter(|f| is_trash(f));
-        let Some(folder) = folder.map(Path::to_path_buf) else {
-            return Err(FsError::new("invalid", "ゴミ箱の項目ではありません"));
-        };
-        read(info, &folder).ok_or_else(gone)
+    /// Looks items up by their id, in the trash folders that are there now
+    pub fn finder() -> FsResult<impl Fn(&str) -> FsResult<Record>> {
+        let known = found()?;
+        Ok(move |id: &str| record_in(id, &known))
     }
 
-    /// `$XDG_DATA_HOME/Trash`, `$topdir/.Trash-$uid` or `$topdir/.Trash/$uid`
-    fn is_trash(folder: &Path) -> bool {
-        // SAFETY: getuid has no preconditions
-        let uid = unsafe { libc::getuid() }.to_string();
-        let name = folder.file_name();
-        home().as_deref() == Some(folder)
-            || name == Some(OsStr::new(&format!(".Trash-{uid}")))
-            || (name == Some(OsStr::new(&uid)) && folder.parent().and_then(Path::file_name) == Some(OsStr::new(".Trash")))
+    /// The record of one item of these trash folders, by its id
+    pub fn record_in(id: &str, known: &[PathBuf]) -> FsResult<Record> {
+        let (stamp, info) = super::split_id(id)?;
+        let info = crate::fs::entry::abs(info)?;
+        fs::symlink_metadata(&info).map_err(|e| if e.kind() == std::io::ErrorKind::NotFound { gone() } else { FsError::io(&e, &info) })?;
+        let folder = info
+            .parent()
+            .filter(|p| p.file_name() == Some(OsStr::new("info")))
+            .and_then(Path::parent)
+            .filter(|f| known.iter().any(|k| k == f) && usable(f))
+            .map(Path::to_path_buf)
+            .ok_or_else(super::not_an_item)?;
+        read(info, &folder).filter(|r| r.stamp == stamp).ok_or_else(gone)
     }
 
     pub fn key(r: &Record) -> &Path {
@@ -251,7 +297,13 @@ pub(super) mod sys {
     pub fn left(_data: &Path, _to: Option<&Path>) {}
 
     fn read(info: PathBuf, folder: &Path) -> Option<Record> {
-        if info.extension()? != "trashinfo" || !fs::symlink_metadata(&info).ok()?.is_file() {
+        let meta = fs::symlink_metadata(&info).ok()?;
+        if info.extension()? != "trashinfo" || !meta.is_file() {
+            return None;
+        }
+        // `...trashinfo` and `..trashinfo` would stand for the folder that holds `files`, and for `files` itself
+        let stem = info.file_stem()?;
+        if stem == ".." || stem == "." {
             return None;
         }
         let text = fs::read(&info).ok()?;
@@ -284,8 +336,9 @@ pub(super) mod sys {
             top.join(path)
         };
         Some(Record {
-            data: folder.join("files").join(info.file_stem()?),
+            data: folder.join("files").join(stem),
             within: (home().as_deref() != Some(folder)).then(|| top.to_path_buf()),
+            stamp: super::stamp(&[&text, &meta.mtime().to_le_bytes(), &meta.mtime_nsec().to_le_bytes()]),
             info,
             original,
             deleted_at: date.unwrap_or(0),
@@ -340,10 +393,6 @@ pub(super) mod sys {
     use std::os::windows::ffi::{OsStrExt, OsStringExt};
     use std::path::{Path, PathBuf};
 
-    pub fn supported() -> FsResult<()> {
-        Ok(())
-    }
-
     pub fn all() -> FsResult<Vec<Record>> {
         let data = in_the_bin().map_err(|e| FsError::new("io", format!("ゴミ箱を読めませんでした: {e}")))?;
         Ok(data
@@ -389,16 +438,19 @@ pub(super) mod sys {
         Ok(out)
     }
 
-    /// The record of one item, by the path of its `$R…`
-    pub fn record(id: &str) -> FsResult<Record> {
-        let data = crate::fs::entry::abs(id)?;
+    /// Looks items up by their id
+    pub fn finder() -> FsResult<fn(&str) -> FsResult<Record>> {
+        Ok(record)
+    }
+
+    fn record(id: &str) -> FsResult<Record> {
+        let (stamp, data) = super::split_id(id)?;
+        let data = crate::fs::entry::abs(data)?;
         // `$Recycle.Bin\<user>\$R…` (without the folder of the user on a drive that has no users)
         let is_bin = |p: Option<&Path>| p.and_then(Path::file_name).is_some_and(|n| n.eq_ignore_ascii_case("$Recycle.Bin"));
         let inside = is_bin(data.parent()) || is_bin(data.parent().and_then(Path::parent));
-        let Some(info) = renamed(&data, b'R', b'I').filter(|_| inside) else {
-            return Err(FsError::new("invalid", "ゴミ箱の項目ではありません"));
-        };
-        read(info, data).ok_or_else(gone)
+        let info = renamed(&data, b'R', b'I').filter(|_| inside).ok_or_else(super::not_an_item)?;
+        read(info, data).filter(|r| r.stamp == stamp).ok_or_else(gone)
     }
 
     pub fn key(r: &Record) -> &Path {
@@ -415,10 +467,12 @@ pub(super) mod sys {
         Some(path.with_file_name(OsString::from_wide(&units)))
     }
 
-    fn read(info: PathBuf, data: PathBuf) -> Option<Record> {
-        let (path, deleted_at) = bin_record(&fs::read(&info).ok()?)?;
+    pub fn read(info: PathBuf, data: PathBuf) -> Option<Record> {
+        let bytes = fs::read(&info).ok()?;
+        let (path, deleted_at) = bin_record(&bytes)?;
         let original = PathBuf::from(OsString::from_wide(&path));
-        (original.is_absolute() && original.file_name().is_some()).then_some(Record { info, data, original, deleted_at, within: None })
+        let stamp = super::stamp(&[&bytes]);
+        (original.is_absolute() && original.file_name().is_some()).then_some(Record { info, data, original, deleted_at, within: None, stamp })
     }
 
     /// Tells Explorer that an item left the bin (moved `to`, or deleted), so that its window and icon follow
@@ -439,17 +493,16 @@ pub(super) mod sys {
     use crate::fs::error::{FsError, FsResult};
     use std::path::Path;
 
-    pub fn supported() -> FsResult<()> {
-        Err(FsError::new("unsupported", "この OS のゴミ箱は、アプリからは扱えません"))
+    fn unsupported() -> FsError {
+        FsError::new("unsupported", "この OS のゴミ箱は、アプリからは扱えません")
     }
 
     pub fn all() -> FsResult<Vec<Record>> {
-        supported().map(|()| Vec::new())
+        Err(unsupported())
     }
 
-    pub fn record(_id: &str) -> FsResult<Record> {
-        supported()?;
-        Err(super::gone())
+    pub fn finder() -> FsResult<fn(&str) -> FsResult<Record>> {
+        Err(unsupported())
     }
 
     pub fn key(r: &Record) -> &Path {
