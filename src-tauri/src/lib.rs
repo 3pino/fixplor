@@ -782,7 +782,8 @@ async fn fs_drag_out(
     result
 }
 
-/// Files of a network place, downloaded only once the pointer has left the app (Windows)
+/// Files and folders of a network place (Windows): downloaded once the pointer has left the app, and handed to where
+/// they are dropped when the download is done
 #[tauri::command]
 async fn fs_drag_out_remote(
     window: tauri::WebviewWindow,

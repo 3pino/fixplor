@@ -1,7 +1,10 @@
-//! Hand local files to another application as a native, copy-only drag.
+//! Hand files to another application as a native, copy-only drag.
 
 use serde::{Deserialize, Serialize};
 use crate::fs::{FsError, FsResult};
+
+#[cfg(windows)]
+mod remote;
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct DeferredDragItem {
@@ -26,113 +29,35 @@ pub struct DragImageArg {
     pub rgba_base64: String,
 }
 
-/// Files of a network place to hand to another app (Windows). The drag starts at once, with empty files of the same
-/// names, and the files are downloaded onto them only once the pointer has left the app
+/// Files and folders of a network place to hand to another app (Windows)
 #[derive(Debug, Clone, Deserialize)]
 #[cfg_attr(not(windows), allow(dead_code))]
 pub struct RemoteFiles {
     pub proto: String,
     pub place: String,
     pub base: String,
-    pub paths: Vec<String>,
-    /// One per path, for its progress events and `dav_cancel`
-    pub jobs: Vec<String>,
+    pub items: Vec<RemoteItem>,
+    /// For the progress events and `dav_cancel`: the whole drag is one download
+    pub job: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(not(windows), allow(dead_code))]
+pub struct RemoteItem {
+    pub path: String,
+    #[serde(default)]
+    pub dir: bool,
+    /// Of a file, as listed
+    pub size: Option<u64>,
+    /// As listed: files received for a window which could not take them are used again only if unchanged
+    pub modified: Option<f64>,
 }
 
 #[derive(Debug, Serialize)]
 #[cfg_attr(not(windows), allow(dead_code))]
 pub struct RemoteEnd {
-    /// The button was released outside the app before the download ended, so nothing was handed over
-    pub early: bool,
-    /// The downloaded files when every one of them is in place, or none
-    pub paths: Vec<String>,
-}
-
-/// How a drag that waits for a download ended
-#[cfg(windows)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Released {
-    /// Given up (Escape, a second button), or never started
-    Cancelled,
-    /// Over this app, which moves the items itself and reads no file
-    Inside,
-    /// Over another app, with every file in place
-    Outside,
-    /// Over another app before that: nothing is dropped
-    Early,
-}
-
-/// What a drag that waits for a download needs while the button is held
-#[cfg(windows)]
-struct Gate {
-    /// Starts the download
-    fetch: Box<dyn FnOnce() + Send>,
-    /// Every file is in place
-    ready: std::sync::Arc<std::sync::atomic::AtomicBool>,
-}
-
-#[cfg(windows)]
-#[windows::core::implement(windows::Win32::System::Ole::IDropSource)]
-struct GatedSource {
-    fetch: std::cell::Cell<Option<Box<dyn FnOnce() + Send>>>,
-    ready: std::sync::Arc<std::sync::atomic::AtomicBool>,
-    released: std::rc::Rc<std::cell::Cell<Released>>,
-}
-
-#[cfg(windows)]
-impl windows::Win32::System::Ole::IDropSource_Impl for GatedSource_Impl {
-    fn QueryContinueDrag(&self, escape: windows::core::BOOL, keys: windows::Win32::System::SystemServices::MODIFIERKEYS_FLAGS) -> windows::core::HRESULT {
-        use windows::Win32::Foundation::{DRAGDROP_S_CANCEL, DRAGDROP_S_DROP, S_OK};
-        use windows::Win32::System::SystemServices::{MK_LBUTTON, MK_RBUTTON};
-        let both = MK_LBUTTON.0 | MK_RBUTTON.0;
-        let buttons = keys.0 & both;
-        if escape.as_bool() || buttons == both {
-            self.released.set(Released::Cancelled);
-            return DRAGDROP_S_CANCEL;
-        }
-        let inside = pointer_in_app();
-        if !inside {
-            if let Some(fetch) = self.fetch.take() {
-                fetch();
-            }
-        }
-        if buttons != 0 {
-            return S_OK;
-        }
-        let released = released_at(inside, self.ready.load(std::sync::atomic::Ordering::SeqCst));
-        self.released.set(released);
-        if released == Released::Early { DRAGDROP_S_CANCEL } else { DRAGDROP_S_DROP }
-    }
-
-    fn GiveFeedback(&self, _effect: windows::Win32::System::Ole::DROPEFFECT) -> windows::core::HRESULT {
-        windows::Win32::Foundation::DRAGDROP_S_USEDEFAULTCURSORS
-    }
-}
-
-#[cfg(windows)]
-fn released_at(inside: bool, ready: bool) -> Released {
-    match (inside, ready) {
-        (true, _) => Released::Inside,
-        (false, true) => Released::Outside,
-        (false, false) => Released::Early,
-    }
-}
-
-/// Whether the pointer is over a window of this process (the WebView's own window belongs to another process, so
-/// the top window is asked)
-#[cfg(windows)]
-fn pointer_in_app() -> bool {
-    use windows::Win32::Foundation::POINT;
-    use windows::Win32::UI::WindowsAndMessaging::{GetAncestor, GetCursorPos, GetWindowThreadProcessId, WindowFromPoint, GA_ROOT};
-    unsafe {
-        let mut at = POINT::default();
-        if GetCursorPos(&mut at).is_err() {
-            return true;
-        }
-        let mut process = 0;
-        GetWindowThreadProcessId(GetAncestor(WindowFromPoint(at), GA_ROOT), Some(&mut process));
-        process == std::process::id()
-    }
+    /// The files were received: another app took them, or they are kept for the next drag
+    pub done: bool,
 }
 
 #[cfg(windows)]
@@ -142,68 +67,7 @@ pub async fn start_remote(
     drag_id: Option<String>,
     drag_image: Option<DragImageArg>,
 ) -> FsResult<RemoteEnd> {
-    use std::sync::atomic::{AtomicBool, Ordering};
-    use std::sync::{Arc, Mutex};
-    use tauri::Manager;
-    if files.paths.is_empty() || files.paths.len() != files.jobs.len() {
-        return Err(FsError::new("invalid", "ドラッグするファイルがありません"));
-    }
-    // Empty files of the same names: the shell takes only files that exist, and another app sees their names at once
-    let mut stand_ins = Vec::new();
-    for path in &files.paths {
-        let name = path.rsplit('/').next().filter(|n| !n.is_empty()).ok_or_else(|| FsError::new("invalid", "ファイルを指していません"))?;
-        let at = crate::webdav::commands::temp_dest(name)?;
-        std::fs::File::create(&at).map_err(|e| FsError::io(&e, &at))?;
-        stand_ins.push(at);
-    }
-    let app = window.app_handle().clone();
-    let ready = Arc::new(AtomicBool::new(false));
-    let download = Arc::new(Mutex::new(None));
-    let fetch: Box<dyn FnOnce() + Send> = {
-        let (app, files, stand_ins, ready, download) = (app.clone(), files.clone(), stand_ins.clone(), ready.clone(), download.clone());
-        Box::new(move || {
-            crate::diagnostics::record(&app, "drag-fetch", files.paths.len() as u32);
-            *download.lock().unwrap() = Some(tauri::async_runtime::spawn(download_onto(app, files, stand_ins, ready)));
-        })
-    };
-    let image = decode_drag_image(drag_image);
-    let (tx, rx) = tokio::sync::oneshot::channel();
-    let gate = Gate { fetch, ready: ready.clone() };
-    let (source, paths) = (window.clone(), stand_ins.clone());
-    let released = match window.run_on_main_thread(move || {
-        let _ = tx.send(shell_drag(&source, &paths, drag_id, image, Some(gate)));
-    }) {
-        Ok(()) => rx.await.map_err(failed).and_then(|r| r),
-        Err(e) => Err(failed(e)),
-    };
-    let download = download.lock().unwrap().take();
-    let early = matches!(released, Ok(Released::Early));
-    let mut fetched = Ok(());
-    if early {
-        // The download goes on, for the next drag of the same files
-        crate::diagnostics::record(&app, "drag-early", 1);
-        if let Some(download) = download {
-            fetched = download.await.map_err(failed).and_then(|r| r);
-        }
-    } else if let Some(download) = download {
-        // Dropped in the app, or given up: what is not here yet is not needed
-        if !ready.load(Ordering::SeqCst) {
-            for job in &files.jobs {
-                app.state::<crate::webdav::commands::Jobs>().cancel(job);
-            }
-            download.abort();
-        }
-    }
-    let complete = ready.load(Ordering::SeqCst);
-    if !complete {
-        for dir in stand_ins.iter().filter_map(|p| p.parent()) {
-            let _ = std::fs::remove_dir_all(dir);
-        }
-    }
-    released?;
-    fetched?;
-    let paths = if complete { stand_ins.iter().map(crate::fs::name::wire).collect() } else { Vec::new() };
-    Ok(RemoteEnd { early, paths })
+    remote::start(window, files, drag_id, drag_image).await
 }
 
 #[cfg(not(windows))]
@@ -214,44 +78,6 @@ pub async fn start_remote(
     _drag_image: Option<DragImageArg>,
 ) -> FsResult<RemoteEnd> {
     Err(FsError::new("unsupported", "この OS では使えません"))
-}
-
-/// Downloads each file and puts it in the place of its empty stand-in
-#[cfg(windows)]
-async fn download_onto(
-    app: tauri::AppHandle,
-    files: RemoteFiles,
-    stand_ins: Vec<std::path::PathBuf>,
-    ready: std::sync::Arc<std::sync::atomic::AtomicBool>,
-) -> FsResult<()> {
-    use tauri::Manager;
-    use crate::webdav::commands::{Conns, Jobs};
-    // So that the screen says it is getting the files as soon as the drag is over: a server may take a while to send the first byte
-    if let Some(report) = crate::webdav::commands::reporter(app.clone(), files.jobs.first().cloned()) {
-        report(0, 0);
-    }
-    for ((path, job), stand_in) in files.paths.iter().zip(&files.jobs).zip(&stand_ins) {
-        let (to, conns, jobs) = (app.clone(), app.state::<Conns>(), app.state::<Jobs>());
-        let (place, base, path, job) = (files.place.clone(), files.base.clone(), path.clone(), Some(job.clone()));
-        let got = match files.proto.as_str() {
-            "dav" => crate::webdav::commands::dav_download(to, conns, jobs, place, base, path, job, None).await,
-            "sftp" => crate::sftp::commands::sftp_download(to, conns, jobs, place, base, path, job, None).await,
-            "ftp" => crate::ftp::commands::ftp_download(to, conns, jobs, place, base, path, job, None).await,
-            "smbnet" => crate::smbnet::commands::smbnet_download(to, conns, jobs, place, base, path, job, None).await,
-            _ => Err(FsError::new("invalid", "対応していない接続先です")),
-        }?;
-        let got = crate::fs::abs(&got)?;
-        // Another program may hold the stand-in open, which stops a rename over it but not a write into it
-        if std::fs::rename(&got, stand_in).is_err() {
-            std::fs::copy(&got, stand_in).map_err(|e| FsError::io(&e, stand_in))?;
-            let _ = std::fs::remove_file(&got);
-        }
-        if let Some(dir) = got.parent() {
-            let _ = std::fs::remove_dir(dir);
-        }
-    }
-    ready.store(true, std::sync::atomic::Ordering::SeqCst);
-    Ok(())
 }
 
 #[cfg(any(windows, target_os = "linux"))]
@@ -468,40 +294,22 @@ fn failed(e: impl std::fmt::Display) -> FsError {
 }
 
 #[cfg(windows)]
-fn start_on_main(
-    window: &tauri::WebviewWindow,
-    paths: &[std::path::PathBuf],
-    drag_id: Option<String>,
-    image: Option<DecodedDragImage>,
-) -> FsResult<()> {
-    shell_drag(window, paths, drag_id, image, None).map(|_| ())
+struct Ole;
+
+#[cfg(windows)]
+impl Drop for Ole {
+    fn drop(&mut self) {
+        unsafe { windows::Win32::System::Ole::OleUninitialize() };
+    }
 }
 
-/// The OS drag of files that exist. With a gate, the drop onto another app waits for the files to be downloaded
+/// The shell's data object of files and folders that exist
 #[cfg(windows)]
-fn shell_drag(
-    window: &tauri::WebviewWindow,
-    paths: &[std::path::PathBuf],
-    drag_id: Option<String>,
-    image: Option<DecodedDragImage>,
-    gate: Option<Gate>,
-) -> FsResult<Released> {
+fn shell_data(paths: &[std::path::PathBuf]) -> FsResult<windows::Win32::System::Com::IDataObject> {
     use windows::core::{HSTRING, PCWSTR};
     use windows::Win32::System::Com::{CoTaskMemFree, IDataObject};
-    use windows::Win32::System::Ole::{IDropSource, OleInitialize, OleUninitialize, DROPEFFECT_COPY};
-    use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON};
-    use windows::Win32::UI::Shell::{
-        BHID_DataObject, Common::ITEMIDLIST, SHCreateShellItemArrayFromIDLists, SHDoDragDrop,
-        SHParseDisplayName,
-    };
-    use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_SWAPBUTTON};
+    use windows::Win32::UI::Shell::{BHID_DataObject, Common::ITEMIDLIST, SHCreateShellItemArrayFromIDLists, SHParseDisplayName};
 
-    struct Ole;
-    impl Drop for Ole {
-        fn drop(&mut self) {
-            unsafe { OleUninitialize() };
-        }
-    }
     struct ItemId(*mut ITEMIDLIST);
     impl Drop for ItemId {
         fn drop(&mut self) {
@@ -509,11 +317,7 @@ fn shell_drag(
         }
     }
 
-    let hwnd = window.hwnd().map_err(failed)?;
-    let trace = std::env::var_os("FIXPLOR_TRACE").is_some();
     unsafe {
-        OleInitialize(None).map_err(failed)?;
-        let _ole = Ole;
         let ids = paths
             .iter()
             .map(|p| {
@@ -530,6 +334,37 @@ fn shell_drag(
             .BindToHandler(None, &BHID_DataObject)
             .map_err(failed)?;
         ensure_file_list(&data, paths)?;
+        Ok(data)
+    }
+}
+
+/// Whether the primary button is still down: the physical button, unlike the WebView's pointer events
+#[cfg(windows)]
+fn primary_pressed() -> bool {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON};
+    use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_SWAPBUTTON};
+    unsafe {
+        let primary = if GetSystemMetrics(SM_SWAPBUTTON) == 0 { VK_LBUTTON } else { VK_RBUTTON };
+        GetAsyncKeyState(i32::from(primary.0)) < 0
+    }
+}
+
+#[cfg(windows)]
+fn start_on_main(
+    window: &tauri::WebviewWindow,
+    paths: &[std::path::PathBuf],
+    drag_id: Option<String>,
+    image: Option<DecodedDragImage>,
+) -> FsResult<()> {
+    use windows::Win32::System::Ole::{IDropSource, OleInitialize, DROPEFFECT_COPY};
+    use windows::Win32::UI::Shell::SHDoDragDrop;
+
+    let hwnd = window.hwnd().map_err(failed)?;
+    let trace = std::env::var_os("FIXPLOR_TRACE").is_some();
+    unsafe {
+        OleInitialize(None).map_err(failed)?;
+        let _ole = Ole;
+        let data = shell_data(paths)?;
         if let Some(ref img) = image {
             // Best-effort custom drag card; failure never blocks the drag itself.
             if let Err(e) = attach_drag_image(&data, img) {
@@ -538,28 +373,18 @@ fn shell_drag(
                 }
             }
         }
-        // GetAsyncKeyState uses the physical button, unlike the WebView's pointer events.
-        let primary = if GetSystemMetrics(SM_SWAPBUTTON) == 0 {
-            VK_LBUTTON
-        } else {
-            VK_RBUTTON
-        };
-        if GetAsyncKeyState(i32::from(primary.0)) >= 0 {
+        if !primary_pressed() {
             if trace {
                 eprintln!("[fixplor] fs_drag_out: button released before native drag");
             }
             emit_drag_ended(window, drag_id.as_deref(), false);
-            return Ok(Released::Cancelled);
+            return Ok(());
         }
         if trace {
             eprintln!("[fixplor] fs_drag_out: starting Windows drag");
         }
-        let released = std::rc::Rc::new(std::cell::Cell::new(Released::Cancelled));
         // Files that are here need no drop source of their own (the shell makes one)
-        let source: Option<IDropSource> = gate.map(|gate| {
-            GatedSource { fetch: std::cell::Cell::new(Some(gate.fetch)), ready: gate.ready, released: released.clone() }.into()
-        });
-        let effect = SHDoDragDrop(Some(hwnd), &data, source.as_ref(), DROPEFFECT_COPY).map_err(failed)?;
+        let effect = SHDoDragDrop(Some(hwnd), &data, None::<&IDropSource>, DROPEFFECT_COPY).map_err(failed)?;
         let accepted = effect.0 != 0;
         if trace {
             let outcome = if effect.0 & DROPEFFECT_COPY.0 != 0 {
@@ -570,7 +395,7 @@ fn shell_drag(
             eprintln!("[fixplor] fs_drag_out: {outcome}");
         }
         emit_drag_ended(window, drag_id.as_deref(), accepted);
-        Ok(released.get())
+        Ok(())
     }
 }
 
@@ -829,14 +654,6 @@ mod tests {
         assert_eq!(decode_base64("bad!"), None);
         assert_eq!(decode_base64("AQ="), None);
         assert_eq!(decode_base64(""), None);
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn drop_waits_for_the_download_only_outside_the_app() {
-        assert_eq!(released_at(true, false), Released::Inside);
-        assert_eq!(released_at(false, true), Released::Outside);
-        assert_eq!(released_at(false, false), Released::Early);
     }
 
     #[test]
