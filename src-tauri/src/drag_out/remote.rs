@@ -1,16 +1,20 @@
 //! The OS drag of a network place's files and folders (Windows). One drag delivers them: the drag starts at once, and
 //! what the drop target asks for after the release is answered when the download is done.
 //!
-//! What the pointer is over decides what is offered:
+//! What the pointer is over decides what a request is answered with:
 //! - this app: the paths of empty stand-ins of the same names. Nothing is downloaded for a move inside the app
 //! - Explorer (any shell view), and Chromium's own windows (Chrome, Edge, Slack and other Electron apps): virtual files
-//!   (`FileGroupDescriptorW`, `FileContents`) with `IDataObjectAsyncCapability`. They read on a thread of their own and
-//!   stay usable while they wait
+//!   (`FileGroupDescriptorW`, `FileContents`) with `IDataObjectAsyncCapability`, and no paths. They read on a thread of
+//!   their own and stay usable while they wait
 //! - other apps (also those which show a WebView2 in a window of their own, which read paths), and Chromium when a
 //!   folder is dragged: the paths of the stand-ins (`CF_HDROP`). A request for them after the release is answered once
-//!   every file is in place, so such an app waits in its drop
+//!   every file is in place, so such an app waits in its drop. Virtual files are there too
 //! - Firefox reads files when the pointer enters it, not at the drop: it is given the paths only when the files are
 //!   here. Released over it before that, the files are received all the same and kept for the next drag of them
+//!
+//! The list of formats does not change with the target: OLE takes it once, when the drag starts over this app. The
+//! virtual files come first in it. Explorer goes by that order, and reads nothing if it finds the paths first and is
+//! then refused them.
 //!
 //! While the button is held nothing waits: a target may ask for anything while the pointer is over it (Explorer reads
 //! the start of a file). The stand-ins stay empty, and locked against reading, until everything has arrived: after a
@@ -335,13 +339,11 @@ impl IDataObject_Impl for Data_Impl {
         let Some(asked) = (unsafe { format.as_ref() }) else { return Err(DV_E_FORMATETC.into()) };
         let (target, formats) = (self.batch.target(), formats());
         let offer = self.batch.offer(target);
-        if offer.virtual_files {
-            if asked.cfFormat == formats.descriptor {
-                return self.descriptors();
+        if asked.cfFormat == formats.descriptor || asked.cfFormat == formats.contents {
+            if !offer.virtual_files {
+                return Err(DV_E_FORMATETC.into());
             }
-            if asked.cfFormat == formats.contents {
-                return self.contents(asked.lindex);
-            }
+            return if asked.cfFormat == formats.descriptor { self.descriptors() } else { self.contents(asked.lindex) };
         }
         if formats.paths.contains(&asked.cfFormat) {
             if !offer.paths {
@@ -365,8 +367,8 @@ impl IDataObject_Impl for Data_Impl {
         let Some(asked) = (unsafe { format.as_ref() }) else { return DV_E_FORMATETC };
         let formats = formats();
         let offer = self.batch.offer(self.batch.target());
-        if offer.virtual_files && (asked.cfFormat == formats.descriptor || asked.cfFormat == formats.contents) {
-            return S_OK;
+        if asked.cfFormat == formats.descriptor || asked.cfFormat == formats.contents {
+            return if offer.virtual_files { S_OK } else { DV_E_FORMATETC };
         }
         if !offer.paths && formats.paths.contains(&asked.cfFormat) {
             return DV_E_FORMATETC;
@@ -389,22 +391,16 @@ impl IDataObject_Impl for Data_Impl {
         if direction != DATADIR_GET.0 as u32 {
             return Err(E_NOTIMPL.into());
         }
-        let offer = self.batch.offer(self.batch.target());
         let formats = formats();
+        let of = |format: u16, tymed: i32| FORMATETC { cfFormat: format, ptd: std::ptr::null_mut(), dwAspect: DVASPECT_CONTENT.0, lindex: -1, tymed: tymed as u32 };
+        // The same list for every target, virtual files first (see the module's description)
+        let mut offered = vec![of(formats.descriptor, TYMED_HGLOBAL.0), of(formats.contents, TYMED_ISTREAM.0)];
         let all = unsafe { self.inner.lock().unwrap().EnumFormatEtc(direction)? };
-        let mut offered = Vec::new();
         let (mut one, mut got) = ([FORMATETC::default()], 0);
         while unsafe { all.Next(&mut one, Some(&mut got)) } == S_OK && got == 1 {
-            let format = one[0].cfFormat;
-            let replaced = offer.virtual_files && (format == formats.descriptor || format == formats.contents);
-            if !replaced && (offer.paths || !formats.paths.contains(&format)) {
+            if one[0].cfFormat != formats.descriptor && one[0].cfFormat != formats.contents {
                 offered.push(one[0]);
             }
-        }
-        if offer.virtual_files {
-            let of = |format: u16, tymed: i32| FORMATETC { cfFormat: format, ptd: std::ptr::null_mut(), dwAspect: DVASPECT_CONTENT.0, lindex: -1, tymed: tymed as u32 };
-            offered.push(of(formats.descriptor, TYMED_HGLOBAL.0));
-            offered.push(of(formats.contents, TYMED_ISTREAM.0));
         }
         unsafe { SHCreateStdEnumFmtEtc(&offered) }
     }
@@ -627,7 +623,9 @@ fn offer(target: Target, complete: bool) -> Offer {
     match target {
         Target::Shell | Target::Browser => Offer { virtual_files: true, paths: false },
         Target::AtEnter => Offer { virtual_files: false, paths: complete },
-        Target::App | Target::Paths => Offer { virtual_files: false, paths: true },
+        // An app which goes by the order of the list asks for the virtual files: they are there for it too
+        Target::Paths => Offer { virtual_files: true, paths: true },
+        Target::App => Offer { virtual_files: false, paths: true },
     }
 }
 
@@ -1017,7 +1015,9 @@ mod tests {
         assert_eq!(offer(Target::AtEnter, false), Offer { virtual_files: false, paths: false });
         assert_eq!(offer(Target::AtEnter, true), Offer { virtual_files: false, paths: true });
         assert_eq!(offer(Target::Browser, false), Offer { virtual_files: true, paths: false });
-        assert_eq!(offer(Target::Paths, false), Offer { virtual_files: false, paths: true });
+        assert_eq!(offer(Target::Paths, false), Offer { virtual_files: true, paths: true });
+        assert_eq!(offer(Target::Shell, true), Offer { virtual_files: true, paths: false });
+        assert_eq!(offer(Target::App, false), Offer { virtual_files: false, paths: true });
     }
 
     #[test]
