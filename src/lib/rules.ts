@@ -191,44 +191,47 @@ function formerOrder(g: ReturnType<typeof ruleGroups>): string[] {
 }
 
 /**
- * 製品ではない、よくある名前のフォルダ（名前は Material Icon Theme のアイコン名。id は `default-folder-<名前>`）。当てる名前も Material Icon Theme に合わせ、色は「フォルダ」のまま。
+ * 製品ではない、よくある名前のフォルダ（名前は Material Icon Theme のアイコン名。id は `default-folder-<名前>`）。当てる名前も Material Icon Theme に合わせ、色相は、そのアイコンのフォルダの色のもの（明るさと濃さは、他のルールと同じ）。
  * 利用者のフォルダ（Downloads・Documents・Library）の名前は入れない。console の xbox・ps4・switch・games などは、ターミナルのアイコンに合わないので入れない
  */
-const NAMED_FOLDERS: [name: string, icon: string, folders: string[]][] = [
-  ['src', 'folder-code', ['src', 'srcs', 'source', 'sources', 'code']],
-  ['test', 'folder-check', ['test', 'tests', 'testing', 'snapshots', 'spec', 'specs', 'testfiles']],
-  ['mock', 'folder-pen', ['draft', 'drafts', 'mock', 'mocks', 'fixture', 'fixtures', 'concept', 'concepts', 'sketch', 'sketches']],
-  ['dist', 'folder-output', ['dist', 'out', 'output', 'outputs', 'build', 'builds', 'release', 'bin', 'distribution', 'built', 'compiled', 'export', 'exports', 'exported']],
-  ['config', 'folder-cog', ['cfg', 'cfgs', 'conf', 'confs', 'config', 'configs', 'configuration', 'configurations', 'setting', 'settings', 'META-INF', 'option', 'options', 'pref', 'prefs', 'preference', 'preferences', 'props', 'properties']],
-  ['packages', 'folder-package', ['package', 'packages', 'pkg', 'pkgs', 'serverpackages', 'devpackages', 'dependencies', 'lib', 'libs', 'libraries', 'vendor', 'vendors', 'thirdparty', 'third-party', 'lib64', 'external', 'externals', 'crates']],
-  ['plugin', 'folder-plug', ['plugin', 'plugins', 'mod', 'mods', 'modding', 'extension', 'extensions', 'addon', 'addons', 'addin', 'addins', 'module', 'modules']],
-  ['shared', 'folder-share', ['shared', 'common']],
-  ['console', 'folder-terminal', ['console']],
-  ['font', 'folder-type', ['font', 'fonts', 'typeface', 'typefaces']],
-  ['database', 'folder-database', ['db', 'data', 'database', 'databases', 'sql', 'storage', 'migrations', 'migration', 'seeds', 'seeders', 'seed', 'seeding']],
-  ['json', 'folder-braces', ['json', 'jsons', 'jsonc', 'jsonl']],
-  ['input', 'folder-input', ['input', 'inputs', 'io', 'in', 'import', 'imports', 'imported']],
-  ['upload', 'folder-arrow-up', ['uploads', 'upload']],
-  ['downloader', 'folder-arrow-down', ['downloader', 'downloaders']],
-  ['server', 'folder-cloud', ['server', 'servers', 'backend', 'backends', 'inventory', 'inventories', 'infrastructure', 'infra', 'serverless']],
-  ['client', 'folder-users', ['client', 'clients', 'frontend', 'frontends', 'pwa', 'spa']],
-  ['admin', 'folder-user', ['admin', 'admins', 'manager', 'managers', 'moderator', 'moderators']],
-  ['container', 'folder-box', ['container', 'containers', 'devcontainer']],
-  ['ci', 'folder-play', ['ci']],
-  ['docs', 'folder-text', ['doc', 'docs', 'document', 'documentation', 'post', 'posts', 'article', 'articles', 'wiki', 'news', 'blog', 'knowledge', 'diary', 'note', 'notes', 'instruction', 'instructions']],
-  ['bibliography', 'folder-bookmark', ['bibliography', 'bibliographies', 'book', 'books']],
-  ['review', 'folder-search', ['review', 'reviews', 'revisal', 'revisals', 'reviewed', 'preview', 'previews']],
-  ['tasks', 'folder-kanban', ['tasks', 'tickets']],
-  ['agents', 'folder-ai', ['bot', 'bots', 'robot', 'robots', 'agent', 'agents', 'prompt', 'prompts']],
-  ['skills', 'folder-zap', ['skill', 'skills']],
-  ['git', 'folder-git', ['git', 'patches', 'githooks', 'submodules']],
-  ['keys', 'folder-key', ['key', 'keys', 'token', 'tokens', 'jwt', 'secret', 'secrets']],
-  ['secure', 'folder-lock', ['auth', 'authentication', 'secure', 'security', 'cert', 'certs', 'certificate', 'certificates', 'ssl', 'cipher', 'cypher', 'tls', 'private']],
-  ['guard', 'folder-shield', ['guard', 'guards', 'policy', 'policies']],
-  ['temp', 'folder-clock', ['temp', 'tmp', 'cached', 'cache']],
-  ['update', 'folder-sync', ['update', 'updates', 'upgrade', 'upgrades']],
-  ['archive', 'folder-archive', ['arc', 'arcs', 'archive', 'archives', 'archival']],
+const NAMED_FOLDERS: [name: string, icon: string, hue: number, folders: string[]][] = [
+  ['src', 'folder-code', 144, ['src', 'srcs', 'source', 'sources', 'code']],
+  ['test', 'folder-check', 178, ['test', 'tests', 'testing', 'snapshots', 'spec', 'specs', 'testfiles']],
+  ['mock', 'folder-pen', 40, ['draft', 'drafts', 'mock', 'mocks', 'fixture', 'fixtures', 'concept', 'concepts', 'sketch', 'sketches']],
+  ['dist', 'folder-output', 21, ['dist', 'out', 'output', 'outputs', 'build', 'builds', 'release', 'bin', 'distribution', 'built', 'compiled', 'export', 'exports', 'exported']],
+  ['config', 'folder-cog', 210, ['cfg', 'cfgs', 'conf', 'confs', 'config', 'configs', 'configuration', 'configurations', 'setting', 'settings', 'META-INF', 'option', 'options', 'pref', 'prefs', 'preference', 'preferences', 'props', 'properties']],
+  ['packages', 'folder-package', 251, ['package', 'packages', 'pkg', 'pkgs', 'serverpackages', 'devpackages', 'dependencies', 'lib', 'libs', 'libraries', 'vendor', 'vendors', 'thirdparty', 'third-party', 'lib64', 'external', 'externals', 'crates']],
+  ['plugin', 'folder-plug', 243, ['plugin', 'plugins', 'mod', 'mods', 'modding', 'extension', 'extensions', 'addon', 'addons', 'addin', 'addins', 'module', 'modules']],
+  ['shared', 'folder-share', 322, ['shared', 'common']],
+  ['console', 'folder-terminal', 131, ['console']],
+  ['font', 'folder-type', 25, ['font', 'fonts', 'typeface', 'typefaces']],
+  ['database', 'folder-database', 88, ['db', 'data', 'database', 'databases', 'sql', 'storage', 'migrations', 'migration', 'seeds', 'seeders', 'seed', 'seeding']],
+  ['json', 'folder-braces', 72, ['json', 'jsons', 'jsonc', 'jsonl']],
+  ['input', 'folder-input', 210, ['input', 'inputs', 'io', 'in', 'import', 'imports', 'imported']],
+  ['upload', 'folder-arrow-up', 38, ['uploads', 'upload']],
+  ['downloader', 'folder-arrow-down', 144, ['downloader', 'downloaders']],
+  ['server', 'folder-cloud', 84, ['server', 'servers', 'backend', 'backends', 'inventory', 'inventories', 'infrastructure', 'infra', 'serverless']],
+  ['client', 'folder-users', 241, ['client', 'clients', 'frontend', 'frontends', 'pwa', 'spa']],
+  ['admin', 'folder-user', 228, ['admin', 'admins', 'manager', 'managers', 'moderator', 'moderators']],
+  ['container', 'folder-box', 243, ['container', 'containers', 'devcontainer']],
+  ['ci', 'folder-play', 243, ['ci']],
+  ['docs', 'folder-text', 245, ['doc', 'docs', 'document', 'documentation', 'post', 'posts', 'article', 'articles', 'wiki', 'news', 'blog', 'knowledge', 'diary', 'note', 'notes', 'instruction', 'instructions']],
+  ['bibliography', 'folder-bookmark', 41, ['bibliography', 'bibliographies', 'book', 'books']],
+  ['review', 'folder-search', 249, ['review', 'reviews', 'revisal', 'revisals', 'reviewed', 'preview', 'previews']],
+  ['tasks', 'folder-kanban', 274, ['tasks', 'tickets']],
+  ['agents', 'folder-ai', 25, ['bot', 'bots', 'robot', 'robots', 'agent', 'agents', 'prompt', 'prompts']],
+  ['skills', 'folder-zap', 60, ['skill', 'skills']],
+  ['git', 'folder-git', 38, ['git', 'patches', 'githooks', 'submodules']],
+  ['keys', 'folder-key', 185, ['key', 'keys', 'token', 'tokens', 'jwt', 'secret', 'secrets']],
+  ['secure', 'folder-lock', 72, ['auth', 'authentication', 'secure', 'security', 'cert', 'certs', 'certificate', 'certificates', 'ssl', 'cipher', 'cypher', 'tls', 'private']],
+  ['guard', 'folder-shield', 144, ['guard', 'guards', 'policy', 'policies']],
+  ['temp', 'folder-clock', 208, ['temp', 'tmp', 'cached', 'cache']],
+  ['update', 'folder-sync', 144, ['update', 'updates', 'upgrade', 'upgrades']],
+  ['archive', 'folder-archive', 70, ['arc', 'arcs', 'archive', 'archives', 'archival']],
 ];
+
+/** 名前のフォルダの「git」は、`.` が前に付く名前にも当たるが、`.git` は「.git」のルールのもの */
+const NOT_DOT_GIT: RuleCondition = { field: 'basename', op: 'is', value: '.git', not: true };
 
 /** 初めのルールを、まとまりごとに。並べる順は defaultRules */
 function ruleGroups() {
@@ -343,10 +346,11 @@ function ruleGroups() {
   const linkDir = kind('link-dir', 'フォルダへのシンボリックリンク', [{ field: 'kind', op: 'is', value: 'dir' }, { field: 'link', op: 'is', value: 'symlink' }], { icon: 'folder-symlink' });
   const hidden: AppearanceRule = { id: 'default-hidden', name: '隠しファイル', enabled: true, conditions: [{ field: 'hidden', op: 'is', value: 'true' }], look: { opacity: true } };
   // Material Icon Theme の gh-workflows。名前だけでは決まらないので、パスで見る
-  const workflows = kind('folder-workflows', '.github/workflows', [{ field: 'kind', op: 'is', value: 'dir' }, { field: 'path', op: 'regex', value: '(^|[/\\\\])\\.github[/\\\\]workflows$' }], { icon: 'folder-play' });
-  // 「フォルダ」のすぐ上に並べる。色は指定せず、「フォルダ」の色になる。`.`・`_`・`-` が前に付く名前と `__名前__` にも当てる（Material Icon Theme と同じ）
-  const commonFolders = NAMED_FOLDERS.flatMap(([name, icon, list]) => {
-    const rule = kind(`folder-${name}`, name, [{ field: 'kind', op: 'is', value: 'dir' }, ...matching(`^(?:(__)|[._-])?(${list.join('|')})\\1$`)], { icon });
+  const workflows = kind('folder-workflows', '.github/workflows', [{ field: 'kind', op: 'is', value: 'dir' }, { field: 'path', op: 'regex', value: '(^|[/\\\\])\\.github[/\\\\]workflows$' }], { icon: 'folder-play', hue: 228 });
+  // 「フォルダ」のすぐ上に並べる。`.`・`_`・`-` が前に付く名前と `__名前__` にも当てる（Material Icon Theme と同じ）
+  const commonFolders = NAMED_FOLDERS.flatMap(([name, icon, hue, list]) => {
+    const conditions: RuleCondition[] = [{ field: 'kind', op: 'is', value: 'dir' }, ...matching(`^(?:(__)|[._-])?(${list.join('|')})\\1$`), ...(name === 'git' ? [NOT_DOT_GIT] : [])];
+    const rule = kind(`folder-${name}`, name, conditions, { icon, hue });
     return name === 'ci' ? [rule, workflows] : [rule];
   });
   // フォルダ全般（色相 104 は、アプリの色）
@@ -458,7 +462,7 @@ function ruleGroups() {
     kind('nix', 'Nix', endsWith(['nix', 'flake.lock']), { icon: 'brand-nix', hue: 263 }),
     kind('wasm', 'WebAssembly', ext(['wasm', 'wat']), { icon: 'brand-wasm', hue: 282 }),
     kind('jupyter', 'Jupyter', ext(['ipynb']), { icon: 'brand-jupyter', hue: 48 }),
-    // 他の拡張子（.docm・.odt など）は、下の「ワードプロセッサ」「表計算」「プレゼンテーション」
+    // 他の拡張子（.docm・.odt など）は、下の「ワードプロセッサ」「表計算」「プレゼンテーション」。同じ拡張子を 2 つのルールに持たせない（rules.overlap.test.ts）
     kind('word', 'Word', ext(['doc', 'docx']), { icon: 'brand-word', hue: 260 }),
     kind('excel', 'Excel', ext(['xls', 'xlsx']), { icon: 'brand-excel', hue: 155 }),
     kind('powerpoint', 'PowerPoint', ext(['ppt', 'pptx']), { icon: 'brand-powerpoint', hue: 35 }),
@@ -479,17 +483,17 @@ function ruleGroups() {
     kind(
       'settings',
       '設定ファイル',
-      endsWith(['bash_profile', 'bashrc', 'clang-format', 'clang-tidy', 'ds_store', 'gitconfig', 'luacheckrc', 'luaurc', 'pylintrc', 'zprofile', 'zshenv', 'zshrc', 'config', 'Directory.Build.props', 'Directory.Build.targets', 'Directory.Packages.props', 'bat', 'cfg', 'conf', 'ini', 'yaml', 'yml']),
+      endsWith(['bash_profile', 'bashrc', 'clang-format', 'clang-tidy', 'ds_store', 'gitconfig', 'luacheckrc', 'luaurc', 'pylintrc', 'zprofile', 'zshenv', 'zshrc', 'config', 'Directory.Build.props', 'Directory.Build.targets', 'Directory.Packages.props', 'bat', 'cfg', 'conf', 'ini']),
       { icon: 'settings' },
     ),
     kind('video', '動画', ext(['3gp', 'cast', 'm4v', 'mkv', 'mov', 'mp4', 'ogv', 'ogx', 'webm', 'wmv']), { icon: 'film', hue: 62 }),
     kind('audio', '音声', ext(['aac', 'aif', 'aiff', 'ape', 'flac', 'm4a', 'mp3', 'oga', 'ogg', 'opus', 'pcm', 'spx', 'wav', 'wma', 'wv', 'wvc']), { icon: 'eighth-notes', hue: 240 }),
     kind('archive', 'アーカイブ', ext(['7z', 'bz', 'bz2', 'bz3', 'gz', 'rar', 'tgz', 'txz', 'xz', 'zip', 'zst']), { icon: 'folder-archive', hue: 76 }),
     kind('database', 'データベース', ext(['sql', 'sqlite', 'sqlite3']), { icon: 'database' }),
-    kind('spreadsheet', '表計算', ext(['xls', 'xlsx', 'xlsm', 'xlsb', 'xltx', 'xltm', 'xlt', 'ods', 'fods']), { icon: 'file-spreadsheet', hue: 155 }),
+    kind('spreadsheet', '表計算', ext(['xlsm', 'xlsb', 'xltx', 'xltm', 'xlt', 'ods', 'fods']), { icon: 'file-spreadsheet', hue: 155 }),
     kind('table', 'CSV, TSV', ext(['csv', 'tsv']), { icon: 'table', hue: 145 }),
-    kind('document', 'ワードプロセッサ', ext(['doc', 'docx', 'docm', 'dotx', 'dotm', 'dot', 'odt', 'fodt']), {icon: 'file-text', hue: 260}),
-    kind('presentation', 'プレゼンテーション', ext(['ppt', 'pptx', 'pptm', 'potx', 'potm', 'pot', 'ppsx', 'ppsm', 'pps', 'odp', 'fodp']), {icon: 'file-chart-pie', hue: 227}),
+    kind('document', 'ワードプロセッサ', ext(['docm', 'dotx', 'dotm', 'dot', 'odt', 'fodt']), {icon: 'file-text', hue: 260}),
+    kind('presentation', 'プレゼンテーション', ext(['pptm', 'potx', 'potm', 'pot', 'ppsx', 'ppsm', 'pps', 'odp', 'fodp']), {icon: 'file-chart-pie', hue: 227}),
     kind('json', 'JSON', ext(['cson', 'json', 'jsonc', 'jsonl']), { icon: 'braces', hue: 109 }),
     kind('ebook', '電子書籍', ext(['ebook', 'epub', 'mobi']), { icon: 'book-open', hue: 70 }),
     kind('sha', 'sha', ext(['sha1', 'sha224', 'sha256', 'sha384', 'sha512']), {icon: 'shield-check'}),
@@ -558,12 +562,14 @@ const BETA2_DIRS = [
 /** v0.1.87-beta.2 で、文字の色だったファイルのルール */
 const BETA2_TEXT_FILES = [['bun', 'Bun'], ['deno', 'Deno'], ['rust', 'Rust'], ['apple', 'Apple']];
 
+type Former = Partial<Pick<AppearanceRule, 'name' | 'conditions' | 'look'>>;
+
 /**
  * 以前の版の初めのルールで、今と違うところ。保存したルールがこの内容のままなら、利用者は変えていない。
  * 初めのルールの条件か見た目を変えるときは、変える前の内容をここに足す。
  * 名前も書いたものは、名前・条件・見た目がそのままなら、今の名前と見た目にする
  */
-const FORMER: Record<string, Partial<Pick<AppearanceRule, 'name' | 'conditions' | 'look'>>> = {
+const FORMER: Record<string, Former> = {
   ...Object.fromEntries(BETA2_DIRS.map(([x, name]) => [`default-${x}-dir`, { name: `${name} のフォルダ`, look: { icon: `brand-${x}` } }])),
   ...Object.fromEntries(BETA2_TEXT_FILES.map(([x, name]) => [`default-${x}`, { name, look: { icon: `brand-${x}`, color: 'var(--text)' } }])),
   'default-downloads': { look: { icon: 'folder-down' } },
@@ -576,6 +582,40 @@ const FORMER: Record<string, Partial<Pick<AppearanceRule, 'name' | 'conditions' 
   'default-pdf': { name: 'PDF', look: { icon: 'file-text' } },
 };
 
+/** v0.1.88 の名前のフォルダの「git」の条件。`.git` にも当たっていた */
+const GIT_UNTIL_0188: RuleCondition[] = [
+  { field: 'kind', op: 'is', value: 'dir' },
+  { field: 'basename', op: 'regex', value: '^(?:(__)|[._-])?(git|patches|githooks|submodules)\\1$' },
+];
+const extUntil0188 = (value: string): Former[] => [{ conditions: [{ field: 'ext', op: 'regex', value }] }];
+
+/**
+ * v0.1.88 の初めのルールのうち、そのあと中身を変えたもの（変える前の内容）。
+ * 使っていて、名前と中身がこのままのルールは、今の中身にする（renewed）
+ */
+const UNTIL_0188: Record<string, Former[]> = {
+  'default-settings': [{ conditions: [{ field: 'basename', op: 'regex', value: '(^|\\.)(bash_profile|bashrc|clang-format|clang-tidy|ds_store|gitconfig|luacheckrc|luaurc|pylintrc|zprofile|zshenv|zshrc|config|Directory\\.Build\\.props|Directory\\.Build\\.targets|Directory\\.Packages\\.props|bat|cfg|conf|ini|yaml|yml)$' }] }],
+  'default-spreadsheet': extUntil0188('^(xls|xlsx|xlsm|xlsb|xltx|xltm|xlt|ods|fods)$'),
+  'default-document': extUntil0188('^(doc|docx|docm|dotx|dotm|dot|odt|fodt)$'),
+  'default-presentation': extUntil0188('^(ppt|pptx|pptm|potx|potm|pot|ppsx|ppsm|pps|odp|fodp)$'),
+  ...Object.fromEntries(NAMED_FOLDERS.map(([name, icon]) => [`default-folder-${name}`, [{ look: { icon } }]])),
+  'default-folder-workflows': [{ look: { icon: 'folder-play' } }],
+  // 2 つ目は、「.git」のルールを使わない一覧で、色だけ新しくしたもの
+  'default-folder-git': [{ conditions: GIT_UNTIL_0188, look: { icon: 'folder-git' } }, { conditions: GIT_UNTIL_0188 }],
+};
+
+const formersOf = (id: string): Former[] => [...(FORMER[id] ? [FORMER[id]] : []), ...(UNTIL_0188[id] ?? [])];
+
+const example = (name: string, kind: 'file' | 'dir' = 'file'): RuleTarget => ({ name, path: name, kind });
+/** UNTIL_0188 から当たる対象を減らしたルールの、外した対象の例 */
+const NARROWED: Record<string, RuleTarget[]> = {
+  'default-settings': [example('x.yaml'), example('x.yml')],
+  'default-spreadsheet': [example('x.xls'), example('x.xlsx')],
+  'default-document': [example('x.doc'), example('x.docx')],
+  'default-presentation': [example('x.ppt'), example('x.pptx')],
+  'default-folder-git': [example('.git', 'dir')],
+};
+
 type Shape = Pick<AppearanceRule, 'conditions' | 'look'>;
 
 /** 表示を決める内容（条件と見た目）。名前、オン・オフ、順番は含めない */
@@ -586,7 +626,28 @@ const shapeOf = ({ conditions, look }: Shape): string =>
 function isUsersRule(r: AppearanceRule, initial: AppearanceRule | undefined, comparable: (r: Shape) => string): boolean {
   if (!initial) return true;
   const shape = comparable(r);
-  return shape !== comparable(initial) && shape !== comparable({ ...initial, ...FORMER[r.id] });
+  return shape !== comparable(initial) && formersOf(r.id).every((former) => shape !== comparable({ ...initial, ...former }));
+}
+
+const sameLook = (a: RuleLook | null, b: RuleLook | null): boolean => a?.icon === b?.icon && a?.hue === b?.hue && a?.color === b?.color && a?.opacity === b?.opacity;
+
+/**
+ * 使っていて、名前と中身が以前の初めのルールのままのものを、今の中身にする（オフにしたルールと、名前か中身を変えたルールは、そのまま）。位置は変えない。
+ * 当たる対象を減らすのは、外す対象の見た目が変わらないときだけ。その対象を持つ製品のルールをオフ・変更した一覧や、汎用のルールより下へ動かした一覧では、減らさない
+ */
+function renewed(list: AppearanceRule[], byId: ReadonlyMap<string, AppearanceRule>): AppearanceRule[] {
+  const out = [...list];
+  for (const [i, r] of list.entries()) {
+    const initial = byId.get(r.id);
+    if (!initial || !UNTIL_0188[r.id] || !r.enabled || r.name !== initial.name) continue;
+    const shape = shapeOf(r);
+    if (formersOf(r.id).every((former) => shape !== shapeOf({ ...initial, ...former }))) continue;
+    const full = { ...r, look: initial.look, conditions: initial.conditions };
+    const narrowed = out.map((x, k) => (k === i ? full : x));
+    const next = (NARROWED[r.id] ?? []).every((item) => sameLook(lookOf(item, out), lookOf(item, narrowed))) ? full : { ...r, look: initial.look };
+    if (shapeOf(next) !== shape) out[i] = next;
+  }
+  return out;
 }
 
 /** v0.1.87-beta.3 までの並びで、置き場所が版や更新の仕方で違うもの */
@@ -718,7 +779,7 @@ export function withAddedDefaults(saved: AppearanceRule[]): AppearanceRule[] {
     const rule = byId.get(id)!;
     out = [...out.slice(0, at), usersRules.length > 0 && !ADDED_BY_ORDER.has(id) ? { ...rule, givesWayTo: usersRules } : rule, ...out.slice(at)];
   }
-  out = regrouped(out, new Set(usersRules), added);
+  out = renewed(regrouped(out, new Set(usersRules), added), byId);
   return out.length === saved.length && out.every((r, i) => r === saved[i]) ? saved : out;
 }
 
