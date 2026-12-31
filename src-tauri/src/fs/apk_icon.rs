@@ -135,7 +135,7 @@ fn string(read: &mut dyn FnMut(u64, usize) -> Option<Vec<u8>>, pool: u64, index:
         b.get(p..p.checked_add(n)?).map(<[u8]>::to_vec)
     } else {
         let mut n = usize::from(u16_at(&b, 0)?);
-        let mut p = 2;
+        let mut p = 2_usize;
         if n & 0x8000 != 0 {
             n = ((n & 0x7FFF) << 16) | usize::from(u16_at(&b, 2)?);
             p = 4;
@@ -352,6 +352,13 @@ mod tests {
     #[test]
     fn takes_the_densest_picture_of_the_manifest_icon() {
         assert_eq!(read(APK), data_url(include_bytes!("fixtures/icon-xxxhdpi.png")));
+    }
+
+    #[test]
+    fn reads_compressed_entries_and_compact_tables() {
+        let picture = data_url(include_bytes!("fixtures/icon-xxxhdpi.png"));
+        assert_eq!(read(include_bytes!("fixtures/icon-deflated.apk")), picture);
+        assert_eq!(read(include_bytes!("fixtures/icon-compact.apk")), picture);
     }
 
     #[test]

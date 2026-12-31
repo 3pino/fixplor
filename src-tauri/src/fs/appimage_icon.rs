@@ -79,7 +79,7 @@ impl<R: Read + Seek> Squash<'_, R> {
     fn node(&mut self, reference: u64) -> Option<Node> {
         let (block, offset) = (u32::try_from(reference >> 16).ok()?, reference as u16);
         let table = self.inodes;
-        let mut read = |s: &mut Self, len: usize| s.metadata(table, block, offset, len);
+        let read = |s: &mut Self, len: usize| s.metadata(table, block, offset, len);
         let kind = u16_at(&read(self, 16)?, 0)?;
         match kind {
             1 => {
