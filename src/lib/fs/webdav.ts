@@ -46,11 +46,13 @@ export type RemoteDragOpts = {
   dragImage?: unknown;
   /** 受け取りをやめる */
   signal?: AbortSignal;
-  /** `index` は `paths` の何番目か */
-  onProgress?: (index: number, done: number, total: number) => void;
+  /** ドラッグした全部を合わせた進み具合 */
+  onProgress?: (done: number, total: number) => void;
 };
-/** early: 受け取り終える前にアプリの外でボタンを離した（何も渡していない）。paths: 受け取ったファイル（すべてそろったときだけ） */
-export type RemoteDrag = { early: boolean; paths: string[] };
+/** ドラッグする項目。size・modified は、一覧にある値（size はファイルだけ） */
+export type RemoteDragItem = { path: string; dir: boolean; size: number | null; modified: number };
+/** done: 受け取り終えた（他のアプリに渡したか、次のドラッグのために残した） */
+export type RemoteDrag = { done: boolean };
 
 export type DavFs = {
   api: ExplorerApi;
@@ -66,7 +68,7 @@ export type DavFs = {
    * Windows: この置き場所のファイルを OS のドラッグにする（押している間に呼ぶ）。受け取るのは、ポインターがアプリの外へ出てから。
    * ドラッグが終わったら（受け取り終える前に離したときは、受け取り終えたら）返る
    */
-  dragRemote(paths: string[], opts?: RemoteDragOpts): Promise<RemoteDrag>;
+  dragRemote(items: RemoteDragItem[], opts?: RemoteDragOpts): Promise<RemoteDrag>;
   isMissing(e: unknown): boolean;
   /** この置き場所の外（サーバーの API）で消した項目の、読んだ版（ETag）の記録を捨てる */
   forget(path: string): void;
@@ -312,19 +314,18 @@ export function createDavFs(options: DavOptions): DavFs {
       stop();
     }
   };
-  const dragRemote = async (paths: string[], opts: RemoteDragOpts = {}): Promise<RemoteDrag> => {
-    const jobs = paths.map(() => newJob('dl'));
+  const dragRemote = async (items: RemoteDragItem[], opts: RemoteDragOpts = {}): Promise<RemoteDrag> => {
+    const job = newJob('dl');
     const listening = opts.onProgress
       ? onProgress((p) => {
-          const i = jobs.indexOf(p.job);
-          if (i >= 0) opts.onProgress?.(i, p.done, p.total);
+          if (p.job === job) opts.onProgress?.(p.done, p.total);
         })
       : null;
-    const stop = (): void => jobs.forEach((job) => void run<boolean>('dav_cancel', { job }).catch(() => false));
+    const stop = (): void => void run<boolean>('dav_cancel', { job }).catch(() => false);
     opts.signal?.addEventListener('abort', stop, { once: true });
     try {
-      // 受け取りもドラッグも Rust で行う。ドラッグの間は、Rust からの応答と通知が画面に届かない
-      return await run<RemoteDrag>('fs_drag_out_remote', { files: { proto, ...at, paths, jobs }, dragId: opts.dragId, dragImage: opts.dragImage });
+      // ドラッグも受け取りも Rust で行う。受け取りが終わるまで応答は返らない（進み具合は通知で届く）
+      return await run<RemoteDrag>('fs_drag_out_remote', { files: { proto, ...at, items, job }, dragId: opts.dragId, dragImage: opts.dragImage });
     } finally {
       (await listening)?.();
     }

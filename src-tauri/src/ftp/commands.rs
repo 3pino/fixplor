@@ -22,6 +22,26 @@ pub async fn ftp_list(conns: State<'_, Conns>, index: State<'_, crate::netindex:
     Ok(entries)
 }
 
+/// A folder's entries for the drag-out
+#[cfg(windows)]
+pub async fn entries(conns: &Conns, place: &str, base: &str, path: &str) -> FsResult<Vec<DavEntry>> {
+    with(conns, place, base, |c| {
+        let path = path.to_string();
+        async move { ops::list(&c, &path).await }
+    })
+    .await
+}
+
+/// One file to `to`, which does not exist yet (the drag-out)
+#[cfg(windows)]
+pub async fn fetch(conns: &Conns, place: &str, base: &str, path: &str, to: &std::path::Path, progress: Option<crate::webdav::Progress>) -> FsResult<()> {
+    with(conns, place, base, |c| {
+        let (path, to, progress) = (path.to_string(), to.to_path_buf(), progress.clone());
+        async move { ops::download(&c, &path, &to, progress).await }
+    })
+    .await
+}
+
 /// A listing for the jump index of the network places (`netindex`)
 pub async fn index_list(conns: &Conns, place: &str, base: &str, path: &str) -> FsResult<Vec<DavEntry>> {
     let list = with(conns, place, base, |c| {

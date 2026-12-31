@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { invoke } from '@tauri-apps/api/core';
 import * as platform from '@3pino/app-kit-web/core/platform';
-import type { Entry } from '@3pino/explorer-kit';
+import { explorerTasks, type Entry } from '@3pino/explorer-kit';
 import { HostState, createHost, failureText } from './host.svelte';
 import { openHref } from './fs/local';
 import { createSources } from './fs/sources';
@@ -97,33 +97,67 @@ describe('Windows file drag', () => {
     }
   });
 
-  it('starts the OS drag of a network file at once, and hands the downloaded file over directly the next time', async () => {
+  it('hands network files and folders over with one drag, showing the download while it runs', async () => {
     const os = vi.spyOn(platform, 'osName').mockReturnValue('windows');
-    const call = vi.mocked(invoke).mockReset().mockResolvedValue(undefined);
     try {
-      let finish!: (end: { early: boolean; paths: string[] }) => void;
-      const dragRemote = vi.fn(() => new Promise<{ early: boolean; paths: string[] }>((resolve) => { finish = resolve; }));
+      let finish!: (end: { done: boolean }) => void;
+      let report!: (done: number, total: number) => void;
+      const dragRemote = vi.fn((_items: unknown, opts?: { onProgress?: (done: number, total: number) => void }) => {
+        report = opts!.onProgress!;
+        return new Promise<{ done: boolean }>((resolve) => { finish = resolve; });
+      });
       const state = new HostState();
       const host = createHost(state, { open: vi.fn(), sources: createSources(), dragRemote });
-      expect(host.dragOutFilesOnly).toBe(true);
+      expect(host.dragOutFilesOnly).toBeUndefined();
       // The pointer is already up: nothing starts
       expect(host.dragOut?.([entry], () => false)).toBe(false);
       expect(dragRemote).not.toHaveBeenCalled();
-      // Released outside the app before the download ended
-      const first = host.dragOut?.([entry], () => true, { dragId: 'pc-1' });
-      expect(dragRemote).toHaveBeenCalledWith(['docs/paper.pdf'], expect.objectContaining({ dragId: 'pc-1' }));
-      finish({ early: true, paths: ['C:\\Temp\\paper.pdf'] });
-      expect(await first).toBe(true);
-      expect(state.shell.toasts.at(-1)?.text).toBe('準備完了。ドラッグして渡せます');
-      expect(await host.dragOut?.([entry], () => true)).toBe(true);
-      expect(call).toHaveBeenCalledWith('fs_drag_out', { paths: ['C:\\Temp\\paper.pdf'] }, undefined);
-      expect(dragRemote).toHaveBeenCalledTimes(1);
-      // N1: If fs_drag_out fails on a prepared file, dragOut returns false so rows restore.
-      call.mockRejectedValueOnce(new Error('drag failed'));
-      expect(await host.dragOut?.([entry], () => true)).toBe(false);
+      const folder: Entry = { name: 'scans', path: 'docs/scans', kind: 'dir', size: 0, modified: 1, mime: null };
+      const running = host.dragOut?.([entry, folder], () => true, { dragId: 'pc-1' });
+      expect(dragRemote).toHaveBeenCalledWith(
+        [{ path: 'docs/paper.pdf', dir: false, size: 500, modified: 1 }, { path: 'docs/scans', dir: true, size: null, modified: 1 }],
+        expect.objectContaining({ dragId: 'pc-1' }),
+      );
+      explorerTasks.clearFinished();
+      report(0, 0);
+      report(250, 1000);
+      expect(explorerTasks.list[0]).toMatchObject({ label: '2 件を準備中', done: 250, total: 1000, status: 'running' });
+      finish({ done: true });
+      expect(await running).toBe(true);
+      expect(explorerTasks.list[0]).toMatchObject({ done: 1000, status: 'done' });
+      // Nothing asks for a second drag
+      expect(state.shell.toasts).toEqual([]);
+      // The same files again are fetched again
+      void host.dragOut?.([entry, folder], () => true);
+      expect(dragRemote).toHaveBeenCalledTimes(2);
     } finally {
+      explorerTasks.clearFinished();
       os.mockRestore();
-      call.mockReset();
+    }
+  });
+
+  it('takes the task away when the drag ended without another app, and offers to cancel a running one', async () => {
+    const os = vi.spyOn(platform, 'osName').mockReturnValue('windows');
+    try {
+      let finish!: (end: { done: boolean }) => void;
+      let opts!: { signal?: AbortSignal; onProgress?: (done: number, total: number) => void };
+      const dragRemote = vi.fn((_items: unknown, given?: typeof opts) => {
+        opts = given!;
+        return new Promise<{ done: boolean }>((resolve) => { finish = resolve; });
+      });
+      const host = createHost(new HostState(), { open: vi.fn(), sources: createSources(), dragRemote });
+      explorerTasks.clearFinished();
+      const running = host.dragOut?.([entry], () => true);
+      opts.onProgress?.(0, 0);
+      expect(explorerTasks.list).toHaveLength(1);
+      explorerTasks.list[0].cancel?.();
+      expect(opts.signal?.aborted).toBe(true);
+      finish({ done: false });
+      expect(await running).toBe(true);
+      expect(explorerTasks.list).toHaveLength(0);
+    } finally {
+      explorerTasks.clearFinished();
+      os.mockRestore();
     }
   });
 
@@ -158,7 +192,7 @@ describe('Android file drag', () => {
         osPath: (path) => `/storage/emulated/0/${path}`,
       });
       // Folders are dragged too (moved or copied inside the app); Android hands only the files to other apps.
-      expect(host.dragOutFilesOnly).toBe(false);
+      expect(host.dragOutFilesOnly).toBeUndefined();
       expect(host.clipboard.files).toBeUndefined();
       host.dragOut?.([entry, { ...entry, name: 'docs', path: 'docs', kind: 'dir' }], () => true, { dragId: 'own-42' });
       expect(call).toHaveBeenCalledWith('fs_drag_out', { paths: ['/storage/emulated/0/docs/paper.pdf', '/storage/emulated/0/docs'], dragId: 'own-42' }, undefined);
@@ -195,7 +229,6 @@ describe('Android file drag', () => {
         downloadFile,
       });
       expect(host.dragOut).toBeDefined();
-      expect(host.dragOutFilesOnly).toBe(false);
 
       // A folder starts a drag as well, marked so that nothing of it is offered to another app.
       host.dragOut?.([{ ...entry, name: 'photos', path: 'photos', kind: 'dir' }], () => true, { dragId: 'net-dir' });

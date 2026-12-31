@@ -483,7 +483,7 @@ fn temp_dest_in(root: &std::path::Path, name: &str) -> FsResult<PathBuf> {
 
 /// The name of the temporary copy (not of the file that is read). It keeps the bytes of the remote name where this OS
 /// can hold them; on Windows and Android, which hand the path on as text, it is the name as it reads
-fn local_file_name(wire: &str) -> std::ffi::OsString {
+pub(crate) fn local_file_name(wire: &str) -> std::ffi::OsString {
     use crate::fs::name;
     let read = cfg!(any(windows, target_os = "android")) || name::os(wire).is_none();
     let safe = download_file_name(&if read { name::shown(wire) } else { wire.to_owned() }, cfg!(windows));

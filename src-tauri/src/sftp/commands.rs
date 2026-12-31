@@ -20,6 +20,23 @@ pub async fn sftp_list(conns: State<'_, Conns>, index: State<'_, crate::netindex
     Ok(entries)
 }
 
+/// A folder's entries for the drag-out: links followed and hidden entries included, as a copy sees them
+#[cfg(windows)]
+pub async fn entries(conns: &Conns, place: &str, base: &str, path: &str) -> FsResult<Vec<DavEntry>> {
+    with(conns, place, base, |c| {
+        let path = path.to_string();
+        async move { ops::list(&c.sftp, &c.root, &path, false).await }
+    })
+    .await
+}
+
+/// One file to `to`, which does not exist yet (the drag-out)
+#[cfg(windows)]
+pub async fn fetch(conns: &Conns, place: &str, base: &str, path: &str, to: &std::path::Path, progress: Option<crate::webdav::Progress>) -> FsResult<()> {
+    let conn = session(conns, place, base).await?;
+    ops::download(&conn.sftp, &conn.root, path, to, progress).await
+}
+
 /// A listing for the jump index of the network places (`netindex`)
 pub async fn index_list(conns: &Conns, place: &str, base: &str, path: &str) -> FsResult<Vec<DavEntry>> {
     with(conns, place, base, |c| {

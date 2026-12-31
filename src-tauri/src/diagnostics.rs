@@ -28,7 +28,7 @@ const EVENTS: &[&str] = &[
     "drag-row-text", "drag-row-text-ratio", "drag-row-icon", "drag-card-width", "drag-card-height", "drag-shadow-width",
     "drag-shadow-height", "drag-image",
     // a drag of items on the PC (`ExplorerHost.dragTrace`, drag_out.rs)
-    "drag-os", "drag-page", "drag-end", "drag-failed", "drag-fetch", "drag-early",
+    "drag-os", "drag-page", "drag-end", "drag-failed", "drag-fetch", "drag-target",
     // the move of the data (data/)
     "data-no-home", "data-moved", "data-move-failed", "data-take-over-failed", "data-taken-over", "data-record-unreadable",
     "data-kept-backup", "data-app-folder-left",

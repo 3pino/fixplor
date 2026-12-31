@@ -10,7 +10,7 @@ import { errorText } from './labels';
 import { openHref, pathOfOpenHref } from './fs/local';
 import { tauriCall, toFsError } from './fs/call';
 import type { Sources } from './fs/sources';
-import type { RemoteDrag, RemoteDragOpts } from './fs/webdav';
+import type { RemoteDrag, RemoteDragItem, RemoteDragOpts } from './fs/webdav';
 import { FsError } from './fs/types';
 import { canWriteFiles, fileClipboard, peekClipboard } from './osClipboard';
 import { createAndroidOsDrop, recordShadowMetrics } from './androidDrop';
@@ -98,7 +98,7 @@ export type OpenSource = {
   osPath?: (path: string) => string;
   downloadFile?: (path: string, opts?: { forDrag?: boolean; signal?: AbortSignal; onProgress?: (done: number, total: number) => void }) => Promise<string>;
   /** Windows: このデバイスに無いファイルの OS のドラッグ（`DavFs.dragRemote`） */
-  dragRemote?: (paths: string[], opts?: RemoteDragOpts) => Promise<RemoteDrag>;
+  dragRemote?: (items: RemoteDragItem[], opts?: RemoteDragOpts) => Promise<RemoteDrag>;
 };
 
 const DEFERRED_DRAG_TTL_MS = 15 * 60 * 1000;
@@ -217,8 +217,6 @@ function ensureDeferredListener(state: HostState): Promise<void> {
 
 function fileDrag(state: HostState, fs: OpenSource, os: string): ExplorerHost['dragOut'] {
   const { osPath, downloadFile, dragRemote } = fs;
-  // Keep only the last downloaded selection, so that its next drag hands the files over at once. The backend already cleans old temporary downloads.
-  let ready: { key: string; paths: string[]; expires: number } | null = null;
   const failure = (e: unknown) => {
     const fe = toFsError(e);
     if (fe.code === 'aborted') return;
@@ -243,8 +241,7 @@ function fileDrag(state: HostState, fs: OpenSource, os: string): ExplorerHost['d
         return false;
       });
     }
-    // Android のドラッグはアプリの中の移動にも使うので、フォルダも始める（他のアプリへ渡るのはファイルだけ）
-    if (!entries.length || (os !== 'android' && entries.some((entry) => entry.kind !== 'file'))) return false;
+    if (!entries.length) return false;
     if (os === 'android') {
       // Android network places start immediately with opaque DndContentProvider URIs;
       // actual downloads only run if another app calls openFile() on a binder thread.
@@ -276,39 +273,26 @@ function fileDrag(state: HostState, fs: OpenSource, os: string): ExplorerHost['d
         },
       );
     }
-    const key = JSON.stringify(entries.map(({ path, size, modified }) => [path, size, modified]));
-    if (ready?.key === key && ready.expires > Date.now()) {
-      return start(ready.paths, begin, own).catch((e) => {
-        ready = null;
-        failure(e);
-        return false;
-      });
-    }
     // Windows, a network place. The OS drag starts at once, as for files on this device, so that a drag from anywhere on a row
-    // reaches other apps. Rust downloads the files only once the pointer has left the app, so a move inside the app reads nothing
+    // reaches other apps. Rust downloads the files only once the pointer has left the app, so a move inside the app reads
+    // nothing, and hands them to where they were dropped when the download is done: one drag is enough
     if (!dragRemote || (begin && !begin())) return false;
-    ready = null;
     const ctl = new AbortController();
-    const totalBytes = entries.reduce((sum, e) => sum + (e.size || 0), 0);
     const label = entries.length === 1 ? shownName(entries[0].name) : `${entries.length} 件`;
     let task: ReturnType<typeof explorerTasks.start> | null = null;
     let settled = false;
-    const progress = (index: number, done: number, total: number) => {
+    const progress = (done: number, total: number) => {
       if (settled) return;
-      task ??= explorerTasks.start(`${label}を準備中`, totalBytes, () => ctl.abort());
-      const before = entries.slice(0, index).reduce((sum, e) => sum + (e.size || 0), 0);
-      const target = totalBytes > 0 ? totalBytes : total;
-      if (target > 0) task.progress(before + done, target, entries[index].name);
+      task ??= explorerTasks.start(`${label}を準備中`, total, () => ctl.abort());
+      if (total > 0) task.progress(done, total);
     };
-    return dragRemote(entries.map((e) => e.path), { dragId: own?.dragId, dragImage: own?.dragImage, signal: ctl.signal, onProgress: progress }).then(
-      ({ early, paths }) => {
+    const items = entries.map((e) => ({ path: e.path, dir: e.kind === 'dir', size: e.kind === 'dir' ? null : e.size, modified: e.modified }));
+    return dragRemote(items, { dragId: own?.dragId, dragImage: own?.dragImage, signal: ctl.signal, onProgress: progress }).then(
+      ({ done }) => {
         settled = true;
-        if (paths.length) ready = { key, paths, expires: Date.now() + 60_000 };
-        if (early) {
-          task?.done();
-          state.toast('準備完了。ドラッグして渡せます');
-        } else if (task) {
-          explorerTasks.dismiss(task.id);
+        if (task) {
+          if (done) task.done();
+          else explorerTasks.dismiss(task.id);
         }
         return true;
       },
@@ -357,8 +341,6 @@ export function createHost(state: HostState, fs: OpenSource): ExplorerHost {
     addBack: (run) => state.addBack(run),
     openViewer: (item, gallery) => state.shell.openLightbox(forViewer(item), () => gallery().map(forViewer)),
     dragOut: nativeFiles || androidFileDrag || networkFileDrag ? fileDrag(state, fs, os) : undefined,
-    // ネットワークの場所のフォルダは渡せない（アプリの中のドラッグになる）。Android のドラッグはフォルダも始める（アプリの中の移動・コピー）
-    dragOutFilesOnly: os === 'windows' && networkFileDrag,
     // 動画も、画像と同じ操作で拡大表示に開く（タッチの押しで開く。PC の「開く」は、画像と同じく既定のアプリ）
     viewerKind: (name, mime) => basicViewerKind(name, mime) ?? (isVideoName(name, mime) ? 'video' : null),
     previewKind: basicPreviewKind,
