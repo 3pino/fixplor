@@ -60,6 +60,15 @@ describe('設定の「見た目のルール」', () => {
     expect(JSON.parse(localStorage.getItem('fixplor.rules')!)).toEqual(defaultRules());
   });
 
+  it('同じ名前のフォルダとファイルのルールは、フォルダの方に印を付けて見分ける', async () => {
+    settings.rules = defaultRules().filter((r) => ['default-rust-dir', 'default-rust', 'default-git-dir'].includes(r.id));
+    await settle();
+    const rows = [...document.querySelectorAll('.rule-row')];
+    expect(rows.map((row) => row.querySelector('.setting-row-name')!.textContent)).toEqual(['.git', 'Rust', 'Rust']);
+    expect(rows.map((row) => row.querySelector('.rule-folder') !== null)).toEqual([false, true, false]);
+    expect(rows.map((row) => row.querySelector('.rule-edit')!.getAttribute('aria-label'))).toEqual(['「.git」を編集', '「Rust（フォルダ）」を編集', '「Rust」を編集']);
+  });
+
   it('編集は写しに対して行い、「保存」で反映する。「キャンセル」・Esc では捨てる。新しいルールは、保存するまで足されない', async () => {
     q('.rule-add').click();
     await settle();
