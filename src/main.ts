@@ -5,10 +5,13 @@ import { startDropGuard } from '@3pino/app-kit-web/core/dropGuard';
 import './app.css';
 import App from './App.svelte';
 import { startHaptics } from './lib/haptics.svelte';
+import { theme } from './lib/theme';
 import { startUiTrace } from './lib/uiTrace';
 import { shareVideoSound } from './lib/videoSound';
 
 startUiTrace();
+// The last theme's CSS is applied at once, before the first screen
+void theme.start();
 defineBrandIcons();
 startHaptics();
 // Prevent Linux WebKitGTK from navigating to dropped file URIs (e.g. own icon drags).
