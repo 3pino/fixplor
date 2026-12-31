@@ -561,9 +561,8 @@ describe('開発で使うファイルとフォルダ', () => {
   it('以前の版の初めのルールのままなら、利用者は変えていないので、何も譲らない', () => {
     const ext = (value: string): AppearanceRule['conditions'] => [{ field: 'ext', op: 'regex', value }];
     const former: Record<string, Partial<AppearanceRule>> = {
-      'default-downloads': { conditions: [{ field: 'kind', op: 'is', value: 'dir' }, { field: 'stem', op: 'is', value: 'downloads' }], look: { icon: 'folder-down' } },
+      'default-downloads': { look: { icon: 'folder-down' } },
       'default-music': { look: { icon: 'music' } },
-      'default-hidden': { conditions: [{ field: 'basename', op: 'startsWith', value: '.' }] },
       'default-folder': { look: { icon: 'folder', color: 'var(--text)' } },
       'default-image': { conditions: ext('^(png|jpe?g|gif|webp|svg|bmp|avif|ico)$') },
       'default-markdown': { conditions: ext('^(md|mdx)$') },
@@ -606,19 +605,6 @@ describe('ショートカットとシンボリックリンクの統合', () => {
     expect(lookOf({ ...e('doc.lnk'), shortcut: true }, d)).toEqual({ icon: 'file-symlink' });
     expect(lookOf({ ...e('gone.lnk'), shortcut: true, broken: true }, d)).toEqual({ icon: 'link-2-off' });
   });
-
-  it('保存済みの未編集な default-shortcut は引き継ぎ時に除き、隠しファイル条件も内部判定へ更新する', () => {
-    const old: AppearanceRule[] = [
-      { id: 'default-hidden', name: '隠しファイル', enabled: true, conditions: [{ field: 'basename', op: 'startsWith', value: '.' }], look: { opacity: true } },
-      { id: 'default-folder', name: 'フォルダ', enabled: true, conditions: [{ field: 'kind', op: 'is', value: 'dir' }], look: { icon: 'folder', hue: 104 } },
-      { id: 'default-shortcut', name: 'ショートカット', enabled: true, conditions: [{ field: 'ext', op: 'regex', value: '^(lnk)$' }], look: { icon: 'square-arrow-up-right-exit' } },
-      { id: 'default-file', name: 'ファイル', enabled: true, conditions: [{ field: 'kind', op: 'is', value: 'file' }], look: { icon: 'file' } },
-    ];
-    const next = withAddedDefaults(old);
-    expect(next.some((r) => r.id === 'default-shortcut')).toBe(false);
-    expect(lookOf({ ...e('$Recycle.Bin', 'dir'), hidden: true }, next)).toEqual({ icon: 'folder', hue: 104, opacity: true });
-    expect(lookOf(e('fixplor', 'dir'), next)).toEqual({ icon: 'fixplor-logo', hue: 104 });
-  });
 });
 
 describe('シンボリックリンクと Android のフォルダ名', () => {
@@ -642,18 +628,14 @@ describe('シンボリックリンクと Android のフォルダ名', () => {
     expect(lookOf(e('Downloadss', 'dir'), d)).toEqual({ icon: 'folder', hue: 104 });
   });
 
-  it('保存済みのルールにも、リンクのルールを入れ、初めのままの Downloads と Videos の条件を広げる（利用者が編集した条件は変えない）', () => {
+  it('adds the link rules to saved rules', () => {
     const ids = ['default-link-broken', 'default-link-dir', 'default-link-file'];
-    const old = defaultRules()
-      .filter((r) => !ids.includes(r.id))
-      .map((r) => (r.id === 'default-downloads' ? { ...r, conditions: [{ field: 'kind' as const, op: 'is' as const, value: 'dir' }, { field: 'stem' as const, op: 'is' as const, value: 'downloads' }] } : r.id === 'default-videos' ? { ...r, conditions: [{ field: 'stem' as const, op: 'is' as const, value: 'videos' }] } : r));
+    const old = defaultRules().filter((r) => !ids.includes(r.id));
     const next = withAddedDefaults(old);
     const order = next.map((r) => r.id);
     expect(order.indexOf('default-link-broken')).toBeLessThan(order.indexOf('default-folder'));
     expect(order.indexOf('default-link-dir')).toBeLessThan(order.indexOf('default-folder'));
     expect(order.indexOf('default-link-file')).toBe(order.indexOf('default-file') - 1);
-    expect(lookOf(e('Download', 'dir'), next)!.icon).toBe('download');
-    expect(lookOf(e('Movies', 'dir'), next)!.icon).toBe('folder');
     expect(withAddedDefaults(next)).toBe(next);
   });
 });

@@ -515,26 +515,15 @@ export function moveRule(rules: AppearanceRule[], id: string, to: number): Appea
   return next.map((r) => (passed.has(r.id) && r.givesWayTo?.includes(id) ? noLongerGivesWay(r, id) : r));
 }
 
-/** 初めのルールのうち、あとから条件を広げたもの（条件が初めのままなら、新しい条件にする）。Android の Download・Movies */
-const WIDENED: Record<string, string> = { 'default-downloads': 'downloads', 'default-videos': 'videos' };
-
 export function withAddedDefaults(saved: AppearanceRule[]): AppearanceRule[] {
   const defaults = defaultRules();
   const byId = new Map(defaults.map((r) => [r.id, r]));
-  let out = saved
-    // ショートカット（.lnk）専用ルールはシンボリックリンクのルールへ統合されたので、未編集なら外す
-    .filter((r) => !(r.id === 'default-shortcut' && r.conditions.length === 1 && r.conditions[0].field === 'ext' && r.conditions[0].op === 'regex' && r.conditions[0].value === '^(lnk)$'))
-    .map((r) => {
-      const initial = byId.get(r.id);
-      const former = FORMER[r.id];
-      if (initial && r.name === former?.name && shapeOf(r) === shapeOf({ ...initial, ...former })) return { ...r, name: initial.name, look: initial.look };
-      if (r.id === 'default-hidden' && r.conditions.length === 1 && r.conditions[0].field === 'basename' && r.conditions[0].op === 'startsWith' && r.conditions[0].value === '.' && !r.conditions[0].not) {
-        return { ...r, conditions: byId.get('default-hidden')!.conditions };
-      }
-      const stem = WIDENED[r.id];
-      const old = stem && r.conditions.length === 2 && r.conditions[0].field === 'kind' && r.conditions[0].value === 'dir' && !r.conditions[0].not && r.conditions[1].field === 'stem' && r.conditions[1].op === 'is' && r.conditions[1].value === stem && !r.conditions[1].not;
-      return old ? { ...r, conditions: byId.get(r.id)!.conditions } : r;
-    });
+  let out = saved.map((r) => {
+    const initial = byId.get(r.id);
+    const former = FORMER[r.id];
+    if (initial && r.name === former?.name && shapeOf(r) === shapeOf({ ...initial, ...former })) return { ...r, name: initial.name, look: initial.look };
+    return r;
+  });
   const usersRules = out.filter((r) => isUsersRule(r, byId.get(r.id))).map((r) => r.id);
   for (const [id, ...before] of ADDED_LATER) {
     if (out.some((r) => r.id === id)) continue;
