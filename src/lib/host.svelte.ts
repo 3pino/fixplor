@@ -10,6 +10,7 @@ import { errorText } from './labels';
 import { openHref, pathOfOpenHref } from './fs/local';
 import { tauriCall, toFsError } from './fs/call';
 import type { Sources } from './fs/sources';
+import type { RemoteDrag, RemoteDragOpts } from './fs/webdav';
 import { FsError } from './fs/types';
 import { canWriteFiles, fileClipboard, peekClipboard } from './osClipboard';
 import { createAndroidOsDrop, recordShadowMetrics } from './androidDrop';
@@ -96,6 +97,8 @@ export type OpenSource = {
   /** 画面のパス → OS の絶対パス（このデバイスのファイルだけが持つ。あれば、コピーを OS のクリップボードへファイルとして書く） */
   osPath?: (path: string) => string;
   downloadFile?: (path: string, opts?: { forDrag?: boolean; signal?: AbortSignal; onProgress?: (done: number, total: number) => void }) => Promise<string>;
+  /** Windows: このデバイスに無いファイルの OS のドラッグ（`DavFs.dragRemote`） */
+  dragRemote?: (paths: string[], opts?: RemoteDragOpts) => Promise<RemoteDrag>;
 };
 
 const DEFERRED_DRAG_TTL_MS = 15 * 60 * 1000;
@@ -213,10 +216,8 @@ function ensureDeferredListener(state: HostState): Promise<void> {
 }
 
 function fileDrag(state: HostState, fs: OpenSource, os: string): ExplorerHost['dragOut'] {
-  const { osPath, downloadFile } = fs;
-  if (!osPath && !downloadFile) return undefined;
-  let pending: Promise<boolean> | null = null;
-  // Keep only the last prepared selection. The backend already cleans old temporary downloads.
+  const { osPath, downloadFile, dragRemote } = fs;
+  // Keep only the last downloaded selection, so that its next drag hands the files over at once. The backend already cleans old temporary downloads.
   let ready: { key: string; paths: string[]; expires: number } | null = null;
   const failure = (e: unknown) => {
     const fe = toFsError(e);
@@ -243,11 +244,11 @@ function fileDrag(state: HostState, fs: OpenSource, os: string): ExplorerHost['d
       });
     }
     // Android のドラッグはアプリの中の移動にも使うので、フォルダも始める（他のアプリへ渡るのはファイルだけ）
-    if (!downloadFile || !entries.length || (os !== 'android' && entries.some((entry) => entry.kind !== 'file'))) return false;
+    if (!entries.length || (os !== 'android' && entries.some((entry) => entry.kind !== 'file'))) return false;
     if (os === 'android') {
       // Android network places start immediately with opaque DndContentProvider URIs;
       // actual downloads only run if another app calls openFile() on a binder thread.
-      if (begin && !begin()) return false;
+      if (!downloadFile || (begin && !begin())) return false;
       pruneDeferredEntries();
       const now = Date.now();
       const keys: string[] = [];
@@ -283,48 +284,45 @@ function fileDrag(state: HostState, fs: OpenSource, os: string): ExplorerHost['d
         return false;
       });
     }
-    if (pending) return false;
+    // Windows, a network place. The OS drag starts at once, as for files on this device, so that a drag from anywhere on a row
+    // reaches other apps. Rust downloads the files only once the pointer has left the app, so a move inside the app reads nothing
+    if (!dragRemote || (begin && !begin())) return false;
     ready = null;
     const ctl = new AbortController();
     const totalBytes = entries.reduce((sum, e) => sum + (e.size || 0), 0);
     const label = entries.length === 1 ? shownName(entries[0].name) : `${entries.length} 件`;
-    const task = explorerTasks.start(`${label}を準備中`, totalBytes, () => ctl.abort());
-    pending = (async () => {
-      const paths: string[] = [];
-      let completedBytes = 0;
-      for (const item of entries) {
-        if (ctl.signal.aborted) throw new FsError('aborted', '中止しました');
-        const p = await downloadFile(item.path, {
-          forDrag: false,
-          signal: ctl.signal,
-          onProgress: (done, total) => {
-            const targetTotal = totalBytes > 0 ? totalBytes : total;
-            if (targetTotal > 0) task.progress(completedBytes + done, targetTotal, item.name);
-          },
-        });
-        completedBytes += item.size || 0;
-        paths.push(p);
-      }
-      task.done();
-      ready = { key, paths, expires: Date.now() + 60_000 };
-      if (begin && !begin()) {
-        state.toast('準備完了。ドラッグして渡せます');
+    let task: ReturnType<typeof explorerTasks.start> | null = null;
+    let settled = false;
+    const progress = (index: number, done: number, total: number) => {
+      if (settled) return;
+      task ??= explorerTasks.start(`${label}を準備中`, totalBytes, () => ctl.abort());
+      const before = entries.slice(0, index).reduce((sum, e) => sum + (e.size || 0), 0);
+      const target = totalBytes > 0 ? totalBytes : total;
+      if (target > 0) task.progress(before + done, target, entries[index].name);
+    };
+    return dragRemote(entries.map((e) => e.path), { dragId: own?.dragId, dragImage: own?.dragImage, signal: ctl.signal, onProgress: progress }).then(
+      ({ early, paths }) => {
+        settled = true;
+        if (paths.length) ready = { key, paths, expires: Date.now() + 60_000 };
+        if (early) {
+          task?.done();
+          state.toast('準備完了。ドラッグして渡せます');
+        } else if (task) {
+          explorerTasks.dismiss(task.id);
+        }
+        return true;
+      },
+      (e) => {
+        settled = true;
+        const fe = toFsError(e);
+        if (task) {
+          if (fe.code === 'aborted') explorerTasks.dismiss(task.id);
+          else task.fail(failureText(fe));
+        }
+        failure(e);
         return false;
-      }
-      return await start(paths, undefined, own);
-    })().catch((e) => {
-      const fe = toFsError(e);
-      if (fe.code === 'aborted') {
-        explorerTasks.dismiss(task.id);
-      } else {
-        task.fail(failureText(fe));
-      }
-      failure(e);
-      return false;
-    }).finally(() => {
-      pending = null;
-    });
-    return pending;
+      },
+    );
   };
 }
 
@@ -347,7 +345,7 @@ export function createHost(state: HostState, fs: OpenSource): ExplorerHost {
   const nativeFiles = !!osPath && canWriteFiles(os);
   const androidFileDrag = !!osPath && os === 'android';
   if (os === 'android') void recordShadowMetrics();
-  const networkFileDrag = (os === 'windows' || os === 'android') && !osPath && !!fs.downloadFile;
+  const networkFileDrag = !osPath && ((os === 'windows' && !!fs.dragRemote) || (os === 'android' && !!fs.downloadFile));
   /** 拡大表示の「保存」は、既定のアプリで開く（表示の URL ではなく、項目のパスで） */
   const forViewer = (item: ViewerItem): LightboxItem => {
     const path = fs.sources.pathOf(item.src);
@@ -359,7 +357,7 @@ export function createHost(state: HostState, fs: OpenSource): ExplorerHost {
     addBack: (run) => state.addBack(run),
     openViewer: (item, gallery) => state.shell.openLightbox(forViewer(item), () => gallery().map(forViewer)),
     dragOut: nativeFiles || androidFileDrag || networkFileDrag ? fileDrag(state, fs, os) : undefined,
-    // Android のドラッグはフォルダも始める（アプリの中の移動・コピー）
+    // ネットワークの場所のフォルダは渡せない（アプリの中のドラッグになる）。Android のドラッグはフォルダも始める（アプリの中の移動・コピー）
     dragOutFilesOnly: os === 'windows' && networkFileDrag,
     // 動画も、画像と同じ操作で拡大表示に開く（タッチの押しで開く。PC の「開く」は、画像と同じく既定のアプリ）
     viewerKind: (name, mime) => basicViewerKind(name, mime) ?? (isVideoName(name, mime) ? 'video' : null),

@@ -2966,11 +2966,54 @@ describe('ドラッグの印（EXPLORER_DRAG_TYPE）', () => {
     expect(internal.data[EXPLORER_DRAG_TYPE]).toBeUndefined();
   });
 
-  it('ダウンロードしてから渡す置き場所では、行のほかの所はアプリの中だけのドラッグのまま', async () => {
-    const { dragOut, dragTrace, internal } = await dragFromRow('a.txt', { dragOutFilesOnly: true });
+  /** 行の中の要素（空文字は行の項目そのもの） */
+  const ROW_PARTS = ['', '.file-explorer-row', '.file-explorer-icon', '.file-explorer-icon svg', '.file-explorer-name', '.file-explorer-name-text', '.file-explorer-name-stem', '.file-explorer-name-ext', '.file-explorer-col-kind', '.file-explorer-col-size', '.file-explorer-col-date'];
+
+  it.each([
+    ['このデバイス', false],
+    ['ダウンロードしてから渡す置き場所', true],
+  ])('%sのファイルは、行のどの要素から始めても、同じ OS のドラッグになる', async (_place, dragOutFilesOnly) => {
+    dsk.desktop = true;
+    const dragOut = vi.fn<NonNullable<typeof explorer.host.dragOut>>((_entries, begin) => { begin?.(); });
+    const el = await render({ explorer: { ...explorer, host: { ...explorer.host, dragOut, dragOutFilesOnly } } });
+    for (const part of ROW_PARTS) {
+      dragOut.mockClear();
+      const row = rowOf(el, 'a.txt');
+      const from = part ? row.querySelector(part)! : row;
+      press(from, 'pointerdown', 10, 1);
+      press(window, 'pointermove', 25, 1);
+      flushSync();
+      expect([part, dragOut.mock.calls.length]).toEqual([part, 1]);
+      const internal = dragEvent('dragstart', []);
+      from.dispatchEvent(internal.ev);
+      expect([part, internal.data[EXPLORER_DRAG_TYPE]]).toEqual([part, undefined]);
+      press(window, 'pointerup', 25, 0);
+    }
+  });
+
+  it('ダウンロードしてから渡す置き場所のフォルダは、アプリの中のドラッグのまま', async () => {
+    const { dragOut, dragTrace, internal } = await dragFromRow('docs', { dragOutFilesOnly: true });
     expect(dragOut).not.toHaveBeenCalled();
     expect(dragTrace).toHaveBeenCalledWith('page', 2);
-    expect(internal.data[EXPLORER_DRAG_TYPE]).toBe('a.txt');
+    expect(internal.data[EXPLORER_DRAG_TYPE]).toBe('docs');
+  });
+
+  it('フォルダも選んでファイルを運ぶと、外へはファイルだけ渡し、アプリの中ではフォルダも移す', async () => {
+    const shown = [entry('a.txt'), entry('docs', 'dir'), entry('other', 'dir')];
+    h.list.mockImplementation(async (path?: string) => (path === 'other' ? [] : shown));
+    dsk.desktop = true;
+    const dragOut = vi.fn<NonNullable<typeof explorer.host.dragOut>>((_entries, begin) => { begin?.(); });
+    const el = await render({ explorer: { ...explorer, host: { ...explorer.host, dragOut, dragOutFilesOnly: true } } });
+    explorerSelection.replace(['a.txt', 'docs']);
+    flushSync();
+    press(rowOf(el, 'a.txt').querySelector('.file-explorer-col-kind')!, 'pointerdown', 10, 1);
+    press(window, 'pointermove', 25, 1);
+    flushSync();
+    expect(dragOut.mock.calls[0][0].map((e) => e.path)).toEqual(['a.txt']);
+    fileDrag(rowOf(el, 'other'), 'dragover');
+    fileDrag(rowOf(el, 'other'), 'drop');
+    await vi.waitFor(() => expect(h.move).toHaveBeenCalledTimes(2));
+    expect(h.move.mock.calls.map((c) => c[0]).sort()).toEqual(['a.txt', 'docs']);
   });
 
   /** OS のドラッグが画面に戻ってきたときの出来事（種類は Files） */

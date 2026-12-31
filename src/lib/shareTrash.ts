@@ -98,6 +98,10 @@ export function withShareTrash(fs: DavFs, server: string, call: Call = tauriCall
       if (inTrash(path)) throw new FsError('unsupported', CLOSED);
       return fs.downloadFile(path);
     },
+    async dragRemote(paths, opts) {
+      if (paths.some(inTrash)) throw new FsError('unsupported', CLOSED);
+      return fs.dragRemote(paths, opts);
+    },
     async open(path) {
       if (inTrash(path)) throw new FsError('unsupported', CLOSED);
       return fs.open(path);
