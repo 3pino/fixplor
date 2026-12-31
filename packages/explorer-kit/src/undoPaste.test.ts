@@ -91,7 +91,7 @@ describe('undoing a copy in a place without a trash', () => {
     const { e } = await setup({ 'a.txt': 'a' }, ['a.txt']);
     const { env, asked } = screen();
     await e.undo(undefined, env);
-    expect(asked).toEqual([{ title: '「a.txt」を完全に削除しますか', body: '貼り付けを元に戻すため、「share/in」から完全に削除します。元に戻せません', okLabel: '完全に削除', danger: true }]);
+    expect(asked).toEqual([{ title: '「a.txt」を完全に削除しますか', body: '「share/in」から完全に削除します。元に戻せません', okLabel: '完全に削除', danger: true }]);
   });
 
   it('does nothing when declined, and keeps the entry', async () => {
@@ -120,8 +120,7 @@ describe('undoing a copy in a place without a trash', () => {
     const { env, asked, notes } = screen();
     await e.undo(undefined, env);
     expect(asked[0].title).toBe('「b.txt」を完全に削除しますか');
-    expect(asked[0].body).toContain('「a.txt」は、削除せずに残します');
-    expect(notes.join()).toContain('「a.txt」は、貼り付けたあとに変わっているため、削除しませんでした');
+    expect(notes.join()).toContain('変更されているため残しました: 「a.txt」');
     expect(to.dump()).toEqual({ 'in/': '', 'in/a.txt': 'zzz' });
     // Redo only brings back what undo removed.
     await e.redo(undefined, env);
@@ -151,14 +150,14 @@ describe('undoing a copy in a place without a trash', () => {
     expect(to.dump()).toHaveProperty(['in/a.txt'], 'edited');
   });
 
-  it('warns when the place does not tell modification times and content cannot be verified', async () => {
+  it('still asks when the place does not tell modification times and content cannot be verified', async () => {
     const from = memoryPlace({ 'a.txt': 'a' });
     const to = memoryPlace({ 'in/': '' }, { trash: false, mtime: false });
     const { applied } = await paste('copy', from, to, ['a.txt']);
     const e = crossCopyEntry({ from: from.source, to: to.source, errorText, read: async () => { throw new Error('offline'); }, where: (d) => `share/${d}` }, applied);
     const { env, asked } = screen();
     await e.undo(undefined, env);
-    expect(asked[0].body).toContain('変わったかを確認できません');
+    expect(asked[0].title).toBe('「a.txt」を完全に削除しますか');
   });
 
   it('verifies large files by Range chunks instead of a whole GET that would hit 413', async () => {
@@ -375,11 +374,11 @@ describe('undoing a copy in a place without a trash', () => {
     const { env } = screen();
     await e.undo(undefined, env);
     to.put('in/a.txt', 'other');
-    await expect(e.redo(undefined, env)).rejects.toThrow('「a.txt」は同じ名前があるため、やり直せません');
+    await expect(e.redo(undefined, env)).rejects.toThrow('同じ名前があります: a.txt');
     expect(to.dump()).toHaveProperty(['in/a.txt'], 'other');
     to.nodes.delete('in/a.txt');
     from.nodes.delete('a.txt');
-    await expect(e.redo(undefined, env)).rejects.toThrow('「a.txt」が元の場所に見つからないため、やり直せません');
+    await expect(e.redo(undefined, env)).rejects.toThrow('見つかりません: a.txt');
     expect(to.dump()).toEqual({ 'in/': '' });
   });
 
@@ -434,7 +433,7 @@ describe('undoing a cut', () => {
     from.before = (op, path) => {
       if (op === 'list' && path === 'd') from.nodes.delete('d/y.txt');
     };
-    await expect(e.undo(undefined, screen().env)).rejects.toThrow('合わない');
+    await expect(e.undo(undefined, screen().env)).rejects.toThrow('内容が一致せず');
     expect(to.dump()).toEqual({ 'in/': '', 'in/d/': '', 'in/d/x.txt': 'x', 'in/d/y.txt': 'y' });
     expect(from.dump()).toEqual({ 'd/': '', 'd/x.txt': 'x' });
     from.before = () => {};
@@ -455,7 +454,7 @@ describe('undoing a cut', () => {
       if (down) throw new Error('offline');
     };
     const e = entryFor('move', from, to, applied);
-    await expect(e.undo(undefined, screen().env)).rejects.toThrow('途中までのコピー「d」');
+    await expect(e.undo(undefined, screen().env)).rejects.toThrow('途中のコピーが貼り付け先に残っています: 「d」');
     expect(to.dump()).toEqual(pasted);
   });
 
@@ -518,7 +517,7 @@ describe('undoing a cut', () => {
     const { env, notes } = screen();
     await e.undo(undefined, env);
     expect(to.dump()).toHaveProperty(['in/a.txt'], 'edited');
-    expect(notes.join()).toContain('変わっているため');
+    expect(notes.join()).toContain('変更されているため');
   });
 
   it('inside one place, a partly failed undo is finished by a retry', async () => {
@@ -528,7 +527,7 @@ describe('undoing a cut', () => {
     const h = new ExplorerHistory();
     h.push(moveEntry(p.api, [{ from: 'a.txt', to: 'in/a.txt' }, { from: 'b.txt', to: 'in/b.txt' }]));
     p.put('a.txt', 'taken');
-    await expect(h.undo()).rejects.toThrow('「a.txt」は元の場所に同じ名前があるため、戻せません');
+    await expect(h.undo()).rejects.toThrow('元の場所に同じ名前があります: a.txt');
     expect(p.dump()).toEqual({ 'a.txt': 'taken', 'b.txt': 'b', 'in/': '', 'in/a.txt': 'a' });
     p.nodes.delete('a.txt');
     await h.undo();
@@ -813,7 +812,7 @@ describe('cancelling and failing halfway', () => {
     };
     const { result } = await paste('move', from, to, ['a.txt']);
     expect(result.done).toEqual([]);
-    expect(result.failed[0].message).toContain('元にも残っています');
+    expect(result.failed[0].message).toContain('元は削除できませんでした');
     expect(result.copied).toMatchObject([{ to: 'in/a.txt', sourceIntact: true }]);
     expect(from.dump()).toEqual({ 'a.txt': 'a' });
     expect(to.dump()['in/a.txt']).toBe('a');
@@ -842,7 +841,7 @@ describe('what cannot be undone', () => {
     h.push(simple('older', log));
     h.pushBarrier('完全に削除: a.txt', '戻せません');
     h.pushBarrier('完全に削除: b.txt', '戻せません');
-    await expect(h.undo()).rejects.toThrow('「完全に削除: b.txt」は元に戻せません: 戻せません。もう一度元に戻すと、その前の「older」を元に戻します');
+    await expect(h.undo()).rejects.toThrow('「完全に削除: b.txt」は元に戻せません: 戻せません');
     expect(log).toEqual([]);
     expect(h.canRedo).toBe(false);
     expect(await h.undo()).toBe('older');

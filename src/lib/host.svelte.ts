@@ -11,7 +11,7 @@ import { openHref, pathOfOpenHref } from './fs/local';
 import { tauriCall, toFsError } from './fs/call';
 import type { Sources } from './fs/sources';
 import type { RemoteDrag, RemoteDragItem, RemoteDragOpts } from './fs/webdav';
-import { FsError } from './fs/types';
+import { FsError, type FsErrorCode } from './fs/types';
 import { canWriteFiles, fileClipboard, peekClipboard } from './osClipboard';
 import { createAndroidOsDrop, recordShadowMetrics } from './androidDrop';
 import { readDragShadowStyle } from './dragShadowStyle';
@@ -85,10 +85,12 @@ export class HostState {
   }
 }
 
+/** The message from Rust says more than the code: what cannot be done with a name, and which of certificate or host key */
+const OWN_TEXT: ReadonlySet<FsErrorCode> = new Set<FsErrorCode>(['bad_name', 'tls', 'cert_changed', 'cert_expired']);
+
 /** 失敗を、利用者向けの文にする（Rust の code から。他はそのままの文） */
 export function failureText(e: unknown): string {
-  // `bad_name` says which of the things that cannot be done with this name it was
-  if (e instanceof FsError) return e.code === 'bad_name' ? e.message : errorText(e.code);
+  if (e instanceof FsError) return OWN_TEXT.has(e.code) ? e.message : errorText(e.code);
   return e instanceof Error ? e.message : String(e);
 }
 

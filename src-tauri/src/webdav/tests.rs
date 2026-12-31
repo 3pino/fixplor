@@ -114,7 +114,7 @@ async fn a_redirect_elsewhere_is_reported_not_followed() {
     Mock::given(method("PROPFIND")).respond_with(ResponseTemplate::new(302).insert_header("Location", "http://elsewhere.invalid/")).mount(&s).await;
     let e = dav(&s).list("").await.unwrap_err();
     assert_eq!(e.code, "server");
-    assert!(e.message.contains("302"), "{}", e.message);
+    assert_eq!(e.message, "URL の場所が変わっています");
 }
 
 // ---- 失敗の写し ----

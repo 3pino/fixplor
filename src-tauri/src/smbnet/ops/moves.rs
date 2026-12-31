@@ -19,7 +19,7 @@ async fn supports_streams(conn: &Conn, at: &At) -> FsResult<bool> {
 async fn read_zone(conn: &Conn, at: &At) -> FsResult<Vec<u8>> {
     let r = open(conn, &zone_path(at), &read_data()).await?;
     let result = async {
-        let Resource::File(f) = &r else { return Err(FsError::new("invalid", "印を読めません")) };
+        let Resource::File(f) = &r else { return Err(FsError::new("invalid", "印を読み込めません")) };
         let size = f.get_len().await.map_err(err)?;
         if size > 65536 { return Err(FsError::new("unsupported", "印が大きすぎます")); }
         let mut bytes = vec![0; size as usize];
@@ -193,14 +193,5 @@ pub(super) async fn across(conn: &Conn, from: &At, to: &At, overwrite: bool, sto
         }
         Ok(())
     };
-    finish.await.map_err(|e: FsError| {
-        FsError::new(
-            "partial",
-            if overwrite && !dir {
-                format!("宛先の置き換えは済みましたが、元が残っています（取り除けませんでした）: {}", e.message)
-            } else {
-                format!("コピー後に元を取り除けませんでした: {}", e.message)
-            },
-        )
-    })
+    finish.await.map_err(|e: FsError| FsError::new("partial", format!("元を削除できず残っています: {}", e.message)))
 }

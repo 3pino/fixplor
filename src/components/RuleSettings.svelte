@@ -122,7 +122,7 @@
   };
   function summary(r: AppearanceRule): string {
     if (r.name.trim() !== '') return r.name;
-    if (r.conditions.length === 0) return '（条件なし）';
+    if (r.conditions.length === 0) return '条件なし';
     return r.conditions.map((c) => `${FIELD_LABEL[c.field]}${c.not ? ' が' : ''} ${CHOICES[c.field]?.[c.value] ?? c.value}`).join(' かつ ');
   }
 
@@ -159,7 +159,7 @@
 </script>
 
 <Section title="ルール" class="rules-list">
-  <p class="muted rules-hint">条件に合うファイルとフォルダに、アイコン、色、不透明度を与えます。上のルールほど優先です。</p>
+  <p class="muted rules-hint">上ほど優先</p>
   {#if rules.length > 0}
     <SortableList items={rules} getId={(r) => r.id} getLabel={(r) => rowLabel(r)} onmove={move} class="rules-sortable">
       {#snippet row(r)}
@@ -176,8 +176,6 @@
         </SettingRow>
       {/snippet}
     </SortableList>
-  {:else}
-    <p class="muted rules-empty">ルールはありません。</p>
   {/if}
   <div class="rules-actions">
     <Button class="rule-add" icon={Plus} onclick={addRule}>ルールを足す</Button>
@@ -187,7 +185,7 @@
 
 {#if confirmReset}
   <Modal title="デフォルトに戻す" width={420} onclose={() => (confirmReset = false)}>
-    <p class="rules-confirm">見た目のルールを、初めのルールに戻します。自分で足したルールや、変更した内容は消えます。</p>
+    <p class="rules-confirm">本当にリセットしますか？</p>
     <div class="modal-actions">
       <Button class="rule-reset-no" onclick={() => (confirmReset = false)}>キャンセル</Button>
       <Button class="rule-reset-yes" variant="danger" onclick={resetRules}>戻す</Button>
@@ -199,7 +197,7 @@
   {@const d = draft}
   <Modal title={isNew ? 'ルールを足す' : 'ルールの編集'} width={720} onclose={() => (draft = null)}>
     <div class="rule-editor scroll">
-      <SettingRow name="名前（省略できます）">
+      <SettingRow name="名前（省略可）">
         {#snippet control()}
           <TextInput class="rule-name" value={d.name} aria-label="ルールの名前" oninput={(ev) => (d.name = ev.currentTarget.value)} />
         {/snippet}
@@ -213,7 +211,7 @@
           {#if CHOICES[c.field]}
             <Select class="rule-value" label={FIELD_LABEL[c.field]} value={c.value} options={choiceOptions(c.field)} onchange={(v) => setCondition(i, { value: v })} />
           {:else}
-            <TextInput class="rule-value" value={c.value} aria-label="値" placeholder={c.field === 'ext' ? '例: md（ドットなし）' : c.op === 'regex' ? '例: ^IMG_\\d+' : ''} spellcheck={false} oninput={(ev) => setCondition(i, { value: ev.currentTarget.value })} />
+            <TextInput class="rule-value" value={c.value} aria-label="値" placeholder={c.field === 'ext' ? '例: md' : c.op === 'regex' ? '例: ^IMG_\\d+' : ''} spellcheck={false} oninput={(ev) => setCondition(i, { value: ev.currentTarget.value })} />
           {/if}
           <label class="rule-not"><input type="checkbox" checked={!!c.not} onchange={(ev) => setCondition(i, { not: ev.currentTarget.checked })} /> でない</label>
           <IconButton class="rule-cond-remove" label="この条件を削除" title="削除" onclick={() => removeCondition(i)}><X size={14} /></IconButton>
@@ -258,8 +256,7 @@
 {/if}
 
 <style>
-  .rules-hint,
-  .rules-empty {
+  .rules-hint {
     margin: 0 0 var(--space-2);
     font-size: var(--fs-sm);
   }

@@ -492,17 +492,17 @@ fn extract_zip(
 ) -> FsResult<OsString> {
     let file = File::open(archive).map_err(|e| FsError::io(&e, archive))?;
     let mut zr = zip::ZipArchive::new(file)
-        .map_err(|e| FsError::new("io", format!("zip を読めませんでした: {e}")))?;
+        .map_err(|e| FsError::new("io", format!("zip を読み込めませんでした: {e}")))?;
     let len = zr.len();
     // The bytes of each name, and how the library reads them
     let mut listed = Vec::with_capacity(len);
     for i in 0..len {
         let e = zr
             .by_index_raw(i)
-            .map_err(|e| FsError::new("io", format!("zip を読めませんでした: {e}")))?;
+            .map_err(|e| FsError::new("io", format!("zip を読み込めませんでした: {e}")))?;
         let fallback = e
             .name()
-            .map_err(|e| FsError::new("io", format!("zip の項目名を読めませんでした: {e}")))?
+            .map_err(|e| FsError::new("io", format!("zip の項目名を読み込めませんでした: {e}")))?
             .into_owned();
         listed.push((e.name_raw().to_vec(), fallback));
     }
@@ -539,7 +539,7 @@ fn extract_zip(
             }
             let entry = zr
                 .by_index(*idx)
-                .map_err(|e| FsError::new("io", format!("zip の項目を読めませんでした: {e}")))?;
+                .map_err(|e| FsError::new("io", format!("zip の項目を読み込めませんでした: {e}")))?;
             let mut out = create_new(&target).map_err(|e| FsError::io(&e, &target))?;
             io::copy(&mut Cancellable { inner: entry, cancel }, &mut out)
                 .map_err(|e| if cancel.load(Ordering::Relaxed) { aborted() } else { FsError::io(&e, &target) })?;
@@ -601,7 +601,7 @@ fn extract_7z(
 ) -> FsResult<OsString> {
     let file = File::open(archive).map_err(|e| FsError::io(&e, archive))?;
     let mut reader = sevenz_rust2::ArchiveReader::new(file, sevenz_rust2::Password::empty())
-        .map_err(|e| FsError::new("io", format!("7z を読めませんでした: {e}")))?;
+        .map_err(|e| FsError::new("io", format!("7z を読み込めませんでした: {e}")))?;
     let mut parsed = Vec::new();
     for e in &reader.archive().files {
         if let Some(rel) = clean_archive_rel(e.name())? {

@@ -380,7 +380,7 @@
     <span class="tabs-shadow tabs-shadow-left" class:tabs-shadow-on={canLeft} aria-hidden="true"></span>
     <span class="tabs-shadow tabs-shadow-right" class:tabs-shadow-on={canRight} aria-hidden="true"></span>
   </div>
-  <IconButton class="tab-add" label="新しいタブ" title="新しいタブ（Ctrl+T）" onclick={onadd}><Plus size={16} /></IconButton>
+  <IconButton class="tab-add" label="新しいタブ" title="新しいタブ" onclick={onadd}><Plus size={16} /></IconButton>
   <div class="bar-space" data-tauri-drag-region></div>
   {#if windowControls}<WindowControls />{/if}
 </div>

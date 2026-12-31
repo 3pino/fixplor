@@ -63,7 +63,6 @@ describe('ネットワークのインデックスへの依頼', () => {
     await flush();
     fake.events[0]({ payload: { building: false, partial: ['web'] } });
     expect(listener).toHaveBeenCalledTimes(1);
-    expect(index.partial()).toEqual(['web']);
 
     index.unshare(target.url);
     const req = { words: ['a'], dirsOnly: false, anchors: [], places: [{ id: 'web', label: 'NAS' }], exclude: [], limit: 100 };

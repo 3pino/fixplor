@@ -24,9 +24,14 @@ export function createPins(call: Call = tauriCall): Pins {
   };
 }
 
-/** 指紋（16 進 64 桁）を、`AB:CD:…` の形にする（openssl の表示と同じ。読み合わせるため） */
-export function formatFingerprint(hex: string): string {
-  return (hex.match(/.{1,2}/g) ?? []).join(':').toUpperCase();
+/**
+ * フィンガープリント（16 進 64 桁）を、管理者が使う道具と同じ形にする（読み合わせるため）。
+ * 証明書は `AB:CD:…`（openssl）、SSH のホスト鍵は `SHA256:<base64>`（ssh-keygen -l）
+ */
+export function formatFingerprint(hex: string, ssh = false): string {
+  const pairs = hex.match(/.{1,2}/g) ?? [];
+  if (!ssh) return pairs.join(':').toUpperCase();
+  return `SHA256:${btoa(String.fromCharCode(...pairs.map((p) => parseInt(p, 16)))).replace(/=+$/, '')}`;
 }
 
 export function expiryText(notAfter: string | null): string | null {

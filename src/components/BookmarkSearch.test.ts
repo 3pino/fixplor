@@ -46,11 +46,11 @@ describe('候補の一覧', () => {
     expect(scrolled).toHaveBeenLastCalledWith('folder29');
   });
 
-  it('100 件を超える分は、残りの件数を出す', async () => {
+  it('一度に出すのは 100 件まで', async () => {
     app = mount(BookmarkSearch, { target: document.body, props: { entries: entries(130), canWindow: false, onclose: () => {} } });
     await settle();
     expect(document.querySelectorAll('[role="option"]')).toHaveLength(100);
-    expect(document.querySelector('.bookmark-search-note')!.textContent).toBe('他 30 件');
+    expect(document.querySelector('.bookmark-search-note')).toBeNull();
   });
 });
 
@@ -149,22 +149,6 @@ describe('探索（フォルダへジャンプ）', () => {
     expect(selected()).toBe('gamma');
   });
 
-  it('探索に出していない候補があれば、続きがあることだけを出す。無ければ何も出さない', async () => {
-    const { runs, search } = mountSearch();
-    app = mount(BookmarkSearch, { target: document.body, props: { entries: [], canWindow: false, onclose: () => {}, search } });
-    await settle();
-    await type('a');
-    const note = (): string | undefined => document.querySelector('.bookmark-search-note')?.textContent ?? undefined;
-    runs.at(-1)!.publish({ hits: [named('a', 'alpha')], done: true });
-    await settle();
-    expect(note()).toBeUndefined();
-    runs.at(-1)!.publish({ hits: [named('a', 'alpha')], more: true, done: true });
-    await settle();
-    expect(note()).toBe('他にもあります');
-    await type('ab');
-    expect(note()).toBeUndefined();
-  });
-
   it('答えが出そろうまでは「見つかりません」を出さない。終わって空なら出す。案内（note）も一緒に出る', async () => {
     const { runs, search } = mountSearch();
     app = mount(BookmarkSearch, { target: document.body, props: { entries: [named('a', 'alpha')], canWindow: false, onclose: () => {}, search } });
@@ -181,7 +165,7 @@ describe('探索（フォルダへジャンプ）', () => {
     expect(document.body.textContent).toContain('作成中です');
   });
 
-  it('toggles folders-only mode with Tab instead of leading slashes and updates title and hint', async () => {
+  it('toggles folders-only mode with Tab instead of leading slashes and updates title', async () => {
     const open = vi.fn();
     const file: NavEntry = { ...named('file', 'docs.txt', open), file: true };
     const folder = named('dir', 'docs');
@@ -203,8 +187,6 @@ describe('探索（フォルダへジャンプ）', () => {
     });
     const dialog = () => document.querySelector('[role="dialog"]')!;
     expect(dialog().getAttribute('aria-label')).toBe('フォルダやファイルにジャンプ');
-    expect(document.body.textContent).toContain('フォルダのみに切り替え');
-    expect(document.body.textContent).toContain('Tab');
 
     await type('\\docs');
     expect(runs.at(-1)?.words).toEqual(['docs']);
@@ -225,7 +207,6 @@ describe('探索（フォルダへジャンプ）', () => {
     await settle();
     expect(tabEv.defaultPrevented).toBe(true);
     expect(dialog().getAttribute('aria-label')).toBe('フォルダにジャンプ');
-    expect(document.body.textContent).toContain('フォルダやファイルに切り替え');
     expect(runs.at(-1)?.dirsOnly).toBe(true);
     expect(shown()).toEqual(['docs']);
     await press('Enter');

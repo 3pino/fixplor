@@ -36,7 +36,7 @@ export function cutBlockedReason(rules: Rules, items: readonly TransferItem[]): 
 export function deleteBlockedReason(rules: Rules, entries: readonly Entry[], items: readonly TransferItem[]): string | null {
   const places = entries.map(trashPlace);
   if (places.includes('root')) return 'ゴミ箱のフォルダは削除できません';
-  if (places.includes('inside')) return 'ゴミ箱のフォルダ内は削除できません（ゴミ箱の項目を選択して、元へ戻すか完全に削除してください）';
-  if (places.includes('item') && places.includes('normal')) return 'ゴミ箱の項目と、ふつうの項目は一緒に削除できません';
+  if (places.includes('inside')) return 'ゴミ箱のフォルダ内は削除できません';
+  if (places.includes('item') && places.includes('normal')) return 'ゴミ箱の項目とは一緒に削除できません';
   return items.map((i) => renameAllowed(rules, i.path)).find((c) => !c.ok)?.message ?? null;
 }

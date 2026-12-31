@@ -79,7 +79,8 @@ pub fn may_send_credentials(url: &Url) -> bool {
     }
 }
 
-const NOT_SECURE: &str = "暗号化されていない http へは、パスワードを送れません。https の URL にしてください（このデバイス内の接続先では http も使えます）";
+const NOT_SECURE: &str = "http ではパスワードを送れません。https にしてください";
+const MOVED: &str = "接続先が変わりました。パスワードを再入力してください";
 
 /// 設定の「ネットワークの場所」へ返す、保管している資格情報の全部（パスワード・鍵も。画面が「表示」を切り替えるため）
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -155,7 +156,7 @@ impl Creds {
                 let old = self.load(place)?.ok_or_else(|| FsError::new("invalid", "パスワードがありません"))?;
                 // 別のサーバーへ、保管したパスワードを引き継がない（接続先を変えるときは、入れ直してもらう）
                 if !same_base(&old) {
-                    return Err(FsError::new("invalid", "接続先を変えるときは、パスワードも入れ直してください"));
+                    return Err(FsError::new("invalid", "パスワードを再入力してください"));
                 }
                 old.password
             }
@@ -191,7 +192,7 @@ impl Creds {
     pub fn for_base(&self, place: &str, base: &Url) -> FsResult<Option<(String, String)>> {
         let Some(s) = self.load(place)? else { return Ok(None) };
         if s.base != base.as_str() {
-            return Err(FsError::new("auth", "保管している資格情報は、この接続先のものではありません。置き場所の設定を修正して、再入力してください"));
+            return Err(FsError::new("auth", MOVED));
         }
         if !may_send_credentials(base) {
             return Err(FsError::new("auth", NOT_SECURE));
@@ -203,7 +204,7 @@ impl Creds {
     pub fn for_ssh(&self, place: &str, base: &Url) -> FsResult<Option<SshAuth>> {
         let Some(s) = self.load(place)? else { return Ok(None) };
         if s.base != base.as_str() {
-            return Err(FsError::new("auth", "保管している資格情報は、この接続先のものではありません。置き場所の設定を修正して、再入力してください"));
+            return Err(FsError::new("auth", MOVED));
         }
         Ok(Some(SshAuth { user: s.user, password: Some(s.password).filter(|p| !p.is_empty()), key: s.key }))
     }

@@ -115,7 +115,7 @@
         <TextInput id="place-url" class="place-rest" bind:value={rest} placeholder={scheme === 'smb://' ? 'host/' : 'host/path/'} inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false" required />
       </div>
       {#if plainFtp}
-        <p class="place-warn" role="note">ftp:// は暗号化されません。ftps:// を使ってください。</p>
+        <p class="place-warn" role="note">ftp:// は暗号化されません</p>
       {/if}
     </div>
     <div class="field">
@@ -147,14 +147,14 @@
     {/if}
     {#if pin && place}
       <div class="place-saved place-pin">
-        <span>信頼した{sftp ? 'ホスト鍵' : '証明書'}: <code class="place-pin-fp">{formatFingerprint(pin)}</code></span>
+        <span>信頼した{sftp ? 'ホスト鍵' : '証明書'}: <code class="place-pin-fp">{formatFingerprint(pin, sftp)}</code></span>
         {#if onunpin}<Button class="place-unpin" onclick={onunpin}>信頼を解除</Button>{/if}
       </div>
     {/if}
     {#if indexAvailable}
       <label class="place-index"><input type="checkbox" bind:checked={jumpIndex} /> ジャンプの検索対象にする</label>
     {/if}
-    {#if savedError}<p class="place-error" role="alert">認証情報を読めません: {savedError}</p>{/if}
+    {#if savedError}<p class="place-error" role="alert">認証情報を読み込めません: {savedError}</p>{/if}
     {#if error}<p class="place-error" role="alert">{error}</p>{/if}
     <div class="modal-actions">
       {#if onremove}<Button variant="danger" class="place-remove" onclick={onremove}>一覧から外す</Button>{/if}

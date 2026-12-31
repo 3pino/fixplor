@@ -295,7 +295,7 @@
           <p class="preview-note muted">空のファイルです</p>
         {:else}
           <div class="preview-code"><CodeBlock text={text.text} html={text.html} /></div>
-          {#if text.truncated}<p class="preview-note muted">…（先頭部分を表示しています）</p>{/if}
+          {#if text.truncated}<p class="preview-note muted">…</p>{/if}
         {/if}
       {:else if textState === 'loading'}
         <Loader center />

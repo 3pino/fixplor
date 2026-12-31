@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { EXPLORER_DRAG_TYPE, basicNameError, inSpecialDir, planUpload, overwriteConfirm, renameAllowed, ruleTexts, sameNameEntry, trashManyConfirm } from './ops';
+import { EXPLORER_DRAG_TYPE, basicNameError, inSpecialDir, planUpload, overwriteConfirm, renameAllowed, ruleTexts, sameNameEntry } from './ops';
 import { RULES } from './test-support/rules';
 import { PLAIN_RULES, dir, file } from './test-support/fakes';
 
@@ -45,23 +45,16 @@ describe('置き場所ごとの決まり（Rules）', () => {
     expect(planUpload(PLAIN_RULES, 'docs', '..', { kind: 'ok', entries }).kind).toBe('blocked');
   });
 
-  it('ゴミ箱の確認の文は、この部品から戻せない置き場所では「取り消せる」と書かない', () => {
-    expect(trashManyConfirm(PLAIN_RULES, [file('a')], true).body).toBe('ゴミ箱から元に戻せます');
-    expect(trashManyConfirm(PLAIN_RULES, [file('a')], false).body).toBe('OS のゴミ箱から元に戻せます');
-    expect(trashManyConfirm(RULES, [file('special/a')]).body).toContain('リンクが切れます');
-  });
-
   it('特別なフォルダの文を省いた置き場所では、置き場所を問わない一般の文になる（特定のアプリの言葉は出ない）', () => {
     const bare = { specialDir: 'special', nameError: PLAIN_RULES.nameError };
     const t = ruleTexts(bare);
     expect(t).toMatchObject({ root: 'いちばん上', reserved: 'このフォルダは動かせません' });
     expect(renameAllowed(bare, 'special')).toEqual({ ok: false, message: 'このフォルダは動かせません' });
-    expect(trashManyConfirm(bare, [file('special/a')]).body).toBe('ゴミ箱から元に戻せます');
-    expect(overwriteConfirm(bare, 'special/a.png').body).toBe('今のファイルは消えて、新しいものに入れ替わります。元に戻せません');
+    expect(overwriteConfirm(bare, 'special/a.png').body).toBe('元に戻せません');
     expect(overwriteConfirm(RULES, 'special/a.png').body).toContain('同じ特別なフォルダ');
-    expect(overwriteConfirm(RULES, 'docs/a.png').body).toContain('今のファイルは消えて');
+    expect(overwriteConfirm(RULES, 'docs/a.png').body).toBe('元に戻せません');
     for (const text of Object.values(t).filter((x): x is string => !!x)) expect(text, text).not.toMatch(/添付|サーバー|共有フォルダ/);
-    expect(ruleTexts(PLAIN_RULES).cutSkipped).toBe('ゴミ箱のフォルダは動かせないので除きました');
+    expect(ruleTexts(PLAIN_RULES).cutSkipped).toBe('ゴミ箱のフォルダは除きました');
   });
 
   it('ドラッグの印は、特定のアプリの名前を含まない', () => {

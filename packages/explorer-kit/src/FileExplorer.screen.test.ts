@@ -148,7 +148,7 @@ describe('置き場所の書き込み', () => {
     const el = await render();
     pick(el, new File(['x'], 'a.txt'));
     await vi.waitFor(() => expect(ui.confirmReq).not.toBeNull());
-    expect(ui.confirmReq!.body).toContain('消えて');
+    expect(ui.confirmReq!.body).toContain('元に戻せません');
     expect(h.upload).not.toHaveBeenCalled();
     ui.confirmReq!.resolve(true);
     await vi.waitFor(() => expect(h.upload).toHaveBeenCalledWith('a.txt', expect.any(File), expect.any(Function)));
@@ -387,7 +387,7 @@ describe('項目の操作と貼り付け（コピー・切り取り・移動）'
     flushSync();
     pasteClick(el);
     await vi.waitFor(() => expect(ui.confirmReq).not.toBeNull());
-    expect(ui.confirmReq!.body).toContain('消えて');
+    expect(ui.confirmReq!.body).toContain('元に戻せません');
     expect(h.copy).not.toHaveBeenCalled();
     ui.confirmReq!.resolve(true);
     await vi.waitFor(() => expect(h.copy).toHaveBeenCalledWith('x/a.txt', 'a.txt', true));
@@ -1518,7 +1518,7 @@ describe('置き場所が変わったら、新しい置き場所へは書かな�
     await vi.waitFor(() => expect(ui.confirmReq).not.toBeNull());
     place.key = 'http://b.test';
     ui.confirmReq!.resolve(true);
-    await vi.waitFor(() => expect(ui.toasts.some((t) => t.text.includes('置き場所が変わった'))).toBe(true));
+    await vi.waitFor(() => expect(ui.toasts.some((t) => t.text.includes('接続先が変わった'))).toBe(true));
     expect(h.upload).not.toHaveBeenCalled();
   });
 
@@ -1532,7 +1532,7 @@ describe('置き場所が変わったら、新しい置き場所へは書かな�
     await vi.waitFor(() => expect(h.upload).toHaveBeenCalledTimes(1));
     place.key = 'http://b.test';
     first.resolve({ ...entry('c.txt'), path: 'c.txt' });
-    await vi.waitFor(() => expect(ui.toasts.some((t) => t.text.includes('置き場所が変わった'))).toBe(true));
+    await vi.waitFor(() => expect(ui.toasts.some((t) => t.text.includes('接続先が変わった'))).toBe(true));
     expect(h.upload).toHaveBeenCalledTimes(1);
   });
 
@@ -1548,7 +1548,7 @@ describe('置き場所が変わったら、新しい置き場所へは書かな�
     await vi.waitFor(() => expect(ui.confirmReq).not.toBeNull());
     place.key = 'http://b.test';
     ui.confirmReq!.resolve(true);
-    await vi.waitFor(() => expect(ui.toasts.some((t) => t.text.includes('置き場所が変わった'))).toBe(true));
+    await vi.waitFor(() => expect(ui.toasts.some((t) => t.text.includes('接続先が変わった'))).toBe(true));
     expect(h.move).not.toHaveBeenCalled();
   });
 
@@ -1566,7 +1566,7 @@ describe('置き場所が変わったら、新しい置き場所へは書かな�
     await vi.waitFor(() => expect(h.move).toHaveBeenCalledTimes(1));
     place.key = 'http://b.test';
     first.resolve({ ...entry('a.txt'), path: 'docs/a.txt' });
-    await vi.waitFor(() => expect(ui.toasts.some((t) => t.text.includes('置き場所が変わった'))).toBe(true));
+    await vi.waitFor(() => expect(ui.toasts.some((t) => t.text.includes('接続先が変わった'))).toBe(true));
     expect(h.move).toHaveBeenCalledTimes(1);
   });
 
@@ -1586,7 +1586,7 @@ describe('置き場所が変わったら、新しい置き場所へは書かな�
     place.key = 'http://b.test';
     explorerBuffer.set('copy', [{ path: 'a.txt', kind: 'file' }]);
     second.resolve({ ...entry('pic.png'), path: 'docs/pic.png' });
-    await vi.waitFor(() => expect(ui.toasts.some((t) => t.text.includes('置き場所が変わった'))).toBe(true));
+    await vi.waitFor(() => expect(ui.toasts.some((t) => t.text.includes('接続先が変わった'))).toBe(true));
     expect(explorerBuffer.mode).toBe('copy');
     expect(explorerBuffer.items).toEqual([{ path: 'a.txt', kind: 'file' }]);
   });
@@ -1604,7 +1604,7 @@ describe('置き場所が変わったら、新しい置き場所へは書かな�
     place.key = 'http://b.test';
     explorerBuffer.set('copy', [{ path: 'a.txt', kind: 'file' }]);
     first.resolve({ id: 'id-a', original_path: 'a.txt', kind: 'file', size: 1, deleted_at: 0 });
-    await vi.waitFor(() => expect(ui.toasts.some((t) => t.text.includes('残りは移していません'))).toBe(true));
+    await vi.waitFor(() => expect(ui.toasts.some((t) => t.text.includes('接続先が変わった'))).toBe(true));
     expect(h.trash).toHaveBeenCalledTimes(1);
     expect(explorerBuffer.items).toEqual([{ path: 'a.txt', kind: 'file' }]);
   });
@@ -1625,7 +1625,7 @@ describe('置き場所が変わったら、新しい置き場所へは書かな�
     await vi.waitFor(() => expect(h.restore).toHaveBeenCalledTimes(1));
     place.key = 'http://b.test';
     first.resolve({ name: 'a.txt', path: 'a.txt', kind: 'file', size: 1, modified: 0, mime: null });
-    await vi.waitFor(() => expect(ui.toasts.some((t) => t.kind === 'error' && t.text.includes('置き場所が変わった'))).toBe(true));
+    await vi.waitFor(() => expect(ui.toasts.some((t) => t.kind === 'error' && t.text.includes('接続先が変わった'))).toBe(true));
     expect(h.restore).toHaveBeenCalledTimes(1);
   });
 });
@@ -2161,7 +2161,7 @@ describe('ゴミ箱は、ふつうのフォルダとして開く（.trash）', (
     await vi.waitFor(() => expect(h.restore).toHaveBeenCalledTimes(2));
     expect(h.restore.mock.calls.map((c) => c[0])).toEqual([ID1, ID4]);
     await vi.waitFor(() => expect(toastTexts().some((t) => t.includes('1 件を元の場所に戻しました'))).toBe(true));
-    expect(toastTexts().some((t) => t.includes('1 件を扱えませんでした'))).toBe(true);
+    expect(toastTexts().some((t) => t.includes('1 件を元に戻せませんでした'))).toBe(true);
     expect(explorerSelection.paths()).toEqual([ALIAS4]);
     h.restore.mockReset();
     h.restore.mockImplementation(async () => ({ name: '', path: '', kind: 'file' as const, size: 1, modified: 0, mime: null }));
@@ -2180,7 +2180,7 @@ describe('ゴミ箱は、ふつうのフォルダとして開く（.trash）', (
     await vi.waitFor(() => expect(ui.confirmReq).not.toBeNull());
     expect(ui.confirmReq!.title).toBe('完全に削除しますか');
     expect(ui.confirmReq!.body).toContain('「report.pdf」');
-    expect(ui.confirmReq!.body).toContain('取り消せません');
+    expect(ui.confirmReq!.body).toContain('元に戻せません');
     ui.confirmReq!.resolve(false);
     await vi.waitFor(() => expect(ui.confirmReq).toBeNull());
     expect(h.purge).not.toHaveBeenCalled();
@@ -2211,7 +2211,7 @@ describe('ゴミ箱は、ふつうのフォルダとして開く（.trash）', (
     expect(ui.confirmReq!.body).toContain('2 件');
     ui.confirmReq!.resolve(true);
     await vi.waitFor(() => expect(h.purge).toHaveBeenCalledTimes(2));
-    await vi.waitFor(() => expect(toastTexts().some((t) => t.includes('1 件を扱えませんでした'))).toBe(true));
+    await vi.waitFor(() => expect(toastTexts().some((t) => t.includes('1 件を完全に削除できませんでした'))).toBe(true));
     expect(explorerSelection.paths()).toEqual([ALIAS1]);
   });
 
@@ -2229,7 +2229,7 @@ describe('ゴミ箱は、ふつうのフォルダとして開く（.trash）', (
     const spy = scopeAs('http://other.test');
     try {
       ui.confirmReq!.resolve(true);
-      await vi.waitFor(() => expect(toastTexts().some((t) => t.includes('置き場所が変わった'))).toBe(true));
+      await vi.waitFor(() => expect(toastTexts().some((t) => t.includes('接続先が変わった'))).toBe(true));
       expect(h.purge).not.toHaveBeenCalled();
     } finally {
       spy.mockRestore();
@@ -2253,7 +2253,7 @@ describe('ゴミ箱は、ふつうのフォルダとして開く（.trash）', (
     const spy = scopeAs('http://other.test');
     try {
       first({ name: 'report.pdf', path: 'docs/report.pdf', kind: 'file', size: 1, modified: 0, mime: null });
-      await vi.waitFor(() => expect(toastTexts().some((t) => t.includes('置き場所が変わった'))).toBe(true));
+      await vi.waitFor(() => expect(toastTexts().some((t) => t.includes('接続先が変わった'))).toBe(true));
       expect(h.restore).toHaveBeenCalledTimes(1);
     } finally {
       spy.mockRestore();
@@ -2333,7 +2333,7 @@ describe('ゴミ箱は、ふつうのフォルダとして開く（.trash）', (
     flushSync();
     await vi.waitFor(() => expect(names(el)).toContain('docs'));
     pasteClick(el);
-    await vi.waitFor(() => expect(toastTexts().some((t) => t.includes('元の場所'))).toBe(true));
+    await vi.waitFor(() => expect(toastTexts().some((t) => t.includes('にのみ戻せます'))).toBe(true));
     expect(h.move).not.toHaveBeenCalled();
     // 元の場所（docs）へは、戻る（移動）になる
     fileExplorer.open('docs');
@@ -2401,7 +2401,7 @@ describe('ゴミ箱は、ふつうのフォルダとして開く（.trash）', (
     expect(menuLabels(target!).some((l) => l.includes('新しいファイル'))).toBe(false);
     pick(target!, new File(['x'], 'new.txt'));
     expect(h.upload).not.toHaveBeenCalled();
-    expect(toastTexts().some((t) => t.includes('確認して'))).toBe(true);
+    expect(toastTexts().some((t) => t.includes('確認中'))).toBe(true);
   });
 
   it('直接開いた空のゴミ箱の中も、書き込みは止める（直下の印で判定する）', async () => {
@@ -2753,7 +2753,7 @@ describe('選んだ項目への操作は、同時に 1 つだけ（確認の途�
       expect(btn(el, '完全削除')!.disabled).toBe(true);
       // 前の置き場所の応答が、いま届く。新しい操作の印は外さない・新しい選びに触らない
       old.resolve(restored);
-      await vi.waitFor(() => expect(toastTexts().some((t) => t.includes('置き場所が変わった'))).toBe(true));
+      await vi.waitFor(() => expect(toastTexts().some((t) => t.includes('接続先が変わった'))).toBe(true));
       flushSync();
       expect(btn(el, '完全削除')!.disabled).toBe(true);
       expect(explorerSelection.paths()).toEqual([ALIAS1]);
@@ -2813,7 +2813,7 @@ describe('OS からのドロップの途中で置き場所が変わったら、�
     Object.defineProperty(ev, 'dataTransfer', { value: { types: ['Files'], items: entries.map((e) => ({ kind: 'file', webkitGetAsEntry: () => e })), files: [] } });
     el.dispatchEvent(ev);
   };
-  const scopeToast = () => ui.toasts.some((t) => t.kind === 'error' && t.text.includes('置き場所が変わった'));
+  const scopeToast = () => ui.toasts.some((t) => t.kind === 'error' && t.text.includes('接続先が変わった'));
 
   it('同名の上書きの確認を待つあいだに変わったら、答えても送らない', async () => {
     const el = await render();
@@ -3191,10 +3191,10 @@ describe('ゴミ箱の無い置き場所（caps.trash が偽）の削除は、�
     explorer.caps.trash = true;
   });
 
-  it('確認は「完全に削除します。元に戻せません」。答えるまで消さない。ゴミ箱の口は呼ばない', async () => {
+  it('確認は「元に戻せません」。答えるまで消さない。ゴミ箱の口は呼ばない', async () => {
     const el = await render();
     await pressDelete(el, ['a.txt', 'docs']);
-    expect(ui.confirmReq).toMatchObject({ title: '2 件を完全に削除しますか', body: '完全に削除します。元に戻せません', okLabel: '完全に削除', danger: true });
+    expect(ui.confirmReq).toMatchObject({ title: '2 件を完全に削除しますか', body: '元に戻せません', okLabel: '完全に削除', danger: true });
     expect(h.remove).not.toHaveBeenCalled();
     ui.confirmReq!.resolve(true);
     await vi.waitFor(() => expect(h.remove).toHaveBeenCalledTimes(2));
@@ -3224,7 +3224,7 @@ describe('ゴミ箱の無い置き場所（caps.trash が偽）の削除は、�
     const el = await render();
     await pressDelete(el, ['a.txt', 'docs']);
     ui.confirmReq!.resolve(true);
-    await vi.waitFor(() => expect(ui.toasts.some((t) => t.text.startsWith('1 件を完全に削除できませんでした（docs'))).toBe(true));
+    await vi.waitFor(() => expect(ui.toasts.some((t) => t.text.startsWith('1 件を完全に削除できませんでした: docs'))).toBe(true));
     expect(ui.toasts.some((t) => t.text === '1 件を完全に削除しました')).toBe(true);
   });
 
@@ -4094,7 +4094,7 @@ describe('cross-place paste undo and redo', () => {
     flushSync();
     await vi.waitFor(() => {
       const list = target!.querySelector('.file-explorer-list');
-      const empty = target!.querySelector('.file-explorer-status')?.textContent?.includes('まだ何もありません') ?? false;
+      const empty = target!.querySelector('.file-explorer-status')?.textContent?.includes('空のフォルダ') ?? false;
       expect(list !== null || empty).toBe(true);
     });
     return target;
@@ -4217,7 +4217,7 @@ describe('cross-place paste undo and redo', () => {
       h.current = [{ ...entry('cut.txt'), modified: 1 }];
       h.trash.mockClear();
       document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true, cancelable: true }));
-      await vi.waitFor(() => expect(ui.toasts.some((t) => t.kind === 'error' && t.text.includes('「cut.txt」は元の場所に同じ名前があるため、戻せません'))).toBe(true));
+      await vi.waitFor(() => expect(ui.toasts.some((t) => t.kind === 'error' && t.text.includes('元の場所に同じ名前があります: cut.txt'))).toBe(true));
       expect(h.trash).not.toHaveBeenCalled();
       expect(remote.api.putNative).not.toHaveBeenCalled();
 
@@ -4439,10 +4439,10 @@ describe('undo and cancel on the screen, on places that really change', () => {
     offer('move', nas, ['a.txt']);
     const el = await open({}, false);
     pasteClick(el);
-    await toast('元にも残っています');
+    await toast('元は削除できませんでした');
     nas.nodes.delete('a.txt');
     undo();
-    await toast('元と貼り付け先の両方に残っています');
+    await toast('両方に残っています');
     expect(ui.confirmReq).toBeFalsy();
     expect(here.dump()).toEqual({ 'a.txt': 'a' });
     expect(older).not.toHaveBeenCalled();
@@ -4457,7 +4457,7 @@ describe('undo and cancel on the screen, on places that really change', () => {
     explorerBuffer.set('move', [{ path: 'a.txt', kind: 'file' }]);
     flushSync();
     pasteClick(el);
-    await toast('貼り付け先に途中');
+    await toast('貼り付け先が途中');
     undo();
     await tick();
     expect(here.dump()).toEqual({ 'a.txt': 'a', 'to/': '', 'to/a.txt': 'a' });
@@ -4473,7 +4473,7 @@ describe('undo and cancel on the screen, on places that really change', () => {
     explorerBuffer.set('move', ['a.txt', 'b.txt', 'c.txt'].map((path) => ({ path, kind: 'file' as const })));
     flushSync();
     pasteClick(el);
-    await toast('移動を中止しました（終わっていた 2 件は、そのまま残しています）');
+    await toast('移動を中止しました。2 件は完了');
     expect(here.dump()).toEqual({ 'c.txt': 'c', 'to/': '', 'to/a.txt': 'a', 'to/b.txt': 'b' });
     here.before = () => {};
     undo();
@@ -4490,7 +4490,7 @@ describe('undo and cancel on the screen, on places that really change', () => {
     };
     pasteClick(el);
     await toast('移動を中止しました');
-    await toast('途中までのコピー');
+    await toast('途中のコピー');
     expect(here.dump()['d/']).toBe('');
     expect(nas.dump()).toEqual({ 'd/': '', 'd/x.txt': 'x', 'd/y.txt': 'y' });
     undo();
@@ -4507,7 +4507,7 @@ describe('undo and cancel on the screen, on places that really change', () => {
     pasteClick(el);
     await vi.waitFor(() => expect(go).toBeTypeOf('function'));
     undo();
-    await toast('進行中の操作が終わってから');
+    await toast('処理中です');
     expect(older).not.toHaveBeenCalled();
     go();
     await vi.waitFor(() => expect(explorerHistory.undoLabel).toBe('ペースト: a.txt'));

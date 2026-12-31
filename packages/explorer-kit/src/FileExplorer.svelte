@@ -1121,7 +1121,8 @@
     // While it runs, the loader follows the count (in the markup)
     if (search.running) return `${n} 件`;
     const partial = search.outcome?.partial;
-    return n === 0 && !partial ? '見つかりません' : `${n} 件${partial ? '（検索停止中）' : ''}`;
+    if (n === 0) return partial ? '検索停止中' : '見つかりません';
+    return `${n} 件`;
   });
   function hitPlace(e: Entry): string {
     const dir = fileExplorer.dir;
@@ -1209,9 +1210,8 @@
   // 操作を始めたときの置き場所を一時記憶する。確認や応答を待つあいだに置き場所が変わったら、新しい置き場所へは書かない。
   // 変わったあとは、新しい置き場所の一覧のキャッシュ・選択には触らない（前の置き場所の結果は、その分だけ扱う）。
 
-  const scopeName = labels.scope ?? '置き場所';
-  const SERVER_CHANGED = `${scopeName}が変わったため、ここで止めました`;
-  const UPLOAD_SCOPE_CHANGED = `${scopeName}が変わったためアップロードを中止しました`;
+  const SERVER_CHANGED = '接続先が変わったため中止しました';
+  const UPLOAD_SCOPE_CHANGED = SERVER_CHANGED;
 
   type Scope = { url: string; alive: () => boolean };
 
@@ -1444,7 +1444,7 @@
         host.toast(leftoverText(cancelledText(verb, r.done.length), r.leftovers), r.leftovers ? 'error' : 'info');
       } else {
         task.done();
-        if (r.skipped.length > 0) host.toast(`同じ名前があるので、${r.skipped.length} 件を${verb}しませんでした`, 'error');
+        if (r.skipped.length > 0) host.toast(`同じ名前の ${r.skipped.length} 件を除きました`, 'error');
         else host.toast(`${r.done.length} 件を${verb}しました`);
       }
     } catch (e) {
@@ -1460,7 +1460,7 @@
     }
   }
 
-  const cancelledText = (verb: string, done: number): string => `${verb}を中止しました${done > 0 ? `（終わっていた ${done} 件は、そのまま残しています）` : ''}`;
+  const cancelledText = (verb: string, done: number): string => `${verb}を中止しました${done > 0 ? `。${done} 件は完了` : ''}`;
 
   /** Pushes one entry for one operation. What cannot be undone is told on undo, or becomes a barrier when nothing else can be undone */
   function pushParts(label: string, parts: readonly HistoryEntry[], stays: readonly string[]): void {
@@ -1477,9 +1477,9 @@
     const whole = (r.copied ?? []).filter((c) => c.sourceIntact);
     const broken = (r.copied ?? []).filter((c) => !c.sourceIntact);
     const stays: string[] = [];
-    if (whole.length > 0) stays.push(`${namesText(whole.map((c) => c.to))}は、元を削除できなかったため、元と貼り付け先の両方に残っています`);
-    if (broken.length > 0) stays.push(`${namesText(broken.map((c) => c.to))}は、元の一部が消えている場合があるため、元と貼り付け先の両方に残っています`);
-    if (r.leftovers) stays.push(`途中までのコピー${namesText(r.leftovers)}が、貼り付け先に残っています`);
+    if (whole.length > 0) stays.push(`元を削除できず、両方に残っています: ${namesText(whole.map((c) => c.to))}`);
+    if (broken.length > 0) stays.push(`元の一部が欠けた可能性があり、両方に残っています: ${namesText(broken.map((c) => c.to))}`);
+    if (r.leftovers) stays.push(`途中のコピーが貼り付け先に残っています: ${namesText(r.leftovers)}`);
     pushParts(`${f.op === 'move' ? '移動' : 'ペースト'}: ${f.items.length} 件`, parts, stays);
   }
 
@@ -1704,7 +1704,7 @@
         if (destroyed) u(); // destroy 後に登録完了 → 即 unlisten
         else unlistenHover = u;
       }).catch((e) => {
-        if (!destroyed) host.toast(`ホバーイベントを受け取れませんでした: ${host.errorText(e)}`, 'error');
+        if (!destroyed) host.toast(`ドロップを使えません: ${host.errorText(e)}`, 'error');
       });
 
       if (androidOs && host.osDrop.listenOwnDrop) {
@@ -1785,7 +1785,7 @@
               host.toast(cancelledText('コピー', r.done.length));
             } else {
               task.done();
-              if (r.skipped.length > 0) host.toast(`同じ名前があるので、${r.skipped.length} 件をコピーしませんでした`, 'error');
+              if (r.skipped.length > 0) host.toast(`同じ名前の ${r.skipped.length} 件を除きました`, 'error');
             }
             if (fileExplorer.dir === destDir && scopeSource.key() === serverUrl) {
               const landed = r.done.map((i) => childPath(destDir, baseName(i)));
@@ -1836,12 +1836,12 @@
           clearAndroidDragState();
         }
         if (ev.id === null) {
-          if (ev.error) host.toast(`ドロップを受け取れませんでした: ${ev.error}`, 'error');
+          if (ev.error) host.toast(`ドロップできませんでした: ${ev.error}`, 'error');
           return;
         }
         const id = ev.id;
         const releaseDrop = async () => {
-          await host.osDrop.release(id).catch((e) => { host.toast(`ドロップのリリースに失敗しました: ${host.errorText(e)}`, 'error'); });
+          await host.osDrop.release(id).catch((e) => { host.toast(`ドロップできませんでした: ${host.errorText(e)}`, 'error'); });
         };
         // position=null は fail closed（どこへの drop か分からない → 受けない）
         const pos = ev.position;
@@ -1886,11 +1886,11 @@
             host.toast(UPLOAD_SCOPE_CHANGED, 'error');
             return;
           }
-          if (skipped.length > 0) host.toast(`読み込めなかった項目があります（${skipped[0]}${skipped.length > 1 ? ' 他' : ''}）`, 'error');
+          if (skipped.length > 0) host.toast(`読み込めません: ${skipped[0]}${skipped.length > 1 ? ' 他' : ''}`, 'error');
           await uploadOsDropEntries(entries, destDir, serverUrl);
         } catch (err) {
           closePrep();
-          if (!cancelled) host.toast(`ドロップを処理できませんでした: ${host.errorText(err)}`, 'error');
+          if (!cancelled) host.toast(`ドロップできませんでした: ${host.errorText(err)}`, 'error');
         } finally {
           // release は必ず呼ぶ（他 view のIDは触らない: このハンドラで受けたIDのみ）
           if (!cancelled) await releaseDrop();
@@ -1899,7 +1899,7 @@
         if (destroyed) u();
         else unlistenOsDropFn = u;
       }).catch((e) => {
-        if (!destroyed) host.toast(`OS ドロップのリスナーを登録できませんでした: ${host.errorText(e)}`, 'error');
+        if (!destroyed) host.toast(`ドロップを使えません: ${host.errorText(e)}`, 'error');
       });
     }
     return () => {
@@ -1977,7 +1977,7 @@
     if (img) return renameAfterPaste(dir, await sendOne(dir, img));
     if (text) return renameAfterPaste(dir, await sendOne(dir, new File([text], host.clipboard.textName(), { type: 'text/plain' })));
     if (!explorerBuffer.empty) return paste(dir);
-    host.toast('クリップボードに貼り付けられるものがありません');
+    host.toast('クリップボードを読み取れませんでした。');
   }
 
   /**
@@ -2141,6 +2141,7 @@
     scope: Scope,
     call: (id: string) => Promise<{ path?: string } | void>,
     doneText: (n: number) => string,
+    failedText: (n: number) => string,
   ): Promise<void> {
     const done: { alias: string }[] = [];
     const failed: string[] = [];
@@ -2170,13 +2171,13 @@
     }
     if (done.length > 0 || changed) explorerHistory.pushBarrier('ゴミ箱の項目の操作');
     if (changed) {
-      host.toast(`${SERVER_CHANGED}。残りは扱っていません`, 'error');
+      host.toast(SERVER_CHANGED, 'error');
       return;
     }
     for (const d of done) if (explorerSelection.has(d.alias)) explorerSelection.toggle(d.alias);
     explorerBuffer.remove(done.map((d) => d.alias));
     if (done.length > 0) host.toast(doneText(done.length));
-    if (failed.length > 0) host.toast(`${failed.length} 件を扱えませんでした（${failed[0]}）`, 'error');
+    if (failed.length > 0) host.toast(`${failedText(failed.length)}: ${failed[0]}`, 'error');
   }
 
   /**
@@ -2205,7 +2206,7 @@
       const targets = wholeTargets();
       if (targets.length === 0) return;
       const scope = beginScope();
-      await wholeBatch(targets, scope, (id) => api.restore(id), (n) => `${n} 件を元の場所に戻しました`);
+      await wholeBatch(targets, scope, (id) => api.restore(id), (n) => `${n} 件を元の場所に戻しました`, (n) => `${n} 件を元に戻せませんでした`);
     });
   }
 
@@ -2216,14 +2217,14 @@
       if (targets.length === 0) return;
       const scope = beginScope();
       const names = targets.map((t) => t.label);
-      const shown = names.length === 1 ? `「${names[0]}」` : `${names.length} 件（${names.slice(0, 3).join('、')}${names.length > 3 ? ' など' : ''}）`;
-      const ok = await host.confirm({ title: '完全に削除しますか', body: `${shown}を完全に削除します。取り消せません。`, okLabel: '完全に削除', danger: true });
+      const shown = names.length === 1 ? `「${names[0]}」` : `${names.length} 件: ${names.slice(0, 3).join('、')}${names.length > 3 ? ' …' : ''}`;
+      const ok = await host.confirm({ title: '完全に削除しますか', body: `${shown}\n元に戻せません`, okLabel: '完全に削除', danger: true });
       if (!ok) return;
       if (!scope.alive()) {
         host.toast(SERVER_CHANGED, 'error');
         return;
       }
-      await wholeBatch(targets, scope, async (id) => void (await api.purge(id)), (n) => `${n} 件を完全に削除しました`);
+      await wholeBatch(targets, scope, async (id) => void (await api.purge(id)), (n) => `${n} 件を完全に削除しました`, (n) => `${n} 件を完全に削除できませんでした`);
     });
   }
 
@@ -2309,7 +2310,7 @@
           if (permanent) {
             if (api.remove) await api.remove(i.path);
             else if (explorer.caps.trash && explorer.caps.restore) await api.purge((await api.trash(i.path)).id);
-            else throw new Error('この置き場所は、完全な削除に対応していません');
+            else throw new Error('完全に削除できません');
             succeeded.push({ id: '', path: i.path });
           } else {
             const trashed = await api.trash(i.path);
@@ -2346,7 +2347,7 @@
       const label = `${permanent ? '完全に削除' : 'ゴミ箱へ移動'}: ${succeeded.length === 1 ? shownBase(succeeded[0].path) : `${succeeded.length} 件`}`;
       const entry = explorer.caps.restore && restorable.length > 0 ? trashEntry(api, restorable, (p) => dirIndex.invalidate(p)) : null;
       const lost = succeeded.length - (entry ? restorable.length : 0);
-      const stays = permanent ? '完全に削除したものは戻せません' : `${lost} 件は、ここからは戻せません。ゴミ箱を確認してください`;
+      const stays = permanent ? '完全に削除したものは戻せません' : `${lost} 件は、ここからは戻せません`;
       pushParts(label, entry ? [entry] : [], lost > 0 ? [stays] : []);
       const pushed = explorerHistory.peek('undo');
       // 取り消しは、削除した置き場所へだけ送る（restoreBatch が確認する）
@@ -2357,8 +2358,8 @@
         : undefined;
       host.toast(permanent ? `${succeeded.length} 件を完全に削除しました` : `${succeeded.length} 件をゴミ箱に移しました`, 'info', undo);
     }
-    if (changed) host.toast(`${SERVER_CHANGED}。残りは移していません`, 'error');
-    if (failed.length > 0) host.toast(`${failed.length} 件を${permanent ? '完全に削除できませんでした' : 'ゴミ箱に移せませんでした'}（${failed[0]}）`, 'error');
+    if (changed) host.toast(SERVER_CHANGED, 'error');
+    if (failed.length > 0) host.toast(`${failed.length} 件を${permanent ? '完全に削除できませんでした' : 'ゴミ箱に移せませんでした'}: ${failed[0]}`, 'error');
   }
 
   /**
@@ -2398,7 +2399,7 @@
         }
       }
       if (failed.length > 0) {
-        const msg = `${failed.length} 件を元に戻せませんでした（${failed[0]}）`;
+        const msg = `${failed.length} 件を元に戻せませんでした: ${failed[0]}`;
         task.fail(msg);
         throw new Error(msg);
       }
@@ -3305,10 +3306,6 @@
     if (explorerSelection.showing) return `${explorerSelection.count} 件選択中`;
     return listing?.kind === 'ok' ? `${listing.entries.size} 件` : '';
   });
-  /** 選択の操作が押せないときの理由（ホバーで出す） */
-  function selectionReason(what: string): string {
-    return noneSelected ? `項目を選択すると${what}できます` : what;
-  }
 
   /** 空きスペース（項目の外）を押したら、選択を解除する。項目・バー・メニュー・パンくずは解除しない */
   function onbodyclick(ev: MouseEvent): void {
@@ -4163,7 +4160,7 @@
       }
       const left = await inspectFailed(api, x.to, x.code).catch(() => 'mixed' as const);
       if (left === 'mixed') {
-        const text = `${name}が、貼り付け先に途中まで残っている場合があります。元と見比べてください`;
+        const text = `貼り付け先が途中の可能性があります: ${name}`;
         told.push(text);
         stays.push(text);
       }
@@ -4289,11 +4286,11 @@
       if (same) {
         if (e.dir) {
           // フォルダ→同名あり: クロスタイプ問わずマージ禁止
-          host.toast(`「${e.rel}」と同じ名前の${same.kind === 'dir' ? 'フォルダ' : 'ファイル'}があります。中止しました`, 'error');
+          host.toast(`同じ名前があるため中止しました: ${e.rel}`, 'error');
           return;
         } else {
           if (same.kind === 'dir') {
-            host.toast(`「${e.rel}」と同じ名前のフォルダがあります。中止しました`, 'error');
+            host.toast(`同じ名前があるため中止しました: ${e.rel}`, 'error');
             return;
           }
           if (e.nativePath && !api.copyLocalFile && api.putNative) {
@@ -4314,7 +4311,7 @@
       }
     }
 
-    if (declined.size > 0) host.toast(`上書きを取り消した ${declined.size} 件は送っていません`);
+    if (declined.size > 0) host.toast(`${declined.size} 件は送っていません`);
     const todo = entries.filter((e) => !declined.has(e.rel));
     const uploadCtl = new AbortController();
     const task = todo.length > 0 ? explorerTasks.start(`${dropName(destDir, labels.root)} へ ${todo.length}項目をアップロード`, todo.length, () => uploadCtl.abort()) : null;
@@ -4697,7 +4694,7 @@
         class="input file-explorer-search-input"
         type="search"
         aria-label={search.mode === 'content' ? 'ファイルの内容を検索' : '名前で検索'}
-        placeholder={search.mode === 'content' ? 'ファイルの内容を検索 (ripgrep)' : '名前で絞り込む'}
+        placeholder={search.mode === 'content' ? 'ファイルの内容を検索' : '名前で絞り込む'}
         autocomplete="off"
         spellcheck="false"
         bind:value={search.text}
@@ -4843,7 +4840,7 @@
       <!-- The class makes it a target of the folder slide, like the other states -->
       <Loader center class="file-explorer-status" />
     {:else if listing.kind === 'missing'}
-      <p class="file-explorer-status muted">このフォルダは見つかりません。</p>
+      <p class="file-explorer-status muted">フォルダが見つかりません</p>
       <div class="file-explorer-retry"><Button onclick={() => fileExplorer.open('')}>{#snippet children()}{labels.root}へ戻る{/snippet}</Button></div>
     {:else if listing.kind === 'error' && props.bannerExplainsError}
       <!-- 案内（認証・証明書・権限）が原因と対処方法を出している。同じ失敗を 2 度出さない -->
@@ -4851,7 +4848,7 @@
       <p class="file-explorer-status file-explorer-error" role="alert">読み込めませんでした: {listing.message}</p>
       <div class="file-explorer-retry"><Button onclick={() => fileExplorer.reload()}>{#snippet children()}再読み込み{/snippet}</Button></div>
     {:else if listing.entries.size === 0}
-      <p class="file-explorer-status muted">このフォルダには、まだ何もありません。</p>
+      <p class="file-explorer-status muted">空のフォルダです</p>
     {:else}
       {@const sorted = shownEntries}
       {#if dirView.view === 'details'}
@@ -4875,7 +4872,7 @@
         </div>
       {/if}
       {#if sorted.length === 0}
-        <p class="file-explorer-status muted">「{search.text.trim()}」を含む項目は、このフォルダにありません。</p>
+        <p class="file-explorer-status muted">見つかりません</p>
       {/if}
       <ul class="file-explorer-list file-explorer-view-{dirView.view}">
         {#each sorted as e (e.path)}
@@ -5051,7 +5048,7 @@
   {#if search.running}
     <Loader center label="検索中" />
   {:else}
-    <p class="file-explorer-status muted">{search.error ? '' : search.outcome?.partial ? '見つかりません（検索停止中）' : '見つかりません。'}</p>
+    <p class="file-explorer-status muted">{search.error ? '' : search.outcome?.partial ? '検索停止中' : '見つかりません'}</p>
   {/if}
 {/snippet}
 
@@ -5098,13 +5095,13 @@
       <IconButton label="すべて選択" title="すべて選択" onclick={selectAllListed}><SquareCheck size={18} /></IconButton>
     {/if}
   {:else if id === 'copy'}
-    <IconButton label="コピー" title={copyBlocked ?? selectionReason('コピー')} disabled={noneSelected || copyBlocked !== null} onclick={copySelected}><Copy size={18} /></IconButton>
+    <IconButton label="コピー" title={copyBlocked ?? 'コピー'} disabled={noneSelected || copyBlocked !== null} onclick={copySelected}><Copy size={18} /></IconButton>
   {:else if id === 'cut'}
-    <IconButton label="切り取り" title={cutBlocked ?? selectionReason('切り取り')} disabled={noneSelected || cutBlocked !== null} onclick={cutSelected}><Scissors size={18} /></IconButton>
+    <IconButton label="切り取り" title={cutBlocked ?? '切り取り'} disabled={noneSelected || cutBlocked !== null} onclick={cutSelected}><Scissors size={18} /></IconButton>
   {:else if id === 'paste'}
     <!-- 貼り付けは選ばなくても押せる（アプリ内でコピーしたもの、または OS のクリップボードの中身） -->
     <span class="file-explorer-paste" role="presentation" onpointerenter={showPastePreview} onpointerleave={hidePastePreview} onfocusin={showPastePreview} onfocusout={hidePastePreview}>
-      <IconButton label="貼り付け" title={canPaste ? undefined : 'コピーか切り取りをすると貼り付けられます'} disabled={!canPaste || pasting} onclick={() => { hidePastePreview(); void pasteAny(); }}><ClipboardPaste size={18} /></IconButton>
+      <IconButton label="貼り付け" title={canPaste ? undefined : '貼り付け'} disabled={!canPaste || pasting} onclick={() => { hidePastePreview(); void pasteAny(); }}><ClipboardPaste size={18} /></IconButton>
       {#if pastePreview}
         <div class="file-explorer-paste-preview" role="tooltip">
           {#if pastePreview.kind === 'items'}
@@ -5121,20 +5118,20 @@
             <p class="file-explorer-paste-head">テキスト</p>
             <pre>{pastePreview.text}{pastePreview.more ? '…' : ''}</pre>
           {:else}
-            <p class="muted">貼り付けられるものがありません</p>
+            <p class="muted">クリップボードを読み取れませんでした。</p>
           {/if}
         </div>
       {/if}
     </span>
   {:else if id === 'delete'}
     {#if allWhole}
-      <IconButton label="元へ戻す" title={selectionReason('元へ戻す')} disabled={noneSelected || actionBusy} onclick={() => void restoreSelected()}><RotateCcw size={18} /></IconButton>
-      <IconButton class="file-explorer-danger" label="完全削除" title={deleteBlocked ?? selectionReason('完全削除')} disabled={noneSelected || deleteBlocked !== null || actionBusy} onclick={removeSelected}><Trash size={18} /></IconButton>
+      <IconButton label="元へ戻す" title="元へ戻す" disabled={noneSelected || actionBusy} onclick={() => void restoreSelected()}><RotateCcw size={18} /></IconButton>
+      <IconButton class="file-explorer-danger" label="完全削除" title={deleteBlocked ?? '完全削除'} disabled={noneSelected || deleteBlocked !== null || actionBusy} onclick={removeSelected}><Trash size={18} /></IconButton>
     {:else}
-      <IconButton class="file-explorer-danger" label="削除" title={deleteBlocked ?? selectionReason('削除')} disabled={noneSelected || deleteBlocked !== null || actionBusy} onclick={removeSelected}><Trash size={18} /></IconButton>
+      <IconButton class="file-explorer-danger" label="削除" title={deleteBlocked ?? '削除'} disabled={noneSelected || deleteBlocked !== null || actionBusy} onclick={removeSelected}><Trash size={18} /></IconButton>
     {/if}
   {:else if id === 'search'}
-    <IconButton label="検索" title="検索（Ctrl+F）" active={search.open} aria-pressed={search.open} onclick={() => (search.open ? closeSearch() : openSearch())}><SearchIcon size={18} /></IconButton>
+    <IconButton label="検索" title="検索" active={search.open} aria-pressed={search.open} onclick={() => (search.open ? closeSearch() : openSearch())}><SearchIcon size={18} /></IconButton>
   {:else if id === 'sort'}
     <!-- 並び替え（≡ の中の「並び替え」と同じ。開いているフォルダの設定） -->
     <span class="file-explorer-popup">
@@ -5368,7 +5365,6 @@
           </label>
         {/each}
       </div>
-      <p class="field-hint file-explorer-mkdir-hint">出力: <code>{compressName.trim().replace(/\.(zip|7z)$/i, '').trim() || 'archive'}.{compressExt}</code></p>
       {#if compressError}<p class="field-error file-explorer-mkdir-error" role="alert">{compressError}</p>{/if}
       <div class="modal-actions">
         <Button onclick={() => (compressOpen = false)}>キャンセル</Button>

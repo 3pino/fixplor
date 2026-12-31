@@ -47,6 +47,9 @@ export type FsPlace = {
 };
 
 /** 失敗の種類（画面の分岐に使う。Rust の FsError.code と同じ） */
+/** 接続を止めた、証明書（SFTP はホスト鍵）の失敗 */
+export type CertIssue = 'tls' | 'cert_changed' | 'cert_expired';
+
 export type FsErrorCode =
   | 'invalid'
   | 'not_found'
@@ -65,6 +68,7 @@ export type FsErrorCode =
   | 'offline'
   | 'tls'
   | 'cert_changed'
+  | 'cert_expired'
   | 'auth'
   | 'precondition'
   | 'locked'

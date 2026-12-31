@@ -46,9 +46,7 @@
       <Select label="インデックスの再作成" value={settings.networkRebuild} options={REBUILD_OPTIONS} onchange={(v) => (settings.networkRebuild = v)} />
     {/snippet}
   </SettingRow>
-  {#if saved.list.length === 0}
-    <p class="muted network-empty">ネットワークの場所はまだありません。</p>
-  {:else}
+  {#if saved.list.length > 0}
     <SortableList items={saved.list} getId={(p) => p.id} getLabel={(p) => p.name} onmove={(id, to) => saved.move(id, to)} class="network-list">
       {#snippet row(p)}
         {@const fixed = isFixed?.(p) ?? false}
@@ -75,9 +73,6 @@
 </Section>
 
 <style>
-  .network-empty {
-    margin: var(--space-3) 0;
-  }
   .network-index {
     display: flex;
     align-items: center;

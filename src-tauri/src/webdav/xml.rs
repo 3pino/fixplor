@@ -26,8 +26,8 @@ struct Props {
     etag: Option<String>,
 }
 
-fn bad(why: impl std::fmt::Display) -> FsError {
-    FsError::new("server", format!("サーバーの応答を読めませんでした: {why}"))
+fn bad(_why: impl std::fmt::Display) -> FsError {
+    FsError::new("server", "サーバーから正しい応答がありません")
 }
 
 /// 応答の本文から、資源の一覧を取り出す。成功（2xx）の propstat の値だけ使う

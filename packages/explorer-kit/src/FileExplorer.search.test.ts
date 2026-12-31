@@ -108,7 +108,7 @@ describe('名前の絞り込み', () => {
     expect(t.names()).toEqual(['a.txt', 'Cat.png']);
     await t.type('zzz');
     expect(t.names()).toEqual([]);
-    expect(t.target.textContent).toContain('「zzz」を含む項目は、このフォルダにありません');
+    expect(t.target.textContent).toContain('見つかりません');
     await t.type('');
     expect(t.names()).toEqual(['docs', 'a.txt', 'Cat.png']);
     await t.type('cat');
@@ -281,7 +281,7 @@ describe('サブフォルダも探す', () => {
     expect(t.explorer.nav.dir).toBe('docs');
   });
 
-  it('見つからないときは「見つかりません」。途中で止めたときは、件数と「検索停止中」（止めた理由は出さない）', async () => {
+  it('見つからないときは「見つかりません」。途中で止めたときも、結果があれば件数のみ', async () => {
     const t = open({ search: async () => ({ partial: null }) });
     await tick();
     await t.openBar();
@@ -296,7 +296,7 @@ describe('サブフォルダも探す', () => {
     await p.openBar();
     await p.recursive();
     await p.type('x');
-    expect(p.status()).toBe('1 件（検索停止中）');
+    expect(p.status()).toBe('1 件');
   });
 
   it('while searching, the loader follows the count. A failure says why', async () => {
@@ -405,7 +405,7 @@ describe('サブフォルダも探す', () => {
     await tick();
     expect(signal!.aborted).toBe(true);
     expect(t.hits()).toEqual(['x.txt']);
-    expect(t.status()).toBe('1 件（検索停止中）');
+    expect(t.status()).toBe('1 件');
     expect(stop()).toBeNull();
   });
 

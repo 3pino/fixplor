@@ -68,7 +68,7 @@
   }
 </script>
 
-<Section title="インストールしておくと便利なコマンド" class="deps-list">
+<Section title="便利なコマンド" class="deps-list">
   {#each DEPENDENCIES as d (d.id)}
     {@const s = status[d.id]}
     {@const cmd = installCommand(d, os)}
@@ -81,7 +81,7 @@
             {:else if s === 'error'}
               確認できませんでした
             {:else if s.found}
-              <Check size={14} />インストール済み{s.found.version ? `（${s.found.version}）` : ''}
+              <Check size={14} />{s.found.version || 'インストール済み'}
             {:else}
               <CircleAlert size={14} />未インストール
             {/if}
@@ -96,8 +96,6 @@
             {#if copied === d.id}<Check size={16} />{:else}<Copy size={16} />{/if}
           </IconButton>
         </div>
-      {:else}
-        <p class="muted dep-none">この OS 向けのインストール方法は、配布元のページを見てください。</p>
       {/if}
     </div>
   {/each}
@@ -157,10 +155,6 @@
   .dep-install :global(.dep-copy-done),
   .dep-install :global(.dep-copy-done:hover) {
     color: var(--success);
-  }
-  .dep-none {
-    margin: var(--space-1) 0 0;
-    font-size: var(--fs-sm);
   }
   .dep-actions {
     display: flex;

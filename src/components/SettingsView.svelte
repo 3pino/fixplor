@@ -250,7 +250,7 @@
             {/if}
           </Section>
 
-          <Section title="設定ファイル (JSONC)" class="settings-config">
+          <Section title="設定ファイル" class="settings-config">
             <SettingRow name="settings.jsonc" class="settings-config-row">
               {#snippet control()}
                 <div class="settings-config-actions">

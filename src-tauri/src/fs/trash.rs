@@ -118,7 +118,7 @@ fn load(root: &Path, id: &str) -> FsResult<TrashItem> {
     let dir = trash_dir(root);
     let file = meta_path(&dir, id);
     let bytes = fs::read(&file).map_err(|e| FsError::io(&e, &file))?;
-    serde_json::from_slice(&bytes).map_err(|e| FsError::new("io", format!("ゴミ箱の印を読めません: {e}")))
+    serde_json::from_slice(&bytes).map_err(|e| FsError::new("io", format!("ゴミ箱の情報を読み込めません: {e}")))
 }
 
 /// ゴミ箱から元の場所へ戻す。元の場所に同名があれば戻さない（`exists`）。戻した元のパスを返す

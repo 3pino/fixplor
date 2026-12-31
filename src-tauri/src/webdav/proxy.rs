@@ -73,7 +73,7 @@ fn status_of(e: &FsError) -> u16 {
         "not_found" | "not_dir" => 404,
         "invalid" => 400,
         "too_large" => 413,
-        "offline" | "tls" | "cert_changed" => 502,
+        "offline" | "tls" | "cert_changed" | "cert_expired" => 502,
         _ => 500,
     }
 }

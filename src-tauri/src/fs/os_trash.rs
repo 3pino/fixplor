@@ -144,10 +144,10 @@ fn reason(e: &FsError, original: &Path) -> String {
     let name = original.file_name().map_or_else(|| name::wire(original), name::wire);
     match e.code {
         "exists" => restore_collision_message(original),
-        "parent_missing" => format!("「{name}」は元のフォルダがないため、戻せません"),
-        "denied" => format!("「{name}」は権限がないため、戻せません"),
+        "parent_missing" => format!("元のフォルダがありません: {name}"),
+        "denied" => format!("権限がありません: {name}"),
         "not_found" => gone().message,
-        _ => format!("「{name}」を戻せませんでした: {}", e.message),
+        _ => format!("「{name}」: {}", e.message),
     }
 }
 
@@ -250,7 +250,7 @@ pub(super) mod sys {
             Ok(folders) => Ok(folders.into_iter().collect()),
             // Nothing was ever trashed
             Err(_) if !home().is_some_and(|h| h.exists()) => Ok(Vec::new()),
-            Err(e) => Err(FsError::new("io", format!("ゴミ箱を読めませんでした: {e}"))),
+            Err(e) => Err(FsError::new("io", format!("ゴミ箱を読み込めませんでした: {e}"))),
         }
     }
 
@@ -450,7 +450,7 @@ pub(super) mod sys {
     use std::path::{Path, PathBuf};
 
     pub fn all() -> FsResult<Vec<Record>> {
-        let data = in_the_bin().map_err(|e| FsError::new("io", format!("ゴミ箱を読めませんでした: {e}")))?;
+        let data = in_the_bin().map_err(|e| FsError::new("io", format!("ゴミ箱を読み込めませんでした: {e}")))?;
         Ok(data
             .into_iter()
             .filter_map(|data| {

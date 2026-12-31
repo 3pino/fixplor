@@ -31,10 +31,14 @@ describe('証明書の固定（Rust のコマンドの呼び方）', () => {
   });
 });
 
-describe('指紋・有効期限の表示', () => {
-  it('指紋は 2 桁ずつ : で区切って大文字にする（openssl の表示）', () => {
+describe('フィンガープリント・有効期限の表示', () => {
+  it('証明書は 2 桁ずつ : で区切って大文字にする（openssl の表示）', () => {
     expect(formatFingerprint('de3cfb11')).toBe('DE:3C:FB:11');
     expect(formatFingerprint('')).toBe('');
+  });
+  it('SSH のホスト鍵は SHA256: と、末尾の = を除いた base64（ssh-keygen -l の表示）', () => {
+    // The SHA-256 of the empty string
+    expect(formatFingerprint('e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855', true)).toBe('SHA256:47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU');
   });
   it('有効期限は日付の文。読めなければ null', () => {
     expect(expiryText('2126-10-25T04:58:05Z')).toBe('2126年10月25日');

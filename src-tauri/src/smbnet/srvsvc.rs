@@ -75,6 +75,10 @@ pub fn encode_netr_share_enum_in(server: &str) -> Vec<u8> {
     buf
 }
 
+fn bad_reply() -> FsError {
+    FsError::new("io", "サーバーから正しい応答がありません")
+}
+
 struct Cursor<'a> {
     data: &'a [u8],
     pos: usize,
@@ -86,15 +90,15 @@ impl<'a> Cursor<'a> {
     }
 
     fn read_u32(&mut self) -> FsResult<u32> {
-        let end = self.pos.checked_add(4).ok_or_else(|| FsError::new("io", "SMB: 共有一覧の応答が途中で切れました"))?;
-        let slice = self.data.get(self.pos..end).ok_or_else(|| FsError::new("io", "SMB: 共有一覧の応答が途中で切れました"))?;
+        let end = self.pos.checked_add(4).ok_or_else(bad_reply)?;
+        let slice = self.data.get(self.pos..end).ok_or_else(bad_reply)?;
         self.pos = end;
         Ok(u32::from_le_bytes(slice.try_into().unwrap()))
     }
 
     fn read_u16(&mut self) -> FsResult<u16> {
-        let end = self.pos.checked_add(2).ok_or_else(|| FsError::new("io", "SMB: 共有一覧の応答が途中で切れました"))?;
-        let slice = self.data.get(self.pos..end).ok_or_else(|| FsError::new("io", "SMB: 共有一覧の応答が途中で切れました"))?;
+        let end = self.pos.checked_add(2).ok_or_else(bad_reply)?;
+        let slice = self.data.get(self.pos..end).ok_or_else(bad_reply)?;
         self.pos = end;
         Ok(u16::from_le_bytes(slice.try_into().unwrap()))
     }
@@ -131,7 +135,7 @@ pub fn decode_netr_share_enum_out(stub: &[u8]) -> FsResult<Vec<ShareItem>> {
     let level = c.read_u32()?;
     let switch_is = c.read_u32()?;
     if level != 1 || switch_is != 1 {
-        return Err(FsError::new("io", format!("SMB: 共有一覧の応答形式が想定外です (level={level}, switch={switch_is})")));
+        return Err(bad_reply());
     }
     let info1_ptr = c.read_u32()?;
     if info1_ptr == 0 {
@@ -143,7 +147,7 @@ pub fn decode_netr_share_enum_out(stub: &[u8]) -> FsResult<Vec<ShareItem>> {
     if buf_ptr != 0 {
         let max_count = c.read_u32()? as usize;
         if max_count < entries_read || entries_read > 65536 {
-            return Err(FsError::new("io", "SMB: 共有一覧の件数が不正です"));
+            return Err(bad_reply());
         }
         let mut headers = Vec::with_capacity(entries_read);
         for _ in 0..entries_read {
@@ -206,14 +210,14 @@ pub async fn list_shares_ndr32(client: &Client, server: &str) -> FsResult<Vec<Sh
     let max_xmit = match bind_pkt.content() {
         DcRpcCoPktResponseContent::BindAck(ack) => {
             let Some(res) = ack.results.first() else {
-                return Err(FsError::new("io", "SMB: BindAck の結果が空です"));
+                return Err(bad_reply());
             };
             if res.result != DceRpcCoPktBindAckDefResult::Acceptance || res.syntax != ndr32 {
-                return Err(FsError::new("io", format!("SMB: NDR32 バインドが拒否されました: {res:?}")));
+                return Err(bad_reply());
             }
             u32::from(ack.max_xmit_frag).max(1024)
         }
-        other => return Err(FsError::new("io", format!("SMB: BindAck を期待しましたが {other:?} を受信しました"))),
+        _ => return Err(bad_reply()),
     };
 
     let req = DceRpcCoRequestPkt::new(
@@ -236,7 +240,7 @@ pub async fn list_shares_ndr32(client: &Client, server: &str) -> FsResult<Vec<Sh
         let last = pkt.pfc_flags().last_frag();
         match pkt.into_content() {
             DcRpcCoPktResponseContent::Response(r) => stub.extend_from_slice(&r.stub_data),
-            other => return Err(FsError::new("io", format!("SMB: RPC 応答が不正です: {other:?}"))),
+            _ => return Err(bad_reply()),
         }
         if last {
             break;

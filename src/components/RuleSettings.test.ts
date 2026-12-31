@@ -37,8 +37,7 @@ afterEach(() => {
 });
 
 describe('設定の「見た目のルール」', () => {
-  it('ルールが無ければ、空と知らせる。「デフォルトに戻す」は、ポップアップで確認してから、初めのルールにする', async () => {
-    expect(document.body.textContent).toContain('ルールはありません');
+  it('「デフォルトに戻す」は、ポップアップで確認してから、初めのルールにする', async () => {
     q('.rule-add').click();
     await settle();
     q('.rule-save').click();

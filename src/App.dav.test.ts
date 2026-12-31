@@ -71,7 +71,7 @@ const fake = vi.hoisted(() => {
         // 自己署名のサーバー: 固定が無ければ tls、固定が違えば cert_changed
         if (state.cert) {
           const pin = pins.get(args!.place);
-          if (!pin || pin.base !== args!.base) throw { code: 'tls', message: '証明書を確認できません: UnknownIssuer' };
+          if (!pin || pin.base !== args!.base) throw { code: 'tls', message: 'このサーバーの証明書をまだ信頼していないため、接続していません。' };
           if (pin.fingerprint !== state.cert.fingerprint) throw { code: 'cert_changed', message: '証明書が変わりました' };
         }
         if (state.auth) throw { code: 'auth', message: 'サーバーが 401 を返しました' };
@@ -269,7 +269,7 @@ describe('ネットワークの場所（WebDAV）', () => {
     type('place-url', 'gopher://nas.example/');
     submit();
     await settle();
-    expect(document.querySelector('.place-error')!.textContent).toContain('http://');
+    expect(document.querySelector('.place-error')!.textContent).toContain('対応していない URL');
     expect(places.list).toEqual([]);
     expect(document.querySelector('.modal')).not.toBeNull();
   });
@@ -351,7 +351,7 @@ describe('ネットワークの場所（WebDAV）', () => {
     await settle();
     const modal = document.querySelector('.modal')!;
     expect(modal.textContent).toContain('1 件を完全に削除しますか');
-    expect(modal.textContent).toContain('完全に削除します。元に戻せません');
+    expect(modal.textContent).toContain('元に戻せません');
     expect(called('dav_remove')).toEqual([]);
     button('完全に削除').click();
     await settle();
@@ -429,7 +429,7 @@ describe('ネットワークの場所（WebDAV）', () => {
     await settle();
     button('一覧から外す').click();
     await settle();
-    expect(document.querySelector('.modal')!.textContent).toContain('サーバーのファイルは消えません');
+    expect(document.querySelector('.modal')!.textContent).toContain('ファイルは残ります');
     button('外す').click();
     await settle();
     expect(sideNames()).toEqual(['me']);
@@ -995,7 +995,7 @@ const FP_B = 'bf2d6d76adda241a601f3620056b2486790615 4e09671ca6d3a47217c99beb fd
 describe('証明書の固定（自己署名・私的 CA の https）', () => {
   const certText = (): string => document.querySelector('.cert-fp')?.textContent ?? '';
 
-  it('tls で開けないと案内を出す。「証明書を確認する」で指紋を見せ、「信頼する」で固定して読み直す（パスワードは関係しない）', async () => {
+  it('tls で開けないと案内を出す。「証明書を表示」でフィンガープリントを見せ、「信頼する」で固定して読み直す（パスワードは関係しない）', async () => {
     fake.state.cert = { fingerprint: FP_A, not_after: '2126-10-25T04:58:05Z' };
     const p = places.add('自宅', 'https://nas.example/dav/');
     if (!p.ok) throw new Error('x');
@@ -1003,9 +1003,9 @@ describe('証明書の固定（自己署名・私的 CA の https）', () => {
     await settle();
     button('自宅').click();
     await settle();
-    expect(document.querySelector('.cert-banner')!.textContent).toContain('証明書を確認できません');
+    expect(document.querySelector('.cert-banner')!.textContent).toContain('まだ信頼していない');
     expect(document.querySelector('.cert-banner')!.textContent).not.toContain('信頼を解除');
-    button('証明書を確認する').click();
+    button('証明書を表示').click();
     await settle();
     expect(called('dav_cert_probe')).toEqual([{ base: 'https://nas.example/dav/' }]);
     expect(certText()).toBe('DE:3C:FB:11:D8:5E:90:A8:E5:59:0F:5D:14:E5:65:74:92:EC:25:64:F8:90:BC:FB:14:46:F2:D9:E9:E6:C6:2B');
@@ -1027,7 +1027,7 @@ describe('証明書の固定（自己署名・私的 CA の https）', () => {
     await settle();
     button('自宅').click();
     await settle();
-    button('証明書を確認する').click();
+    button('証明書を表示').click();
     await settle();
     expect(document.querySelector('.modal')!.textContent).not.toContain('有効期限');
     button('キャンセル').click();
@@ -1035,7 +1035,7 @@ describe('証明書の固定（自己署名・私的 CA の https）', () => {
     expect(called('dav_pin_set')).toEqual([]);
     expect(document.querySelector('.cert-banner')).not.toBeNull();
     fake.state.probeFail = true;
-    button('証明書を確認する').click();
+    button('証明書を表示').click();
     await settle();
     expect(document.querySelector('.cert-error')!.textContent).toContain('接続できません');
     expect(document.querySelector('.cert-trust')).toBeNull();
@@ -1043,10 +1043,15 @@ describe('証明書の固定（自己署名・私的 CA の https）', () => {
     await settle();
     fake.state.probeFail = false;
     fake.state.cert = null;
-    button('証明書を確認する').click();
+    button('証明書を表示').click();
     await settle();
-    expect(document.querySelector('.modal')!.textContent).toContain('固定は必要ありません');
+    expect(document.querySelector('.modal')!.textContent).toContain('この証明書に問題はありません');
     expect(document.querySelector('.cert-trust')).toBeNull();
+    [...document.querySelectorAll<HTMLButtonElement>('.modal button')].find((b) => b.textContent?.trim() === '再読み込み')!.click();
+    await settle();
+    expect(document.querySelector('.modal')).toBeNull();
+    expect(document.querySelector('.cert-banner')).toBeNull();
+    expect(names()).toEqual(['docs', 'a.txt']);
   });
 
   it('固定した証明書と違うものが示されると cert_changed。前と今の指紋を並べて警告し、信頼し直すか、解除できる', async () => {
@@ -1059,10 +1064,10 @@ describe('証明書の固定（自己署名・私的 CA の https）', () => {
     button('自宅').click();
     await settle();
     expect(document.querySelector('.cert-banner')!.textContent).toContain('変わりました');
-    button('新しい証明書を確認する').click();
+    button('新しい証明書を表示').click();
     await settle();
     const modal = document.querySelector('.modal')!;
-    expect(modal.textContent).toContain('前に信頼した証明書と違います');
+    expect(modal.textContent).toContain('なりすましの可能性があります');
     expect([...modal.querySelectorAll('.cert-fp')].map((e) => e.textContent?.replace(/:/g, '').toLowerCase())).toEqual([FP_A, FP_B]);
     button('この証明書を信頼する').click();
     await settle();
@@ -1083,7 +1088,7 @@ describe('証明書の固定（自己署名・私的 CA の https）', () => {
     button('信頼を解除').click();
     await settle();
     expect(fake.pins.has(p.place.id)).toBe(false);
-    expect(document.querySelector('.cert-banner')!.textContent).toContain('証明書を確認できません');
+    expect(document.querySelector('.cert-banner')!.textContent).toContain('まだ信頼していない');
     expect(document.querySelector('.cert-banner')!.textContent).not.toContain('変わりました');
   });
 

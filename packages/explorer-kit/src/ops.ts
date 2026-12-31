@@ -81,15 +81,14 @@ export function basicNameError(name: string): string | null {
 export const RESERVED_REASON = 'このフォルダは動かせません';
 
 /** 置き場所の文（Rules.texts）に、一般の文を補う */
-export function ruleTexts(rules: Rules): Required<Omit<RuleTexts, 'trashNote' | 'overwriteBody'>> & Pick<RuleTexts, 'trashNote' | 'overwriteBody'> {
+export function ruleTexts(rules: Rules): Required<Omit<RuleTexts, 'overwriteBody'>> & Pick<RuleTexts, 'overwriteBody'> {
   const t = rules.texts ?? {};
   return {
     root: t.root ?? 'いちばん上',
     reserved: t.reserved ?? RESERVED_REASON,
-    crossMove: t.crossMove ?? 'このフォルダの中と外の間は移動できません（コピーしてください）',
+    crossMove: t.crossMove ?? 'このフォルダの中と外の間は移動できません',
     noSubfolder: t.noSubfolder ?? 'このフォルダの中にはフォルダを作れません',
-    cutSkipped: t.cutSkipped ?? (rules.specialDir === null ? 'ゴミ箱のフォルダは動かせないので除きました' : 'このフォルダ・ゴミ箱のフォルダは動かせないので除きました'),
-    trashNote: t.trashNote,
+    cutSkipped: t.cutSkipped ?? (rules.specialDir === null ? 'ゴミ箱のフォルダは除きました' : 'このフォルダとゴミ箱のフォルダは除きました'),
     overwriteBody: t.overwriteBody,
   };
 }
@@ -101,40 +100,18 @@ export function renameAllowed(rules: Rules, path: string): Allowed {
   return rules.specialDir !== null && path === rules.specialDir ? { ok: false, message: ruleTexts(rules).reserved } : { ok: true };
 }
 
-/** 複数の項目をゴミ箱に移す確認の文。restorable が偽（戻す操作が無い置き場所）なら、戻せるとは書かない */
-export function trashManyConfirm(
-  rules: Rules,
-  items: readonly { path: string; kind: 'file' | 'dir' }[],
-  restorable = true,
-): { title: string; body: string; okLabel: string; danger: true } {
-  const n = items.length;
-  const notes: string[] = [];
-  const note = ruleTexts(rules).trashNote;
-  if (note && items.some((i) => inSpecialDir(rules, i.path))) notes.push(note);
-  notes.push(restorable ? 'ゴミ箱から元に戻せます' : 'OS のゴミ箱から元に戻せます');
-  return { title: `${n} 件をゴミ箱に移しますか`, body: notes.join('。'), okLabel: 'ゴミ箱に移す', danger: true };
-}
-
 /** 複数の項目を完全に削除する確認の文（ゴミ箱の無い置き場所。元に戻せない） */
 export function permanentDeleteConfirm(items: readonly { path: string; kind: 'file' | 'dir' }[]): { title: string; body: string; okLabel: string; danger: true } {
-  return { title: `${items.length} 件を完全に削除しますか`, body: '完全に削除します。元に戻せません', okLabel: '完全に削除', danger: true };
+  return { title: `${items.length} 件を完全に削除しますか`, body: '元に戻せません', okLabel: '完全に削除', danger: true };
 }
 
 /**
  * 貼り付けを元に戻すために、ゴミ箱の無い場所から完全に削除する確認の文（文の形は permanentDeleteConfirm と同じ）。
- * where: 削除する場所 / kept: 貼り付けたあとに変わったので残す項目 / unknown: 変わったかを確認できない項目の数
+ * where: 削除する場所
  */
-export function undoPasteConfirm(
-  paths: readonly string[],
-  where: string,
-  kept: readonly string[] = [],
-  unknown = 0,
-): { title: string; body: string; okLabel: string; danger: true } {
+export function undoPasteConfirm(paths: readonly string[], where: string): { title: string; body: string; okLabel: string; danger: true } {
   const title = paths.length === 1 ? `「${shownBase(paths[0])}」を完全に削除しますか` : `${paths.length} 件を完全に削除しますか`;
-  const lines = [`貼り付けを元に戻すため、「${where}」から完全に削除します。元に戻せません`];
-  if (kept.length > 0) lines.push(`貼り付けたあとに変わった${kept.length === 1 ? `「${shownBase(kept[0])}」` : ` ${kept.length} 件`}は、削除せずに残します`);
-  if (unknown > 0) lines.push(`${unknown === paths.length ? '' : `このうち ${unknown} 件は、`}貼り付けたあとに変わったかを確認できません。変えた覚えがあれば、キャンセルしてください`);
-  return { title, body: lines.join('\n'), okLabel: '完全に削除', danger: true };
+  return { title, body: `「${where}」から完全に削除します。元に戻せません`, okLabel: '完全に削除', danger: true };
 }
 
 /** 同名のファイルを上書きする確認の文（必ず確認する）。特別なフォルダの中は、置き場所の文（Rules.texts.overwriteBody）があればそれ */
@@ -142,7 +119,7 @@ export function overwriteConfirm(rules: Rules, path: string): { title: string; b
   const name = shownBase(path);
   return {
     title: `「${name}」を上書きしますか`,
-    body: (inSpecialDir(rules, path) && ruleTexts(rules).overwriteBody) || '今のファイルは消えて、新しいものに入れ替わります。元に戻せません',
+    body: (inSpecialDir(rules, path) && ruleTexts(rules).overwriteBody) || '元に戻せません',
     okLabel: '上書き',
     danger: true,
   };
@@ -195,7 +172,7 @@ export function planUpload(rules: Rules, dir: string, name: string, state: { kin
   const path = childPath(dir, name);
   const bad = rules.nameError(dir, name);
   if (bad) return { kind: 'blocked', message: bad };
-  if (state.kind !== 'ok' || !state.entries) return { kind: 'blocked', message: 'フォルダの読み込み後に、もう一度送ってください' };
+  if (state.kind !== 'ok' || !state.entries) return { kind: 'blocked', message: '読み込み中です' };
   const same = sameNameEntry(rules, state.entries, dir, name);
   if (!same) return { kind: 'create', path };
   if (same.kind === 'dir') return { kind: 'blocked', message: '同じ名前のフォルダがあります' };

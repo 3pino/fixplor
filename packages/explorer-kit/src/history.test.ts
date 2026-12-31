@@ -226,7 +226,7 @@ describe('cross-place history entries', () => {
     await e.undo();
     expect(local.files.has('dl/a.txt')).toBe(false);
     local.files.set('dl/a.txt', 'other');
-    await expect(e.redo()).rejects.toThrow('「a.txt」は同じ名前があるため、やり直せません');
+    await expect(e.redo()).rejects.toThrow('同じ名前があります: a.txt');
     expect(local.files.get('dl/a.txt')).toBe('other');
     local.files.delete('dl/a.txt');
     await e.redo();
@@ -263,7 +263,7 @@ describe('cross-place history entries', () => {
       { from: share.source, to: local.source, errorText: (err) => (err as Error).message, read: local.read },
       [{ item: { path: 'sub/a.txt', kind: 'file' }, name: 'a.txt', to: 'dl/a.txt' }],
     );
-    await expect(e.undo()).rejects.toThrow('「a.txt」は元の場所に同じ名前があるため、戻せません');
+    await expect(e.undo()).rejects.toThrow('元の場所に同じ名前があります: a.txt');
     expect(share.files.get('sub/a.txt')).toBe('new-at-origin');
     expect(local.files.get('dl/a.txt')).toBe('moved');
     expect(local.log).toEqual([]);
@@ -279,14 +279,14 @@ describe('cross-place history entries', () => {
     );
     // Collision on local original stops without removing share copy.
     local.files.set('docs/a.txt', 'other');
-    await expect(e.undo()).rejects.toThrow('「a.txt」は元の場所に同じ名前があるため、戻せません');
+    await expect(e.undo()).rejects.toThrow('元の場所に同じ名前があります: a.txt');
     expect(local.files.get('docs/a.txt')).toBe('other');
     expect(share.files.get('up/a.txt')).toBe('orig');
     local.files.delete('docs/a.txt');
 
     // Missing share copy stops without restoring local trash.
     share.files.delete('up/a.txt');
-    await expect(e.undo()).rejects.toThrow('「a.txt」が移動先に見つからないため、戻せません');
+    await expect(e.undo()).rejects.toThrow('見つかりません: a.txt');
     expect(local.files.has('docs/a.txt')).toBe(false);
     share.files.set('up/a.txt', 'orig');
 
@@ -343,7 +343,7 @@ describe('cross-place history entries', () => {
         { item: { path: 'b.txt', kind: 'file' }, name: 'b.txt', to: 'dl/b.txt' },
       ],
     );
-    await expect(e.undo()).rejects.toThrow('「a.txt」は元の場所に同じ名前があるため、戻せません');
+    await expect(e.undo()).rejects.toThrow('元の場所に同じ名前があります: a.txt');
     expect(share.files.get('b.txt')).toBe('B');
     expect(local.files.has('dl/b.txt')).toBe(false);
     expect(local.files.get('dl/a.txt')).toBe('A');

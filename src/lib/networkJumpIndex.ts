@@ -78,7 +78,6 @@ export function createNetworkJumpIndex() {
       return queue.then(() => invoke<NetworkFound>('network_jump_search', { job, req }));
     },
     building: (): boolean => status.building,
-    partial: (): string[] => status.partial,
     subscribe(listener: () => void): () => void {
       listeners.add(listener);
       return () => {

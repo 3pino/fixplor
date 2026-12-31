@@ -77,9 +77,6 @@ describe('設定の「右クリックのメニュー」', () => {
     expect(settings.menus.popup?.hidden).toEqual(expect.arrayContaining(['sort', 'cut', 'search']));
     expect(settings.menus.popup?.hidden).not.toContain('copy');
     expect(JSON.parse(localStorage.getItem('fixplor.menus')!).popup.hidden).toContain('sort');
-    for (const item of ['隠しファイルの表示', '新しいファイル', '新しいフォルダ', '表示']) toggle('popup', item).click();
-    await settle();
-    expect(document.querySelector('.menu-settings-popup')!.textContent).not.toContain('メニューは出ません');
   });
 
   it('出す・出さないを切り替えると、保存される（もう一方のメニューは変えない）。既定に戻せる', async () => {
@@ -93,12 +90,5 @@ describe('設定の「右クリックのメニュー」', () => {
     await settle();
     expect(settings.menus).toEqual({});
     expect(toggle('entry', '切り取り').getAttribute('aria-checked')).toBe('true');
-  });
-
-  it('全部を出さないと、メニューが出ないと知らせる', async () => {
-    for (const name of ['貼り付け', '新しいファイル', 'アップロード']) toggle('space', name).click();
-    await settle();
-    expect(document.querySelector('.menu-settings-space')!.textContent).toContain('メニューは出ません');
-    expect(document.querySelector('.menu-settings-entry')!.textContent).not.toContain('メニューは出ません');
   });
 });

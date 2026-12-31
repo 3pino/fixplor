@@ -13,7 +13,7 @@
 
   // PDF viewer with CMaps, standard fonts, and system fonts.
   let { src, active, onzoom, errorText }: ViewerProps = $props();
-  const defaultErrorText = (): string => 'ファイルを読めませんでした';
+  const defaultErrorText = (): string => 'ファイルを読み込めませんでした';
 
   const PAGE_INSET_X = 16;
   const PAGE_INSET_Y = 8;

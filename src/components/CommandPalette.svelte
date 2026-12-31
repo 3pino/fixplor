@@ -3,7 +3,6 @@
   import SuggestList from '@3pino/ui-kit-web/SuggestList.svelte';
   import TextInput from '@3pino/ui-kit-web/TextInput.svelte';
   import { formatHotkey } from '@3pino/app-kit-web/core/hotkeys';
-  import { hotkeys } from '../lib/hotkeys.svelte';
 
   export type PaletteAction = {
     id: string;
@@ -63,7 +62,7 @@
 </script>
 
 <Modal title="コマンドパレット" {onclose} width={540}>
-  <TextInput bind:value={query} placeholder="操作・グループ・キー名で絞り込み…" aria-label="コマンドパレット" autocomplete="off" spellcheck={false} onkeydown={onKey} />
+  <TextInput bind:value={query} placeholder="絞り込み" aria-label="コマンドパレット" autocomplete="off" spellcheck={false} onkeydown={onKey} />
   {#if hits.length > 0}
     <div>
       <SuggestList bind:this={list} items={hits} bind:index label="コマンド一覧" key={(a) => a.id} class="command-palette-list scroll" onpick={(a) => pick(a)} {onclose}>
@@ -85,12 +84,8 @@
       </SuggestList>
     </div>
   {:else}
-    <p class="muted command-palette-none">一致するコマンドがありません</p>
+    <p class="muted command-palette-none">見つかりません</p>
   {/if}
-  <p class="muted command-palette-hint">
-    開く {#each hotkeys.keys('app.commandPalette') as k (k)}<kbd class="kbd">{formatHotkey(k)}</kbd>{' '}{/each}
-    ・ <kbd class="kbd">↑↓</kbd> 選択 ・ <kbd class="kbd">Enter</kbd> 実行
-  </p>
 </Modal>
 
 <style>
@@ -127,8 +122,7 @@
     gap: var(--space-1);
     flex: none;
   }
-  .command-palette-none,
-  .command-palette-hint {
+  .command-palette-none {
     margin: var(--space-3) 0 0;
     font-size: var(--fs-sm);
   }

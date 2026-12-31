@@ -148,14 +148,13 @@ describe('探索', () => {
 });
 
 /** 答えを手で返せる、ネットワークのインデックスの偽物 */
-function fakeNetwork(partial: string[] = []) {
+function fakeNetwork() {
   const searches: { req: Parameters<NonNullable<JumpDeps['network']>['search']>[0]; job: string; resolve: (r: NetworkFound) => void }[] = [];
   const listeners = new Set<() => void>();
   const network: NonNullable<JumpDeps['network']> = {
     search: (req, job) => new Promise((resolve) => searches.push({ req, job, resolve })),
     entry: (hit) => entry(`network-index:${hit.place}\n${hit.path}`, hit.path),
     building: () => false,
-    partial: () => partial,
     subscribe: (listen) => {
       listeners.add(listen);
       return () => { listeners.delete(listen); };
@@ -191,42 +190,11 @@ describe('ネットワークのインデックス', () => {
     nas.searches[1].resolve({ hits: [hit('next')], more: true });
     await flush();
     expect(keys(t.answers.at(-1))).toEqual(['network-index:nas\nnext']);
-    expect(t.answers.at(-1)?.more).toBe(true);
     expect(nas.searches).toHaveLength(3);
     expect(t.searches).toHaveLength(3);
     stop();
     expect(nas.listeners.size).toBe(0);
     expect(t.cancelled).toContain(nas.searches[2].job);
-  });
-});
-
-describe('出していない候補・インデックスに無い場所', () => {
-  it('Rust に続きがあるとき・合わせて上限を超えるときは more。語が無い一覧（履歴）は別', async () => {
-    const t = setup({ limit: 2 });
-    t.run(['a'], []);
-    t.searches[1].resolve({ hits: [found('a1'), found('a2')], index: ready });
-    await flush();
-    expect(t.answers.at(-1)).toMatchObject({ more: false });
-    t.run(['a'], []);
-    t.searches[3].resolve({ hits: [found('a1'), found('a2')], more: true, index: ready });
-    await flush();
-    expect(t.answers.at(-1)).toMatchObject({ more: true });
-    t.run([], [entry('visit:a'), entry('visit:b'), entry('visit:c')]);
-    t.searches[4].resolve({ hits: [item('visit:a'), item('visit:b')], more: true, index: ready });
-    await flush();
-    expect(t.answers.at(-1)).toMatchObject({ more: false });
-  });
-
-  it('一部が入っていない置き場所があれば、その名前を案内に出す。語が無いときは出さない', async () => {
-    const t = setup({ network: fakeNetwork(['NAS']).network });
-    t.run(['a'], []);
-    t.searches[1].resolve({ hits: [], index: ready });
-    await flush();
-    expect(t.answers.at(-1)?.note).toBe('NAS の一部はインデックスにありません');
-    t.run([], []);
-    t.searches[2].resolve({ hits: [], index: ready });
-    await flush();
-    expect(t.answers.at(-1)?.note).toBe('');
   });
 });
 
@@ -243,8 +211,7 @@ describe('案内の文', () => {
     expect(indexNote('ready', false)).toBe('');
     expect(indexNote('rebuilding', false)).toBe('');
     expect(indexNote('first', false)).toContain('作成中');
-    expect(indexNote('none', false)).toContain('まだありません');
+    expect(indexNote('none', false)).toContain('未作成');
     expect(indexNote('none', true)).toBe('');
   });
-
 });

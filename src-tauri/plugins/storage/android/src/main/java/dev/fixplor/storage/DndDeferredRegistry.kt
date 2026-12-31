@@ -193,10 +193,10 @@ class DndDeferredRegistry(
     val canonical = try {
       file.canonicalPath
     } catch (_: Exception) {
-      throw FileNotFoundException("ファイルを読めません")
+      throw FileNotFoundException("ファイルを読み込めませんでした")
     }
     if (!file.exists() || !file.isFile || !DndRules.isSafeOutgoingFile(canonical, rootCanonical)) {
-      throw FileNotFoundException("ファイルを読めません")
+      throw FileNotFoundException("ファイルを読み込めませんでした")
     }
     return file
   }
@@ -213,7 +213,7 @@ class DndDeferredRegistry(
         } catch (_: Exception) {
           false
         }
-        if (valid) State.Ready(file) else State.Failed("ファイルを読めません")
+        if (valid) State.Ready(file) else State.Failed("ファイルを読み込めませんでした")
       } else {
         State.Failed(error?.takeIf { it.isNotBlank() } ?: "取得できませんでした")
       }

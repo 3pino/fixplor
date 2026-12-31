@@ -17,6 +17,7 @@ use std::sync::{Arc, Mutex};
 pub struct Seen {
     pub der: Vec<u8>,
     pub ok: bool,
+    pub expired: bool,
 }
 
 pub type SeenSlot = Arc<Mutex<Option<Seen>>>;
@@ -59,7 +60,8 @@ impl ServerCertVerifier for Verifier {
                 None => Err(TlsError::InvalidCertificate(rustls::CertificateError::UnknownIssuer)),
             },
         };
-        *self.seen.lock().unwrap() = Some(Seen { der: end_entity.as_ref().to_vec(), ok: verdict.is_ok() });
+        let expired = matches!(verdict, Err(TlsError::InvalidCertificate(rustls::CertificateError::Expired | rustls::CertificateError::ExpiredContext { .. })));
+        *self.seen.lock().unwrap() = Some(Seen { der: end_entity.as_ref().to_vec(), ok: verdict.is_ok(), expired });
         verdict
     }
 

@@ -131,7 +131,7 @@ const CROSS_CONCURRENCY = 4;
 
 async function fetchBlob(url: string, signal?: AbortSignal): Promise<Blob> {
   const res = await fetch(url, { signal, cache: 'no-store' });
-  if (!res.ok) throw new Error(`読めませんでした（${res.status}）`);
+  if (!res.ok) throw new Error(`読み込みに失敗しました。エラー ${res.status}`);
   return res.blob();
 }
 
@@ -370,11 +370,11 @@ export async function crossTransfer(o: CrossOptions): Promise<CrossResult> {
   /** 運ぶ。フォルダの中身は同時に進め、全部が終わってから、最初の失敗を返す（途中で止めない） */
   async function carry(e: Entry, target: string, rel: string, destRel: string, trace: Trace): Promise<void> {
     if (isAborted()) throw abortError();
-    if (e.symlink) throw new Error('リンクを含むため、別の置き場所へ運べません');
+    if (e.symlink) throw new Error('リンクを含むため、別の場所へ送れません');
     const refused = o.from.api.refusal?.(e.path);
     if (refused) throw new Error(refused);
     const zone = o.op === 'move' && o.from.api.moveStreams ? await limit(() => o.from.api.moveStreams!(e.path)) : null;
-    if (trace.original && trace.original.get(rel)?.kind !== e.kind) throw new Error('元の中に新しい項目が現れたため、移動をやめました');
+    if (trace.original && trace.original.get(rel)?.kind !== e.kind) throw new Error('元が変わったため、移動を中止しました');
     trace.read.set(rel, nodeOf(e));
     if (e.kind === 'dir') {
       const children = await limit(async () => {
@@ -412,24 +412,24 @@ export async function crossTransfer(o: CrossOptions): Promise<CrossResult> {
     // Any doubt leaves both sides in place.
     const expected = rekey(trace.read, trace.renamed);
     const made = await readTree(o.to.api, target, expected);
-    if (!made || made.size !== expected.size || !holdsTree(made, expected)) throw new Error('貼り付け先の内容が元と合わないので、移動をやめました（元は残っています）');
+    if (!made || made.size !== expected.size || !holdsTree(made, expected)) throw new Error('内容が一致せず、移動を中止しました');
     const snapshot = pickTree(made, expected);
     const now0 = await readTree(o.from.api, item.path, trace.read);
-    if (!now0 || compareTree(trace.read, now0) === 'changed') throw new Error('貼り付けている間に元が変わったので、移動をやめました（元は残っています）');
+    if (!now0 || compareTree(trace.read, now0) === 'changed') throw new Error('元が変わったため、移動を中止しました');
     await verifyPair(o.from, item.path, o.to, target, trace.read, read, trace.digests, trace.renamed);
     const final = await readTree(o.to.api, target, snapshot);
     const finalState = final ? compareTree(snapshot, final) : 'changed';
     if (!final || finalState === 'changed') throw new Error('貼り付け先を確認できないため、元を残しました');
     const now = await readTree(o.from.api, item.path, trace.read);
     const nowState = now ? compareTree(trace.read, now) : 'changed';
-    if (!now || nowState === 'changed') throw new Error('貼り付けている間に元が変わったので、移動をやめました（元は残っています）');
+    if (!now || nowState === 'changed') throw new Error('元が変わったため、移動を中止しました');
     // Untrusted (missing or coarse) timestamps cannot prove a side stayed unchanged: re-read both sides' bytes right before deleting.
     if (nowState === 'unknown' || finalState === 'unknown') {
       await verifyPair(o.from, item.path, o.to, target, trace.read, read, undefined, trace.renamed);
       const finalAgain = await readTree(o.to.api, target, snapshot);
       if (!finalAgain || compareTree(snapshot, finalAgain) === 'changed') throw new Error('貼り付け先を確認できないため、元を残しました');
       const nowAgain = await readTree(o.from.api, item.path, trace.read);
-      if (!nowAgain || compareTree(trace.read, nowAgain) === 'changed') throw new Error('貼り付けている間に元が変わったので、移動をやめました（元は残っています）');
+      if (!nowAgain || compareTree(trace.read, nowAgain) === 'changed') throw new Error('元が変わったため、移動を中止しました');
     }
     if (isAborted()) throw abortError();
     try {
@@ -440,8 +440,8 @@ export async function crossTransfer(o: CrossOptions): Promise<CrossResult> {
       const intact = left !== undefined && compareTree(trace.read, left) === 'same';
       throw new SourceKeptError(
         intact
-          ? `コピーは済みましたが、元を削除できなかったので、元にも残っています: ${o.errorText(e)}`
-          : `コピーは済みましたが、元の削除中に失敗しました。元の一部が残っている場合があります: ${o.errorText(e)}`,
+          ? `コピー済み。元は削除できませんでした: ${o.errorText(e)}`
+          : `コピー済み。元の一部が残っている可能性があります: ${o.errorText(e)}`,
         intact,
         snapshot,
       );

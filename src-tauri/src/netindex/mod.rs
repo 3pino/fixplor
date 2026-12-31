@@ -658,7 +658,7 @@ impl NetworkIndex {
                         }
                     }
                 }
-                Err(e) if dir.is_empty() || matches!(e.code, "offline" | "auth" | "tls" | "cert_changed") => {
+                Err(e) if dir.is_empty() || matches!(e.code, "offline" | "auth" | "tls" | "cert_changed" | "cert_expired") => {
                     walk.back(dir);
                     break End::Broken;
                 }

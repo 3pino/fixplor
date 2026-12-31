@@ -92,8 +92,8 @@ fn connect_error(e: russh::Error, want: Option<Fingerprint>, seen: &Mutex<Option
     if let Some(fp) = *seen.lock().unwrap() {
         if Some(fp) != want {
             return match want {
-                Some(_) => FsError::new("cert_changed", "サーバーのホスト鍵が、前に信頼したものと違います"),
-                None => FsError::new("tls", "サーバーのホスト鍵を確認していません"),
+                Some(_) => FsError::new("cert_changed", "サーバーのホスト鍵が変わりました。サーバーの管理者に問い合わせてください。"),
+                None => FsError::new("tls", "このサーバーのホスト鍵をまだ信頼していないため、接続していません。"),
             };
         }
     }
@@ -117,10 +117,10 @@ async fn open(url: &reqwest::Url, auth: Option<&SshAuth>, want: Option<Fingerpri
         Ok(Err(e)) => return Err(connect_error(e, want, seen)),
         Ok(Ok(h)) => h,
     };
-    let auth = auth.ok_or_else(|| FsError::new("auth", "ユーザー名とパスワード（または秘密鍵）を設定してください"))?;
+    let auth = auth.ok_or_else(|| FsError::new("auth", "ユーザー名とパスワード、または秘密鍵を設定してください"))?;
     let result = match &auth.key {
         Some(key) => {
-            let pk = decode_secret_key(key, auth.password.as_deref()).map_err(|_| FsError::new("auth", "秘密鍵を読めません（形式か、パスフレーズを確認してください）"))?;
+            let pk = decode_secret_key(key, auth.password.as_deref()).map_err(|_| FsError::new("auth", "秘密鍵を読み込めません。形式かパスフレーズを確認してください"))?;
             let hash = handle.best_supported_rsa_hash().await.ok().flatten().flatten();
             handle.authenticate_publickey(auth.user.clone(), PrivateKeyWithHashAlg::new(Arc::new(pk), hash)).await
         }
@@ -128,7 +128,7 @@ async fn open(url: &reqwest::Url, auth: Option<&SshAuth>, want: Option<Fingerpri
     }
     .map_err(offline)?;
     if !result.success() {
-        return Err(FsError::new("auth", "認証できませんでした（ユーザー名・パスワード・秘密鍵を確認してください）"));
+        return Err(FsError::new("auth", "認証できませんでした。ユーザー名、パスワード、秘密鍵を確認してください"));
     }
     let channel = handle.channel_open_session().await.map_err(offline)?;
     channel.request_subsystem(true, "sftp").await.map_err(|e| FsError::new("unsupported", format!("サーバーが SFTP を使えません: {e}")))?;
