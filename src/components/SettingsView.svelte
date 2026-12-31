@@ -18,6 +18,9 @@
   import DiagnosticsRow from '@3pino/app-kit-web/diag/DiagnosticsRow.svelte';
   import type { Updater } from '@3pino/app-kit-web/updater';
   import UpdateSettings from '@3pino/app-kit-web/updater/UpdateSettings.svelte';
+  import ThemePage from '@3pino/app-kit-web/theme/ThemePage.svelte';
+  import ThemeRow from '@3pino/app-kit-web/theme/ThemeRow.svelte';
+  import { theme } from '../lib/theme';
   import SettingChecks from '@3pino/app-kit-web/android/SettingChecks.svelte';
   import { PERMISSIONS } from '../lib/allFiles';
   import Toggle from '@3pino/ui-kit-web/Toggle.svelte';
@@ -72,7 +75,7 @@
     updater: Updater;
   } = $props();
 
-  const SUB_PAGES = ['hotkeys', 'menus', 'rules', 'folders', 'network', 'index', 'dependencies', 'diag'] as const;
+  const SUB_PAGES = ['hotkeys', 'menus', 'rules', 'folders', 'network', 'index', 'dependencies', 'diag', 'theme'] as const;
   type SubPage = (typeof SUB_PAGES)[number];
   let sub = $state<SubPage | null>(null);
   let checks = $state<ReturnType<typeof SettingChecks>>();
@@ -90,18 +93,20 @@
   });
   let viewEl = $state<HTMLElement>();
   let bodyEl = $state<HTMLElement>();
-  // 「診断ログ」の画面の間も、一覧は作ったまま隠す（作り直すと、後から出る行の分、位置がずれる）。隠すと位置は失われるので、戻ったら設定する
+  // 「診断ログ」「テーマ」は見出しを自分で持つ土台の画面。その間も、一覧は作ったまま隠す（作り直すと、後から出る行の分、位置がずれる）。
+  // 隠すと位置は失われるので、戻ったら設定する
+  const ownPage = $derived(sub === 'diag' || sub === 'theme');
   let bodyScroll: number | null = null;
-  function openDiag(): void {
+  function openOwnPage(page: 'diag' | 'theme'): void {
     bodyScroll = bodyEl?.scrollTop ?? 0;
-    sub = 'diag';
+    sub = page;
   }
   $effect(() => {
-    if (sub === 'diag' || bodyScroll === null || !bodyEl) return;
+    if (ownPage || bodyScroll === null || !bodyEl) return;
     bodyEl.scrollTop = bodyScroll;
     bodyScroll = null;
   });
-  // 動かすのは、見出しの下の中身。「診断ログ」の画面（土台のもの）は見出しを自分で持つので、そのときは、その中身
+  // 動かすのは、見出しの下の中身。見出しを自分で持つ画面では、その中身
   watchSubSlide(() => sub, (s) => (s ? 1 : 0), { host: () => viewEl, targets: () => viewEl?.querySelector<HTMLElement>('.settings-content, .page-inner') });
   /** 外部のコマンドの「依存」は、デスクトップだけ（Android・ブラウザでは、出さない） */
   const depOs = isDesktopWindowsOrLinuxTauri() ? desktopOs(osName()) : null;
@@ -152,8 +157,10 @@
   <!-- 一覧より前に置く（サブページの動き watchSubSlide は、最初に見つかった中身を動かす） -->
   {#if sub === 'diag'}
     <DiagnosticsPage onback={() => (sub = null)} {notify} />
+  {:else if sub === 'theme'}
+    <ThemePage {theme} onback={() => (sub = null)} />
   {/if}
-  <div class="settings-main" hidden={sub === 'diag'}>
+  <div class="settings-main" hidden={ownPage}>
     <PanelBar class="settings-bar">
       {#if sub}
         <IconButton label="設定へ戻る" title="戻る" onclick={() => (sub = null)}><ArrowLeft size={18} /></IconButton>
@@ -206,6 +213,12 @@
                   <Toggle checked={settings.haptics} label="長押しメニューの表示時に振動する" onchange={(on) => (settings.haptics = on)} />
                 {/snippet}
               </SettingRow>
+            </Section>
+          {/if}
+
+          {#if theme.state?.available}
+            <Section title="外観" class="settings-appearance">
+              <ThemeRow {theme} onclick={() => openOwnPage('theme')} />
             </Section>
           {/if}
 
