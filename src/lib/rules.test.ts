@@ -11,6 +11,22 @@ import { iconOf, searchIcons } from './ruleIcons';
 const e = (name: string, kind: 'file' | 'dir' = 'file', path = `home/me/${name}`): Entry => ({ name, path, kind, size: 1, modified: 0, mime: null }) as Entry;
 const rule = (id: string, conditions: AppearanceRule['conditions'], look: AppearanceRule['look'], enabled = true): AppearanceRule => ({ id, name: id, enabled, conditions, look });
 
+/** v0.1.87-beta.3 の初めの並び */
+const BETA3_ORDER =
+  'desktop downloads documents pictures music videos library public git-dir github-dir android-dir apple-dir gradle-dir tauri-dir svelte-dir npm-dir pnpm-dir vim-dir claude-dir vscode-dir visual-studio-dir linux-dir hyprland-dir cloudflare-dir bun-dir deno-dir jupyter-dir obsidian-dir rust-dir nodejs-dir php-dir dart-dir astro-dir angular-dir nextjs-dir nuxt-dir prisma-dir terraform-dir vercel-dir gitlab-dir kubernetes-dir cmake-dir scala-dir haskell-dir elixir-dir r-dir julia-dir godot-dir kicad-dir qt-dir tmux-dir webpack-dir storybook-dir arduino-dir bazel-dir erlang-dir clojure-dir perl-dir ocaml-dir fsharp-dir elm-dir nim-dir freecad-dir kde-dir dropbox-dir gtk-dir vagrant-dir app-disnans app-fixplor app-kakiume app-pinohub app-offsave link-broken link-dir hidden folder claude agents playwright markdown python docker php dart astro angular nextjs nuxt graphql prisma terraform vercel gitlab kubernetes cmake scala haskell elixir r julia latex godot kicad qt firefox tmux webpack storybook arduino bazel erlang clojure perl ocaml fsharp typst elm nim coffeescript solidity freecad krita kde dropbox gtk vagrant tauri npm pnpm vite tailwind gradle android eslint prettier vitest bun deno cloudflare archlinux hyprland figma rust nodejs kotlin svelte swift toml c cpp csharp go lua powershell apple windows vim sass yaml vscode visual-studio linux blender zig nix wasm jupyter adobe photoshop illustrator obsidian react vue typescript javascript html css settings video audio archive database spreadsheet table document presentation json ebook sha image pdf link-file file'
+    .split(' ')
+    .map((x) => `default-${x}`);
+
+/** v0.1.87-beta.3 が保存した初めのルール。製品のファイルのルールに「種類がファイル」の条件が無く、並びも違う */
+const beta3 = (): AppearanceRule[] => {
+  const byId = new Map(defaultRules().map((r) => [r.id, r]));
+  return BETA3_ORDER.map((id) => {
+    const r = byId.get(id)!;
+    const productFile = id !== 'default-file' && id !== 'default-link-file' && r.conditions[0].field === 'kind' && r.conditions[0].value === 'file';
+    return productFile ? { ...r, conditions: r.conditions.slice(1) } : r;
+  });
+};
+
 describe('条件で比べる値', () => {
   it('名前・拡張子（ドットなし）・拡張子を除いた名前・種類・パス。.env は拡張子なし。フォルダは拡張子なし', () => {
     expect(['basename', 'stem', 'ext', 'kind', 'path'].map((f) => fieldValue(e('a.tar.gz'), f as never))).toEqual(['a.tar.gz', 'a.tar', 'gz', 'file', 'home/me/a.tar.gz']);
@@ -450,7 +466,7 @@ describe('開発で使うファイルとフォルダ', () => {
     const added = toolIds(d);
     // ファイル 96 件とフォルダ 57 件
     expect(added).toHaveLength(153);
-    const old = d.filter((r) => !added.includes(r.id));
+    const old = beta3().filter((r) => !added.includes(r.id));
     // 手を入れていない人は、「デフォルトに戻す」と同じ並びになる
     expect(withAddedDefaults(old)).toEqual(d);
     const mine = rule('mine', [{ field: 'ext', op: 'is', value: 'kt' }], { icon: 'star' });
@@ -462,7 +478,7 @@ describe('開発で使うファイルとフォルダ', () => {
     expect(withAddedDefaults(next)).toBe(next);
     // 設定ファイルのルールを削除していても入る
     const without = withAddedDefaults(old.filter((r) => r.id !== 'default-settings'));
-    expect(toolIds(without)).toEqual(added);
+    expect(toolIds(without).sort()).toEqual([...added].sort());
     expect(lookOf(e('Main.kt'), without)!.icon).toBe('brand-kotlin');
     // 全部削除した人には、足さない
     expect(withAddedDefaults([])).toEqual([]);
@@ -473,13 +489,13 @@ describe('開発で使うファイルとフォルダ', () => {
     const latest = d.filter((r) => r.look.icon && LATEST_ICONS.includes(r.look.icon)).map((r) => r.id);
     // ファイル 44 件とフォルダ 37 件
     expect(latest).toHaveLength(81);
-    const old = d.filter((r) => !latest.includes(r.id));
+    const old = beta3().filter((r) => !latest.includes(r.id));
     expect(withAddedDefaults(old)).toEqual(d);
     const mineYaml = rule('mine-yaml', [{ field: 'ext', op: 'is', value: 'yaml' }], { icon: 'star' });
     const next = withAddedDefaults([...old, mineYaml]);
     expect(lookOf(e('pubspec.yaml'), next)).toEqual(lookOf(e('pubspec.yaml'), [...old, mineYaml]));
     expect(lookOf(e('next.config.ts'), next)).toEqual({ icon: 'brand-nextjs', hue: 230 });
-    expect(next.filter((r) => old.includes(r))).toEqual(old);
+    expect(next.at(-1)).toBe(mineYaml);
     expect(withAddedDefaults(next)).toBe(next);
   });
 
@@ -494,7 +510,7 @@ describe('開発で使うファイルとフォルダ', () => {
   /** v0.1.87-beta.2 が保存した初めのルール（あとの 24 個の製品は、まだ無い） */
   const beta2 = (): AppearanceRule[] => {
     const text = ['default-bun', 'default-deno', 'default-rust', 'default-apple'];
-    return defaultRules()
+    return beta3()
       .filter((r) => !(r.look.icon && LATEST_ICONS.includes(r.look.icon)))
       .map((r) => {
         if (r.id.endsWith('-dir') && r.look.icon && TOOL_ICONS.includes(r.look.icon)) return { ...r, name: `${r.name} のフォルダ`, look: { icon: r.look.icon } };
@@ -521,14 +537,15 @@ describe('開発で使うファイルとフォルダ', () => {
     };
     const saved = beta2().map((r) => ({ ...r, ...changes[r.id] }));
     const next = withAddedDefaults(saved);
-    for (const id of Object.keys(changes)) expect(next.find((r) => r.id === id), id).toBe(saved.find((r) => r.id === id));
+    // 名前と表示はそのまま（条件には、並べ替えで「種類がファイル」が加わることがある）
+    for (const id of Object.keys(changes)) expect(next.find((r) => r.id === id), id).toMatchObject(changes[id]);
     // 変えていないルールは、名前と色が今のものになる
     expect(next.find((r) => r.id === 'default-gradle-dir')).toMatchObject({ name: 'Gradle', look: { icon: 'brand-gradle', hue: 217 } });
   });
 
   /** 更新の前の版が保存した初めのルール */
   const before = (): AppearanceRule[] => {
-    const d = defaultRules();
+    const d = beta3();
     const added = toolIds(d);
     return d.filter((r) => !added.includes(r.id));
   };
@@ -538,7 +555,7 @@ describe('開発で使うファイルとフォルダ', () => {
     rule('mine-claude', [{ field: 'basename', op: 'is', value: '.claude' }], { color: 'red' }),
   ];
 
-  it('自分で足したルールが当たる項目は、ルールがどの位置にあっても、更新の前と同じ表示。並びは変えない', () => {
+  it('自分で足したルールが当たる項目は、ルールがどの位置にあっても、更新の前と同じ表示。足したルールは変えない', () => {
     const old = before();
     for (let at = 0; at <= old.length; at++) {
       const saved = [...old.slice(0, at), ...mine, ...old.slice(at)];
@@ -546,7 +563,7 @@ describe('開発で使うファイルとフォルダ', () => {
       for (const item of [e('a.kt'), e('a.swift'), e('.claude', 'dir')]) expect(lookOf(item, next), `${at} ${item.name}`).toEqual(lookOf(item, saved));
       // 自分のルールが当たらない項目には、新しいアイコンが付く
       expect(lookOf(e('main.go'), next), `${at}`).toEqual({ icon: 'brand-go', hue: 224 });
-      expect(next.filter((r) => saved.includes(r))).toEqual(saved);
+      expect(next.filter((r) => mine.includes(r)), `${at}`).toEqual(mine);
     }
   });
 
@@ -594,6 +611,84 @@ describe('開発で使うファイルとフォルダ', () => {
     expect(moveRule(next, 'mine-kt', 0)).toBe(next);
     expect(editedRule(found(next), { ...found(next), name: 'x' }).givesWayTo).toEqual(['mine-kt']);
     expect(editedRule(found(next), { ...found(next), look: { icon: 'brand-kotlin', hue: 1 } }).givesWayTo).toBeUndefined();
+  });
+});
+
+describe('製品のルールの並び', () => {
+  const ids = (list: AppearanceRule[]): string[] => list.map((r) => r.id);
+  const at = (list: AppearanceRule[], id: string): number => ids(list).indexOf(`default-${id}`);
+  const link = (name: string, kind: 'file' | 'dir' = 'file'): Entry => ({ ...e(name, kind), symlink: true });
+
+  it('製品と 3pino Works のアプリは 1 か所に並び、同じ製品のファイルとフォルダは隣り合う。一般のルールはその外', () => {
+    const d = defaultRules();
+    const block = d.slice(at(d, 'git-dir'), at(d, 'app-offsave') + 1);
+    // AGENTS.md のルールは製品ではないが、CLAUDE.md は Claude、README.md は Markdown にするために、この間に置く
+    for (const r of block) expect(r.id === 'default-agents' || /^brand-|-logo$/.test(r.look.icon ?? ''), r.id).toBe(true);
+    expect(d.filter((r) => /^brand-|-logo$/.test(r.look.icon ?? '')).every((r) => block.includes(r))).toBe(true);
+    for (const r of d.filter((x) => x.id.endsWith('-dir') && x.look.icon?.startsWith('brand-') && !x.id.startsWith('default-git'))) {
+      expect(ids(d).indexOf(r.id), r.id).toBe(ids(d).indexOf(r.id.slice(0, -'-dir'.length)) + 1);
+    }
+  });
+
+  it('v0.1.87-beta.3 の保存済みのルールは、今の並びになる。当たる項目の見た目は変わらない', () => {
+    const saved = parseRules(JSON.stringify(beta3()));
+    const next = withAddedDefaults(saved);
+    expect(next).toEqual(defaultRules());
+    expect(withAddedDefaults(next)).toBe(next);
+    const names = ['main.js', 'CLAUDE.md', 'AGENTS.md', 'README.md', 'package.json', 'a.yaml', 'node_modules', 'chart.js', 'index.d.ts', '.claude', 'fixplor', 'fixplor.xcodeproj', 'Desktop', '.git', 'x.sln', 'a.pretty'];
+    const items = names.flatMap((n) => [e(n), e(n, 'dir'), link(n), link(n, 'dir'), { ...link(n), broken: true }]);
+    for (const item of items) expect(lookOf(item, next), JSON.stringify(item)).toEqual(lookOf(item, saved));
+  });
+
+  it('リンクのルールが製品のルールより上にあった一覧は、上のまま', () => {
+    const links = ['default-link-broken', 'default-link-dir'];
+    const old = beta3();
+    const saved = old.filter((r) => !links.includes(r.id));
+    saved.splice(ids(saved).indexOf('default-android-dir'), 0, ...old.filter((r) => links.includes(r.id)));
+    const next = withAddedDefaults(saved);
+    expect(at(next, 'link-dir')).toBeLessThan(at(next, 'git-dir'));
+    for (const item of [link('node_modules', 'dir'), link('.git', 'dir'), link('src', 'dir'), link('fixplor', 'dir'), link('Desktop', 'dir'), link('a.js')]) {
+      expect(lookOf(item, next), item.name).toEqual(lookOf(item, saved));
+    }
+    expect(lookOf(link('node_modules', 'dir'), next)!.icon).toBe('folder-symlink');
+    expect(withAddedDefaults(next)).toBe(next);
+  });
+
+  it('並びを自分で変えた一覧は、そのまま', () => {
+    const old = beta3();
+    for (const [id, to] of [['default-javascript', 0], ['default-folder', 0], ['default-link-dir', 0], ['default-app-fixplor', 12], ['default-css', old.length - 1]] as const) {
+      const saved = moveRule(old, id, to);
+      expect(withAddedDefaults(saved), id).toBe(saved);
+    }
+    // 足したルールを、製品のルールの間に置いた一覧と、「フォルダ」を無効にした一覧
+    const mine = rule('mine', [{ field: 'ext', op: 'is', value: 'x' }], { icon: 'star' });
+    for (const after of ['default-github-dir', 'default-vim-dir', 'default-folder', 'default-rust']) {
+      const inside = old.flatMap((r) => (r.id === after ? [r, mine] : [r]));
+      expect(withAddedDefaults(inside), after).toBe(inside);
+    }
+    const off = old.map((r) => (r.id === 'default-folder' ? { ...r, enabled: false } : r));
+    expect(withAddedDefaults(off)).toBe(off);
+  });
+
+  it('一番上と一番下に足したルールはそのままで、ほかは今の並びになる', () => {
+    const top = rule('top', [{ field: 'ext', op: 'is', value: 'x' }], { icon: 'star' });
+    const bottom = rule('bottom', [{ field: 'ext', op: 'is', value: 'y' }], { icon: 'star' });
+    expect(withAddedDefaults([top, ...beta3(), bottom])).toEqual([top, ...defaultRules(), bottom]);
+  });
+
+  it('初めのルールを削除した一覧は、入れ直したルールも含めて今の並びになる', () => {
+    const gone = ['javascript', 'claude', 'android-dir', 'link-dir', 'link-broken', 'app-fixplor'].map((x) => `default-${x}`);
+    expect(withAddedDefaults(beta3().filter((r) => !gone.includes(r.id)))).toEqual(defaultRules());
+  });
+
+  it('変えた製品のルールは、条件と表示を変えずに並べる。フォルダには、今までどおり当てない', () => {
+    const changed: Record<string, RuleLook> = { 'default-javascript': { icon: 'brand-javascript', hue: 5 }, 'default-nodejs-dir': { icon: 'brand-nodejs', hue: 6 } };
+    const saved = beta3().map((r) => (changed[r.id] ? { ...r, look: changed[r.id] } : r));
+    const next = withAddedDefaults(saved);
+    expect(ids(next)).toEqual(ids(defaultRules()));
+    for (const [id, look] of Object.entries(changed)) expect(next.find((r) => r.id === id)).toMatchObject({ conditions: saved.find((r) => r.id === id)!.conditions, look });
+    for (const item of [e('chart.js', 'dir'), e('a.js'), e('node_modules', 'dir'), link('chart.js', 'dir')]) expect(lookOf(item, next), item.name).toEqual(lookOf(item, saved));
+    expect(withAddedDefaults(next)).toBe(next);
   });
 });
 
