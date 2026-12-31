@@ -211,7 +211,10 @@ describe('開発で使うファイルとフォルダ', () => {
     ...['kotlin', 'svelte', 'swift', 'android', 'gradle', 'tauri', 'npm', 'pnpm', 'vite', 'tailwind', 'toml', 'c', 'cpp', 'csharp', 'go', 'lua', 'powershell', 'apple', 'windows', 'vim'],
     ...['claude', 'eslint', 'prettier', 'vitest', 'bun', 'deno', 'sass', 'yaml', 'vscode', 'visual-studio', 'cloudflare', 'linux', 'archlinux', 'hyprland', 'blender', 'zig', 'nix', 'wasm', 'jupyter', 'adobe', 'photoshop', 'illustrator', 'figma', 'obsidian'],
     ...['typescript', 'javascript', 'rust', 'nodejs', 'react', 'vue', 'html5', 'css3'],
+    ...['php', 'dart', 'astro', 'angular', 'nextjs', 'nuxt', 'graphql', 'prisma', 'terraform', 'vercel', 'gitlab', 'kubernetes', 'cmake', 'scala', 'haskell', 'elixir', 'r', 'julia', 'latex', 'godot', 'kicad', 'qt', 'firefox', 'tmux'],
   ].map((x) => `brand-${x}`);
+  /** あとから足した 24 個の製品のルール（ファイルとフォルダ） */
+  const LATEST_ICONS = TOOL_ICONS.slice(-24);
   const toolIds = (d: AppearanceRule[]): string[] => d.filter((r) => r.look.icon && TOOL_ICONS.includes(r.look.icon)).map((r) => r.id);
 
   it('どのアイコンにも、ファイルのルールがある', () => {
@@ -275,6 +278,30 @@ describe('開発で使うファイルとフォルダ', () => {
       [{ icon: 'brand-javascript', hue: 101 }, ['main.js', 'a.mjs', 'a.cjs', 'webpack.config.js', 'jsconfig.json']],
       [{ icon: 'brand-html5', hue: 36 }, ['index.html', 'a.htm', 'a.xhtml']],
       [{ icon: 'brand-css3', hue: 247 }, ['style.css']],
+      [{ icon: 'brand-php', hue: 280 }, ['index.php', 'a.phtml', 'a.phar', 'view.blade.php', 'composer.json', 'composer.lock', 'phpunit.xml', 'phpunit.xml.dist', 'phpstan.neon', 'phpstan.neon.dist', 'phpstan.dist.neon', 'php.ini']],
+      [{ icon: 'brand-dart', hue: 248 }, ['main.dart', 'pubspec.yaml', 'pubspec.lock', 'pubspec_overrides.yaml', 'analysis_options.yaml']],
+      [{ icon: 'brand-astro', hue: 313 }, ['Page.astro', 'astro.config.mjs', 'astro.config.ts']],
+      [{ icon: 'brand-angular', hue: 22 }, ['angular.json', 'ng-package.json']],
+      [{ icon: 'brand-nextjs', color: 'var(--text)' }, ['next.config.js', 'next.config.mjs', 'next.config.ts', 'next-env.d.ts']],
+      [{ icon: 'brand-nuxt', hue: 156 }, ['nuxt.config.ts', 'nuxt.config.js']],
+      [{ icon: 'brand-graphql', hue: 349 }, ['schema.graphql', 'a.graphqls', 'query.gql', 'graphql.config.yml', 'graphql.config.ts']],
+      [{ icon: 'brand-prisma', color: 'var(--text)' }, ['schema.prisma', 'prisma.config.ts']],
+      [{ icon: 'brand-terraform', hue: 304 }, ['main.tf', 'main.tf.json', 'prod.tfvars', 'prod.tfvars.json', 'terraform.tfstate', 'terraform.tfstate.backup', 'out.tfplan', 'terraform.rc']],
+      [{ icon: 'brand-vercel', color: 'var(--text)' }, ['vercel.json']],
+      [{ icon: 'brand-gitlab', hue: 43 }, ['gitlab-ci.yml', 'build.gitlab-ci.yml']],
+      [{ icon: 'brand-kubernetes', hue: 263 }, ['kubeconfig', 'dev.kubeconfig', 'kustomization.yaml', 'kustomization.yml', 'Kustomization']],
+      [{ icon: 'brand-cmake', hue: 251 }, ['CMakeLists.txt', 'FindFoo.cmake', 'config.cmake.in', 'CMakeCache.txt', 'CMakePresets.json', 'CMakeUserPresets.json']],
+      [{ icon: 'brand-scala', hue: 27 }, ['Main.scala', 'build.sbt']],
+      [{ icon: 'brand-haskell', hue: 295 }, ['Main.hs', 'Main.lhs', 'a.hsc', 'app.cabal', 'cabal.project', 'cabal.project.freeze', 'stack.yaml.lock']],
+      [{ icon: 'brand-elixir', hue: 312 }, ['app.ex', 'mix.exs', 'mix.lock', 'page.html.heex', 'a.eex', 'a.leex']],
+      [{ icon: 'brand-r', hue: 256 }, ['plot.R', 'a.r', 'data.rda', 'data.RData', 'data.rds', 'app.Rproj', 'renv.lock']],
+      [{ icon: 'brand-julia', hue: 314 }, ['main.jl', 'JuliaProject.toml', 'JuliaManifest.toml']],
+      [{ icon: 'brand-latex', hue: 195 }, ['paper.tex', 'a.ltx', 'a.sty', 'refs.bib', 'a.bst', 'a.dtx', 'latexmkrc']],
+      [{ icon: 'brand-godot', hue: 243 }, ['project.godot', 'player.gd', 'main.tscn', 'theme.tres', 'a.gdshader', 'a.gdshaderinc', 'a.gdextension', 'export_presets.cfg']],
+      [{ icon: 'brand-kicad', hue: 268 }, ['board.kicad_pcb', 'board.kicad_sch', 'board.kicad_pro', 'board.kicad_prl', 'a.kicad_sym', 'a.kicad_mod', 'a.kicad_dru', 'a.kicad_wks', 'sym-lib-table', 'fp-lib-table']],
+      [{ icon: 'brand-qt', hue: 145 }, ['Main.qml', 'res.qrc', 'style.qss', 'ja.qm', 'a.qbs', 'app.qmlproject', 'plugins.qmltypes', 'a.qdoc', 'qmldir', 'qt.conf', 'app.pro.user', 'CMakeLists.txt.user']],
+      [{ icon: 'brand-firefox', hue: 41 }, ['userChrome.css', 'userContent.css', 'addon.xpi']],
+      [{ icon: 'brand-tmux', hue: 143 }, ['tmux.conf', 'theme.tmux']],
     ];
     for (const [look, names] of cases) for (const name of names) expect(lookOf(e(name), d), name).toEqual(look);
     for (const name of ['.npmrc', '.npmignore']) expect(lookOf(e(name), d), name).toEqual({ icon: 'brand-npm', hue: 26, opacity: true });
@@ -284,11 +311,33 @@ describe('開発で使うファイルとフォルダ', () => {
     for (const name of ['.eslintrc', '.eslintrc.json', '.eslintrc.yml', '.eslintignore']) expect(lookOf(e(name), d), name).toEqual({ icon: 'brand-eslint', hue: 282, opacity: true });
     for (const name of ['.prettierrc', '.prettierrc.yaml', '.prettierignore']) expect(lookOf(e(name), d), name).toEqual({ icon: 'brand-prettier', hue: 80, opacity: true });
     for (const name of ['.SRCINFO', '.vscodeignore', '.vsconfig', '.claude.json']) expect(lookOf(e(name), d)!.icon, name).toMatch(/^brand-/);
+    // ドットで始まる名前は、薄く表示する
+    const dotted: [string, string[]][] = [
+      ['brand-php', ['.php-version', '.php-cs-fixer.dist.php']],
+      ['brand-angular', ['.angular-cli.json']],
+      ['brand-nuxt', ['.nuxtrc', '.nuxtignore']],
+      ['brand-graphql', ['.graphqlrc', '.graphqlrc.yml', '.graphqlconfig']],
+      ['brand-terraform', ['.terraform.lock.hcl', '.terraform-version', '.terraformrc']],
+      ['brand-vercel', ['.vercelignore']],
+      ['brand-gitlab', ['.gitlab-ci.yml', '.gitlab-ci.yaml']],
+      ['brand-scala', ['.scalafmt.conf', '.scalafix.conf']],
+      ['brand-haskell', ['.ghci', '.hlint.yaml']],
+      ['brand-elixir', ['.formatter.exs']],
+      ['brand-r', ['.Rprofile', '.Renviron', '.Rhistory', '.Rbuildignore']],
+      ['brand-julia', ['.JuliaFormatter.toml']],
+      ['brand-latex', ['.latexmkrc']],
+      ['brand-godot', ['.gdignore']],
+      ['brand-tmux', ['.tmux.conf', '.tmux.conf.local']],
+    ];
+    for (const [icon, names] of dotted) for (const name of names) expect(lookOf(e(name), d), name).toMatchObject({ icon, opacity: true });
     // AI の指示のファイルは、Claude のものだけが変わる
     expect(lookOf(e('AGENTS.md'), d)).toEqual({ icon: 'bot', color: 'var(--text)' });
     // 意味が 1 つに決まらないものは、汎用のアイコンのまま
     for (const name of ['.nvmrc', '.node-version']) expect(lookOf(e(name), d), name).toEqual({ icon: 'brand-nodejs', hue: 139, opacity: true });
     for (const name of ['a.h', 'a.m', 'a.mm', 'a.pkg', 'a.cmd', 'a.fig', 'a.so', 'a.snap', 'a.eps', 'go.txt', 'my-package.txt', 'a.golang', 'clip.mts', 'ts', 'js']) expect(lookOf(e(name), d), name).toEqual({ icon: 'file' });
+    for (const name of ['a.sc', 'a.cls', 'a.ui', 'a.pro', 'a.pri', 'a.hcl', 'a.sch', 'a.brd', 'a.scn', 'a.res', 'a.pck', 'DESCRIPTION', 'NAMESPACE']) expect(lookOf(e(name), d), name).toEqual({ icon: 'file' });
+    // 名前で製品が決まらないものは、前と同じアイコンのまま
+    for (const [name, icon] of [['stack.yaml', 'brand-yaml'], ['package.yaml', 'brand-yaml'], ['deployment.yaml', 'brand-yaml'], ['Chart.yaml', 'brand-yaml'], ['Project.toml', 'brand-toml'], ['user.js', 'brand-javascript'], ['user.component.ts', 'brand-typescript'], ['places.sqlite', 'database'], ['a.Rmd', 'brand-markdown']]) expect(lookOf(e(name), d)!.icon, name).toBe(icon);
     // 前からの表示は変えない
     expect(lookOf(e('a.bat'), d)).toEqual({ icon: 'settings' });
     expect(lookOf(e('.DS_Store'), d)).toEqual({ icon: 'settings', opacity: true });
@@ -318,17 +367,40 @@ describe('開発で使うファイルとフォルダ', () => {
       ['brand-obsidian', ['.obsidian']],
       ['brand-rust', ['.cargo', '.rustup']],
       ['brand-nodejs', ['node_modules', '.nvm']],
+      ['brand-php', ['.composer']],
+      ['brand-dart', ['.dart_tool', '.pub-cache']],
+      ['brand-astro', ['.astro']],
+      ['brand-angular', ['.angular']],
+      ['brand-nextjs', ['.next']],
+      ['brand-nuxt', ['.nuxt']],
+      ['brand-prisma', ['prisma', '.prisma']],
+      ['brand-terraform', ['terraform', '.terraform', '.terraform.d']],
+      ['brand-vercel', ['.vercel']],
+      ['brand-gitlab', ['.gitlab']],
+      ['brand-kubernetes', ['k8s', 'kubernetes', '.kube']],
+      ['brand-cmake', ['cmake', 'CMakeFiles']],
+      ['brand-scala', ['.sbt', '.bloop', '.metals', '.scala-build']],
+      ['brand-haskell', ['.stack', '.stack-work', '.cabal', '.ghc', '.ghcup']],
+      ['brand-elixir', ['.mix', '.elixir_ls']],
+      ['brand-r', ['renv', '.Rproj.user']],
+      ['brand-julia', ['.julia']],
+      ['brand-godot', ['.godot']],
+      ['brand-kicad', ['Connector.pretty']],
+      ['brand-qt', ['.qtcreator', '.qtc_clangd']],
+      ['brand-tmux', ['.tmux']],
     ];
     for (const [icon, names] of cases) for (const name of names) expect(lookOf(e(name, 'dir'), d), name).toEqual({ icon, hue: 104, ...(name.startsWith('.') ? { opacity: true } : {}) });
     // ファイルのルールは、フォルダには当たらない
     for (const name of ['windows', 'go', 'kios', 'a.kt', 'main.c', 'main.ts', 'css', 'xgradle']) expect(lookOf(e(name, 'dir'), d), name).toEqual({ icon: 'folder', hue: 104 });
+    // 言語や製品の名前だけのフォルダは、中身が決まらない
+    for (const name of ['php', 'dart', 'julia', 'R', 'godot', 'firefox', 'qt', 'vercel', 'app.tf', 'paper.tex', 'pretty']) expect(lookOf(e(name, 'dir'), d), name).toEqual({ icon: 'folder', hue: 104 });
   });
 
   it('保存済みの初めのルールにも入る。自分で足したルールと無効にしたルールはそのまま', () => {
     const d = defaultRules();
     const added = toolIds(d);
-    // ファイル 52 件とフォルダ 20 件
-    expect(added).toHaveLength(72);
+    // ファイル 76 件とフォルダ 41 件
+    expect(added).toHaveLength(117);
     const old = d.filter((r) => !added.includes(r.id));
     // 手を入れていない人は、「デフォルトに戻す」と同じ並びになる
     expect(withAddedDefaults(old)).toEqual(d);
@@ -345,6 +417,21 @@ describe('開発で使うファイルとフォルダ', () => {
     expect(lookOf(e('Main.kt'), without)!.icon).toBe('brand-kotlin');
     // 全部削除した人には、足さない
     expect(withAddedDefaults([])).toEqual([]);
+  });
+
+  it('前の製品のルールが入った保存済みのルールには、言語や YAML のルールより前に入る。自分のルールには譲る', () => {
+    const d = defaultRules();
+    const latest = d.filter((r) => r.look.icon && LATEST_ICONS.includes(r.look.icon)).map((r) => r.id);
+    // ファイル 24 件とフォルダ 21 件
+    expect(latest).toHaveLength(45);
+    const old = d.filter((r) => !latest.includes(r.id));
+    expect(withAddedDefaults(old)).toEqual(d);
+    const mineYaml = rule('mine-yaml', [{ field: 'ext', op: 'is', value: 'yaml' }], { icon: 'star' });
+    const next = withAddedDefaults([...old, mineYaml]);
+    expect(lookOf(e('pubspec.yaml'), next)).toEqual(lookOf(e('pubspec.yaml'), [...old, mineYaml]));
+    expect(lookOf(e('next.config.ts'), next)).toEqual({ icon: 'brand-nextjs', color: 'var(--text)' });
+    expect(next.filter((r) => old.includes(r))).toEqual(old);
+    expect(withAddedDefaults(next)).toBe(next);
   });
 
   /** 更新の前の版が保存した初めのルール */
