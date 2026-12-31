@@ -97,36 +97,50 @@ describe('Windows file drag', () => {
     }
   });
 
-  it('prepares a network file once and waits for a fresh gesture if the first one ended', async () => {
+  it('starts the OS drag of a network file at once, and hands the downloaded file over directly the next time', async () => {
     const os = vi.spyOn(platform, 'osName').mockReturnValue('windows');
     const call = vi.mocked(invoke).mockReset().mockResolvedValue(undefined);
     try {
-      let finish!: (path: string) => void;
-      const pending = new Promise<string>((resolve) => { finish = resolve; });
-      const downloadFile = vi.fn(() => pending);
+      let finish!: (end: { early: boolean; paths: string[] }) => void;
+      const dragRemote = vi.fn(() => new Promise<{ early: boolean; paths: string[] }>((resolve) => { finish = resolve; }));
       const state = new HostState();
-      const host = createHost(state, { open: vi.fn(), sources: createSources(), downloadFile });
-      const begin = vi.fn(() => false);
+      const host = createHost(state, { open: vi.fn(), sources: createSources(), dragRemote });
       expect(host.dragOutFilesOnly).toBe(true);
-      const res = host.dragOut?.([entry], begin);
-      expect(downloadFile).toHaveBeenCalledWith('docs/paper.pdf', expect.objectContaining({ forDrag: false }));
-      expect(begin).not.toHaveBeenCalled();
-      expect(call).not.toHaveBeenCalled();
-      // N1: A second drag while preparing must return false immediately.
-      expect(host.dragOut?.([entry], vi.fn(() => true))).toBe(false);
-      finish('C:\\Temp\\paper.pdf');
-      expect(await res).toBe(false);
-      expect(begin).toHaveBeenCalledTimes(1);
-      expect(call).not.toHaveBeenCalled();
+      // The pointer is already up: nothing starts
+      expect(host.dragOut?.([entry], () => false)).toBe(false);
+      expect(dragRemote).not.toHaveBeenCalled();
+      // Released outside the app before the download ended
+      const first = host.dragOut?.([entry], () => true, { dragId: 'pc-1' });
+      expect(dragRemote).toHaveBeenCalledWith(['docs/paper.pdf'], expect.objectContaining({ dragId: 'pc-1' }));
+      finish({ early: true, paths: ['C:\\Temp\\paper.pdf'] });
+      expect(await first).toBe(true);
+      expect(state.shell.toasts.at(-1)?.text).toBe('準備完了。ドラッグして渡せます');
       expect(await host.dragOut?.([entry], () => true)).toBe(true);
       expect(call).toHaveBeenCalledWith('fs_drag_out', { paths: ['C:\\Temp\\paper.pdf'] }, undefined);
-      expect(downloadFile).toHaveBeenCalledTimes(1);
+      expect(dragRemote).toHaveBeenCalledTimes(1);
       // N1: If fs_drag_out fails on a prepared file, dragOut returns false so rows restore.
       call.mockRejectedValueOnce(new Error('drag failed'));
       expect(await host.dragOut?.([entry], () => true)).toBe(false);
     } finally {
       os.mockRestore();
       call.mockReset();
+    }
+  });
+
+  it('does not hold back a move inside the app while another file is still downloading, and reports a failed download', async () => {
+    const os = vi.spyOn(platform, 'osName').mockReturnValue('windows');
+    try {
+      const dragRemote = vi.fn()
+        .mockReturnValueOnce(new Promise(() => {}))
+        .mockRejectedValueOnce(new FsError('offline', 'x'));
+      const state = new HostState();
+      const host = createHost(state, { open: vi.fn(), sources: createSources(), dragRemote });
+      void host.dragOut?.([entry], () => true);
+      expect(await host.dragOut?.([{ ...entry, path: 'docs/other.pdf' }], () => true)).toBe(false);
+      expect(dragRemote).toHaveBeenCalledTimes(2);
+      expect(state.shell.toasts.at(-1)?.text).toContain('ファイルを渡せませんでした');
+    } finally {
+      os.mockRestore();
     }
   });
 });

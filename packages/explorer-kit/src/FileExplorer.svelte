@@ -3570,10 +3570,10 @@
     // 名前の入力欄の中のドラッグは文字の選択。入力欄を開いていても、名前を変えていなければ、アイコンからはドラッグできる
     const editing = renamingPath === e.path && (pressInRename || renameTo !== shownBase(e.path));
     if (!dragOutOnPointer || !explorerSelection.desktop || ev.pointerType !== 'mouse' || !dragOutAllowed(e) || editing) return;
-    // 元のファイルがこのデバイスにある置き場所は、項目のどこからでも渡せる。ダウンロードしてから渡す置き場所（dragOutFilesOnly）は名前とアイコンからだけ
-    // （それ以外の所からは、ダウンロードせずに、アプリの中で移せる）。「.file-explorer-drag-out」の印では見ない。直前がタッチ・ペンの押しだと、この押しの時点では印がまだ無い
-    const source = ev.target instanceof Element && (host.dragOutFilesOnly ? ev.target.closest(DRAG_OUT_PARTS) : ev.target);
-    if (!source) return;
+    // 項目のどの要素から始めても、同じ OS のドラッグにする（ブラウザのドラッグは、他のアプリで禁止の印になる）。「.file-explorer-drag-out」の印では見ない。直前がタッチ・ペンの押しだと、この押しの時点では印がまだ無い
+    // 名前の入力欄を開いている項目は、入力欄の外を押すと入力欄が閉じて、行の要素が作り直される。作り直されない項目の要素で受ける
+    const source = renamingPath === e.path ? ev.currentTarget : ev.target;
+    if (!(source instanceof Element)) return;
     dragOutPress = { entry: e, pointer: ev.pointerId, x: ev.clientX, y: ev.clientY, source, started: false };
     source.setPointerCapture?.(ev.pointerId);
   }
@@ -3670,20 +3670,23 @@
     }
     const desktopOs = host.platform.osName() === 'windows' || host.platform.osName() === 'linux';
     if (desktopOs && allowed.length > 0) {
-      const sourceEls = rowElsForPaths(allowed.map((x) => x.path));
+      // Windows のアプリの中では、選んだものをすべて運ぶ。他のアプリへ渡るのは、渡せるものだけ（ネットワークの場所ではファイル）
+      const moved = dragOutOnPointer ? entries.filter((x) => !x.trash) : allowed;
+      const movedCards = moved.map(displayEntry);
+      const sourceEls = rowElsForPaths(moved.map((x) => x.path));
       const cardMetrics = measureExplorerCardMetrics(sourceEls[0]);
       const pos = startPos ?? pcDragPos;
       const dragId = `pc-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
       const dragImage = renderDragCardImage({
         sourceEl: sourceEls[0],
-        label: cardLabelText(cards),
-        many: allowed.length > 1,
+        label: cardLabelText(movedCards),
+        many: moved.length > 1,
         metrics: cardMetrics,
       });
       let dragToken: number | null = null;
       let started = false;
       // Windows は、アプリの中のフォルダ・タブ・ブックマークへも落とせるように、この OS のドラッグの項目を覚えておく
-      const items = allowed.map(transferItemOf);
+      const items = moved.map(transferItemOf);
       // N1: Delay visual grab & pcOsDrag until host.dragOut actually starts the OS drag
       // (after any network download completes and begin() confirms the button is still held).
       const startVisual = (): boolean => {
@@ -3697,8 +3700,8 @@
           sources: sourceEls,
           draggingClass: 'is-dragging',
           iconHtml: cardIconHtml(sourceEls[0]),
-          labelHtml: cardLabelHtml(cards),
-          many: allowed.length > 1,
+          labelHtml: cardLabelHtml(movedCards),
+          many: moved.length > 1,
           metrics: cardMetrics,
           // N2: Only hide WebView's card if an OS drag bitmap was actually built.
           nativeCard: !!dragImage,
