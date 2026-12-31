@@ -137,6 +137,15 @@
     if (colorOn) setColorOn(true);
   }
   const lookColor = (l: RuleLook): string | undefined => l.color ?? (l.hue !== undefined ? hueColor(l.hue) : undefined);
+
+  /** 2 つ以上のルールにある名前（同じ製品の、フォルダとファイルのルール） */
+  const sharedNames = $derived.by(() => {
+    const seen = new Set<string>();
+    return new Set(rules.map(summary).filter((name) => seen.size === seen.add(name).size));
+  });
+  /** 同じ名前のルールがある、フォルダのルール。一覧で見分けられるように、印を付ける */
+  const isMarkedFolder = (r: AppearanceRule): boolean => sharedNames.has(summary(r)) && r.conditions.some((c) => c.field === 'kind' && c.value === 'dir' && !c.not);
+  const rowLabel = (r: AppearanceRule): string => (isMarkedFolder(r) ? `${summary(r)}（フォルダ）` : summary(r));
   const previewIcon = $derived(iconOf(draft?.look.icon));
   const FIELDS = Object.keys(FIELD_LABEL) as RuleField[];
   const OPS = Object.keys(OP_LABEL) as RuleOp[];
@@ -152,16 +161,17 @@
 <Section title="ルール" class="rules-list">
   <p class="muted rules-hint">条件に合うファイルとフォルダに、アイコン、色、不透明度を与えます。上のルールほど優先です。</p>
   {#if rules.length > 0}
-    <SortableList items={rules} getId={(r) => r.id} getLabel={(r) => summary(r)} onmove={move} class="rules-sortable">
+    <SortableList items={rules} getId={(r) => r.id} getLabel={(r) => rowLabel(r)} onmove={move} class="rules-sortable">
       {#snippet row(r)}
         {@const icon = iconOf(r.look.icon)}
         <SettingRow name={summary(r)} class="rule-row">
           {#snippet control()}
+            {#if isMarkedFolder(r)}<span class="rule-folder muted" role="img" aria-label="フォルダ" title="フォルダ"><Icon icon="folder" size={14} /></span>{/if}
             <span class="rule-sample" style:color={lookColor(r.look)} style:opacity={r.look.opacity ? DIM_OPACITY : undefined} aria-hidden="true">
               {#if icon && 'iconName' in icon}<Icon icon={icon.iconName} size={16} />{/if}
             </span>
-            <IconButton class="rule-edit" label={`「${summary(r)}」を編集`} title="編集" onclick={() => startEdit(r)}><Pencil size={16} /></IconButton>
-            <Toggle checked={r.enabled} label={`「${summary(r)}」を使う`} onchange={(on) => update(r.id, { enabled: on })} />
+            <IconButton class="rule-edit" label={`「${rowLabel(r)}」を編集`} title="編集" onclick={() => startEdit(r)}><Pencil size={16} /></IconButton>
+            <Toggle checked={r.enabled} label={`「${rowLabel(r)}」を使う`} onchange={(on) => update(r.id, { enabled: on })} />
           {/snippet}
         </SettingRow>
       {/snippet}
@@ -265,6 +275,9 @@
   }
   .rules-confirm {
     margin: 0 0 var(--space-4);
+  }
+  .rule-folder {
+    display: inline-flex;
   }
   .rule-sample {
     display: inline-flex;

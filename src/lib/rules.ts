@@ -189,9 +189,13 @@ export function defaultRules(): AppearanceRule[] {
   const endsWith = (list: string[]): RuleCondition[] => [{ field: 'basename', op: 'regex', value: `(^|\\.)(${list.map((s) => s.replace(/\./g, '\\.')).join('|')})$` }];
   const ext = (list: string[]): RuleCondition[] => [{ field: 'ext', op: 'regex', value: `^(${list.join('|')})$` }];
   const exactly = (list: string[]): RuleCondition[] => [{ field: 'basename', op: 'regex', value: `^(${list.map((s) => s.replace(/\./g, '\\.')).join('|')})$` }];
+  /** 名前（拡張子を含む）が、正規表現に合う */
+  const matching = (value: string): RuleCondition[] => [{ field: 'basename', op: 'regex', value }];
   /** 名前が、一覧のどれかのフォルダ */
   const folders = (list: string[]): RuleCondition[] => [{ field: 'kind', op: 'is', value: 'dir' }, ...exactly(list)];
   const kind = (id: string, name: string, conditions: RuleCondition[], look: RuleLook): AppearanceRule => ({ id: `default-${id}`, name, enabled: true, conditions, look });
+  /** 製品のフォルダ（id は `default-<製品>-dir`） */
+  const tool = (product: string, name: string, hue: number, conditions: RuleCondition[]): AppearanceRule => kind(`${product}-dir`, name, conditions, { icon: `brand-${product}`, hue });
   return [
     named('Desktop', 'desktop', 'monitor'),
     named('Downloads', 'downloads', 'download', ['download']),
@@ -203,27 +207,67 @@ export function defaultRules(): AppearanceRule[] {
     named('Public', 'public', 'building'),
     kind('git-dir', '.git', dir('.git'), { icon: 'brand-git' }),
     kind('github-dir', '.github', dir('.github'), { icon: 'brand-github' }),
-    // 開発で使うフォルダ。.git と同じく、色はフォルダの色のまま
-    kind('android-dir', 'Android のフォルダ', folders(['android', '.android']), { icon: 'brand-android' }),
-    kind('apple-dir', 'Apple のフォルダ', [{ field: 'kind', op: 'is', value: 'dir' }, { field: 'basename', op: 'regex', value: '^(ios|macos)$|\\.(xcodeproj|xcworkspace)$' }], { icon: 'brand-apple' }),
-    kind('gradle-dir', 'Gradle のフォルダ', folders(['gradle', '.gradle']), { icon: 'brand-gradle' }),
-    kind('tauri-dir', 'Tauri のフォルダ', folders(['src-tauri']), { icon: 'brand-tauri' }),
-    kind('svelte-dir', 'Svelte のフォルダ', folders(['.svelte-kit']), { icon: 'brand-svelte' }),
-    kind('npm-dir', 'npm のフォルダ', folders(['.npm']), { icon: 'brand-npm' }),
-    kind('pnpm-dir', 'pnpm のフォルダ', folders(['.pnpm', '.pnpm-store']), { icon: 'brand-pnpm' }),
-    kind('vim-dir', 'Vim のフォルダ', folders(['.vim', 'vimfiles']), { icon: 'brand-vim' }),
-    kind('claude-dir', 'Claude のフォルダ', folders(['.claude']), { icon: 'brand-claude' }),
-    kind('vscode-dir', 'VS Code のフォルダ', folders(['.vscode']), { icon: 'brand-vscode' }),
-    kind('visual-studio-dir', 'Visual Studio のフォルダ', folders(['.vs']), { icon: 'brand-visual-studio' }),
-    kind('linux-dir', 'Linux のフォルダ', folders(['linux']), { icon: 'brand-linux' }),
-    kind('hyprland-dir', 'Hyprland のフォルダ', folders(['hypr']), { icon: 'brand-hyprland' }),
-    kind('cloudflare-dir', 'Cloudflare のフォルダ', folders(['.wrangler']), { icon: 'brand-cloudflare' }),
-    kind('bun-dir', 'Bun のフォルダ', folders(['.bun']), { icon: 'brand-bun' }),
-    kind('deno-dir', 'Deno のフォルダ', folders(['.deno']), { icon: 'brand-deno' }),
-    kind('jupyter-dir', 'Jupyter のフォルダ', folders(['.jupyter', '.ipynb_checkpoints']), { icon: 'brand-jupyter' }),
-    kind('obsidian-dir', 'Obsidian のフォルダ', folders(['.obsidian']), { icon: 'brand-obsidian' }),
-    kind('rust-dir', 'Rust のフォルダ', folders(['.cargo', '.rustup']), { icon: 'brand-rust' }),
-    kind('nodejs-dir', 'Node.js のフォルダ', folders(['node_modules', '.nvm']), { icon: 'brand-nodejs' }),
+    // 開発や制作で使うフォルダ。名前と色は、同じ製品のファイルのルールと同じ
+    tool('android', 'Android', 154, folders(['android', '.android'])),
+    tool('apple', 'Apple', 257, [{ field: 'kind', op: 'is', value: 'dir' }, { field: 'basename', op: 'regex', value: '^(ios|macos)$|\\.(xcodeproj|xcworkspace)$' }]),
+    tool('gradle', 'Gradle', 217, folders(['gradle', '.gradle'])),
+    tool('tauri', 'Tauri', 205, folders(['src-tauri'])),
+    tool('svelte', 'Svelte', 34, folders(['.svelte-kit'])),
+    tool('npm', 'npm', 26, folders(['.npm'])),
+    tool('pnpm', 'pnpm', 62, folders(['.pnpm', '.pnpm-store'])),
+    tool('vim', 'Vim', 147, folders(['.vim', 'vimfiles'])),
+    tool('claude', 'Claude', 39, folders(['.claude'])),
+    tool('vscode', 'VS Code', 249, folders(['.vscode'])),
+    tool('visual-studio', 'Visual Studio', 301, folders(['.vs'])),
+    tool('linux', 'Linux', 88, folders(['linux'])),
+    tool('hyprland', 'Hyprland', 215, folders(['hypr'])),
+    tool('cloudflare', 'Cloudflare', 53, folders(['.wrangler'])),
+    tool('bun', 'Bun', 75, folders(['.bun'])),
+    tool('deno', 'Deno', 160, folders(['.deno'])),
+    tool('jupyter', 'Jupyter', 48, folders(['.jupyter', '.ipynb_checkpoints'])),
+    tool('obsidian', 'Obsidian', 293, folders(['.obsidian'])),
+    tool('rust', 'Rust', 50, folders(['.cargo', '.rustup'])),
+    tool('nodejs', 'Node.js', 139, folders(['node_modules', '.nvm'])),
+    // 言語の名前だけのフォルダ（dart・julia など）は、中身が決まらないので入れない。道具が作るフォルダと、決まった置き場所の名前だけ
+    tool('php', 'PHP', 280, folders(['.composer'])),
+    tool('dart', 'Dart', 248, folders(['.dart_tool', '.pub-cache'])),
+    tool('astro', 'Astro', 313, folders(['.astro'])),
+    tool('angular', 'Angular', 22, folders(['.angular'])),
+    tool('nextjs', 'Next.js', 230, folders(['.next'])),
+    tool('nuxt', 'Nuxt', 156, folders(['.nuxt'])),
+    tool('prisma', 'Prisma', 183, folders(['prisma', '.prisma'])),
+    tool('terraform', 'Terraform', 304, folders(['terraform', '.terraform', '.terraform.d'])),
+    tool('vercel', 'Vercel', 258, folders(['.vercel'])),
+    tool('gitlab', 'GitLab', 43, folders(['.gitlab'])),
+    tool('kubernetes', 'Kubernetes', 263, folders(['k8s', 'kubernetes', '.kube'])),
+    tool('cmake', 'CMake', 251, folders(['cmake', 'CMakeFiles'])),
+    tool('scala', 'Scala', 27, folders(['.sbt', '.bloop', '.metals', '.scala-build'])),
+    tool('haskell', 'Haskell', 295, folders(['.stack', '.stack-work', '.cabal', '.ghc', '.ghcup'])),
+    tool('elixir', 'Elixir', 312, folders(['.mix', '.elixir_ls'])),
+    tool('r', 'R', 256, folders(['renv', '.Rproj.user'])),
+    tool('julia', 'Julia', 314, folders(['.julia'])),
+    tool('godot', 'Godot', 243, folders(['.godot'])),
+    // .pretty は、KiCad のフットプリントのライブラリ
+    tool('kicad', 'KiCad', 268, [{ field: 'kind', op: 'is', value: 'dir' }, ...matching('.\\.pretty$')]),
+    tool('qt', 'Qt', 145, folders(['.qtcreator', '.qtc_clangd'])),
+    tool('tmux', 'tmux', 143, folders(['.tmux'])),
+    tool('webpack', 'webpack', 232, folders(['.webpack'])),
+    tool('storybook', 'Storybook', 5, folders(['.storybook', 'storybook-static'])),
+    // Arduino は、Arduino IDE が作るスケッチブック。Dropbox は、同期するフォルダ
+    tool('arduino', 'Arduino', 200, folders(['Arduino', '.arduino', '.arduino15', '.arduinoIDE'])),
+    tool('bazel', 'Bazel', 144, folders(['bazel-bin', 'bazel-out', 'bazel-testlogs', '.bazelci', '.bazelbsp'])),
+    tool('erlang', 'Erlang', 17, folders(['.rebar', '.rebar3'])),
+    tool('clojure', 'Clojure', 136, folders(['.clojure', '.lein', '.clj-kondo', '.cpcache', '.shadow-cljs'])),
+    tool('perl', 'Perl', 227, folders(['perl5', '.cpan', '.cpanm', '.plenv'])),
+    tool('ocaml', 'OCaml', 46, folders(['_opam', '.opam'])),
+    tool('fsharp', 'F#', 237, folders(['.ionide'])),
+    tool('elm', 'Elm', 218, folders(['.elm', 'elm-stuff'])),
+    tool('nim', 'Nim', 86, folders(['.nimble', 'nimcache', '.nimcache'])),
+    tool('freecad', 'FreeCAD', 23, folders(['.FreeCAD'])),
+    tool('kde', 'KDE', 247, folders(['.kde', '.kde4', '.kdev4'])),
+    tool('dropbox', 'Dropbox', 261, [{ field: 'kind', op: 'is', value: 'dir' }, ...matching('^(\\.dropbox(\\.cache)?|Dropbox( \\(.+\\))?)$')]),
+    tool('gtk', 'GTK', 135, folders(['gtk-2.0', 'gtk-3.0', 'gtk-4.0'])),
+    tool('vagrant', 'Vagrant', 261, folders(['.vagrant', '.vagrant.d'])),
     // 3pino Works のアプリ名（先頭一致）のフォルダに、それぞれのロゴと色を与える
     kind('app-disnans', 'Disnans', [{ field: 'kind', op: 'is', value: 'dir' }, { field: 'stem', op: 'startsWith', value: 'disnans' }], { icon: 'disnans-logo', hue: 248 }),
     kind('app-fixplor', 'Fixplor', [{ field: 'kind', op: 'is', value: 'dir' }, { field: 'stem', op: 'startsWith', value: 'fixplor' }], { icon: 'fixplor-logo', hue: 104 }),
@@ -244,7 +288,56 @@ export function defaultRules(): AppearanceRule[] {
     kind('python', 'Python', endsWith(['py.typed', 'py', 'pyc', 'pyd', 'pyi', 'pyo', 'pyw', 'pyx', 'pxi', 'pxd']), { icon: 'brand-python', hue: 82 }),
     kind('docker', 'Docker', endsWith(['dockerfile', 'dockerignore']), { icon: 'brand-docker', hue: 254 }),
     // 開発や制作で使うファイル。名前で決まるものを、拡張子で決まるものより前におく（build.gradle.kts は Gradle、wrangler.toml は Cloudflare）。
-    // 設定ファイル・JSON・アーカイブのルールより前にある（package.json は npm、pnpm-lock.yaml は pnpm、.pkg.tar.zst は Arch Linux）
+    // 設定ファイル・JSON・アーカイブのルールより前にある（package.json は npm、pnpm-lock.yaml は pnpm、.pkg.tar.zst は Arch Linux）。
+    // next.config.ts は Next.js、pubspec.yaml は Dart のように、あとの言語・YAML・TOML・CSS のルールより前におく。
+    // .sc（SuperCollider も）・.cls（VB6 なども）・.ui（GTK も）・.pro（Prolog なども）・.hcl・stack.yaml・Project.toml・user.js は、名前で決まらないので入れない
+    kind('php', 'PHP', matching('\\.(php|phtml|phar)$|^(composer\\.(json|lock)|phpunit\\.xml(\\.dist)?|phpstan(\\.dist)?\\.neon(\\.dist)?|php\\.ini|\\.php-version)$'), { icon: 'brand-php', hue: 280 }),
+    kind('dart', 'Dart', matching('\\.dart$|^(pubspec(_overrides)?\\.(yaml|lock)|analysis_options\\.yaml)$'), { icon: 'brand-dart', hue: 248 }),
+    kind('astro', 'Astro', matching('\\.astro$|^astro\\.config\\.[cm]?[jt]s$'), { icon: 'brand-astro', hue: 313 }),
+    kind('angular', 'Angular', exactly(['angular.json', '.angular-cli.json', 'ng-package.json']), { icon: 'brand-angular', hue: 22 }),
+    kind('nextjs', 'Next.js', matching('^next\\.config\\.[cm]?[jt]s$|^next-env\\.d\\.ts$'), { icon: 'brand-nextjs', hue: 230 }),
+    kind('nuxt', 'Nuxt', matching('^nuxt\\.config\\.[cm]?[jt]s$|^\\.(nuxtrc|nuxtignore)$'), { icon: 'brand-nuxt', hue: 156 }),
+    kind('graphql', 'GraphQL', matching('\\.(graphql|graphqls|gql)$|^\\.graphql(config|rc(\\..+)?)$|^graphql\\.config\\.(json|ya?ml|toml|[cm]?[jt]s)$'), { icon: 'brand-graphql', hue: 349 }),
+    kind('prisma', 'Prisma', matching('\\.prisma$|^prisma\\.config\\.[cm]?[jt]s$'), { icon: 'brand-prisma', hue: 183 }),
+    kind('terraform', 'Terraform', matching('\\.(tf|tfvars|tfstate|tfplan)$|\\.(tf|tfvars)\\.json$|\\.tfstate\\.backup$|^(\\.terraform\\.lock\\.hcl|\\.terraform-version|\\.terraformrc|terraform\\.rc)$'), { icon: 'brand-terraform', hue: 304 }),
+    kind('vercel', 'Vercel', exactly(['vercel.json', '.vercelignore']), { icon: 'brand-vercel', hue: 258 }),
+    kind('gitlab', 'GitLab', endsWith(['gitlab-ci.yml', 'gitlab-ci.yaml']), { icon: 'brand-gitlab', hue: 43 }),
+    kind('kubernetes', 'Kubernetes', matching('\\.kubeconfig$|^(kubeconfig|kustomization\\.ya?ml|kustomization)$'), { icon: 'brand-kubernetes', hue: 263 }),
+    kind('cmake', 'CMake', matching('\\.cmake(\\.in)?$|^CMake(Lists\\.txt|Cache\\.txt|(User)?Presets\\.json)$'), { icon: 'brand-cmake', hue: 251 }),
+    kind('scala', 'Scala', matching('\\.(scala|sbt)$|^\\.(scalafmt|scalafix)\\.conf$'), { icon: 'brand-scala', hue: 27 }),
+    kind('haskell', 'Haskell', matching('\\.(hs|lhs|hsc|cabal)$|^(cabal\\.project(\\..+)?|stack\\.yaml\\.lock|\\.ghci|\\.hlint\\.yaml)$'), { icon: 'brand-haskell', hue: 295 }),
+    kind('elixir', 'Elixir', matching('\\.(ex|exs|eex|heex|leex)$|^mix\\.lock$'), { icon: 'brand-elixir', hue: 312 }),
+    // .Rmd は、Markdown のまま
+    kind('r', 'R', matching('\\.(r|rda|rdata|rds|rproj)$|^(\\.(rprofile|renviron|rhistory|rbuildignore)|renv\\.lock)$'), { icon: 'brand-r', hue: 256 }),
+    kind('julia', 'Julia', matching('\\.jl$|^(Julia(Project|Manifest)\\.toml|\\.JuliaFormatter\\.toml)$'), { icon: 'brand-julia', hue: 314 }),
+    kind('latex', 'LaTeX', matching('\\.(tex|ltx|sty|bib|bst|dtx)$|^\\.?latexmkrc$'), { icon: 'brand-latex', hue: 195 }),
+    kind('godot', 'Godot', matching('\\.(godot|gd|tscn|tres|gdshader|gdshaderinc|gdextension)$|^(export_presets\\.cfg|\\.gdignore)$'), { icon: 'brand-godot', hue: 243 }),
+    kind('kicad', 'KiCad', matching('\\.kicad_(pro|prl|pcb|sch|sym|mod|dru|wks)$|^(sym|fp)-lib-table$'), { icon: 'brand-kicad', hue: 268 }),
+    kind('qt', 'Qt', matching('\\.(qml|qrc|qss|qm|qbs|qmlproject|qmltypes|qdoc|qdocconf|pro\\.user)$|^(qmldir|qt\\.conf|CMakeLists\\.txt\\.user)$'), { icon: 'brand-qt', hue: 145 }),
+    kind('firefox', 'Firefox', matching('^user(Chrome|Content)\\.css$|\\.xpi$'), { icon: 'brand-firefox', hue: 41 }),
+    kind('tmux', 'tmux', matching('\\.tmux$|^\\.?tmux\\.conf(\\.local)?$'), { icon: 'brand-tmux', hue: 143 }),
+    kind('webpack', 'webpack', matching('^webpack\\.((config|common|dev|prod)\\.(.+\\.)?|.+\\.config\\.)[cm]?[jt]s$'), { icon: 'brand-webpack', hue: 232 }),
+    // .stories.mdx は、Markdown のまま
+    kind('storybook', 'Storybook', matching('\\.stories\\.([cm]?[jt]sx?|svelte)$'), { icon: 'brand-storybook', hue: 5 }),
+    // .pde（Processing でも）・BUILD・WORKSPACE・.beam（Elixir でも）・.pl（Prolog でも）・.t・.fs（シェーダーでも）・.box・.blp は、名前で決まらないので入れない
+    kind('arduino', 'Arduino', matching('\\.ino$|^arduino-cli\\.yaml$'), { icon: 'brand-arduino', hue: 200 }),
+    kind('bazel', 'Bazel', matching('\\.(bazel|bzl)$|^\\.(bazelrc|bazelversion|bazelignore)$|^MODULE\\.bazel\\.lock$'), { icon: 'brand-bazel', hue: 144 }),
+    kind('erlang', 'Erlang', matching('\\.(erl|hrl|escript)$|\\.app\\.src$|^(rebar\\.(config|lock)|erlang\\.mk|\\.erlang\\.cookie)$'), { icon: 'brand-erlang', hue: 17 }),
+    kind('clojure', 'Clojure', matching('\\.(clj|cljs|cljc|cljd|edn)$'), { icon: 'brand-clojure', hue: 136 }),
+    kind('perl', 'Perl', matching('\\.(pm|pod|psgi)$|^(cpanfile(\\.snapshot)?|Makefile\\.PL|Build\\.PL|\\.perltidyrc|\\.perlcriticrc|\\.perl-version)$'), { icon: 'brand-perl', hue: 227 }),
+    kind('ocaml', 'OCaml', matching('\\.(ml|mli|mll|mly|opam)$|^(dune|dune-project|dune-workspace|\\.ocamlformat|\\.ocamlinit)$'), { icon: 'brand-ocaml', hue: 46 }),
+    kind('fsharp', 'F#', matching('\\.(fsx|fsi|fsproj|fsscript)$'), { icon: 'brand-fsharp', hue: 237 }),
+    kind('typst', 'Typst', matching('\\.typ$|^typst\\.toml$'), { icon: 'brand-typst', hue: 208 }),
+    kind('elm', 'Elm', matching('\\.elm$|^(elm|elm-package)\\.json$'), { icon: 'brand-elm', hue: 218 }),
+    kind('nim', 'Nim', matching('\\.(nim|nims|nimble)$|^nim\\.cfg$'), { icon: 'brand-nim', hue: 86 }),
+    kind('coffeescript', 'CoffeeScript', matching('\\.(coffee|litcoffee)$|^(Cakefile|coffeelint\\.json)$'), { icon: 'brand-coffeescript', hue: 56 }),
+    kind('solidity', 'Solidity', matching('\\.sol$'), { icon: 'brand-solidity', hue: 270 }),
+    kind('freecad', 'FreeCAD', matching('\\.(fcstd\\d*|fcmacro|fcmat|fcparam|fcbak)$'), { icon: 'brand-freecad', hue: 23 }),
+    kind('krita', 'Krita', matching('\\.(kra|kra~|krz|kpp)$|^krita(display)?rc$'), { icon: 'brand-krita', hue: 359 }),
+    kind('kde', 'KDE', matching('\\.(plasmoid|kwinscript|kdev4|kcfg|kcfgc|kateproject)$|^(kdeglobals|kwinrc|kwinrulesrc|plasmarc|plasmashellrc|plasma-org\\.kde\\..+|kglobalshortcutsrc|kscreenlockerrc|kcminputrc|ksmserverrc|dolphinrc|konsolerc)$|^org\\.kde\\..+\\.desktop$'), { icon: 'brand-kde', hue: 247 }),
+    kind('dropbox', 'Dropbox', matching('^\\.dropbox(\\.attr)?$|(^|\\.)dropboxignore$'), { icon: 'brand-dropbox', hue: 261 }),
+    kind('gtk', 'GTK', matching('^(\\.?gtkrc(-[\\d.]+)?|gtk(-dark)?\\.css|\\.gtk-bookmarks)$|\\.(gtkrc|glade)$'), { icon: 'brand-gtk', hue: 135 }),
+    kind('vagrant', 'Vagrant', matching('^Vagrantfile(\\.[\\w-]+)?$'), { icon: 'brand-vagrant', hue: 261 }),
     kind('tauri', 'Tauri', [{ field: 'basename', op: 'regex', value: '^tauri(\\.(windows|linux|macos|android|ios))?(\\.conf\\.json5?|\\.toml)$' }], { icon: 'brand-tauri', hue: 205 }),
     kind('npm', 'npm', exactly(['package.json', 'package-lock.json', 'npm-shrinkwrap.json', '.npmrc', '.npmignore']), { icon: 'brand-npm', hue: 26 }),
     kind('pnpm', 'pnpm', exactly(['pnpm-lock.yaml', 'pnpm-workspace.yaml', '.pnpmfile.cjs']), { icon: 'brand-pnpm', hue: 62 }),
@@ -255,14 +348,14 @@ export function defaultRules(): AppearanceRule[] {
     kind('eslint', 'ESLint', [{ field: 'basename', op: 'regex', value: '^(\\.eslintrc(\\.(js|cjs|mjs|json|yaml|yml))?|\\.eslintignore|eslint\\.config\\.[cm]?[jt]s)$' }], { icon: 'brand-eslint', hue: 282 }),
     kind('prettier', 'Prettier', [{ field: 'basename', op: 'regex', value: '^(\\.prettierrc(\\..+)?|\\.prettierignore|prettier\\.config\\.[cm]?[jt]s)$' }], { icon: 'brand-prettier', hue: 80 }),
     kind('vitest', 'Vitest', [{ field: 'basename', op: 'regex', value: '^vitest\\.(config|workspace)\\.' }], { icon: 'brand-vitest', hue: 129 }),
-    kind('bun', 'Bun', exactly(['bun.lock', 'bun.lockb', 'bunfig.toml', '.bunfig.toml']), { icon: 'brand-bun', color: 'var(--text)' }),
-    kind('deno', 'Deno', exactly(['deno.json', 'deno.jsonc', 'deno.lock']), { icon: 'brand-deno', color: 'var(--text)' }),
+    kind('bun', 'Bun', exactly(['bun.lock', 'bun.lockb', 'bunfig.toml', '.bunfig.toml']), { icon: 'brand-bun', hue: 75 }),
+    kind('deno', 'Deno', exactly(['deno.json', 'deno.jsonc', 'deno.lock']), { icon: 'brand-deno', hue: 160 }),
     kind('cloudflare', 'Cloudflare', exactly(['wrangler.toml', 'wrangler.json', 'wrangler.jsonc']), { icon: 'brand-cloudflare', hue: 53 }),
     kind('archlinux', 'Arch Linux', endsWith(['PKGBUILD', 'SRCINFO', 'pkg.tar.zst', 'pkg.tar.xz']), { icon: 'brand-archlinux', hue: 238 }),
     kind('hyprland', 'Hyprland', exactly(['hyprland.conf', 'hyprlock.conf', 'hypridle.conf', 'hyprpaper.conf']), { icon: 'brand-hyprland', hue: 215 }),
     // .fig は、MATLAB の図でも使うので、入れない
     kind('figma', 'Figma', [{ field: 'basename', op: 'regex', value: '^figma\\.config\\.json$|\\.figma\\.[jt]sx?$' }], { icon: 'brand-figma', hue: 36 }),
-    kind('rust', 'Rust', [{ field: 'basename', op: 'regex', value: '\\.(rs|rlib)$|^(Cargo\\.(toml|lock)|rust-toolchain(\\.toml)?|\\.?rustfmt\\.toml|\\.?clippy\\.toml)$' }], { icon: 'brand-rust', color: 'var(--text)' }),
+    kind('rust', 'Rust', [{ field: 'basename', op: 'regex', value: '\\.(rs|rlib)$|^(Cargo\\.(toml|lock)|rust-toolchain(\\.toml)?|\\.?rustfmt\\.toml|\\.?clippy\\.toml)$' }], { icon: 'brand-rust', hue: 50 }),
     kind('nodejs', 'Node.js', [{ field: 'basename', op: 'regex', value: '\\.node$|^\\.(nvmrc|node-version)$' }], { icon: 'brand-nodejs', hue: 139 }),
     kind('kotlin', 'Kotlin', ext(['kt', 'kts']), { icon: 'brand-kotlin', hue: 289 }),
     kind('svelte', 'Svelte', endsWith(['svelte', 'svelte.js', 'svelte.ts', 'svelte.config.js', 'svelte.config.ts']), { icon: 'brand-svelte', hue: 34 }),
@@ -275,7 +368,7 @@ export function defaultRules(): AppearanceRule[] {
     kind('go', 'Go', endsWith(['go', 'go.mod', 'go.sum', 'go.work']), { icon: 'brand-go', hue: 224 }),
     kind('lua', 'Lua', ext(['lua', 'rockspec']), { icon: 'brand-lua', hue: 278 }),
     kind('powershell', 'PowerShell', ext(['ps1', 'psm1', 'psd1']), { icon: 'brand-powershell', hue: 261 }),
-    kind('apple', 'Apple', ext(['dmg', 'ipa', 'plist', 'icns', 'mobileconfig', 'mobileprovision']), { icon: 'brand-apple', color: 'var(--text)' }),
+    kind('apple', 'Apple', ext(['dmg', 'ipa', 'plist', 'icns', 'mobileconfig', 'mobileprovision']), { icon: 'brand-apple', hue: 257 }),
     kind('windows', 'Windows', ext(['exe', 'msi', 'msix', 'msixbundle', 'appx', 'appxbundle', 'msu', 'dll', 'reg']), { icon: 'brand-windows', hue: 251 }),
     kind('vim', 'Vim', endsWith(['vim', 'vimrc', '_vimrc', 'gvimrc', 'viminfo', 'ideavimrc']), { icon: 'brand-vim', hue: 147 }),
     kind('sass', 'Sass', ext(['scss', 'sass']), { icon: 'brand-sass', hue: 351 }),
@@ -325,11 +418,20 @@ export function defaultRules(): AppearanceRule[] {
 }
 
 /** 開発や制作で使うフォルダとファイルのルール（初めのルールと同じ順。claude のファイルは、置く場所が違うので別） */
-const TOOL_DIRS = ['android', 'apple', 'gradle', 'tauri', 'svelte', 'npm', 'pnpm', 'vim', 'claude', 'vscode', 'visual-studio', 'linux', 'hyprland', 'cloudflare', 'bun', 'deno', 'jupyter', 'obsidian', 'rust', 'nodejs'];
+const TOOL_DIRS = [
+  ...['android', 'apple', 'gradle', 'tauri', 'svelte', 'npm', 'pnpm', 'vim', 'claude', 'vscode', 'visual-studio', 'linux', 'hyprland', 'cloudflare', 'bun', 'deno', 'jupyter', 'obsidian', 'rust', 'nodejs'],
+  ...['php', 'dart', 'astro', 'angular', 'nextjs', 'nuxt', 'prisma', 'terraform', 'vercel', 'gitlab', 'kubernetes', 'cmake', 'scala', 'haskell', 'elixir', 'r', 'julia', 'godot', 'kicad', 'qt', 'tmux'],
+  ...['webpack', 'storybook', 'arduino', 'bazel', 'erlang', 'clojure', 'perl', 'ocaml', 'fsharp', 'elm', 'nim', 'freecad', 'kde', 'dropbox', 'gtk', 'vagrant'],
+];
 const TOOL_FILES = [
   ...['tauri', 'npm', 'pnpm', 'vite', 'tailwind', 'gradle', 'android', 'eslint', 'prettier', 'vitest', 'bun', 'deno', 'cloudflare', 'archlinux', 'hyprland', 'figma', 'rust', 'nodejs'],
   ...['kotlin', 'svelte', 'swift', 'toml', 'c', 'cpp', 'csharp', 'go', 'lua', 'powershell', 'apple', 'windows', 'vim', 'sass', 'yaml', 'vscode', 'visual-studio', 'linux', 'blender', 'zig', 'nix', 'wasm', 'jupyter', 'adobe', 'photoshop', 'illustrator', 'obsidian'],
   ...['react', 'vue', 'typescript', 'javascript', 'html', 'css'],
+];
+/** TOOL_FILES のあとで足したファイルのルール。初めのルールでは、TOOL_FILES より前 */
+const MORE_FILES = [
+  ...['php', 'dart', 'astro', 'angular', 'nextjs', 'nuxt', 'graphql', 'prisma', 'terraform', 'vercel', 'gitlab', 'kubernetes', 'cmake', 'scala', 'haskell', 'elixir', 'r', 'julia', 'latex', 'godot', 'kicad', 'qt', 'firefox', 'tmux'],
+  ...['webpack', 'storybook', 'arduino', 'bazel', 'erlang', 'clojure', 'perl', 'ocaml', 'fsharp', 'typst', 'elm', 'nim', 'coffeescript', 'solidity', 'freecad', 'krita', 'kde', 'dropbox', 'gtk', 'vagrant'],
 ];
 
 /**
@@ -348,16 +450,29 @@ const ADDED_LATER: [id: string, ...before: string[]][] = [
   ...TOOL_DIRS.map((x): [string, string] => [`default-${x}-dir`, 'default-app-disnans']),
   ['default-claude', 'default-agents', 'default-settings', 'default-file'],
   ...TOOL_FILES.map((x): [string, string, string] => [`default-${x}`, 'default-settings', 'default-file']),
+  // 保存済みの TOOL_FILES より前に入れる（あとに入れると、next.config.ts が TypeScript、pubspec.yaml が YAML になる）
+  ...MORE_FILES.map((x): [string, ...string[]] => [`default-${x}`, 'default-tauri', 'default-settings', 'default-file']),
 ];
 
 /** ADDED_LATER のうち、利用者のルールに譲らないもの。譲る仕組みより前の版で足して、画面にもう出ているので、並びの順のままにする（ここへは足さない） */
 const ADDED_BY_ORDER = new Set(['default-app-disnans', 'default-app-fixplor', 'default-app-kakiume', 'default-app-pinohub', 'default-app-offsave', 'default-link-broken', 'default-link-dir', 'default-link-file']);
 
+/** v0.1.87-beta.2 の製品のフォルダのルール。名前が「〜 のフォルダ」で、色が無かった */
+const BETA2_DIRS = [
+  ...[['android', 'Android'], ['apple', 'Apple'], ['gradle', 'Gradle'], ['tauri', 'Tauri'], ['svelte', 'Svelte'], ['npm', 'npm'], ['pnpm', 'pnpm'], ['vim', 'Vim'], ['claude', 'Claude'], ['vscode', 'VS Code']],
+  ...[['visual-studio', 'Visual Studio'], ['linux', 'Linux'], ['hyprland', 'Hyprland'], ['cloudflare', 'Cloudflare'], ['bun', 'Bun'], ['deno', 'Deno'], ['jupyter', 'Jupyter'], ['obsidian', 'Obsidian'], ['rust', 'Rust'], ['nodejs', 'Node.js']],
+];
+/** v0.1.87-beta.2 で、文字の色だったファイルのルール */
+const BETA2_TEXT_FILES = [['bun', 'Bun'], ['deno', 'Deno'], ['rust', 'Rust'], ['apple', 'Apple']];
+
 /**
  * 以前の版の初めのルールで、今と違うところ。保存したルールがこの内容のままなら、利用者は変えていない。
- * 初めのルールの条件か見た目を変えるときは、変える前の内容をここに足す
+ * 初めのルールの条件か見た目を変えるときは、変える前の内容をここに足す。
+ * 名前も書いたものは、名前・条件・見た目がそのままなら、今の名前と見た目にする
  */
-const FORMER: Record<string, Partial<Pick<AppearanceRule, 'conditions' | 'look'>>> = {
+const FORMER: Record<string, Partial<Pick<AppearanceRule, 'name' | 'conditions' | 'look'>>> = {
+  ...Object.fromEntries(BETA2_DIRS.map(([x, name]) => [`default-${x}-dir`, { name: `${name} のフォルダ`, look: { icon: `brand-${x}` } }])),
+  ...Object.fromEntries(BETA2_TEXT_FILES.map(([x, name]) => [`default-${x}`, { name, look: { icon: `brand-${x}`, color: 'var(--text)' } }])),
   'default-downloads': { look: { icon: 'folder-down' } },
   'default-music': { look: { icon: 'music' } },
   'default-folder': { look: { icon: 'folder', color: 'var(--text)' } },
@@ -410,6 +525,9 @@ export function withAddedDefaults(saved: AppearanceRule[]): AppearanceRule[] {
     // ショートカット（.lnk）専用ルールはシンボリックリンクのルールへ統合されたので、未編集なら外す
     .filter((r) => !(r.id === 'default-shortcut' && r.conditions.length === 1 && r.conditions[0].field === 'ext' && r.conditions[0].op === 'regex' && r.conditions[0].value === '^(lnk)$'))
     .map((r) => {
+      const initial = byId.get(r.id);
+      const former = FORMER[r.id];
+      if (initial && r.name === former?.name && shapeOf(r) === shapeOf({ ...initial, ...former })) return { ...r, name: initial.name, look: initial.look };
       if (r.id === 'default-hidden' && r.conditions.length === 1 && r.conditions[0].field === 'basename' && r.conditions[0].op === 'startsWith' && r.conditions[0].value === '.' && !r.conditions[0].not) {
         return { ...r, conditions: byId.get('default-hidden')!.conditions };
       }
