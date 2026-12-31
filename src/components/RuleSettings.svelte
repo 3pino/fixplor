@@ -17,7 +17,7 @@
   import Toggle from '@3pino/ui-kit-web/Toggle.svelte';
   import IconPicker from './IconPicker.svelte';
   import { settings } from '../lib/settings.svelte';
-  import { CHOICES, defaultRules, DIM_OPACITY, FIELD_LABEL, hueColor, newRule, OP_LABEL, type AppearanceRule, type RuleCondition, type RuleField, type RuleLook, type RuleOp } from '../lib/rules';
+  import { CHOICES, defaultRules, DIM_OPACITY, editedRule, FIELD_LABEL, hueColor, moveRule, newRule, OP_LABEL, type AppearanceRule, type RuleCondition, type RuleField, type RuleLook, type RuleOp } from '../lib/rules';
   import Icon from '@3pino/ui-kit-web/Icon.svelte';
   import { iconOf } from '../lib/ruleIcons';
 
@@ -64,11 +64,8 @@
     save(rules.map((r) => (r.id === id ? { ...r, ...patch } : r)));
   }
   function move(id: string, to: number): void {
-    const from = rules.findIndex((r) => r.id === id);
-    if (from < 0) return;
-    const next = rules.filter((r) => r.id !== id);
-    next.splice(Math.max(0, Math.min(next.length, to)), 0, rules[from]);
-    save(next);
+    const next = moveRule(rules, id, to);
+    if (next !== rules) save(next);
   }
   /** ルールを、初めからのもの（defaultRules）に戻す。自分で足したルールは消える */
   function resetRules(): void {
@@ -92,7 +89,7 @@
     else if (d.look.hue !== undefined) look.hue = d.look.hue;
     if (d.look.opacity) look.opacity = true;
     const next: AppearanceRule = { ...d, look };
-    save(isNew ? [...rules, next] : rules.map((r) => (r.id === next.id ? next : r)));
+    save(isNew ? [...rules, next] : rules.map((r) => (r.id === next.id ? editedRule(r, next) : r)));
     draft = null;
   }
   function removeDraft(): void {

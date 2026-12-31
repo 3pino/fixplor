@@ -36,6 +36,8 @@ export type AppearanceRule = {
   enabled: boolean;
   conditions: RuleCondition[];
   look: RuleLook;
+  /** 更新で入れた初めのルールにだけ付く。利用者が足した・変えたルールの id で、そのどれかが当たる項目には、このルールを当てない */
+  givesWayTo?: string[];
 };
 
 export const FIELD_LABEL: Record<RuleField, string> = { kind: '種類', link: 'リンク', hidden: '隠しファイル', basename: '名前（拡張子を含む）', stem: '名前（拡張子を除く）', ext: '拡張子', path: 'パス' };
@@ -109,11 +111,12 @@ export function matchesRule(e: RuleTarget, rule: AppearanceRule): boolean {
   return rule.enabled && rule.conditions.length > 0 && rule.conditions.every((c) => matchesCondition(e, c));
 }
 
-/** 項目に当たるルールの見た目を、上から重ねる（見た目の項目ごとに、最初に決まったものを使う）。何も当たらなければ null */
+/** 項目に当たるルールの見た目を、上から重ねる（見た目の項目ごとに、最初に決まったものを使う）。譲る相手が当たっているルールは飛ばす。何も当たらなければ null */
 export function lookOf(e: RuleTarget, rules: readonly AppearanceRule[]): RuleLook | null {
+  const hits = rules.filter((r) => matchesRule(e, r));
   let out: RuleLook | null = null;
-  for (const r of rules) {
-    if (!matchesRule(e, r)) continue;
+  for (const r of hits) {
+    if (r.givesWayTo?.some((id) => hits.some((h) => h.id === id))) continue;
     out ??= {};
     const l = r.look;
     if (out.icon === undefined && l.icon) out.icon = l.icon;
@@ -159,7 +162,8 @@ export function parseRules(raw: string | null): AppearanceRule[] {
       const o = x as Partial<AppearanceRule> | null;
       if (!o || typeof o !== 'object' || typeof o.id !== 'string' || !Array.isArray(o.conditions)) return [];
       const conditions = o.conditions.map(readCondition).filter((c): c is RuleCondition => c !== null);
-      return [{ id: o.id, name: typeof o.name === 'string' ? o.name : '', enabled: o.enabled !== false, conditions, look: readLook(o.look) }];
+      const givesWayTo = Array.isArray(o.givesWayTo) ? o.givesWayTo.filter((id): id is string => typeof id === 'string') : [];
+      return [{ id: o.id, name: typeof o.name === 'string' ? o.name : '', enabled: o.enabled !== false, conditions, look: readLook(o.look), ...(givesWayTo.length > 0 ? { givesWayTo } : {}) }];
     });
   } catch {
     return [];
@@ -218,6 +222,8 @@ export function defaultRules(): AppearanceRule[] {
     kind('deno-dir', 'Deno のフォルダ', folders(['.deno']), { icon: 'brand-deno' }),
     kind('jupyter-dir', 'Jupyter のフォルダ', folders(['.jupyter', '.ipynb_checkpoints']), { icon: 'brand-jupyter' }),
     kind('obsidian-dir', 'Obsidian のフォルダ', folders(['.obsidian']), { icon: 'brand-obsidian' }),
+    kind('rust-dir', 'Rust のフォルダ', folders(['.cargo', '.rustup']), { icon: 'brand-rust' }),
+    kind('nodejs-dir', 'Node.js のフォルダ', folders(['node_modules', '.nvm']), { icon: 'brand-nodejs' }),
     // 3pino Works のアプリ名（先頭一致）のフォルダに、それぞれのロゴと色を与える
     kind('app-disnans', 'Disnans', [{ field: 'kind', op: 'is', value: 'dir' }, { field: 'stem', op: 'startsWith', value: 'disnans' }], { icon: 'disnans-logo', hue: 248 }),
     kind('app-fixplor', 'Fixplor', [{ field: 'kind', op: 'is', value: 'dir' }, { field: 'stem', op: 'startsWith', value: 'fixplor' }], { icon: 'fixplor-logo', hue: 104 }),
@@ -256,6 +262,8 @@ export function defaultRules(): AppearanceRule[] {
     kind('hyprland', 'Hyprland', exactly(['hyprland.conf', 'hyprlock.conf', 'hypridle.conf', 'hyprpaper.conf']), { icon: 'brand-hyprland', hue: 215 }),
     // .fig は、MATLAB の図でも使うので、入れない
     kind('figma', 'Figma', [{ field: 'basename', op: 'regex', value: '^figma\\.config\\.json$|\\.figma\\.[jt]sx?$' }], { icon: 'brand-figma', hue: 36 }),
+    kind('rust', 'Rust', [{ field: 'basename', op: 'regex', value: '\\.(rs|rlib)$|^(Cargo\\.(toml|lock)|rust-toolchain(\\.toml)?|\\.?rustfmt\\.toml|\\.?clippy\\.toml)$' }], { icon: 'brand-rust', color: 'var(--text)' }),
+    kind('nodejs', 'Node.js', [{ field: 'basename', op: 'regex', value: '\\.node$|^\\.(nvmrc|node-version)$' }], { icon: 'brand-nodejs', hue: 139 }),
     kind('kotlin', 'Kotlin', ext(['kt', 'kts']), { icon: 'brand-kotlin', hue: 289 }),
     kind('svelte', 'Svelte', endsWith(['svelte', 'svelte.js', 'svelte.ts', 'svelte.config.js', 'svelte.config.ts']), { icon: 'brand-svelte', hue: 34 }),
     kind('swift', 'Swift', ext(['swift']), { icon: 'brand-swift', hue: 32 }),
@@ -284,6 +292,14 @@ export function defaultRules(): AppearanceRule[] {
     kind('photoshop', 'Photoshop', ext(['psd', 'psb']), { icon: 'brand-photoshop', hue: 246 }),
     kind('illustrator', 'Illustrator', ext(['ai']), { icon: 'brand-illustrator', hue: 65 }),
     kind('obsidian', 'Obsidian', ext(['canvas']), { icon: 'brand-obsidian', hue: 293 }),
+    // 言語。上の製品のルール（vite.config.ts・*.svelte.ts など）より後におく。
+    // .ts は動画（MPEG-TS）の名前でもあるが、TypeScript にする。.mts はビデオカメラの動画に多いので、.d.mts だけ
+    kind('react', 'React', ext(['jsx', 'tsx']), { icon: 'brand-react', hue: 219 }),
+    kind('vue', 'Vue', [{ field: 'basename', op: 'regex', value: '\\.vue$|^vue\\.config\\.[cm]?[jt]s$' }], { icon: 'brand-vue', hue: 161 }),
+    kind('typescript', 'TypeScript', [{ field: 'basename', op: 'regex', value: '\\.(ts|cts|d\\.mts)$|^tsconfig(\\..+)?\\.json$' }], { icon: 'brand-typescript', hue: 253 }),
+    kind('javascript', 'JavaScript', [{ field: 'basename', op: 'regex', value: '\\.(js|mjs|cjs)$|^jsconfig(\\..+)?\\.json$' }], { icon: 'brand-javascript', hue: 101 }),
+    kind('html', 'HTML', ext(['html', 'htm', 'xhtml']), { icon: 'brand-html5', hue: 36 }),
+    kind('css', 'CSS', ext(['css']), { icon: 'brand-css3', hue: 247 }),
     kind(
       'settings',
       '設定ファイル',
@@ -309,13 +325,17 @@ export function defaultRules(): AppearanceRule[] {
 }
 
 /** 開発や制作で使うフォルダとファイルのルール（初めのルールと同じ順。claude のファイルは、置く場所が違うので別） */
-const TOOL_DIRS = ['android', 'apple', 'gradle', 'tauri', 'svelte', 'npm', 'pnpm', 'vim', 'claude', 'vscode', 'visual-studio', 'linux', 'hyprland', 'cloudflare', 'bun', 'deno', 'jupyter', 'obsidian'];
+const TOOL_DIRS = ['android', 'apple', 'gradle', 'tauri', 'svelte', 'npm', 'pnpm', 'vim', 'claude', 'vscode', 'visual-studio', 'linux', 'hyprland', 'cloudflare', 'bun', 'deno', 'jupyter', 'obsidian', 'rust', 'nodejs'];
 const TOOL_FILES = [
-  ...['tauri', 'npm', 'pnpm', 'vite', 'tailwind', 'gradle', 'android', 'eslint', 'prettier', 'vitest', 'bun', 'deno', 'cloudflare', 'archlinux', 'hyprland', 'figma'],
+  ...['tauri', 'npm', 'pnpm', 'vite', 'tailwind', 'gradle', 'android', 'eslint', 'prettier', 'vitest', 'bun', 'deno', 'cloudflare', 'archlinux', 'hyprland', 'figma', 'rust', 'nodejs'],
   ...['kotlin', 'svelte', 'swift', 'toml', 'c', 'cpp', 'csharp', 'go', 'lua', 'powershell', 'apple', 'windows', 'vim', 'sass', 'yaml', 'vscode', 'visual-studio', 'linux', 'blender', 'zig', 'nix', 'wasm', 'jupyter', 'adobe', 'photoshop', 'illustrator', 'obsidian'],
+  ...['react', 'vue', 'typescript', 'javascript', 'html', 'css'],
 ];
 
-/** あとから初めのルールに足したものの id と、入れる場所（その id のルールの前。無ければ、次の id の前）。保存済みのルールに無ければ、そこへ入れる（不要なら、無効にする） */
+/**
+ * あとから初めのルールに足したものの id と、入れる場所（その id のルールの前。無ければ、次の id の前）。保存済みのルールに無ければ、そこへ入れる（不要なら、無効にする）。
+ * 入れたルールは、利用者が足した・変えたルールに譲る（そのルールがどこにあっても、更新の前と同じ表示になる）
+ */
 const ADDED_LATER: [id: string, ...before: string[]][] = [
   ['default-app-disnans', 'default-folder'],
   ['default-app-fixplor', 'default-folder'],
@@ -329,6 +349,56 @@ const ADDED_LATER: [id: string, ...before: string[]][] = [
   ['default-claude', 'default-agents', 'default-settings', 'default-file'],
   ...TOOL_FILES.map((x): [string, string, string] => [`default-${x}`, 'default-settings', 'default-file']),
 ];
+
+/** ADDED_LATER のうち、利用者のルールに譲らないもの。譲る仕組みより前の版で足して、画面にもう出ているので、並びの順のままにする（ここへは足さない） */
+const ADDED_BY_ORDER = new Set(['default-app-disnans', 'default-app-fixplor', 'default-app-kakiume', 'default-app-pinohub', 'default-app-offsave', 'default-link-broken', 'default-link-dir', 'default-link-file']);
+
+/**
+ * 以前の版の初めのルールで、今と違うところ。保存したルールがこの内容のままなら、利用者は変えていない。
+ * 初めのルールの条件か見た目を変えるときは、変える前の内容をここに足す
+ */
+const FORMER: Record<string, Partial<Pick<AppearanceRule, 'conditions' | 'look'>>> = {
+  'default-downloads': { look: { icon: 'folder-down' } },
+  'default-music': { look: { icon: 'music' } },
+  'default-folder': { look: { icon: 'folder', color: 'var(--text)' } },
+  'default-image': { conditions: [{ field: 'ext', op: 'regex', value: '^(png|jpe?g|gif|webp|svg|bmp|avif|ico)$' }] },
+  'default-markdown': { conditions: [{ field: 'ext', op: 'regex', value: '^(md|mdx)$' }] },
+  'default-python': { conditions: [{ field: 'basename', op: 'regex', value: '(^|\\.)(py\\.typed|py|pyc|pyd|pyi|pyo|pyw|pyx)$' }] },
+  'default-spreadsheet': { conditions: [{ field: 'ext', op: 'regex', value: '^(xls|xlsx)$' }] },
+};
+
+/** 表示を決める内容（条件と見た目）。名前、オン・オフ、順番は含めない */
+const shapeOf = ({ conditions, look }: Pick<AppearanceRule, 'conditions' | 'look'>): string =>
+  JSON.stringify([conditions.map((c) => [c.field, c.op, c.value, c.not === true]), [look.icon, look.hue, look.color, look.opacity]]);
+
+/** 利用者が足したか、条件か見た目を変えたルールか（初め = 同じ id の初めのルール） */
+function isUsersRule(r: AppearanceRule, initial: AppearanceRule | undefined): boolean {
+  if (!initial) return true;
+  const shape = shapeOf(r);
+  return shape !== shapeOf(initial) && shape !== shapeOf({ ...initial, ...FORMER[r.id] });
+}
+
+/** 譲る相手を外す（id が無ければ、全部） */
+function noLongerGivesWay({ givesWayTo, ...rule }: AppearanceRule, id?: string): AppearanceRule {
+  const rest = id === undefined ? [] : (givesWayTo ?? []).filter((x) => x !== id);
+  return rest.length > 0 ? { ...rule, givesWayTo: rest } : rule;
+}
+
+/** ダイアログで保存したルール。条件か見た目を変えたルールは、並びの順のとおりに当てる */
+export function editedRule(before: AppearanceRule, after: AppearanceRule): AppearanceRule {
+  return shapeOf(before) === shapeOf(after) ? after : noLongerGivesWay(after);
+}
+
+/** ルールを to 番目（0 から）へ動かす。動かしたルールと、その上になったルールの間は、並びの順のとおりにする */
+export function moveRule(rules: AppearanceRule[], id: string, to: number): AppearanceRule[] {
+  const from = rules.findIndex((r) => r.id === id);
+  const at = Math.max(0, Math.min(rules.length - 1, to));
+  if (from < 0 || from === at) return rules;
+  const passed = new Set(rules.slice(from + 1, at + 1).map((r) => r.id));
+  const next = rules.filter((r) => r.id !== id);
+  next.splice(at, 0, noLongerGivesWay(rules[from]));
+  return next.map((r) => (passed.has(r.id) && r.givesWayTo?.includes(id) ? noLongerGivesWay(r, id) : r));
+}
 
 /** 初めのルールのうち、あとから条件を広げたもの（条件が初めのままなら、新しい条件にする）。Android の Download・Movies */
 const WIDENED: Record<string, string> = { 'default-downloads': 'downloads', 'default-videos': 'videos' };
@@ -347,12 +417,14 @@ export function withAddedDefaults(saved: AppearanceRule[]): AppearanceRule[] {
       const old = stem && r.conditions.length === 2 && r.conditions[0].field === 'kind' && r.conditions[0].value === 'dir' && !r.conditions[0].not && r.conditions[1].field === 'stem' && r.conditions[1].op === 'is' && r.conditions[1].value === stem && !r.conditions[1].not;
       return old ? { ...r, conditions: byId.get(r.id)!.conditions } : r;
     });
+  const usersRules = out.filter((r) => isUsersRule(r, byId.get(r.id))).map((r) => r.id);
   for (const [id, ...before] of ADDED_LATER) {
     if (out.some((r) => r.id === id)) continue;
     const anchor = before.find((b) => out.some((r) => r.id === b));
     const at = out.findIndex((r) => r.id === anchor);
     if (at < 0) continue;
-    out = [...out.slice(0, at), byId.get(id)!, ...out.slice(at)];
+    const rule = byId.get(id)!;
+    out = [...out.slice(0, at), usersRules.length > 0 && !ADDED_BY_ORDER.has(id) ? { ...rule, givesWayTo: usersRules } : rule, ...out.slice(at)];
   }
   return out.length === saved.length && out.every((r, i) => r === saved[i]) ? saved : out;
 }

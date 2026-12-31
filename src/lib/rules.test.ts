@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Entry } from '@3pino/explorer-kit';
-import { type RuleLook, defaultRules, DIM_OPACITY, fieldValue, hueColor, lookOf, matchesCondition, matchesRule, newRule, parseRules, withAddedDefaults, type AppearanceRule } from './rules';
+import { type RuleLook, defaultRules, DIM_OPACITY, editedRule, fieldValue, hueColor, lookOf, matchesCondition, matchesRule, moveRule, newRule, parseRules, withAddedDefaults, type AppearanceRule } from './rules';
 import { loadLucide, lookupIcon } from '@3pino/ui-kit-web/icons';
 import { defineBrandIcons } from '@3pino/ui-kit-web/brandIcons';
 import { isLucideName, LUCIDE_NAMES, lucideAliases, lucideCanonical, searchLucide } from './lucideIcons';
@@ -210,6 +210,7 @@ describe('開発で使うファイルとフォルダ', () => {
   const TOOL_ICONS = [
     ...['kotlin', 'svelte', 'swift', 'android', 'gradle', 'tauri', 'npm', 'pnpm', 'vite', 'tailwind', 'toml', 'c', 'cpp', 'csharp', 'go', 'lua', 'powershell', 'apple', 'windows', 'vim'],
     ...['claude', 'eslint', 'prettier', 'vitest', 'bun', 'deno', 'sass', 'yaml', 'vscode', 'visual-studio', 'cloudflare', 'linux', 'archlinux', 'hyprland', 'blender', 'zig', 'nix', 'wasm', 'jupyter', 'adobe', 'photoshop', 'illustrator', 'figma', 'obsidian'],
+    ...['typescript', 'javascript', 'rust', 'nodejs', 'react', 'vue', 'html5', 'css3'],
   ].map((x) => `brand-${x}`);
   const toolIds = (d: AppearanceRule[]): string[] => d.filter((r) => r.look.icon && TOOL_ICONS.includes(r.look.icon)).map((r) => r.id);
 
@@ -232,7 +233,7 @@ describe('開発で使うファイルとフォルダ', () => {
       [{ icon: 'brand-kotlin', hue: 289 }, ['Main.kt', 'script.kts']],
       [{ icon: 'brand-svelte', hue: 34 }, ['App.svelte', 'settings.svelte.ts', 'state.svelte.js', 'svelte.config.js']],
       [{ icon: 'brand-swift', hue: 32 }, ['ContentView.swift', 'Package.swift']],
-      [{ icon: 'brand-toml', hue: 39 }, ['Cargo.toml', 'libs.versions.toml']],
+      [{ icon: 'brand-toml', hue: 39 }, ['pyproject.toml', 'libs.versions.toml']],
       [{ icon: 'brand-c', hue: 251 }, ['main.c', 'MAIN.C']],
       [{ icon: 'brand-cpp', hue: 250 }, ['a.cpp', 'a.cc', 'a.cxx', 'a.hpp', 'a.hh', 'a.hxx']],
       [{ icon: 'brand-csharp', hue: 282 }, ['Program.cs', 'a.csx', 'App.csproj']],
@@ -266,6 +267,14 @@ describe('開発で使うファイルとフォルダ', () => {
       [{ icon: 'brand-photoshop', hue: 246 }, ['a.psd', 'a.psb']],
       [{ icon: 'brand-illustrator', hue: 65 }, ['logo.ai']],
       [{ icon: 'brand-obsidian', hue: 293 }, ['board.canvas']],
+      [{ icon: 'brand-rust', color: 'var(--text)' }, ['main.rs', 'libx.rlib', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain', 'rust-toolchain.toml', 'rustfmt.toml', 'clippy.toml']],
+      [{ icon: 'brand-nodejs', hue: 139 }, ['addon.node']],
+      [{ icon: 'brand-react', hue: 219 }, ['App.tsx', 'App.jsx']],
+      [{ icon: 'brand-vue', hue: 161 }, ['App.vue', 'vue.config.js']],
+      [{ icon: 'brand-typescript', hue: 253 }, ['main.ts', 'index.d.ts', 'a.cts', 'a.d.mts', 'tsconfig.json', 'tsconfig.app.json']],
+      [{ icon: 'brand-javascript', hue: 101 }, ['main.js', 'a.mjs', 'a.cjs', 'webpack.config.js', 'jsconfig.json']],
+      [{ icon: 'brand-html5', hue: 36 }, ['index.html', 'a.htm', 'a.xhtml']],
+      [{ icon: 'brand-css3', hue: 247 }, ['style.css']],
     ];
     for (const [look, names] of cases) for (const name of names) expect(lookOf(e(name), d), name).toEqual(look);
     for (const name of ['.npmrc', '.npmignore']) expect(lookOf(e(name), d), name).toEqual({ icon: 'brand-npm', hue: 26, opacity: true });
@@ -278,11 +287,12 @@ describe('開発で使うファイルとフォルダ', () => {
     // AI の指示のファイルは、Claude のものだけが変わる
     expect(lookOf(e('AGENTS.md'), d)).toEqual({ icon: 'bot', color: 'var(--text)' });
     // 意味が 1 つに決まらないものは、汎用のアイコンのまま
-    for (const name of ['a.h', 'a.m', 'a.mm', 'a.pkg', 'a.cmd', 'a.fig', 'a.so', 'a.snap', 'a.eps', 'go.txt', 'my-package.txt', 'a.golang']) expect(lookOf(e(name), d), name).toEqual({ icon: 'file' });
+    for (const name of ['.nvmrc', '.node-version']) expect(lookOf(e(name), d), name).toEqual({ icon: 'brand-nodejs', hue: 139, opacity: true });
+    for (const name of ['a.h', 'a.m', 'a.mm', 'a.pkg', 'a.cmd', 'a.fig', 'a.so', 'a.snap', 'a.eps', 'go.txt', 'my-package.txt', 'a.golang', 'clip.mts', 'ts', 'js']) expect(lookOf(e(name), d), name).toEqual({ icon: 'file' });
     // 前からの表示は変えない
     expect(lookOf(e('a.bat'), d)).toEqual({ icon: 'settings' });
     expect(lookOf(e('.DS_Store'), d)).toEqual({ icon: 'settings', opacity: true });
-    for (const name of ['tsconfig.json', 'package.json5', 'tauri.json']) expect(lookOf(e(name), d)!.icon, name).not.toMatch(/^brand-/);
+    for (const name of ['my-tsconfig.json', 'package.json5', 'tauri.json']) expect(lookOf(e(name), d)!.icon, name).not.toMatch(/^brand-/);
   });
 
   it('フォルダは、名前で製品のアイコンになる。色はフォルダの色のまま', () => {
@@ -306,17 +316,19 @@ describe('開発で使うファイルとフォルダ', () => {
       ['brand-deno', ['.deno']],
       ['brand-jupyter', ['.jupyter', '.ipynb_checkpoints']],
       ['brand-obsidian', ['.obsidian']],
+      ['brand-rust', ['.cargo', '.rustup']],
+      ['brand-nodejs', ['node_modules', '.nvm']],
     ];
     for (const [icon, names] of cases) for (const name of names) expect(lookOf(e(name, 'dir'), d), name).toEqual({ icon, hue: 104, ...(name.startsWith('.') ? { opacity: true } : {}) });
     // ファイルのルールは、フォルダには当たらない
-    for (const name of ['windows', 'node_modules', 'go', 'kios', 'a.kt', 'main.c', 'xgradle']) expect(lookOf(e(name, 'dir'), d), name).toEqual({ icon: 'folder', hue: 104 });
+    for (const name of ['windows', 'go', 'kios', 'a.kt', 'main.c', 'main.ts', 'css', 'xgradle']) expect(lookOf(e(name, 'dir'), d), name).toEqual({ icon: 'folder', hue: 104 });
   });
 
   it('保存済みの初めのルールにも入る。自分で足したルールと無効にしたルールはそのまま', () => {
     const d = defaultRules();
     const added = toolIds(d);
-    // ファイル 44 件とフォルダ 18 件
-    expect(added).toHaveLength(62);
+    // ファイル 52 件とフォルダ 20 件
+    expect(added).toHaveLength(72);
     const old = d.filter((r) => !added.includes(r.id));
     // 手を入れていない人は、「デフォルトに戻す」と同じ並びになる
     expect(withAddedDefaults(old)).toEqual(d);
@@ -324,7 +336,7 @@ describe('開発で使うファイルとフォルダ', () => {
     const edited = [mine, ...old.map((r) => (r.id === 'default-python' ? { ...r, enabled: false } : r))];
     const next = withAddedDefaults(edited);
     expect(next[0]).toBe(mine);
-    expect(lookOf(e('a.kt'), next)).toEqual({ icon: 'star', hue: 289 });
+    expect(lookOf(e('a.kt'), next)).toEqual({ icon: 'star' });
     expect(next.find((r) => r.id === 'default-python')!.enabled).toBe(false);
     expect(withAddedDefaults(next)).toBe(next);
     // 設定ファイルのルールを削除していても入る
@@ -333,6 +345,77 @@ describe('開発で使うファイルとフォルダ', () => {
     expect(lookOf(e('Main.kt'), without)!.icon).toBe('brand-kotlin');
     // 全部削除した人には、足さない
     expect(withAddedDefaults([])).toEqual([]);
+  });
+
+  /** 更新の前の版が保存した初めのルール */
+  const before = (): AppearanceRule[] => {
+    const d = defaultRules();
+    const added = toolIds(d);
+    return d.filter((r) => !added.includes(r.id));
+  };
+  const mine = [
+    rule('mine-kt', [{ field: 'ext', op: 'is', value: 'kt' }], { icon: 'star', hue: 10 }),
+    rule('mine-swift', [{ field: 'ext', op: 'is', value: 'swift' }], { hue: 10 }),
+    rule('mine-claude', [{ field: 'basename', op: 'is', value: '.claude' }], { color: 'red' }),
+  ];
+
+  it('自分で足したルールが当たる項目は、ルールがどの位置にあっても、更新の前と同じ表示。並びは変えない', () => {
+    const old = before();
+    for (let at = 0; at <= old.length; at++) {
+      const saved = [...old.slice(0, at), ...mine, ...old.slice(at)];
+      const next = withAddedDefaults(saved);
+      for (const item of [e('a.kt'), e('a.swift'), e('.claude', 'dir')]) expect(lookOf(item, next), `${at} ${item.name}`).toEqual(lookOf(item, saved));
+      // 自分のルールが当たらない項目には、新しいアイコンが付く
+      expect(lookOf(e('main.go'), next), `${at}`).toEqual({ icon: 'brand-go', hue: 224 });
+      expect(next.filter((r) => saved.includes(r))).toEqual(saved);
+    }
+  });
+
+  it('変えた初めのルールが当たる項目も、更新の前と同じ表示', () => {
+    const looks: Record<string, RuleLook> = { 'default-settings': { icon: 'settings', hue: 5 }, 'default-folder': { icon: 'folder', hue: 200 } };
+    const saved = before().map((r) => (looks[r.id] ? { ...r, look: looks[r.id] } : r));
+    const next = withAddedDefaults(saved);
+    for (const item of [e('a.yaml'), e('gradlew.bat'), e('src-tauri', 'dir'), e('.claude', 'dir')]) expect(lookOf(item, next), item.name).toEqual(lookOf(item, saved));
+    expect(lookOf(e('main.go'), next)).toEqual({ icon: 'brand-go', hue: 224 });
+  });
+
+  it('以前の版の初めのルールのままなら、利用者は変えていないので、何も譲らない', () => {
+    const ext = (value: string): AppearanceRule['conditions'] => [{ field: 'ext', op: 'regex', value }];
+    const former: Record<string, Partial<AppearanceRule>> = {
+      'default-downloads': { conditions: [{ field: 'kind', op: 'is', value: 'dir' }, { field: 'stem', op: 'is', value: 'downloads' }], look: { icon: 'folder-down' } },
+      'default-music': { look: { icon: 'music' } },
+      'default-hidden': { conditions: [{ field: 'basename', op: 'startsWith', value: '.' }] },
+      'default-folder': { look: { icon: 'folder', color: 'var(--text)' } },
+      'default-image': { conditions: ext('^(png|jpe?g|gif|webp|svg|bmp|avif|ico)$') },
+      'default-markdown': { conditions: ext('^(md|mdx)$') },
+      'default-python': { conditions: [{ field: 'basename', op: 'regex', value: '(^|\\.)(py\\.typed|py|pyc|pyd|pyi|pyo|pyw|pyx)$' }] },
+      'default-spreadsheet': { conditions: ext('^(xls|xlsx)$') },
+    };
+    const next = withAddedDefaults(parseRules(JSON.stringify(before().map((r) => ({ ...r, ...former[r.id] })))));
+    expect(next.filter((r) => r.givesWayTo)).toEqual([]);
+  });
+
+  it('譲る相手は保存して読み直しても残る。前の版で足したロゴとリンクのルールは、並びの順のまま', () => {
+    const old = before().filter((r) => r.id !== 'default-app-fixplor');
+    const next = parseRules(JSON.stringify(withAddedDefaults([...old, ...mine])));
+    expect(next.find((r) => r.id === 'default-kotlin')!.givesWayTo).toEqual(['mine-kt', 'mine-swift', 'mine-claude']);
+    expect(next.find((r) => r.id === 'default-app-fixplor')!.givesWayTo).toBeUndefined();
+    expect(withAddedDefaults(next)).toBe(next);
+  });
+
+  it('動かしたルールと、表示を変えたルールは、並びの順のとおりになる', () => {
+    const kotlin = { icon: 'brand-kotlin', hue: 289 };
+    const next = withAddedDefaults([mine[0], ...before()]);
+    const found = (list: AppearanceRule[]): AppearanceRule => list.find((r) => r.id === 'default-kotlin')!;
+    expect(lookOf(e('a.kt'), next)).toEqual({ icon: 'star', hue: 10 });
+    // 足したルールを、自分のルールの上へ
+    expect(lookOf(e('a.kt'), moveRule(next, 'default-kotlin', 0))).toEqual(kotlin);
+    // 自分のルールを、足したルールの下へ
+    expect(lookOf(e('a.kt'), moveRule(next, 'mine-kt', next.length - 1))).toEqual(kotlin);
+    // 位置が変わらなければ、そのまま
+    expect(moveRule(next, 'mine-kt', 0)).toBe(next);
+    expect(editedRule(found(next), { ...found(next), name: 'x' }).givesWayTo).toEqual(['mine-kt']);
+    expect(editedRule(found(next), { ...found(next), look: { icon: 'brand-kotlin', hue: 1 } }).givesWayTo).toBeUndefined();
   });
 });
 
