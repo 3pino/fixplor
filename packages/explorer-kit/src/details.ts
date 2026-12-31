@@ -348,7 +348,7 @@ async function wav(r: Reader, add: Add): Promise<void> {
 }
 
 /** Ogg のページの列から、最初の 2 つのパケット（コーデックの名乗りとコメント）を組み立てる */
-function oggPackets(b: Uint8Array): Uint8Array[] {
+export function oggPackets(b: Uint8Array): Uint8Array[] {
   const packets: Uint8Array[] = [];
   let parts: Uint8Array[] = [];
   for (let at = 0; at + 27 <= b.length && ascii(b, at, 4) === 'OggS' && packets.length < 2; ) {

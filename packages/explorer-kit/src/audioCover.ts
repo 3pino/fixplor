@@ -1,8 +1,12 @@
 import { readHead } from '@3pino/viewer-kit-web/viewers/textDecode';
+import { urlReader, type Reader } from '@3pino/viewer-kit-web/viewers/urlReader';
+import { oggPackets } from './details';
 
-/** 音声ファイルの先頭バイト列から埋め込みジャケット画像を取り出す（ID3v2 APIC/PIC・FLAC PICTURE・MP4 covr） */
+/** 音声ファイルから埋め込みジャケット画像を取り出す（ID3v2 APIC/PIC・FLAC PICTURE・Ogg（Vorbis・Opus）のコメント・MP4 covr） */
 
 const MAX_AUDIO_HEAD = 2 * 1024 * 1024;
+/** MP4 の索引（moov）の中の、画像が入る箇の大きさの上限 */
+const MAX_MP4_META = 4 * 1024 * 1024;
 const coverCache = new Map<string, string | null>();
 
 function u32be(b: Uint8Array, i: number): number {
@@ -84,6 +88,66 @@ function extractId3(bytes: Uint8Array): { mime: string; data: Uint8Array } | nul
   return null;
 }
 
+/** FLAC の画像の塗の形（Ogg のコメント METADATA_BLOCK_PICTURE も同じ形） */
+function flacPicture(b: Uint8Array): { mime: string; data: Uint8Array } | null {
+  if (b.length < 32) return null;
+  let p = 4; // picture type
+  const mimeLen = u32be(b, p);
+  p += 4;
+  if (p + mimeLen + 4 > b.length) return null;
+  const mime = ascii(b, p, p + mimeLen);
+  p += mimeLen;
+  const descLen = u32be(b, p);
+  p += 4 + descLen + 16; // width, height, depth, colors
+  if (p + 4 > b.length) return null;
+  const picLen = u32be(b, p);
+  p += 4;
+  if (p + picLen > b.length) return null;
+  const data = b.subarray(p, p + picLen);
+  return { mime: mime.includes('/') ? mime : mimeFromMagic(data), data };
+}
+
+function fromBase64(text: Uint8Array): Uint8Array | null {
+  let latin1 = '';
+  for (let i = 0; i < text.length; i += 0x8000) latin1 += String.fromCharCode(...text.subarray(i, i + 0x8000));
+  try {
+    return Uint8Array.from(atob(latin1), (c) => c.charCodeAt(0));
+  } catch {
+    return null;
+  }
+}
+
+/** Ogg（Vorbis・Opus）のコメントに入った画像 */
+function extractOgg(bytes: Uint8Array): { mime: string; data: Uint8Array } | null {
+  if (bytes.length < 27 || ascii(bytes, 0, 4) !== 'OggS') return null;
+  const comments = oggPackets(bytes)[1];
+  if (!comments) return null;
+  let at = comments[0] === 3 && ascii(comments, 1, 7) === 'vorbis' ? 7 : ascii(comments, 0, 8) === 'OpusTags' ? 8 : -1;
+  if (at < 0 || at + 4 > comments.length) return null;
+  const u32le = (i: number): number => (comments[i] | (comments[i + 1] << 8) | (comments[i + 2] << 16) | (comments[i + 3] << 24)) >>> 0;
+  at += 4 + u32le(at); // vendor
+  if (at + 4 > comments.length) return null;
+  const count = u32le(at);
+  at += 4;
+  for (let i = 0; i < count && at + 4 <= comments.length; i++) {
+    const len = u32le(at);
+    at += 4;
+    const comment = comments.subarray(at, at + len);
+    at += len;
+    const key = ascii(comment, 0, Math.min(23, comment.length)).toUpperCase();
+    if (key.startsWith('METADATA_BLOCK_PICTURE=')) {
+      const block = fromBase64(comment.subarray(23));
+      const picture = block && flacPicture(block);
+      if (picture) return picture;
+    } else if (key.startsWith('COVERART=')) {
+      // 古い形: 画像をそのまま base64 にしたもの
+      const data = fromBase64(comment.subarray(9));
+      if (data?.length) return { mime: mimeFromMagic(data), data };
+    }
+  }
+  return null;
+}
+
 function extractFlac(bytes: Uint8Array): { mime: string; data: Uint8Array } | null {
   if (bytes.length < 8 || ascii(bytes, 0, 4) !== 'fLaC') return null;
   let pos = 4;
@@ -94,24 +158,9 @@ function extractFlac(bytes: Uint8Array): { mime: string; data: Uint8Array } | nu
     const len = (bytes[pos + 1] << 16) | (bytes[pos + 2] << 8) | bytes[pos + 3];
     pos += 4;
     if (pos + len > bytes.length) break;
-    if (kind === 6 && len >= 32) {
-      let p = pos + 4; // picture type
-      const mimeLen = u32be(bytes, p);
-      p += 4;
-      if (p + mimeLen + 4 <= pos + len) {
-        const mime = ascii(bytes, p, p + mimeLen);
-        p += mimeLen;
-        const descLen = u32be(bytes, p);
-        p += 4 + descLen + 16; // width, height, depth, colors
-        if (p + 4 <= pos + len) {
-          const picLen = u32be(bytes, p);
-          p += 4;
-          if (p + picLen <= pos + len) {
-            const data = bytes.subarray(p, p + picLen);
-            return { mime: mime.includes('/') ? mime : mimeFromMagic(data), data };
-          }
-        }
-      }
+    if (kind === 6) {
+      const picture = flacPicture(bytes.subarray(pos, pos + len));
+      if (picture) return picture;
     }
     pos += len;
     if (last) break;
@@ -121,6 +170,11 @@ function extractFlac(bytes: Uint8Array): { mime: string; data: Uint8Array } | nu
 
 function extractMp4Covr(bytes: Uint8Array): { mime: string; data: Uint8Array } | null {
   if (bytes.length < 12 || ascii(bytes, 4, 8) !== 'ftyp') return null;
+  return extractMp4Box(bytes);
+}
+
+/** 箱の並びから covr の画像を探す */
+function extractMp4Box(bytes: Uint8Array): { mime: string; data: Uint8Array } | null {
   const search = (start: number, end: number): { mime: string; data: Uint8Array } | null => {
     let p = start;
     while (p + 8 <= end) {
@@ -156,14 +210,53 @@ function extractMp4Covr(bytes: Uint8Array): { mime: string; data: Uint8Array } |
 }
 
 export function extractAudioCoverBytes(bytes: Uint8Array): { mime: string; data: Uint8Array } | null {
-  return extractId3(bytes) ?? extractFlac(bytes) ?? extractMp4Covr(bytes);
+  return extractId3(bytes) ?? extractFlac(bytes) ?? extractOgg(bytes) ?? extractMp4Covr(bytes);
+}
+
+/**
+ * 先頭に画像が無い MP4 の、末尾にある索引（moov）などから画像を探す。箱の見出しを順に読み、音声や対応表は読まずに、
+ * 画像の入る箱（udta・meta）のみを読む
+ */
+export async function findMp4Cover(r: Reader): Promise<{ mime: string; data: Uint8Array } | null> {
+  let left = 256;
+  const walk = async (start: number, end: number, inMoov: boolean): Promise<{ mime: string; data: Uint8Array } | null> => {
+    for (let at = start; at + 8 <= end && left-- > 0; ) {
+      const h = await r.read(at, 16);
+      if (h.length < 8) return null;
+      let size = u32be(h, 0);
+      let head = 8;
+      if (size === 1) {
+        if (h.length < 16) return null;
+        size = u32be(h, 8) * 2 ** 32 + u32be(h, 12);
+        head = 16;
+      }
+      if (size < head) return null;
+      const type = ascii(h, 4, 8);
+      if (!inMoov && type === 'moov') return walk(at + head, at + size, true);
+      if (inMoov && (type === 'udta' || type === 'meta') && size <= MAX_MP4_META) {
+        const found = extractMp4Box(await r.read(at, size));
+        if (found) return found;
+      }
+      at += size;
+    }
+    return null;
+  };
+  const first = await r.read(0, 8);
+  if (first.length < 8 || ascii(first, 4, 8) !== 'ftyp') return null;
+  return walk(0, r.size, false);
 }
 
 export async function loadAudioCover(url: string, cacheKey: string, signal: AbortSignal): Promise<string | null> {
   if (coverCache.has(cacheKey)) return coverCache.get(cacheKey) ?? null;
-  const { bytes } = await readHead(url, signal, MAX_AUDIO_HEAD);
+  const { bytes, more } = await readHead(url, signal, MAX_AUDIO_HEAD);
   if (signal.aborted) return null;
-  const found = extractAudioCoverBytes(bytes);
+  let found = extractAudioCoverBytes(bytes);
+  if (!found && more && ascii(bytes, 4, 8) === 'ftyp') {
+    // 大きさは分からなくてよい（ファイルの外を読もうとすると、失敗する）。失敗したものは覚えない
+    const late = await findMp4Cover(urlReader(url, Number.MAX_SAFE_INTEGER, signal)).catch(() => undefined);
+    if (signal.aborted || late === undefined) return null;
+    found = late;
+  }
   const coverUrl = found ? URL.createObjectURL(new Blob([new Uint8Array(found.data)], { type: found.mime })) : null;
   if (coverCache.size > 100) {
     const first = coverCache.keys().next().value;

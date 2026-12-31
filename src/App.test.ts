@@ -317,7 +317,10 @@ describe('Fixplor の画面（このデバイスのファイル）', () => {
     // 切り替えのアニメーションのあとで、次の画像になる
     await vi.waitFor(() => expect(document.querySelector('.lightbox-file-name')!.textContent).toBe('q.png'));
     // 保存 = 既定のアプリで開く
-    document.querySelector<HTMLElement>('.lightbox-download')!.click();
+    const openButton = document.querySelector<HTMLElement>('.lightbox-download')!;
+    expect(openButton.getAttribute('aria-label')).toBe('既定のアプリで開く');
+    expect(openButton.querySelector('svg')!.classList.contains('lucide-external-link')).toBe(true);
+    openButton.click();
     await settle();
     expect(called('fs_open').at(-1)).toEqual({ path: '/home/me/q.png' });
     expect(document.querySelector('.lightbox')).toBeNull();

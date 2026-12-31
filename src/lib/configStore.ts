@@ -27,6 +27,7 @@ const FIELD_OF_KEY = {
   'fixplor.rules': 'rules',
   'fixplor.views': 'views',
   'fixplor.haptics': 'haptics',
+  'fixplor.appIcons': 'appIcons',
   'fixplor.hotkeys': 'hotkeys',
   'fixplor.bookmarks': 'bookmarks',
   'fixplor.places': 'places',
@@ -40,6 +41,7 @@ export type SettingsDocument = {
   showHidden: boolean;
   foldersFirst: Record<string, boolean>;
   haptics: boolean;
+  appIcons: boolean;
   defaultView: typeof settings.defaultView;
   views: typeof settings.views;
   columns: typeof settings.columns;
@@ -68,6 +70,7 @@ export function exportConfigDocument(): SettingsDocument {
     showHidden: settings.showHidden,
     foldersFirst: readJsonOr<Record<string, boolean>>('fixplor.foldersFirst', {}),
     haptics: settings.haptics,
+    appIcons: settings.appIcons,
     // from storage: another window of the app may have changed it since this one read it
     defaultView: parseDefaultView(read('fixplor.defaultView')),
     views: settings.views,
@@ -88,6 +91,7 @@ export function defaultConfigDocument(): SettingsDocument {
     showHidden: false,
     foldersFirst: {},
     haptics: true,
+    appIcons: true,
     defaultView: parseDefaultView(null),
     views: parseViews(null),
     columns: parseColumns(null),
@@ -105,6 +109,7 @@ const SHARED_ITEMS: { path: SettingsField; combine?: 'map' | 'list'; identity?: 
   { path: 'showHidden' },
   { path: 'foldersFirst', combine: 'map' },
   { path: 'haptics' },
+  { path: 'appIcons' },
   { path: 'defaultView' },
   { path: 'views', combine: 'map' },
   { path: 'columns', combine: 'map' },
@@ -123,6 +128,7 @@ export function applyConfigDocument(doc: unknown): void {
   withoutConfigSync(() => {
     if (typeof d.showHidden === 'boolean') write('fixplor.showHidden', d.showHidden ? '1' : '0');
     if (typeof d.haptics === 'boolean') write('fixplor.haptics', d.haptics ? '1' : '0');
+    if (typeof d.appIcons === 'boolean') write('fixplor.appIcons', d.appIcons ? '1' : '0');
     if (typeof d.foldersFirst === 'object' && d.foldersFirst !== null && !Array.isArray(d.foldersFirst)) {
       write('fixplor.foldersFirst', JSON.stringify(d.foldersFirst));
     }
@@ -161,7 +167,7 @@ export function applyConfigDocument(doc: unknown): void {
 
 /** What a stored string is in the file */
 function fileValue(field: SettingsField, raw: string): unknown {
-  if (field === 'showHidden' || field === 'haptics') return raw === '1';
+  if (field === 'showHidden' || field === 'haptics' || field === 'appIcons') return raw === '1';
   if (field === 'defaultView') return parseDefaultView(raw);
   try {
     return JSON.parse(raw);

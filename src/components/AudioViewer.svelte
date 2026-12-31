@@ -33,7 +33,8 @@
       {/if}
     </div>
     <div class="audio-viewer-name">{alt}</div>
-    <audio bind:this={audioEl} class="audio-viewer-player" controls {src} preload="metadata"></audio>
+    <!-- 「⋮」のダウンロードは出さない -->
+    <audio bind:this={audioEl} class="audio-viewer-player" controls controlslist="nodownload" {src} preload="metadata"></audio>
   </div>
 </div>
 
