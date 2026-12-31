@@ -215,6 +215,9 @@
     gap: var(--space-1);
     margin-bottom: var(--space-2);
   }
+  .index-ignore-head .field-label {
+    margin: 0;
+  }
   .index-help {
     margin-bottom: var(--space-3);
     font-size: var(--fs-sm);
