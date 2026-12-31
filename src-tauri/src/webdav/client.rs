@@ -76,7 +76,7 @@ pub fn status_error(status: StatusCode, ctx: Ctx) -> FsError {
         _ => "server",
     };
     let message = match (code, status.as_u16()) {
-        ("server", 300..=399) => format!("別の場所へ移されています（HTTP {status}）。URL を確認してください"),
+        ("server", 300..=399) => "URL の場所が変わっています".to_string(),
         _ => format!("サーバーが {status} を返しました"),
     };
     FsError::new(code, message)
@@ -96,11 +96,15 @@ pub fn net_error(e: &reqwest::Error) -> FsError {
     };
     // 固定した証明書と違うものが示された（固定は、利用者が解除するか、信頼し直すまで変えない）
     if chain.contains(super::pin::PIN_MISMATCH) {
-        return FsError::new("cert_changed", "証明書が、前に信頼したものと変わりました。サーバーの管理者に確認してください");
+        return FsError::new("cert_changed", super::pin::CERT_CHANGED);
     }
     let lower = chain.to_ascii_lowercase();
+    // rustls's wording: `invalid peer certificate: certificate expired: …`
+    if lower.contains("certificate expired") {
+        return FsError::new("cert_expired", super::pin::CERT_EXPIRED);
+    }
     if lower.contains("certificate") || lower.contains("unknownissuer") || lower.contains("invalid peer") {
-        return FsError::new("tls", format!("証明書を確認できません: {chain}"));
+        return FsError::new("tls", super::pin::CERT_UNTRUSTED);
     }
     if e.is_timeout() || e.is_connect() {
         return FsError::new("offline", format!("接続できません: {chain}"));
@@ -214,7 +218,7 @@ impl Dav {
                 return Err(status_error(res.status(), Ctx::Read));
             }
             if res.status() != StatusCode::MULTI_STATUS {
-                return Err(FsError::new("server", format!("PROPFIND の応答が想定外です（{}）", res.status())));
+                return Err(FsError::new("server", "サーバーから正しい応答がありません"));
             }
             let text = res.text().await.map_err(|e| net_error(&e))?;
             return parse_multistatus(&text);
@@ -350,7 +354,7 @@ impl Dav {
             return Err(FsError::new("same_path", "元と宛先が同じです"));
         }
         if to.starts_with(&format!("{from}/")) {
-            return Err(FsError::new("into_self", "フォルダを、そのフォルダの中へは入れられません"));
+            return Err(FsError::new("into_self", "そのフォルダの中へは入れられません"));
         }
         let rb = self
             .req(Self::method(verb), join(&self.base, from, false)?)

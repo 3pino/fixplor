@@ -37,9 +37,9 @@ afterEach(() => {
 });
 
 describe('設定の「ネットワークの場所」', () => {
-  it('場所が無ければ、空の案内と「場所を追加」だけ。追加を押すと onadd', async () => {
+  it('場所が無ければ一覧は出さず、「場所を追加」だけ。追加を押すと onadd', async () => {
     await show();
-    expect(document.body.textContent).toContain('ネットワークの場所はまだありません');
+    expect(document.querySelector('.network-list')).toBeNull();
     document.querySelector<HTMLButtonElement>('.network-add')!.click();
     expect(onadd).toHaveBeenCalledTimes(1);
   });

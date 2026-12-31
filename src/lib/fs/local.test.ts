@@ -24,9 +24,9 @@ function fake(answers: Record<string, unknown>, start = '/home/me') {
 it('ゴミ箱から戻せなかった理由は、UTF-8 でない名前を読める形にして出す', async () => {
   // 「テスト.txt」 in Shift_JIS, as `fs/name.rs` sends it
   const name = `${[0x83, 0x65, 0x83, 0x58, 0x83, 0x67].map((b) => String.fromCodePoint(b < 0x80 ? b : 0x10fe00 + b)).join('')}.txt`;
-  const { call } = fake({ fs_os_trash_restore_many: [{ error: `「${name}」は元の場所に同じ名前があるため、戻せません` }] });
+  const { call } = fake({ fs_os_trash_restore_many: [{ error: `元の場所に同じ名前があります: ${name}` }] });
   const fs = await createLocalFs({ call });
-  expect(await fs.api.restoreMany!(['id'])).toEqual([{ error: '「テスト.txt」は元の場所に同じ名前があるため、戻せません' }]);
+  expect(await fs.api.restoreMany!(['id'])).toEqual([{ error: '元の場所に同じ名前があります: テスト.txt' }]);
 });
 
 it('Windows の入力欄とジャンプは、同じフォルダの変数を解く', async () => {

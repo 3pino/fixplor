@@ -160,7 +160,7 @@ export function holdsTree(now: TreeSnapshot, expected: TreeSnapshot): boolean {
 /** Deletes for good. A place without `remove` (its trash is the only way) goes through the trash. */
 export async function removeForGood(place: PlaceRef, path: string): Promise<void> {
   if (place.api.remove) return place.api.remove(path);
-  if (!place.trash) throw new Error('この置き場所は、完全な削除に対応していません');
+  if (!place.trash) throw new Error('完全に削除できません');
   await place.api.purge((await place.api.trash(path)).id);
 }
 
@@ -174,7 +174,7 @@ export async function takeAwayTree(place: PlaceRef, root: string, manifest: Tree
     if (!canTrash(place, root)) throw new Error('ゴミ箱に入れられないため、削除しませんでした');
     return (await place.api.trash(root))?.id ?? '';
   }
-  if (!place.api.removeEmpty && !place.api.remove) throw new Error('元を削除できませんでした（コピーは済んでいます）');
+  if (!place.api.removeEmpty && !place.api.remove) throw new Error('コピー済み。元は削除できませんでした');
   const entries = [...manifest.entries()].sort(([a, na], [b, nb]) => {
     if (na.kind !== nb.kind) return na.kind === 'file' ? -1 : 1;
     const da = a === '' ? 0 : a.split('/').length;
@@ -220,7 +220,7 @@ export async function takeAwayTree(place: PlaceRef, root: string, manifest: Tree
   }
   if (late.length > 0 || failed.length > 0) {
     const parts: string[] = [];
-    if (late.length > 0) parts.push(`確認後に追加された項目${namesText(late)}が残っているため、フォルダを残しました`);
+    if (late.length > 0) parts.push(`項目が追加されたため、フォルダを残しました: ${namesText(late)}`);
     if (failed.length > 0) parts.push(failed.join('。'));
     throw new Error(parts.join('。'));
   }
@@ -230,7 +230,7 @@ export async function takeAwayTree(place: PlaceRef, root: string, manifest: Tree
 /** Deletes only items in `manifest` for good (never recursively removes late additions). */
 export async function removeTreeForGood(place: PlaceRef, root: string, manifest: TreeSnapshot): Promise<void> {
   if (!place.api.removeEmpty && !place.api.remove) {
-    if (!place.trash) throw new Error('この置き場所は、完全な削除に対応していません');
+    if (!place.trash) throw new Error('完全に削除できません');
     await place.api.purge((await place.api.trash(root)).id);
     return;
   }
@@ -244,7 +244,7 @@ export async function takeAway(place: PlaceRef, path: string, plannedTrash: bool
     if (!canTrash(place, path)) throw new Error('ゴミ箱に入れられないため、削除しませんでした');
     return (await place.api.trash(path))?.id ?? '';
   }
-  if (!place.api.remove) throw new Error('元を削除できませんでした（コピーは済んでいます）');
+  if (!place.api.remove) throw new Error('コピー済み。元は削除できませんでした');
   await place.api.remove(path);
   return '';
 }

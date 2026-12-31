@@ -171,7 +171,6 @@
     action.run(entry, label);
   }
 
-  const bytes = (n: number): string => `${formatSize(n)}（${n.toLocaleString('ja-JP')} バイト）`;
   const counts = (s: Size): string => `${s.files.toLocaleString('ja-JP')} ファイル・${s.dirs.toLocaleString('ja-JP')} フォルダ`;
   const attributes = $derived(
     [info?.readonly && '読み取り専用', (info?.hidden || (!many && entry.hidden)) && '隠しファイル', info?.system && 'システム'].filter(Boolean).join('・'),
@@ -203,25 +202,25 @@
       {@render copyable(explorer.api.displayPath?.(entry.path) ?? explorer.api.fullPath?.(entry.path) ?? info?.path ?? entry.path, 'パス')}
       {#if trashed}{@render copyable(trashed.original_text ?? explorer.api.fullPath?.(trashed.original_path) ?? trashed.original_path, '元の場所')}{/if}
       <dt>種類</dt>
-      <dd>{kindLabel(entry, explorer.host.isImage)}{#if entry.mime} <span class="muted">（{entry.mime}）</span>{/if}</dd>
+      <dd>{kindLabel(entry, explorer.host.isImage)}</dd>
       {@render row('開くアプリ', info?.openWith)}
       {#if info?.linkTarget}{@render copyable(info.linkTarget, 'リンク先')}{/if}
     {/if}
 
     {#if isFile}
-      {@render row('サイズ', bytes(entry.size))}
-      {@render row('ディスク上', info?.sizeOnDisk === undefined ? null : bytes(info.sizeOnDisk))}
+      {@render row('サイズ', formatSize(entry.size))}
+      {@render row('ディスク上', info?.sizeOnDisk === undefined ? null : formatSize(info.sizeOnDisk))}
     {:else if count}
       <dt>サイズ</dt>
       <dd>
         {#if count.kind === 'ok'}
-          {bytes(count.result.size)}
+          {formatSize(count.result.size)}
         {:else if count.kind === 'error'}
           <span class="file-properties-size-error">{count.message}</span>
           <button type="button" class="file-properties-retry" title="再試行" onclick={() => void loadCount(job.signal)}><RefreshCw size={12} /></button>
         {:else}
           <!-- One loader from the start to the end of the count: it does not wait and blink again at the first size -->
-          {#if count.now}{bytes(count.now.size)}{/if}
+          {#if count.now}{formatSize(count.now.size)}{/if}
           <Loader size={count.now ? 12 : 16} label="計算中" />
         {/if}
       </dd>
@@ -236,11 +235,11 @@
     {#if volume}
       <dt>使用量</dt>
       <dd>
-        {bytes(used)}
+        {formatSize(used)}
         <span class="file-properties-bar" aria-hidden="true"><span style:width="{volume.total > 0 ? (used / volume.total) * 100 : 0}%"></span></span>
       </dd>
-      {@render row('空き', bytes(volume.free))}
-      {@render row('容量', bytes(volume.total))}
+      {@render row('空き', formatSize(volume.free))}
+      {@render row('容量', formatSize(volume.total))}
       {@render row('ファイルシステム', volume.fsType)}
     {/if}
 

@@ -33,11 +33,11 @@ function open(entry: Entry, onclose: () => void = () => {}): string {
 }
 
 describe('プロパティ（読むだけ）', () => {
-  it('名前・パス・種類（MIME）・サイズ・更新日時を出す。作成日時は出さない（置き場所が持たない）', () => {
+  it('名前・パス・種類・サイズ・更新日時を出す。作成日時は出さない（置き場所が持たない）', () => {
     const text = open(base);
     expect(text).toContain('docs/a.txt');
     expect(text).toContain('TXT');
-    expect(text).toContain('text/plain');
+    expect(text).not.toContain('text/plain');
     expect(text).toContain('2.0 KB');
     expect(text).not.toContain('作成日時');
   });
@@ -45,7 +45,7 @@ describe('プロパティ（読むだけ）', () => {
   it('フォルダは計算中になり、サイズ取得後は件数を出す', async () => {
     open({ ...base, name: 'docs', path: 'docs', kind: 'dir', size: 0, mime: null, modified: 0 });
     expect(document.body.textContent).toContain('計算中');
-    await vi.waitFor(() => expect(document.body.textContent).toContain('12,345'));
+    await vi.waitFor(() => expect(document.body.textContent).toContain('12 KB'));
     expect(document.body.textContent).toContain('3 ファイル');
   });
 
@@ -96,14 +96,14 @@ describe('置き場所が持つ情報', () => {
 
   it('ファイルのサイズは、本体の操作が無くてもすぐ出る', () => {
     show({});
-    expect(text()).toContain('2,048 バイト');
+    expect(text()).toContain('2.0 KB');
     expect(text()).not.toContain('計算中');
   });
 
   it('取れた項目のみを出す', async () => {
     show({ properties: async () => ({ path: '/home/me/docs/a.txt', remote: false, accessed: 1_700_000_000_000, sizeOnDisk: 4096, readonly: true, owner: 'me', mode: 'r--r--r-- (444)', openWith: 'Editor' }) });
     await vi.waitFor(() => expect(text()).toContain('r--r--r-- (444)'));
-    for (const part of ['/home/me/docs/a.txt', 'アクセス日時', '4,096 バイト', '読み取り専用', '所有者', 'Editor']) expect(text()).toContain(part);
+    for (const part of ['/home/me/docs/a.txt', 'アクセス日時', '4.0 KB', '読み取り専用', '所有者', 'Editor']) expect(text()).toContain(part);
     for (const part of ['グループ', 'リンク先', '使用量', 'SHA-256', '不明']) expect(text()).not.toContain(part);
   });
 
@@ -123,7 +123,7 @@ describe('置き場所が持つ情報', () => {
   it('ドライブは使用量と空きを出し、中は数えない', async () => {
     show({ properties: async () => ({ remote: false, volume: { total: 4096, free: 1024, fsType: 'ext4' } }) }, { ...base, name: 'C:', path: 'C:', kind: 'dir', size: 0, mime: null });
     await vi.waitFor(() => expect(text()).toContain('ext4'));
-    expect(text()).toContain('3,072 バイト');
+    expect(text()).toContain('3.0 KB');
     expect(h.size).not.toHaveBeenCalled();
   });
 
@@ -170,7 +170,7 @@ describe('置き場所が持つ情報', () => {
       [docs, { ...base, path: 'x/a.txt' }],
     );
     expect(text()).toContain('2 項目');
-    expect(text()).toContain('500 バイト');
+    expect(text()).toContain('500 B');
     expect(text()).toContain('2 ファイル');
     await unmount(instance!);
     instance = undefined;
@@ -180,7 +180,7 @@ describe('置き場所が持つ情報', () => {
   it('sizeLive が無い置き場所では、項目ごとに数えて足す', async () => {
     const docs: Entry = { ...base, name: 'docs', path: 'docs', kind: 'dir', size: 0, mime: null };
     show({}, docs, [docs, base]);
-    await vi.waitFor(() => expect(text()).toContain('14,393 バイト'));
+    await vi.waitFor(() => expect(text()).toContain('14 KB'));
     expect(text()).toContain('4 ファイル・2 フォルダ');
   });
 });

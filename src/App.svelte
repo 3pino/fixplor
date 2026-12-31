@@ -46,7 +46,7 @@
   import { createCreds, type CredSecret } from './lib/fs/creds';
   import { createPins } from './lib/fs/pins';
   import Button from '@3pino/ui-kit-web/Button.svelte';
-  import { FsError, type FsPlace } from './lib/fs/types';
+  import { FsError, type CertIssue, type FsPlace } from './lib/fs/types';
   import { HostState, createHost, externalOpener, failureText, type OpenSource } from './lib/host.svelte';
   import { placeLabel } from './lib/labels';
   import { entryStyleOf } from './lib/ruleStyle';
@@ -143,8 +143,8 @@
   let places = $state.raw<FsPlace[]>([]);
   let failed = $state('');
   let dialog = $state.raw<{ place?: DavPlace; cred?: CredSecret | null; credError?: string; focusPassword?: boolean; pin?: string | null } | null>(null);
-  /** 証明書を確認できない・変わった置き場所。利用者に確認してもらうまで、案内を出す */
-  let certIssue = $state.raw<Record<string, 'tls' | 'cert_changed'>>({});
+  /** 証明書を確認できない・変わった・期限が切れた置き場所。利用者に確認してもらうまで、案内を出す */
+  let certIssue = $state.raw<Record<string, CertIssue>>({});
   /** アプリ側で固定する Pinohub Share の id */
   let disnansId = $state<string | null>(readDisnansId({ read }));
   /** Pinohub Share のゴミ箱の API の接続先（最後に Pinohub から受け取ったもの。無ければゴミ箱は付かない） */
@@ -1155,7 +1155,6 @@
       search: (req, job) => networkIndex.search({ ...req, places: saved.list.filter(networkJumpEnabled).map((p) => ({ id: p.id, label: placeName(p.id) })) }, job),
       entry: ({ place, path, file }) => placeEntry(`network-index:${place}\n${path}`, place, path, file || undefined),
       building: networkIndex.building,
-      partial: () => networkIndex.partial().map(placeName),
       subscribe: networkIndex.subscribe,
     },
     limit: JUMP_HITS,
@@ -1172,7 +1171,7 @@
     const b = bookmarks.list.find((x) => x.id === key);
     if (!b) return;
     if (!explorer || activeSettings || current?.id !== b.place) {
-      host.toast('別の置き場所のブックマークへは、移せません', 'error');
+      host.toast('別の場所へは移せません', 'error');
       return;
     }
     void explorer.dropDragged?.(b.dir, op);
@@ -1347,6 +1346,12 @@
     return null;
   }
 
+  /** 開いたら問題が無かったときに、閉じて読み直す */
+  function reloadCert(place: DavPlace): void {
+    certDialog = null;
+    reloadAfterPin(place.id);
+  }
+
   async function unpin(place: DavPlace): Promise<void> {
     dialog = null;
     try {
@@ -1417,7 +1422,7 @@
     if (p.id === disnansId) return;
     const ok = await host.confirm({
       title: `「${p.name}」を一覧から外しますか`,
-      body: '削除するのは、このデバイスに保存した設定と認証情報のみです。サーバーのファイルは消えません',
+      body: 'アクセスはできなくなりますが、ファイルは残ります。',
       okLabel: '外す',
       danger: true,
     });
@@ -1431,9 +1436,11 @@
     await pins.clear(p.id).catch(() => {});
   }
 
+  /** What the "!" of a place says. The sentences for a certificate or a sign-in say by themselves that it did not connect */
   function broken(id: string): string | null {
     const st = known[id]?.explorer.index.state('');
-    return st?.kind === 'error' ? st.message : null;
+    if (st?.kind !== 'error') return null;
+    return certIssue[id] || authFailed[id] || st.message.startsWith('接続できません') ? st.message : `接続できません: ${st.message}`;
   }
 
   /** settings.jsonc was changed by another window or by hand (the new values are already applied) */
@@ -1811,7 +1818,7 @@
             {#snippet statusBanner()}
               {#if needAllFiles}
                 <div class="file-explorer-status file-explorer-error auth-banner" role="alert">
-                  <p class="auth-banner-text">このデバイスのファイルを見るには、「すべてのファイルへのアクセス」の許可が必要です。</p>
+                  <p class="auth-banner-text">「すべてのファイルへのアクセス」の許可が必要です</p>
                   <div class="banner-actions"><Button variant="primary" busy={fixingAllFiles} onclick={() => void fixAllFilesNow()}>許可</Button></div>
                 </div>
               {/if}
@@ -1821,10 +1828,16 @@
                 <!-- SFTP は証明書ではなく、サーバーのホスト鍵を確認する -->
                 {@const subject = place.url.startsWith('sftp:') ? 'ホスト鍵' : '証明書'}
                 <div class="file-explorer-status file-explorer-error auth-banner cert-banner" role="alert">
-                  <p class="auth-banner-text">{issue === 'cert_changed' ? `${subject}が、前に信頼したものと変わりました。` : `このサーバーの${subject}を確認できません。`}</p>
+                  <p class="auth-banner-text">
+                    {issue === 'cert_changed'
+                      ? `サーバーの${subject}が変わりました。サーバーの管理者に問い合わせてください。`
+                      : issue === 'cert_expired'
+                        ? `サーバーの${subject}が期限切れです。サーバーの管理者に問い合わせてください。`
+                        : `このサーバーの${subject}をまだ信頼していないため、接続していません。`}
+                  </p>
                   <div class="banner-actions">
                     {#if issue === 'cert_changed'}<Button onclick={() => void unpin(place)}>信頼を解除</Button>{/if}
-                    <Button onclick={() => void openCert(place)}>{issue === 'cert_changed' ? `新しい${subject}を確認する` : `${subject}を確認する`}</Button>
+                    <Button onclick={() => void openCert(place)}>{issue === 'cert_changed' ? `新しい${subject}を表示` : `${subject}を表示`}</Button>
                   </div>
                 </div>
               {/if}
@@ -2104,7 +2117,6 @@
     canWindow={windowControls}
     title="フォルダやファイルにジャンプ"
     dirsOnlyTitle="フォルダにジャンプ"
-    none="まだ、ジャンプできるフォルダがありません（フォルダを開くと、ここに溜まります）"
     search={jumpSearcher}
     available={jumpAvailable}
     typedSearch={jumpTypedSearch}
@@ -2133,15 +2145,15 @@
     })),
     {
       id: 'config.open',
-      name: '設定ファイル (settings.jsonc) を開く',
-      group: 'アプリ',
+      name: '開く',
+      group: '設定ファイル',
       keys: [],
       run: () => void openConfigFile().catch((e) => host.toast(failureText(e), 'error')),
     },
     {
       id: 'config.reload',
-      name: '設定ファイル (settings.jsonc) を再読み込み',
-      group: 'アプリ',
+      name: '再読み込み',
+      group: '設定ファイル',
       keys: [],
       run: () => void reloadConfigFile().then((ok) => host.toast(ok ? '設定ファイルを再読み込みしました' : '設定ファイルがまだありません')).catch((e) => host.toast(failureText(e), 'error')),
     },
@@ -2149,5 +2161,5 @@
   <CommandPalette actions={paletteActions} onclose={() => (commandPaletteOpen = false)} />
 {/if}
 {#if certDialog}
-  <CertDialog place={certDialog.place} previous={certDialog.previous} probe={(base) => pins.probe(base)} ontrust={(fp) => trustCert(certDialog!.place, fp)} onclose={() => (certDialog = null)} />
+  <CertDialog place={certDialog.place} previous={certDialog.previous} probe={(base) => pins.probe(base)} ontrust={(fp) => trustCert(certDialog!.place, fp)} onreload={() => reloadCert(certDialog!.place)} onclose={() => (certDialog = null)} />
 {/if}

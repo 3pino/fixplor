@@ -276,8 +276,6 @@ export type RuleTexts = {
   noSubfolder?: string;
   /** 切り取りで、動かせない項目（特別なフォルダ・ゴミ箱のフォルダ）を除いたことの通知 */
   cutSkipped?: string;
-  /** ゴミ箱へ移す確認に足す一文（特別なフォルダの中の項目を含むとき）。無ければ足さない */
-  trashNote?: string;
   /** 特別なフォルダの中のファイルを上書きする確認の本文。無ければ、ふつうの文 */
   overwriteBody?: string;
 };

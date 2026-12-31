@@ -14,8 +14,6 @@ import kotlin.math.hypot
  */
 object DndRules {
   const val MAX_NAME_BYTES = 255
-  const val MAX_DROP_FILES = 100
-  const val MAX_DROP_TOTAL_BYTES = 4L * 1024 * 1024 * 1024
   const val MIN_FREE_SPACE_BYTES = 64L * 1024 * 1024
   const val DRAG_MOVE_THRESHOLD_CSS_PX = 10f
   const val MIME_URI_LIST = "text/uri-list"
@@ -312,9 +310,9 @@ object DndRules {
   fun copyStreamBounded(
     input: InputStream,
     output: OutputStream,
-    maxBytes: Long = MAX_DROP_TOTAL_BYTES,
+    maxBytes: Long = Long.MAX_VALUE,
     isCancelled: () -> Boolean = { false },
-    limitMessage: String = "大きすぎます",
+    limitMessage: String = "空き容量が足りません",
     bufferSize: Int = 64 * 1024,
   ): Long {
     val buf = ByteArray(bufferSize)

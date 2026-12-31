@@ -35,7 +35,7 @@ pub fn err(e: FtpError) -> FsError {
     match e {
         FtpError::ConnectionError(io) => FsError::new("offline", format!("FTP: 接続できません: {io}")),
         FtpError::SecureError(m) => FsError::new("offline", format!("FTP: TLS の失敗: {m}")),
-        FtpError::BadResponse | FtpError::InvalidAddress(_) => FsError::new("server", "FTP: サーバーの返事を読めません"),
+        FtpError::BadResponse | FtpError::InvalidAddress(_) => FsError::new("server", "サーバーから正しい応答がありません"),
         FtpError::DataConnectionAlreadyOpen => FsError::new("io", "FTP: 前の転送が終わっていません"),
         FtpError::UnexpectedResponse(r) => {
             let message = format!("FTP {}: {}", r.status.code(), text_of(&r.body));
@@ -164,7 +164,7 @@ async fn stat_inner(c: &Conn, rel: &str, resolve_links: bool) -> FsResult<DavEnt
     let full = remote(&c.root, rel)?;
     if c.mlst {
         let line = c.ftp.lock().await.mlst(Some(&full)).await.map_err(missing)?;
-        let f = ListParser::parse_mlst(&line).map_err(|_| FsError::new("server", "FTP: サーバーの返事を読めません"))?;
+        let f = ListParser::parse_mlst(&line).map_err(|_| FsError::new("server", "サーバーから正しい応答がありません"))?;
         let link = f.is_symlink();
         let dir = if link { resolve_links && is_dir(c, &full).await } else { f.is_directory() };
         return Ok(entry_at(rel, &f, dir));

@@ -26,6 +26,11 @@ pub const PIN_MISMATCH: &str = "fixplor:pin-mismatch";
 /// 確認のために握手を止めた印
 const PROBE_STOP: &str = "fixplor:probe-stop";
 
+// 証明書の失敗の文（WebDAV・FTPS で同じ。画面の帯（`App.svelte`）の文とそろえる）
+pub const CERT_UNTRUSTED: &str = "このサーバーの証明書をまだ信頼していないため、接続していません。";
+pub const CERT_CHANGED: &str = "サーバーの証明書が変わりました。サーバーの管理者に問い合わせてください。";
+pub const CERT_EXPIRED: &str = "サーバーの証明書が期限切れです。サーバーの管理者に問い合わせてください。";
+
 pub type Fingerprint = [u8; 32];
 
 pub fn fingerprint_of(der: &[u8]) -> Fingerprint {
@@ -40,7 +45,7 @@ pub fn to_hex(f: &Fingerprint) -> String {
 /// 16 進 64 桁（`:`・空白・`-` の区切り、大文字小文字は問わない）を読む
 pub fn parse_fingerprint(raw: &str) -> FsResult<Fingerprint> {
     let hex: String = raw.chars().filter(|c| !matches!(c, ':' | ' ' | '-' | '\t')).collect();
-    let bad = || FsError::new("invalid", "指紋は SHA-256 の 16 進 64 桁です");
+    let bad = || FsError::new("invalid", "フィンガープリントは SHA-256 の 16 進 64 桁です");
     if hex.len() != 64 || !hex.is_ascii() {
         return Err(bad());
     }
@@ -91,7 +96,7 @@ impl Pins {
 
     fn persist(&self, map: &HashMap<String, PinRec>) -> FsResult<()> {
         let Some(path) = &self.path else {
-            return if self.volatile { Ok(()) } else { Err(FsError::new("io", "固定の保存先（設定フォルダ）がありません")) };
+            return if self.volatile { Ok(()) } else { Err(FsError::new("io", "設定フォルダがありません")) };
         };
         let json = serde_json::to_string_pretty(map).map_err(|e| FsError::new("io", e.to_string()))?;
         if let Some(dir) = path.parent() {
@@ -243,7 +248,7 @@ pub async fn probe(base: &str) -> FsResult<Probe> {
         Ok(_) => return Ok(Probe { trusted: true, fingerprint: None, not_after: None }),
         Err(e) => {
             let fe = net_error(&e);
-            if fe.code != "tls" {
+            if !matches!(fe.code, "tls" | "cert_expired") {
                 return Err(fe);
             }
         }

@@ -197,7 +197,7 @@ mod linux {
         assert_eq!(items(sys::records(&d.trash)).len(), 2);
         let free = d.file("c", "c", "c");
         let out = d.restore_many(&[file, free]);
-        assert_eq!(out[0].error.as_deref(), Some("「a.txt」は元の場所に同じ名前があるため、戻せません"));
+        assert_eq!(out[0].error.as_deref(), Some("元の場所に同じ名前があります: a.txt"));
         assert_eq!(out[1].path, Some(wire(&d.at("c"))));
         assert_eq!(read(&d.data("a.txt")), "old");
     }
@@ -209,7 +209,7 @@ mod linux {
         assert_eq!(d.restore(&id).unwrap_err().code, "parent_missing");
         assert!(!d.at("gone").exists());
         assert!(d.info("a.txt").exists());
-        assert_eq!(d.restore_many(std::slice::from_ref(&id))[0].error.as_deref(), Some("「a.txt」は元のフォルダがないため、戻せません"));
+        assert_eq!(d.restore_many(std::slice::from_ref(&id))[0].error.as_deref(), Some("元のフォルダがありません: a.txt"));
         stdfs::create_dir(d.at("gone")).unwrap();
         d.restore(&id).unwrap();
         assert_eq!(read(&d.at("gone/a.txt")), "a");

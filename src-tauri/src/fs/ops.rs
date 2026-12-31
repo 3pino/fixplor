@@ -233,14 +233,7 @@ fn move_by_copy_with(from: &Path, to: &Path, overwrite: bool, cancel: &AtomicBoo
     }
     let mut after = Manifest::new();
     if record(from, &mut after).is_err() || before != after || cancel.load(Ordering::Relaxed) {
-        return Err(FsError::new(
-            "partial",
-            if overwrite {
-                "宛先の置き換えは済みましたが、移動中に変更または中止があったため、元が残っています"
-            } else {
-                "移動中に変更または中止があったため、元を残しました"
-            },
-        ));
+        return Err(FsError::new("partial", "移動が中断し、元が残っています"));
     }
     #[cfg(windows)]
     for path in before.keys() {
@@ -254,16 +247,7 @@ fn move_by_copy_with(from: &Path, to: &Path, overwrite: bool, cancel: &AtomicBoo
         let meta = fs::symlink_metadata(path).map_err(|e| FsError::io(&e, path))?;
         reject_reparse(&meta)?;
         let result = if meta.is_dir() { remove_empty_dir(path, &meta) } else { fs::remove_file(path) };
-        result.map_err(|e| {
-            FsError::new(
-                "partial",
-                if overwrite {
-                    format!("宛先の置き換えは済みましたが、元が残っています（削除できませんでした）: {e}")
-                } else {
-                    format!("コピーは終わりましたが、元を削除できませんでした: {e}")
-                },
-            )
-        })?;
+        result.map_err(|e| FsError::new("partial", format!("元を削除できず残っています: {e}")))?;
     }
     Ok(())
 }
@@ -520,7 +504,7 @@ pub fn remove_many(paths: &[PathBuf]) -> Vec<BatchUnitResult> {
 /// Format a collision error when restoring from trash onto an existing name.
 pub(crate) fn restore_collision_message(path: &Path) -> String {
     let name = path.file_name().map_or_else(|| name::wire(path), name::wire);
-    format!("「{name}」は元の場所に同じ名前があるため、戻せません")
+    format!("元の場所に同じ名前があります: {name}")
 }
 
 /// Android: アプリの中のゴミ箱（内部ストレージの `.fixplor-trash/`。同じ保存領域の中だけ移す）。画面は trashDir で見せる
@@ -682,7 +666,7 @@ fn check_target(from: &Path, to: &Path, overwrite: bool) -> FsResult<()> {
             None => real_parent.clone(),
         };
         if real_to != real_from && real_to.starts_with(&real_from) {
-            return Err(FsError::new("into_self", "フォルダを、そのフォルダの中へは入れられません"));
+            return Err(FsError::new("into_self", "そのフォルダの中へは入れられません"));
         }
     }
     let dst = match fs::symlink_metadata(to) {
@@ -933,7 +917,7 @@ fn remove_empty_dir(path: &Path, meta: &fs::Metadata) -> io::Result<()> {
                 if let Err(e) = fs::remove_dir(path) {
                     return Err(match fs::set_permissions(path, perms) {
                         Ok(()) => e,
-                        Err(re) => io::Error::new(e.kind(), format!("{e}（読み取り専用属性を戻せませんでした: {re}）")),
+                        Err(re) => io::Error::new(e.kind(), format!("{e}。読み取り専用に戻せませんでした: {re}")),
                     });
                 }
                 return Ok(());

@@ -182,7 +182,7 @@ const key = async (k: string, init: KeyboardEventInit = { ctrlKey: true }): Prom
 /** キーの記録は、ダイアログの「記録終了」を押して確定する */
 const dialogText = (): string => document.querySelector('[role="dialog"]')?.textContent ?? '';
 const commitKey = async (): Promise<void> => {
-  const done = [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((b) => b.textContent?.trim() === '記録終了');
+  const done = [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((b) => b.textContent?.trim().startsWith('記録終了'));
   done?.click();
   await settle();
 };
@@ -853,9 +853,10 @@ describe('タブ', () => {
     await settle();
     await key('t'); // 「新しいタブ」と同じ
     await commitKey();
-    expect(row('tab.prev').textContent).toContain('同じキーが、他の操作にもあります');
+    // The wording is that of app-kit-web, and differs between its versions
+    expect(row('tab.prev').textContent).toMatch(/同じキー|キーの重複/);
     expect(row('tab.prev').textContent).toContain('新しいタブ');
-    expect(row('tab.new').textContent).toContain('同じキーが、他の操作にもあります');
+    expect(row('tab.new').textContent).toMatch(/同じキー|キーの重複/);
     // Esc も記録できる（「選択解除」の既定と同じなので、警告が出る）
     (row('tab.next').querySelector('button[aria-label="次のタブのキーを追加"]') as HTMLElement).click();
     await settle();
@@ -1137,14 +1138,10 @@ describe('左の欄: ブックマークとドライブ・戻る／進む', () =>
     expect(here()).toBe('コンピュータ/home/me/pics');
     // Alt+Enter: 新しいタブ。Esc: 閉じる
     await key('p');
-    // 下に、開き方のキーを小さく出す（「フォルダを」は付けない。キーが無いものは出さない）
-    expect([...document.querySelectorAll('.bookmark-search-hint')].map((h) => h.textContent?.replace(/\s+/g, ' ').trim())).toEqual(['開く Enter', '新しいタブで開いて移る Alt+Enter']);
-    // 1 つの操作に複数のキーがあれば、全部出す（開き方ごとに 1 行）。文字・Shift+文字は、入力に使うので、ここでは出さず、働かせない
+    // 文字・Shift+文字は、入力に使うので、ホットキーに入っていても働かせない
     await key('Escape', {});
     hotkeys.set('file.openNewTab', ['Ctrl+Alt+Enter', 'a', 'Shift+B', 'F2']);
     await key('p');
-    expect([...document.querySelectorAll('.bookmark-search-hint')].map((h) => h.textContent?.replace(/\s+/g, ' ').trim())).toEqual(['開く Enter', '新しいタブで開く Ctrl+Alt+Enter F2', '新しいタブで開いて移る Alt+Enter']);
-    expect(document.querySelectorAll('.bookmark-search-hint')).toHaveLength(3);
     input().dispatchEvent(new KeyboardEvent('keydown', { key: 'a', bubbles: true, cancelable: true }));
     await settle();
     expect(document.querySelector('[role="dialog"]')).not.toBeNull(); // 文字は、ホットキーとして働かない
@@ -1321,7 +1318,6 @@ describe('左の欄: ブックマークとドライブ・戻る／進む', () =>
     expect(jumpNames()).toEqual(['docs', 'in.txt']);
     expect(document.querySelector('[role="dialog"]')?.getAttribute('aria-label')).toBe('フォルダやファイルにジャンプ');
     expect(document.querySelector('[role="dialog"] input[type="checkbox"]')).toBeNull();
-    expect(document.querySelector('.bookmark-search-hints')?.textContent).toContain('Tab');
     input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
     await settle();
     expect(document.querySelector('[role="dialog"]')?.getAttribute('aria-label')).toBe('フォルダにジャンプ');

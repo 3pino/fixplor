@@ -8,7 +8,7 @@
 use super::tls::{self, Seen, SeenSlot};
 use crate::fs::{FsError, FsResult};
 use crate::webdav::commands::Conns;
-use crate::webdav::pin::{fingerprint_of, not_after, to_hex, Fingerprint, Probe};
+use crate::webdav::pin::{fingerprint_of, not_after, to_hex, Fingerprint, Probe, CERT_CHANGED, CERT_EXPIRED, CERT_UNTRUSTED};
 use crate::webdav::url::parse_any;
 use percent_encoding::percent_decode_str;
 use std::collections::HashMap;
@@ -163,10 +163,11 @@ fn bare_host(url: &reqwest::Url) -> FsResult<String> {
 
 /// FTPS の握手の失敗を、固定の話に直す。示された証明書が検証を通らなかったときだけ
 fn tls_failure(seen: &SeenSlot, want: Option<Fingerprint>, e: impl std::fmt::Display) -> FsError {
-    if let Some(Seen { der, ok: false }) = seen.lock().unwrap().clone() {
+    if let Some(Seen { der, ok: false, expired }) = seen.lock().unwrap().clone() {
         return match want {
-            Some(w) if fingerprint_of(&der) != w => FsError::new("cert_changed", "証明書が、前に信頼したものと変わりました。サーバーの管理者に確認してください"),
-            _ => FsError::new("tls", "このサーバーの証明書を確認できません"),
+            Some(w) if fingerprint_of(&der) != w => FsError::new("cert_changed", CERT_CHANGED),
+            _ if expired => FsError::new("cert_expired", CERT_EXPIRED),
+            _ => FsError::new("tls", CERT_UNTRUSTED),
         };
     }
     FsError::new("offline", format!("TLS で接続できません: {e}"))
@@ -231,7 +232,7 @@ async fn open(conns: &Conns, place: &str, url: &reqwest::Url) -> FsResult<Conn> 
         Err(_) => return Err(FsError::new("offline", "ログインがタイムアウトしました")),
         Ok(Err(e)) => {
             let fe = super::ops::err(e);
-            return Err(if fe.code == "auth" { FsError::new("auth", "ログインできませんでした（ユーザー名・パスワードを確認してください）") } else { fe });
+            return Err(if fe.code == "auth" { FsError::new("auth", "認証できませんでした。ユーザー名とパスワードを確認してください") } else { fe });
         }
         Ok(Ok(())) => {}
     }
@@ -255,7 +256,7 @@ pub async fn probe(base: &str) -> FsResult<Probe> {
     let seen: SeenSlot = Arc::default();
     match connect(&url, None, &seen).await {
         Ok(_) => Ok(Probe { trusted: true, fingerprint: None, not_after: None }),
-        Err(e) if e.code == "tls" => {
+        Err(e) if matches!(e.code, "tls" | "cert_expired") => {
             let seen = seen.lock().unwrap().clone();
             match seen {
                 Some(Seen { der, .. }) => Ok(Probe { trusted: false, fingerprint: Some(to_hex(&fingerprint_of(&der))), not_after: not_after(&der) }),

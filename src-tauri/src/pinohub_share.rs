@@ -96,7 +96,7 @@ pub async fn send(server: &str, call: TrashCall) -> FsResult<Value> {
     if bytes.is_empty() {
         return Ok(Value::Null);
     }
-    serde_json::from_slice(&bytes).map_err(|_| FsError::new("server", "サーバーの応答を読めません"))
+    serde_json::from_slice(&bytes).map_err(|_| FsError::new("server", "サーバーから正しい応答がありません"))
 }
 
 #[cfg(test)]

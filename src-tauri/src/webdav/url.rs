@@ -14,11 +14,11 @@ pub fn parse_base(raw: &str) -> FsResult<Url> {
 
 /// 接続先の URL（WebDAV の http・https に加えて、SFTP の `sftp://host:22/home/me/`、FTP の `ftp://`・`ftps://`、SMB の `smb://host/share/`）。資格情報・証明書の固定で使う
 pub fn parse_any(raw: &str) -> FsResult<Url> {
-    parse_with(raw, &["http", "https", "sftp", "ftp", "ftps", "smb"], "URL の先頭は http://・https://・sftp://・ftp://・ftps://・smb:// のいずれかにしてください")
+    parse_with(raw, &["http", "https", "sftp", "ftp", "ftps", "smb"], "対応していない URL です")
 }
 
 fn parse_with(raw: &str, schemes: &[&str], bad_scheme: &str) -> FsResult<Url> {
-    let mut url = Url::parse(raw.trim()).map_err(|_| FsError::new("invalid", format!("URL を読めません: {raw}")))?;
+    let mut url = Url::parse(raw.trim()).map_err(|_| FsError::new("invalid", "非対応のネットワークドライブ形式です"))?;
     if !schemes.contains(&url.scheme()) {
         return Err(FsError::new("invalid", bad_scheme));
     }

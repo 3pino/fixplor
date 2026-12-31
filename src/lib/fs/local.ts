@@ -238,7 +238,7 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
   /** OS のパス（無い場所なら、この操作はできない） */
   const os = (path: string): string => {
     const abs = toOsPath(path);
-    if (abs === null) throw new FsError('unsupported', inOsTrash(path) ? 'ゴミ箱の中では、この操作はできません' : 'ここでは、この操作はできません（ドライブを開いてください）');
+    if (abs === null) throw new FsError('unsupported', inOsTrash(path) ? 'ゴミ箱の中では、この操作はできません' : 'ドライブを開いてください');
     return abs;
   };
   const entry = (raw: FsEntry): Entry => {
@@ -627,8 +627,8 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
           restoreMany: async (ids: string[]) => {
             if (ids.length === 0) return [];
             const res = await run<{ path?: string; error?: string }[]>('fs_os_trash_restore_many', { ids });
-            // The reason quotes the name as it is on disk: show it as the list does
-            return res.map((r) => (r.path !== undefined ? { path: relOf(r.path) ?? undefined } : { error: r.error?.replace(/「([^「」]*)」/, (_, name: string) => `「${shownName(name)}」`) }));
+            // The reason has the name as it is on disk, quoted or after the sentence: show it as the list does
+            return res.map((r) => (r.path !== undefined ? { path: relOf(r.path) ?? undefined } : { error: r.error?.replace(/「([^「」]*)」|(?<=^(?:元の場所に同じ名前があります|元のフォルダがありません|権限がありません): ).+$/s, (all: string, quoted?: string) => (quoted === undefined ? shownName(all) : `「${shownName(quoted)}」`)) }));
           },
         }
       : {}),

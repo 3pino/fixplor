@@ -77,7 +77,8 @@ describe('設定の「依存」', () => {
   it('fd あるいは fdfind や rg がインストール済みのときは、名前と版を出し、一括インストールコマンドは出さない。GitHub を開ける。もう一度確認できる', async () => {
     dep.check.mockResolvedValue({ command: 'fdfind', version: 'fdfind 10.3.0' });
     await show('windows');
-    expect(row('fd').textContent).toContain('インストール済み（fdfind 10.3.0）');
+    expect(row('fd').textContent).toContain('fdfind 10.3.0');
+    expect(row('fd').textContent).not.toContain('未インストール');
     expect(document.querySelector('.dep-bulk-command')).toBeNull();
     expect(document.querySelector('.deps-bulk')!.textContent).toContain('すべてインストール済み');
     (row('fd').querySelector('.dep-link') as HTMLElement).click();

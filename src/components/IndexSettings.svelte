@@ -1,10 +1,13 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import Info from '@lucide/svelte/icons/info';
   import RefreshCw from '@lucide/svelte/icons/refresh-cw';
   import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
   import Button from '@3pino/ui-kit-web/Button.svelte';
+  import IconButton from '@3pino/ui-kit-web/IconButton.svelte';
   import Section from '@3pino/ui-kit-web/Section.svelte';
   import StatusLine from '@3pino/ui-kit-web/StatusLine.svelte';
+  import { osName } from '@3pino/app-kit-web/core/platform';
   import type { LocalFs, NtfsService, NtfsServiceStatus } from '../lib/fs/local';
   import { cleanIgnore } from '../lib/indexIgnore';
 
@@ -23,6 +26,8 @@
   let ntfsBusy = $state(false);
   let ntfsMessage = $state('');
   let loaded = $state(false);
+  let helpOpen = $state(false);
+  const fullPathExample = osName() === 'windows' ? 'C:\\Users\\name\\Videos' : '/home/name/Videos';
   let timer: ReturnType<typeof setTimeout> | undefined;
   let gone = false;
 
@@ -133,7 +138,6 @@
 </script>
 
 <Section title="インデックス" class="index-settings">
-  <p class="muted index-hint">ジャンプで使うこのデバイスのフォルダとファイルの一覧です。</p>
   {#if status && !unused}
     <StatusLine kind={status.building ? 'accent' : 'ok'} busy={status.building} class="index-status">
       {status.building ? '作成中' : `${status.count} 件`}
@@ -167,8 +171,25 @@
       </div>
     </div>
   {/if}
-  <label class="field-label" for="index-ignore">入れないもの（1 行に 1 つ）</label>
-  <p class="muted index-hint">名前かパスを書きます。<code>*</code> と <code>?</code> が使えます。パスは、その下も入れません。# で始まる行は無視します。</p>
+  <div class="index-ignore-head">
+    <label class="field-label" for="index-ignore">インデックスの対象外ファイル・フォルダ</label>
+    <IconButton class="index-help-toggle" label="書き方" active={helpOpen} aria-expanded={helpOpen} aria-controls="index-ignore-help" onclick={() => (helpOpen = !helpOpen)}><Info size={16} /></IconButton>
+  </div>
+  {#if helpOpen}
+    <div id="index-ignore-help" class="index-help">
+      <p>このデバイスのジャンプと検索の対象から外すファイル・フォルダを、1 行に 1 つ入力します。フォルダを指定すると、その中も対象外になります。開いたことがあるフォルダとブックマークは、ジャンプに出ます。</p>
+      <dl>
+        <dt><code>node_modules</code></dt>
+        <dd>名前で指定します。どの場所にあっても対象外になります。</dd>
+        <dt><code>{fullPathExample}</code></dt>
+        <dd>フルパスで指定します。その場所のみ対象外になります。</dd>
+        <dt><code>*.tmp</code></dt>
+        <dd><code>*</code> は任意の文字列、<code>?</code> は任意の 1 文字を表します。</dd>
+        <dt><code># メモ</code></dt>
+        <dd><code>#</code> で始まる行は無視されます。</dd>
+      </dl>
+    </div>
+  {/if}
   <textarea id="index-ignore" class="index-ignore" bind:value={text} disabled={!loaded} rows="10" autocapitalize="off" spellcheck="false"></textarea>
   <div class="index-actions">
     <Button class="index-reset" icon={RotateCcw} disabled={!loaded || isDefault} onclick={reset}>初期値に戻す</Button>
@@ -187,6 +208,27 @@
   }
   .ntfs-message {
     margin-top: var(--space-2);
+  }
+  .index-ignore-head {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+    margin-bottom: var(--space-2);
+  }
+  .index-help {
+    margin-bottom: var(--space-3);
+    font-size: var(--fs-sm);
+    overflow-wrap: anywhere;
+  }
+  .index-help p {
+    margin: 0 0 var(--space-2);
+  }
+  .index-help dl {
+    margin: 0;
+  }
+  .index-help dd {
+    margin: 0 0 var(--space-2);
+    color: var(--text-muted);
   }
   .index-ignore {
     width: 100%;

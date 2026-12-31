@@ -41,7 +41,6 @@ export function createRules(specialDir: string | null): Rules {
       crossMove: '共有フォルダと添付の間は移動できません（コピーしてください）',
       noSubfolder: '添付フォルダ内にフォルダは作れません',
       cutSkipped: '添付・ゴミ箱のフォルダは動かせないので除きました',
-      trashNote: '添付のものは、本文のリンクが「削除されたファイル」になります',
       overwriteBody: '同じ添付の内容が置き換わります。本文の表示も更新されます。元に戻せません',
     },
   };

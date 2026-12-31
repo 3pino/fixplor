@@ -214,7 +214,7 @@ describe('ゴミ箱の項目（仮想フォルダ）の移動・コピー', () =
   it('元の場所以外へは移せない（はっきり止める。送らない）', () => {
     const c = checkTransfer('move', item(ALIAS, 'docs/report.pdf'), 'other');
     expect(c.ok).toBe(false);
-    if (!c.ok) expect(c.message).toContain('元の場所');
+    if (!c.ok) expect(c.message).toContain('docs にのみ戻せます');
     const plan = planTransfer('move', [item(ALIAS, 'docs/report.pdf')], 'other', new Map());
     expect(plan[0]!.kind).toBe('blocked');
   });
@@ -234,7 +234,7 @@ describe('ゴミ箱の項目（仮想フォルダ）の移動・コピー', () =
     const dest = new Map([['report.pdf', ENTRY('report.pdf', 'docs/report.pdf')]]);
     const back = planTransfer('move', [item(ALIAS, 'docs/report.pdf')], 'docs', dest);
     expect(back[0]).toMatchObject({ kind: 'blocked' });
-    expect(back[0]!.message).toContain('戻せません');
+    expect(back[0]!.message).toContain('元の場所に同じ名前があります');
     const copy = planTransfer('copy', [item(ALIAS, 'docs/report.pdf')], 'docs', dest);
     expect(copy[0]).toMatchObject({ kind: 'overwrite', to: 'docs/report.pdf' });
   });

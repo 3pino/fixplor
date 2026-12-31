@@ -1,7 +1,7 @@
 <script lang="ts" module>
   export type TypedSearch = { hits: NavEntry[]; complete?: () => Promise<NavEntry[]> };
-  /** 探索が出した結果。hits は、いまの並びの全部（前の結果を置き換える）。done が偽の間は、まだ続きがある。more は、出していない候補がある */
-  export type SearchAnswer = { hits: NavEntry[]; more?: boolean; note?: string; done?: boolean };
+  /** 探索が出した結果。hits は、いまの並びの全部（前の結果を置き換える）。done が偽の間は、まだ続きがある */
+  export type SearchAnswer = { hits: NavEntry[]; note?: string; done?: boolean };
   /** 打つたびに呼ばれる非同期の探索。結果が出るたびに publish を呼ぶ。返す関数は、次の入力・閉じたときに呼ばれる中止 */
   export type Searcher = (query: { words: string[]; entries: NavEntry[]; dirsOnly: boolean }, publish: (answer: SearchAnswer) => void) => () => void;
 </script>
@@ -12,13 +12,13 @@
   import SuggestList from '@3pino/ui-kit-web/SuggestList.svelte';
   import TextInput from '@3pino/ui-kit-web/TextInput.svelte';
   import type { NavEntry } from './PlacesNav.svelte';
-  import { formatHotkey, matchesHotkey } from '@3pino/app-kit-web/core/hotkeys';
+  import { matchesHotkey } from '@3pino/app-kit-web/core/hotkeys';
   import { hotkeys } from '../lib/hotkeys.svelte';
   import { jumpQuery, matchesJumpEntry } from '../lib/jump';
 
   // ブックマークから検索（ブックマークとドライブ）と、フォルダへジャンプ（よく使う順の履歴を含む）の共通の画面: 名前や場所を打って絞り込む。↑↓で選ぶ。Esc で閉じる。
   // 候補の並びは、渡された順。ジャンプは `search`（非同期。並べるのは Rust）が、結果が出るたびに並びを丸ごと置き換える。
-  // 開き方は、設定のホットキー（開く・新しいタブで開く・新しいタブで開いて移る・新しいウィンドウで開く）のとおり。下に、そのキーを小さく出す。
+  // 開き方は、設定のホットキー（開く・新しいタブで開く・新しいタブで開いて移る・新しいウィンドウで開く）のとおり。
   let {
     entries,
     canWindow,
@@ -62,17 +62,15 @@
     const last = first.endsWith('++') ? '+' : (first.split('+').at(-1) ?? '');
     return [...last].length === 1 || last === 'Space';
   }
-  const hints = $derived(
+  const openKeys = $derived(
     (
       [
-        { how: 'here', id: 'open', label: '開く' },
-        { how: 'stay', id: 'file.openNewTab', label: '新しいタブで開く' },
-        { how: 'tab', id: 'file.openNewTabFocus', label: '新しいタブで開いて移る' },
-        ...(canWindow ? [{ how: 'window', id: 'file.openNewWindow', label: '新しいウィンドウで開く' }] : []),
-      ] as { how: How; id: 'open' | 'file.openNewTab' | 'file.openNewTabFocus' | 'file.openNewWindow'; label: string }[]
-    )
-      .map((h) => ({ ...h, keys: hotkeys.keys(h.id).filter((k) => !isTextKey(k)) }))
-      .filter((h) => h.keys.length > 0),
+        { how: 'here', id: 'open' },
+        { how: 'stay', id: 'file.openNewTab' },
+        { how: 'tab', id: 'file.openNewTabFocus' },
+        ...(canWindow ? [{ how: 'window', id: 'file.openNewWindow' }] : []),
+      ] as { how: How; id: 'open' | 'file.openNewTab' | 'file.openNewTabFocus' | 'file.openNewWindow' }[]
+    ).map((h) => ({ how: h.how, keys: hotkeys.keys(h.id).filter((k) => !isTextKey(k)) })),
   );
 
   let query = $state('');
@@ -116,14 +114,11 @@
   let shown = $state.raw<NavEntry[]>([]);
   let note = $state('');
   let settled = $state(false);
-  /** 探索に、出していない候補がある */
-  let cut = $state(false);
   $effect(() => {
     if (!search) return;
     if (typed) {
       shown = [];
       note = '';
-      cut = false;
       return;
     }
     const q = parsed;
@@ -132,14 +127,12 @@
     untrack(() => {
       shown = shown.filter((e) => matches(e, q));
       settled = false;
-      cut = false;
     });
     const stop = search({ ...q, entries: es }, (a) => {
       if (!alive) return;
       shown = a.hits.slice(0, MAX_HITS);
       note = a.note ?? '';
       settled = a.done !== false;
-      cut = a.more === true || a.hits.length > MAX_HITS;
     });
     return () => {
       alive = false;
@@ -147,8 +140,6 @@
     };
   });
   const hits = $derived<NavEntry[]>(typed ? typedHits : search ? shown.filter((e) => matches(e, parsed) && (!available || available(e))) : matched.slice(0, MAX_HITS));
-  /** 出し切れていない件数（探索の結果は、全部の件数が分からないので、`cut` で続きがあることだけを出す） */
-  const more = $derived(typed ? Math.max(0, typedAll.length - MAX_HITS) : search ? 0 : Math.max(0, matched.length - MAX_HITS));
 
   // 選び方: 先頭のままなら、結果が変わっても先頭に付く。↑↓・マウスで選んだら、結果が変わっても同じ候補（同じキー）を選び続ける（消えたら先頭へ）
   let pinned: string | null = null;
@@ -197,7 +188,7 @@
     }
     const hit = hits[index];
     if (hit) {
-      for (const h of hints) {
+      for (const h of openKeys) {
         if (matchesHotkey(ev, h.keys)) {
           ev.preventDefault();
           pick(hit, h.how);
@@ -221,18 +212,7 @@
   {:else if typed ? !typed.complete || completed !== null : !search || settled}
     <p class="muted bookmark-search-none">{entries.length === 0 && !search ? none : '見つかりません'}</p>
   {/if}
-  {#if more > 0}<p class="muted bookmark-search-note">他 {more} 件</p>{:else if cut && hits.length > 0}<p class="muted bookmark-search-note">他にもあります</p>{/if}
   {#if note}<p class="muted bookmark-search-note">{note}</p>{/if}
-  {#if hints.length > 0 || canToggleDirsOnly}
-    <p class="muted bookmark-search-hints">
-      {#if canToggleDirsOnly}
-        <span class="bookmark-search-hint">{dirsOnly ? 'フォルダやファイルに切り替え' : 'フォルダのみに切り替え'} <kbd class="kbd">Tab</kbd></span>
-      {/if}
-      {#each hints as h (h.how)}
-        <span class="bookmark-search-hint">{h.label} {#each h.keys as k (k)}<kbd class="kbd">{formatHotkey(k)}</kbd>{' '}{/each}</span>
-      {/each}
-    </p>
-  {/if}
 </Modal>
 
 <style>
@@ -250,13 +230,6 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-  }
-  .bookmark-search-hints {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-1);
-    margin: var(--space-3) 0 0;
-    font-size: var(--fs-sm);
   }
   .bookmark-search-note {
     margin: var(--space-2) 0 0;

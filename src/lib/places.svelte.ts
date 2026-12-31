@@ -19,9 +19,9 @@ export function checkUrl(raw: string): UrlCheck {
   try {
     u = new URL(text);
   } catch {
-    return { ok: false, reason: 'URL を読めません（https://…、sftp://…、ftp://…、smb://… の形で入力してください）' };
+    return { ok: false, reason: '非対応のネットワークドライブ形式です' };
   }
-  if (!PROTOCOLS.includes(u.protocol)) return { ok: false, reason: 'URL の先頭は http://・https://・sftp://・ftp://・ftps://・smb:// のいずれかにしてください' };
+  if (!PROTOCOLS.includes(u.protocol)) return { ok: false, reason: '対応していない URL です' };
   if (u.hostname === '') return { ok: false, reason: 'URL にホスト名がありません' };
   if (u.username !== '' || u.password !== '') return { ok: false, reason: 'URL にユーザー名・パスワードは書けません' };
   u.search = '';
@@ -82,7 +82,7 @@ class Places {
   /** 検索設定の null は既定に戻す。省略した場合、URL が同じなら前の設定を保つ */
   update(id: string, name: string, rawUrl: string, jumpIndex?: boolean | null): { ok: true; place: DavPlace } | { ok: false; reason: string } {
     const old = this.get(id);
-    if (!old) return { ok: false, reason: '置き場所が見つかりません' };
+    if (!old) return { ok: false, reason: 'ドライブが見つかりません' };
     const c = checkUrl(rawUrl);
     if (!c.ok) return c;
     const place: DavPlace = { id, name: name.trim() || new URL(c.url).host, url: c.url, ...indexSetting(jumpIndex === undefined && old.url === c.url ? old.jumpIndex : jumpIndex) };

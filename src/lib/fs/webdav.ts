@@ -6,7 +6,7 @@ import { basicNameError, isImageName, isPdfName, type Entry, type EntryUrls, typ
 import { runCancellable, runner, tauriCall, type Call } from './call';
 import { openHref } from './local';
 import { createSources, PROXY_SCHEME, type Sources } from './sources';
-import { FsError, type DavEntry } from './types';
+import { FsError, type CertIssue, type DavEntry } from './types';
 
 // ネットワークの置き場所（WebDAV）を、共有の部品（@3pino/explorer-kit）の置き場所（ExplorerApi）として見せる。
 // 実体は Rust（src-tauri/src/webdav）。画面のパスは、接続先からの相対（区切り `/`）で、そのまま Rust へ渡す。
@@ -23,8 +23,8 @@ export type DavOptions = {
   onAuthError?: () => void;
   /** 一覧や操作で接続が切れたとき、検索用の候補を破棄する */
   onOffline?: () => void;
-  /** 証明書を確認できない（tls）・前に信頼したものと変わった（cert_changed）とき、利用者に確認してもらうために呼ぶ */
-  onCertError?: (code: 'tls' | 'cert_changed') => void;
+  /** 証明書を確認できない（tls）・前に信頼したものと変わった（cert_changed）・期限が切れている（cert_expired）とき、利用者に確認してもらうために呼ぶ */
+  onCertError?: (code: CertIssue) => void;
   /** 中継のスキームの URL にする（試験で差し替える）。既定は Tauri の convertFileSrc */
   proxySrc?: (path: string) => string;
   call?: Call;
@@ -103,7 +103,7 @@ export function createDavFs(options: DavOptions): DavFs {
     } catch (e) {
       if (e instanceof FsError && e.code === 'auth') options.onAuthError?.();
       if (e instanceof FsError && e.code === 'offline') options.onOffline?.();
-      if (e instanceof FsError && (e.code === 'tls' || e.code === 'cert_changed')) options.onCertError?.(e.code);
+      if (e instanceof FsError && (e.code === 'tls' || e.code === 'cert_changed' || e.code === 'cert_expired')) options.onCertError?.(e.code);
       throw e;
     }
   };
@@ -163,7 +163,7 @@ export function createDavFs(options: DavOptions): DavFs {
   const api: ExplorerApi = {
     // Names that lost their bytes before reaching Fixplor: which item is meant is unknown, so the server is not asked
     // (`webdav::url::LOST`)
-    refusal: (path) => (path.includes('\u{10EFFF}') ? 'この名前は、この場所では扱えません' : null),
+    refusal: (path) => (path.includes('\u{10EFFF}') ? 'この名前は、この場所では使えません' : null),
     // SMB names are UTF-16. The others carry the bytes of a name as they are
     nameForm: proto === 'smbnet' ? 'utf16' : 'bytes',
     // 更新のために途中で終わっても、取り込みの途中のフォルダを完成したものに見せない。
@@ -193,9 +193,9 @@ export function createDavFs(options: DavOptions): DavFs {
     },
     mkdir: async (path) => entry(await run<DavEntry>(`${proto}_mkdir`, { ...at, path })),
     // ゴミ箱は無い（caps.trash: false）。部品は remove を呼ぶ
-    trash: () => Promise.reject(new FsError('unsupported', 'この置き場所にはゴミ箱がありません')),
-    restore: () => Promise.reject(new FsError('unsupported', 'この置き場所にはゴミ箱がありません')),
-    purge: () => Promise.reject(new FsError('unsupported', 'この置き場所にはゴミ箱がありません')),
+    trash: () => Promise.reject(new FsError('unsupported', 'このドライブにはゴミ箱がありません')),
+    restore: () => Promise.reject(new FsError('unsupported', 'このドライブにはゴミ箱がありません')),
+    purge: () => Promise.reject(new FsError('unsupported', 'このドライブにはゴミ箱がありません')),
     async remove(path) {
       await run<void>(`${proto}_remove`, { ...at, path });
       forget(path);

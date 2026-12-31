@@ -132,7 +132,7 @@ class DndSessionArgs {
 class StoragePlugin(private val activity: Activity) : Plugin(activity) {
   companion object {
     private const val DND_DIR = "dnd-inbox"
-    private const val MAX_DROP_SESSIONS = 4
+    private const val DROP_COPY_THREADS = 4
     private const val SESSION_TTL_MS = 60_000L
     private const val HOVER_MIN_DELTA_PX = 4f
   }
@@ -150,7 +150,8 @@ class StoragePlugin(private val activity: Activity) : Plugin(activity) {
   }
 
   private var webView: WebView? = null
-  private val dndExecutor = Executors.newFixedThreadPool(MAX_DROP_SESSIONS)
+  // Drops beyond the threads wait in the queue of the pool, and start in the order they arrived
+  private val dndExecutor = Executors.newFixedThreadPool(DROP_COPY_THREADS)
   private val cleanupExecutor = Executors.newSingleThreadExecutor()
   private val nextSessionId = AtomicLong(1L)
   private val dropSessions = LinkedHashMap<Long, DropSession>()
@@ -373,17 +374,8 @@ class StoragePlugin(private val activity: Activity) : Plugin(activity) {
       trigger("dnd-drop", JSObject().put("error", "この項目は受け取れません").put("x", cssX.toDouble()).put("y", cssY.toDouble()))
       return true
     }
-    if (accepted.size > DndRules.MAX_DROP_FILES) {
-      trigger(
-        "dnd-drop",
-        JSObject()
-          .put("error", "ファイルが多すぎます（${DndRules.MAX_DROP_FILES} 件まで）")
-          .put("x", cssX.toDouble())
-          .put("y", cssY.toDouble()),
-      )
-      return true
-    }
     // L3: Reject when the sender did not grant temporary read permissions.
+    // Held until the copy ends (release below), so it also covers the time in the queue.
     val perms = try {
       activity.requestDragAndDropPermissions(event)
     } catch (_: Exception) {
@@ -395,23 +387,14 @@ class StoragePlugin(private val activity: Activity) : Plugin(activity) {
     }
     val nowMs = System.currentTimeMillis()
     val staleDirs: List<File>
-    val session: DropSession? = synchronized(dropSessions) {
+    val session: DropSession = synchronized(dropSessions) {
       staleDirs = evictExpiredSessionsLocked(nowMs)
-      if (dropSessions.size >= MAX_DROP_SESSIONS) {
-        null
-      } else {
-        val id = nextSessionId.getAndIncrement()
-        val dir = File(File(activity.cacheDir, DND_DIR), id.toString())
-        DropSession(id, dir, nowMs).also { dropSessions[id] = it }
-      }
+      val id = nextSessionId.getAndIncrement()
+      val dir = File(File(activity.cacheDir, DND_DIR), id.toString())
+      DropSession(id, dir, nowMs).also { dropSessions[id] = it }
     }
     if (staleDirs.isNotEmpty()) {
       cleanupExecutor.execute { for (d in staleDirs) d.deleteRecursively() }
-    }
-    if (session == null) {
-      perms.release()
-      trigger("dnd-drop", JSObject().put("error", "ドロップが多すぎます。先に進行中の処理を終えてください").put("x", cssX.toDouble()).put("y", cssY.toDouble()))
-      return true
     }
 
     // A2: Emit drop immediately with coordinates so JS locks the destination before copying finishes.
@@ -426,7 +409,6 @@ class StoragePlugin(private val activity: Activity) : Plugin(activity) {
     dndExecutor.execute {
       val items = ArrayList<DropItem>()
       val usedNames = HashSet<String>()
-      var totalCopied = 0L
       var lastFailure = "この項目は受け取れません"
       try {
         session.dir.mkdirs()
@@ -452,16 +434,9 @@ class StoragePlugin(private val activity: Activity) : Plugin(activity) {
           val baseName = DndRules.sanitizeFileName(rawName ?: uri.lastPathSegment, fallbackExt)
           val safeName = DndRules.uniqueFileName(baseName, usedNames)
           val freeBytes = (session.dir.usableSpace - DndRules.MIN_FREE_SPACE_BYTES).coerceAtLeast(0L)
-          val remainingTotal = (DndRules.MAX_DROP_TOTAL_BYTES - totalCopied).coerceAtLeast(0L)
-          val allowedBytes = minOf(freeBytes, remainingTotal)
           if (declaredSize > freeBytes) {
             lastFailure = "空き容量が足りません"
-            skipped.add("$safeName（空き容量が足りません）")
-            continue
-          }
-          if (declaredSize > remainingTotal) {
-            lastFailure = "合計が大きすぎます"
-            skipped.add("$safeName（合計が大きすぎます）")
+            skipped.add("$safeName: $lastFailure")
             continue
           }
           val itemDir = File(session.dir, index.toString()).apply { mkdirs() }
@@ -474,20 +449,18 @@ class StoragePlugin(private val activity: Activity) : Plugin(activity) {
               }
               try {
                 outFile.outputStream().buffered().use { output ->
-                  val limitMsg = if (freeBytes <= remainingTotal) "空き容量が足りません" else "合計が大きすぎます"
                   DndRules.copyStreamBounded(
                     input,
                     output,
-                    maxBytes = allowedBytes,
+                    maxBytes = freeBytes,
                     isCancelled = { synchronized(dropSessions) { session.cancelled } },
-                    limitMessage = limitMsg,
+                    limitMessage = "空き容量が足りません",
                   )
                 }
               } finally {
                 synchronized(dropSessions) { session.activeStream = null }
               }
             } ?: throw IllegalStateException("openInputStream returned null")
-            totalCopied += size
             items.add(DropItem(rel = safeName, size = size, stagedPath = outFile.absolutePath))
           } catch (ex: DndRules.DropCancelledException) {
             outFile.delete()
@@ -496,14 +469,14 @@ class StoragePlugin(private val activity: Activity) : Plugin(activity) {
           } catch (ex: DndRules.DropLimitException) {
             outFile.delete()
             itemDir.delete()
-            lastFailure = ex.message ?: "大きすぎます"
-            skipped.add("$safeName（$lastFailure）")
+            lastFailure = ex.message ?: "空き容量が足りません"
+            skipped.add("$safeName: $lastFailure")
           } catch (ex: Exception) {
             outFile.delete()
             itemDir.delete()
             if (DndRules.isNoSpaceError(ex)) {
               lastFailure = "空き容量が足りません"
-              skipped.add("$safeName（空き容量が足りません）")
+              skipped.add("$safeName: $lastFailure")
             } else {
               skipped.add(safeName)
             }

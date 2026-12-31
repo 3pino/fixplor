@@ -1,7 +1,6 @@
 <script lang="ts">
   import TextInput from '@3pino/ui-kit-web/TextInput.svelte';
   import Icon from '@3pino/ui-kit-web/Icon.svelte';
-  import { lucideAliases } from '../lib/lucideIcons';
   import { DEFAULT_ICON, iconName, searchIcons } from '../lib/ruleIcons';
 
   // アイコンの選び方: 「アイコンを設定する」にすると、今のアイコン（初めは lucide の file）が出る。それを押すと、
@@ -41,12 +40,11 @@
     <TextInput class="icon-picker-search" type="search" bind:value={query} placeholder="名前で絞り込み" aria-label="アイコンを絞り込む" autocomplete="off" spellcheck={false} />
     <div class="icon-picker-grid scroll" role="listbox" aria-label="アイコン">
       {#each shown as name (name)}
-        {@const aliases = lucideAliases(name)}
-        <button type="button" class="icon-picker-item" class:icon-picker-item-on={name === value} role="option" aria-selected={name === value} aria-label={name} title={aliases.length > 0 ? `${name}（別名: ${aliases.join('・')}）` : name} onclick={() => pick(name)}>
+        <button type="button" class="icon-picker-item" class:icon-picker-item-on={name === value} role="option" aria-selected={name === value} aria-label={name} title={name} onclick={() => pick(name)}>
           <Icon icon={name} size={20} />
         </button>
       {:else}
-        <p class="muted icon-picker-none">「{query}」に合うアイコンはありません</p>
+        <p class="muted icon-picker-none">見つかりません</p>
       {/each}
       {#if hits.length > MAX}<p class="muted icon-picker-more">他 {hits.length - MAX} 件</p>{/if}
     </div>

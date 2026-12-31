@@ -61,7 +61,7 @@ export function virtualDir(dir: string, rootState: DirState | undefined, trashDi
 /** 書き込みを止める理由（ふつうのフォルダなら null） */
 export function writeBlockReason(v: VirtualDir): string | null {
   if (v === 'normal') return null;
-  if (v === 'unknown') return 'ゴミ箱の場所を確認しています。もう一度お試しください';
+  if (v === 'unknown') return 'ゴミ箱を確認中です。もう一度お試しください';
   return 'ゴミ箱の中には書き込めません';
 }
 

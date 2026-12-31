@@ -144,7 +144,7 @@ async fn fs_write(work: Work<'_>, index: tauri::State<'_, Index>, request: tauri
         .ok_or_else(|| FsError::new("invalid", "パスがありません"))?;
     let path = percent_encoding::percent_decode_str(raw)
         .decode_utf8()
-        .map_err(|_| FsError::new("invalid", "パスを読めません"))?
+        .map_err(|_| FsError::new("invalid", "パスが正しくありません"))?
         .into_owned();
     let create = request.headers().contains_key("x-create");
     let body = body.clone();
