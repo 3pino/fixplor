@@ -315,7 +315,8 @@ describe('開発で使うファイルとフォルダ', () => {
   it('保存済みの初めのルールにも入る。自分で足したルールと無効にしたルールはそのまま', () => {
     const d = defaultRules();
     const added = toolIds(d);
-    expect(added).toHaveLength(63);
+    // ファイル 44 件とフォルダ 18 件
+    expect(added).toHaveLength(62);
     const old = d.filter((r) => !added.includes(r.id));
     // 手を入れていない人は、「デフォルトに戻す」と同じ並びになる
     expect(withAddedDefaults(old)).toEqual(d);
