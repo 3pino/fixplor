@@ -152,7 +152,7 @@ describe('見た目を重ねる', () => {
       // Markdown: 文字の色。AI の指示は、アイコンだけ bot
       ['README.md', { icon: 'brand-markdown', color: 'var(--text)' }],
       ['a.mdx', { icon: 'brand-markdown', color: 'var(--text)' }],
-      ['CLAUDE.md', { icon: 'bot', color: 'var(--text)' }],
+      ['CLAUDE.md', { icon: 'brand-claude', hue: 39 }],
       ['AGENTS.md', { icon: 'bot', color: 'var(--text)' }],
       ['copilot-instructions.md', { icon: 'bot', color: 'var(--text)' }],
       ['QWEN.md', { icon: 'bot', color: 'var(--text)' }],
@@ -194,7 +194,7 @@ describe('見た目を重ねる', () => {
     ];
     for (const [name, look] of files) expect(lookOf(e(name), d), name).toEqual(look);
     // 設定ファイル（色は指定なし）: 名前が一覧のどれかで終わる（ドットファイルも）
-    for (const name of ['.bashrc', '.zshrc', '.zprofile', '.zshenv', '.bash_profile', '.gitconfig', '.clang-format', '.clang-tidy', '.DS_Store', '.luacheckrc', '.luaurc', '.pylintrc', 'web.config', 'config', 'Directory.Build.props', 'Directory.Build.targets', 'Directory.Packages.props', 'a.bat', 'a.cfg', 'a.conf', 'a.ini', 'a.yaml', 'a.yml']) {
+    for (const name of ['.bashrc', '.zshrc', '.zprofile', '.zshenv', '.bash_profile', '.gitconfig', '.clang-format', '.clang-tidy', '.DS_Store', '.luacheckrc', '.luaurc', '.pylintrc', 'web.config', 'config', 'Directory.Build.props', 'Directory.Build.targets', 'Directory.Packages.props', 'a.bat', 'a.cfg', 'a.conf', 'a.ini']) {
       const look = lookOf(e(name), d)!;
       expect(look.icon, name).toBe('settings');
       expect(look.hue, name).toBeUndefined();
@@ -207,15 +207,24 @@ describe('見た目を重ねる', () => {
 });
 
 describe('開発で使うファイルとフォルダ', () => {
+  const TOOL_ICONS = [
+    ...['kotlin', 'svelte', 'swift', 'android', 'gradle', 'tauri', 'npm', 'pnpm', 'vite', 'tailwind', 'toml', 'c', 'cpp', 'csharp', 'go', 'lua', 'powershell', 'apple', 'windows', 'vim'],
+    ...['claude', 'eslint', 'prettier', 'vitest', 'bun', 'deno', 'sass', 'yaml', 'vscode', 'visual-studio', 'cloudflare', 'linux', 'archlinux', 'hyprland', 'blender', 'zig', 'nix', 'wasm', 'jupyter', 'adobe', 'photoshop', 'illustrator', 'figma', 'obsidian'],
+  ].map((x) => `brand-${x}`);
   const toolIds = (d: AppearanceRule[]): string[] => d.filter((r) => r.look.icon && TOOL_ICONS.includes(r.look.icon)).map((r) => r.id);
-  const TOOL_ICONS = ['kotlin', 'svelte', 'swift', 'android', 'gradle', 'tauri', 'npm', 'pnpm', 'vite', 'tailwind', 'toml', 'c', 'cpp', 'csharp', 'go', 'lua', 'powershell', 'apple', 'windows', 'vim'].map((x) => `brand-${x}`);
+
+  it('どのアイコンにも、ファイルのルールがある', () => {
+    const d = defaultRules();
+    const used = d.filter((r) => !r.id.endsWith('-dir')).map((r) => r.look.icon);
+    expect(TOOL_ICONS.filter((icon) => !used.includes(icon))).toEqual([]);
+  });
 
   it('ファイルは、名前か拡張子で、製品のアイコンと色になる', () => {
     const d = defaultRules();
     const cases: [RuleLook, string[]][] = [
       [{ icon: 'brand-tauri', hue: 205 }, ['tauri.conf.json', 'tauri.conf.json5', 'tauri.windows.conf.json', 'tauri.android.conf.json', 'Tauri.toml', 'Tauri.linux.toml']],
       [{ icon: 'brand-npm', hue: 26 }, ['package.json', 'package-lock.json', 'npm-shrinkwrap.json']],
-      [{ icon: 'brand-pnpm', hue: 62 }, ['pnpm-lock.yaml', 'pnpm-workspace.yaml', '.pnpmfile.cjs']],
+      [{ icon: 'brand-pnpm', hue: 62 }, ['pnpm-lock.yaml', 'pnpm-workspace.yaml']],
       [{ icon: 'brand-vite', hue: 276 }, ['vite.config.ts', 'vite.config.js', 'vite.config.mts']],
       [{ icon: 'brand-tailwind', hue: 215 }, ['tailwind.config.js', 'tailwind.config.ts']],
       [{ icon: 'brand-gradle', hue: 217 }, ['build.gradle', 'build.gradle.kts', 'settings.gradle.kts', 'gradlew', 'gradlew.bat', 'gradle.properties', 'gradle-wrapper.properties', 'gradle-wrapper.jar']],
@@ -233,13 +242,43 @@ describe('開発で使うファイルとフォルダ', () => {
       [{ icon: 'brand-apple', color: 'var(--text)' }, ['a.dmg', 'a.ipa', 'Info.plist', 'icon.icns', 'a.mobileconfig', 'a.mobileprovision']],
       [{ icon: 'brand-windows', hue: 251 }, ['setup.exe', 'a.msi', 'a.msix', 'a.msixbundle', 'a.appx', 'a.appxbundle', 'a.msu', 'a.dll', 'a.reg']],
       [{ icon: 'brand-vim', hue: 147 }, ['a.vim', 'vimrc']],
+      [{ icon: 'brand-claude', hue: 39 }, ['CLAUDE.md', 'CLAUDE.local.md']],
+      [{ icon: 'brand-eslint', hue: 282 }, ['eslint.config.js', 'eslint.config.mjs', 'eslint.config.ts']],
+      [{ icon: 'brand-prettier', hue: 80 }, ['prettier.config.js', 'prettier.config.cjs']],
+      [{ icon: 'brand-vitest', hue: 129 }, ['vitest.config.ts', 'vitest.workspace.ts']],
+      [{ icon: 'brand-bun', color: 'var(--text)' }, ['bun.lock', 'bun.lockb', 'bunfig.toml']],
+      [{ icon: 'brand-deno', color: 'var(--text)' }, ['deno.json', 'deno.jsonc', 'deno.lock']],
+      [{ icon: 'brand-cloudflare', hue: 53 }, ['wrangler.toml', 'wrangler.json', 'wrangler.jsonc']],
+      [{ icon: 'brand-archlinux', hue: 238 }, ['PKGBUILD', 'foo-1.0-1-x86_64.pkg.tar.zst', 'foo-1.0-1-any.pkg.tar.xz']],
+      [{ icon: 'brand-hyprland', hue: 215 }, ['hyprland.conf', 'hyprlock.conf', 'hypridle.conf', 'hyprpaper.conf']],
+      [{ icon: 'brand-figma', hue: 36 }, ['figma.config.json', 'Button.figma.tsx', 'Button.figma.ts']],
+      [{ icon: 'brand-sass', hue: 351 }, ['a.scss', 'a.sass']],
+      [{ icon: 'brand-yaml', hue: 27 }, ['a.yaml', 'a.yml', 'docker-compose.yml']],
+      [{ icon: 'brand-vscode', hue: 249 }, ['app.code-workspace', 'x.vsix']],
+      [{ icon: 'brand-visual-studio', hue: 301 }, ['App.sln', 'App.slnx', 'App.vcxproj', 'App.vcxproj.filters']],
+      [{ icon: 'brand-linux', hue: 88 }, ['App.AppImage', 'a.deb', 'a.rpm', 'a.flatpak', 'a.flatpakref', 'a.desktop']],
+      [{ icon: 'brand-blender', hue: 57 }, ['scene.blend', 'scene.blend1']],
+      [{ icon: 'brand-zig', hue: 72 }, ['main.zig', 'build.zig.zon']],
+      [{ icon: 'brand-nix', hue: 263 }, ['default.nix', 'flake.lock']],
+      [{ icon: 'brand-wasm', hue: 282 }, ['a.wasm', 'a.wat']],
+      [{ icon: 'brand-jupyter', hue: 48 }, ['note.ipynb']],
+      [{ icon: 'brand-adobe', hue: 29 }, ['a.indd', 'a.idml', 'a.aep', 'a.prproj', 'a.xd', 'a.sesx']],
+      [{ icon: 'brand-photoshop', hue: 246 }, ['a.psd', 'a.psb']],
+      [{ icon: 'brand-illustrator', hue: 65 }, ['logo.ai']],
+      [{ icon: 'brand-obsidian', hue: 293 }, ['board.canvas']],
     ];
     for (const [look, names] of cases) for (const name of names) expect(lookOf(e(name), d), name).toEqual(look);
     for (const name of ['.npmrc', '.npmignore']) expect(lookOf(e(name), d), name).toEqual({ icon: 'brand-npm', hue: 26, opacity: true });
+    expect(lookOf(e('.pnpmfile.cjs'), d)).toEqual({ icon: 'brand-pnpm', hue: 62, opacity: true });
     for (const name of ['.vimrc', '.gvimrc', '.viminfo', '.ideavimrc']) expect(lookOf(e(name), d), name).toEqual({ icon: 'brand-vim', hue: 147, opacity: true });
     expect(lookOf(e('_vimrc'), d)).toEqual({ icon: 'brand-vim', hue: 147 });
+    for (const name of ['.eslintrc', '.eslintrc.json', '.eslintrc.yml', '.eslintignore']) expect(lookOf(e(name), d), name).toEqual({ icon: 'brand-eslint', hue: 282, opacity: true });
+    for (const name of ['.prettierrc', '.prettierrc.yaml', '.prettierignore']) expect(lookOf(e(name), d), name).toEqual({ icon: 'brand-prettier', hue: 80, opacity: true });
+    for (const name of ['.SRCINFO', '.vscodeignore', '.vsconfig', '.claude.json']) expect(lookOf(e(name), d)!.icon, name).toMatch(/^brand-/);
+    // AI の指示のファイルは、Claude のものだけが変わる
+    expect(lookOf(e('AGENTS.md'), d)).toEqual({ icon: 'bot', color: 'var(--text)' });
     // 意味が 1 つに決まらないものは、汎用のアイコンのまま
-    for (const name of ['a.h', 'a.m', 'a.mm', 'a.pkg', 'a.cmd', 'go.txt', 'my-package.txt', 'a.golang']) expect(lookOf(e(name), d), name).toEqual({ icon: 'file' });
+    for (const name of ['a.h', 'a.m', 'a.mm', 'a.pkg', 'a.cmd', 'a.fig', 'a.so', 'a.snap', 'a.eps', 'go.txt', 'my-package.txt', 'a.golang']) expect(lookOf(e(name), d), name).toEqual({ icon: 'file' });
     // 前からの表示は変えない
     expect(lookOf(e('a.bat'), d)).toEqual({ icon: 'settings' });
     expect(lookOf(e('.DS_Store'), d)).toEqual({ icon: 'settings', opacity: true });
@@ -257,6 +296,16 @@ describe('開発で使うファイルとフォルダ', () => {
       ['brand-npm', ['.npm']],
       ['brand-pnpm', ['.pnpm', '.pnpm-store']],
       ['brand-vim', ['.vim', 'vimfiles']],
+      ['brand-claude', ['.claude']],
+      ['brand-vscode', ['.vscode']],
+      ['brand-visual-studio', ['.vs']],
+      ['brand-linux', ['linux', 'Linux']],
+      ['brand-hyprland', ['hypr']],
+      ['brand-cloudflare', ['.wrangler']],
+      ['brand-bun', ['.bun']],
+      ['brand-deno', ['.deno']],
+      ['brand-jupyter', ['.jupyter', '.ipynb_checkpoints']],
+      ['brand-obsidian', ['.obsidian']],
     ];
     for (const [icon, names] of cases) for (const name of names) expect(lookOf(e(name, 'dir'), d), name).toEqual({ icon, hue: 104, ...(name.startsWith('.') ? { opacity: true } : {}) });
     // ファイルのルールは、フォルダには当たらない
@@ -266,7 +315,7 @@ describe('開発で使うファイルとフォルダ', () => {
   it('保存済みの初めのルールにも入る。自分で足したルールと無効にしたルールはそのまま', () => {
     const d = defaultRules();
     const added = toolIds(d);
-    expect(added).toHaveLength(28);
+    expect(added).toHaveLength(63);
     const old = d.filter((r) => !added.includes(r.id));
     // 手を入れていない人は、「デフォルトに戻す」と同じ並びになる
     expect(withAddedDefaults(old)).toEqual(d);
