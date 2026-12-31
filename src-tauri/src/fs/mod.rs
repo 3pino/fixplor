@@ -1,6 +1,11 @@
 //! ローカルのファイルシステムの操作（一覧・作成・移動・コピー・ゴミ箱・大きさ・場所）。
 //! Tauri には依らない（`lib.rs` のコマンドが呼ぶ）。仕様は `ops.rs` の先頭。
 
+mod apk_icon;
+mod appimage_icon;
+pub mod app_icon;
+#[cfg(windows)]
+mod app_icon_win;
 pub mod archive;
 mod deps;
 pub mod dirindex;
@@ -17,7 +22,7 @@ mod os_trash;
 #[cfg(windows)]
 mod streams;
 pub(crate) use ops::{move_streams, publish, put_zone};
-pub mod pe_icon;
+mod pe_icon;
 mod places;
 mod props;
 mod recycle;

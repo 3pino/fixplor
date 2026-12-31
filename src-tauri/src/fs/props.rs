@@ -111,6 +111,35 @@ pub fn mount_of(mounts: &str, path: &Path) -> Option<(String, String)> {
     best
 }
 
+/// `path` を読むと、ネットワークを使う（クラウドにだけあるファイルを受け取る）。リンクの先も見る。一覧のアイコンのためには、こうしたファイルを読まない
+#[cfg(unix)]
+pub(crate) fn is_remote(path: &Path) -> bool {
+    let mounts = fs::read_to_string("/proc/self/mounts").unwrap_or_default();
+    let network = |p: &Path| mount_of(&mounts, p).is_some_and(|(_, t)| is_network_fs(&t));
+    // 先に文字のままのパスを見る（応答しないマウントには触れない）
+    network(path) || fs::canonicalize(path).is_ok_and(|p| network(&p))
+}
+
+#[cfg(windows)]
+pub(crate) fn is_remote(path: &Path) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    use windows::core::HSTRING;
+    use windows::Win32::Storage::FileSystem::GetDriveTypeW;
+    let network = |p: &Path| {
+        let text = p.to_string_lossy();
+        let text = text.strip_prefix(r"\\?\").unwrap_or(&text);
+        if text.starts_with(r"\\") || text.starts_with(r"UNC\") {
+            return true;
+        }
+        let drive = text.get(..2).filter(|d| d.ends_with(':')).map(|d| format!("{d}\\"));
+        // SAFETY: 0 終わりの文字列は、呼び出しのあいだ生きている
+        drive.is_some_and(|r| unsafe { GetDriveTypeW(&HSTRING::from(r.as_str())) } == 4)
+    };
+    network(path)
+        || fs::symlink_metadata(path).is_ok_and(|m| super::entry::recalls_on_read(m.file_attributes()))
+        || fs::canonicalize(path).is_ok_and(|p| network(&p))
+}
+
 #[cfg(unix)]
 fn platform(path: &Path, meta: &Metadata, out: &mut Props) {
     use std::os::unix::fs::MetadataExt;

@@ -1,7 +1,6 @@
 <script lang="ts" module>
   type CachedText = { text: string; html: string | null; truncated: boolean };
   const textCache = new Map<string, CachedText | 'binary'>();
-  const exeIconCache = new Map<string, string | null>();
 </script>
 
 <script lang="ts">
@@ -9,7 +8,7 @@
   import Music from '@lucide/svelte/icons/music';
   import Play from '@lucide/svelte/icons/play';
   import Loader from '@3pino/ui-kit-web/Loader.svelte';
-  import EntryGlyph from './EntryGlyph.svelte';
+  import AppGlyph from './AppGlyph.svelte';
   import MiniList from './MiniList.svelte';
   import { loadAudioCover } from './audioCover';
   import { cachedAlphaTone, probeImgTone, type CheckerTone } from './alphaBg';
@@ -37,7 +36,7 @@
   //   音声（mp3 など）: ジャケット画像があれば表示し、再生プレイヤーを出す
   //   動画（mp4 など）: 再生プレイヤー（拡大表示と同じ VideoPlayer）を出す。別の項目に移ると、停めて読み込みを手放す。
   //     拡大表示の間（active が偽）は読み込まない。ネットワークの場所は、選ぶのみで通信しないように、押すまで読み込まない
-  //   実行ファイル（exe）: 埋め込みアイコンを表示する
+  //   アプリのファイル（exe・apk など）: 本体が許せば、ファイルごとのアイコンを表示する
   //   テキスト: 先頭の 100 行（64KB まで）。言語が分かれば色付け（キャッシュして再表示で「読み込み中」に戻さない）
   //   他: 種類・サイズ・更新日時
   let { explorer, entry, entryStyle, active = true }: { explorer: Explorer; entry: Entry | null; entryStyle?: (e: Entry) => EntryStyle | null; active?: boolean } = $props();
@@ -184,32 +183,6 @@
     return () => ctl.abort();
   });
 
-  let exeIcon = $state<string | null>(null);
-  $effect(() => {
-    const e = entry;
-    if (!e || !isExe || !api.exeIcon) {
-      exeIcon = null;
-      return;
-    }
-    const ck = cacheKeyOf(e);
-    if (exeIconCache.has(ck)) {
-      exeIcon = exeIconCache.get(ck) ?? null;
-      return;
-    }
-    exeIcon = null;
-    let alive = true;
-    void api.exeIcon(e.path).then(
-      (u) => {
-        exeIconCache.set(ck, u);
-        if (alive) exeIcon = u;
-      },
-      () => {},
-    );
-    return () => {
-      alive = false;
-    };
-  });
-
   $effect(() => {
     const p = listPath;
     if (p === null) return;
@@ -296,7 +269,7 @@
             <span class="preview-big"><Music size={48} /></span>
           {/if}
           <!-- svelte-ignore a11y_media_has_caption -->
-          <audio class="preview-audio" controls preload="metadata" src={urls.readUrl(entry)}></audio>
+          <audio class="preview-audio" controls controlslist="nodownload" preload="metadata" src={urls.readUrl(entry)}></audio>
           {#if entry.modified}<p class="preview-note muted">{formatStamp(entry.modified, Date.now())}</p>{/if}
         </div>
       {:else if isVideo}
@@ -314,11 +287,7 @@
         </div>
       {:else if isExe}
         <div class="preview-info" style:--entry-color={look?.color}>
-          {#if exeIcon}
-            <img class="preview-exe-icon" src={exeIcon} alt={shownName(entry.name)} width="64" height="64" />
-          {:else}
-            <span class="preview-big"><EntryGlyph {look} kind={glyphKind(entry)} size={48} /></span>
-          {/if}
+          <span class="preview-big"><AppGlyph {explorer} {entry} {look} kind={glyphKind(entry)} size={64} fallbackSize={48} /></span>
           {#if entry.modified}<p class="preview-note muted">{formatStamp(entry.modified, Date.now())}</p>{/if}
         </div>
       {:else if textState === 'ready' && text}
@@ -334,7 +303,7 @@
         <p class="preview-note muted">読み込めませんでした</p>
       {:else}
         <div class="preview-info" style:--entry-color={look?.color}>
-          <span class="preview-big"><EntryGlyph {look} kind={glyphKind(entry)} size={48} /></span>
+          <span class="preview-big"><AppGlyph {explorer} {entry} {look} kind={glyphKind(entry)} size={64} fallbackSize={48} /></span>
           <p class="preview-note muted">{textState === 'binary' || isOpaqueName(entry.name, entry.mime) ? 'プレビューできません' : ''}</p>
           {#if entry.modified}<p class="preview-note muted">{formatStamp(entry.modified, Date.now())}</p>{/if}
         </div>
@@ -457,11 +426,6 @@
     background: #000;
     color: #fff;
     cursor: pointer;
-  }
-  .preview-exe-icon {
-    width: 64px;
-    height: 64px;
-    object-fit: contain;
   }
   .preview-info {
     display: flex;

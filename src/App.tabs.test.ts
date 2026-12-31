@@ -1046,14 +1046,27 @@ describe('左の欄: ブックマークとドライブ・戻る／進む', () =>
   it('設定の「ビュー」のトグルで、場所の欄の出す・出さないを切り替えて保存する（デスクトップ。Android の「右スワイプで出す画面」の選びは出さない）', async () => {
     await start();
     await click(target.querySelector('.about-row')!);
-    const sw = target.querySelector<HTMLElement>('.settings-views [role="switch"]')!;
+    const places = (): HTMLElement => target.querySelector<HTMLElement>('.settings-view-row [role="switch"]')!;
+    const sw = places();
     expect(sw.getAttribute('aria-checked')).toBe('true');
     expect(target.querySelector('.settings-swipe-view')).toBeNull();
     await click(sw);
     expect(settings.views.hidden).toEqual(['places']);
     expect(JSON.parse(localStorage.getItem('fixplor.views')!).hidden).toEqual(['places']);
-    await click(target.querySelector<HTMLElement>('.settings-views [role="switch"]')!);
+    await click(places());
     expect(settings.views.hidden).toEqual([]);
+  });
+
+  it('設定の「アプリのアイコン」は、初めはオン。切り替えて保存する', async () => {
+    await start();
+    await click(target.querySelector('.about-row')!);
+    const sw = (): HTMLElement => target.querySelector<HTMLElement>('.settings-app-icons [role="switch"]')!;
+    expect(sw().getAttribute('aria-checked')).toBe('true');
+    await click(sw());
+    expect(settings.appIcons).toBe(false);
+    expect(localStorage.getItem('fixplor.appIcons')).toBe('0');
+    await click(sw());
+    expect(settings.appIcons).toBe(true);
   });
 
   it('ブックマーク・ドライブ・タブにアイコンを付ける（見た目のルールどおり。ドライブは hard-drive / network）', async () => {

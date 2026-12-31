@@ -23,6 +23,7 @@
   import AppWindow from '@lucide/svelte/icons/app-window';
   import IconButton from '@3pino/ui-kit-web/IconButton.svelte';
   import { vibrate } from '@3pino/ui-kit-web/haptics';
+  import AppGlyph from './AppGlyph.svelte';
   import EntryGlyph from './EntryGlyph.svelte';
   import PanelBar from '@3pino/ui-kit-web/PanelBar.svelte';
   import Button from '@3pino/ui-kit-web/Button.svelte';
@@ -3334,7 +3335,7 @@
     const m = measureListRowMetrics(sourceEl);
     if (!m || !touch || dirView.view !== 'grid') return m;
     const tile = sourceEl?.querySelector('.file-explorer-row') ?? bodyEl?.querySelector('.file-explorer-view-grid .file-explorer-row');
-    const r = tile?.querySelector('.file-explorer-thumb svg')?.getBoundingClientRect();
+    const r = tile?.querySelector('.file-explorer-thumb svg, .file-explorer-thumb .entry-app-icon')?.getBoundingClientRect();
     const iconSize = r ? Math.max(r.width, r.height) : 0;
     return { ...m, iconSize: iconSize > 0 ? iconSize : GRID_GLYPH_SIZE };
   }
@@ -3352,7 +3353,7 @@
         bodyEl?.querySelector('.file-explorer-view-details .file-explorer-row') ??
         null;
       const textEl = row?.querySelector('.file-explorer-name') ?? row;
-      const iconEl = row?.querySelector('.file-explorer-icon svg') ?? row?.querySelector('.file-explorer-icon') ?? null;
+      const iconEl = row?.querySelector('.file-explorer-icon svg, .file-explorer-icon .entry-app-icon') ?? row?.querySelector('.file-explorer-icon') ?? null;
       const m = measureElementDragMetrics(textEl, iconEl);
       if (m) lastListRowMetrics = m;
       return m;
@@ -4785,7 +4786,7 @@
               <li class="file-explorer-grep-hit">
                 <div class="file-explorer-hit">
                   <button type="button" class="file-explorer-hit-row" style:--entry-color={look?.color} style:opacity={look?.opacity} onclick={() => activateHit(hit.entry)} onkeydown={(ev) => previewHit(ev, hit.entry)}>
-                    <span class="file-explorer-icon">{@render glyph(look, entryAction(hit.entry, host.viewerKind), 18)}</span>
+                    <span class="file-explorer-icon">{@render glyph(look, entryAction(hit.entry, host.viewerKind), 18, hit.entry)}</span>
                     <span class="file-explorer-hit-name">{@render hitName(hit.entry)}</span>
                     <span class="file-explorer-hit-place muted">{hitPlace(hit.entry)}</span>
                   </button>
@@ -4826,7 +4827,7 @@
               oncontextmenu={(ev) => hitContextMenu(ev, e)}
             >
               <button type="button" class="file-explorer-hit-row" onclick={() => activateHit(e)} onkeydown={(ev) => previewHit(ev, e)}>
-                <span class="file-explorer-icon">{@render glyph(look, e.iconKind === 'dir' ? 'enter' : entryAction(e, host.viewerKind), 18)}</span>
+                <span class="file-explorer-icon">{@render glyph(look, e.iconKind === 'dir' ? 'enter' : entryAction(e, host.viewerKind), 18, e)}</span>
                 <span class="file-explorer-hit-name">{@render hitName(e)}</span>
                 <span class="file-explorer-hit-place muted">{hitPlace(e)}</span>
               </button>
@@ -4971,13 +4972,13 @@
                     <VideoThumb url={video} key="{video} {e.modified} {e.size}" size={e.size} remote={urls.remote}>
                       {#snippet fallback()}{@render glyph(look, iconAction, 64)}{/snippet}
                     </VideoThumb>
-                  {:else}{@render glyph(look, iconAction, 64)}{/if}
+                  {:else}{@render glyph(look, iconAction, 64, e)}{/if}
                 </span>
                 {@render name()}
               {:else}
                 <!-- 詳細（選んでいるかは、行の背景の色で分かる。チェックの印は出さない） -->
                 <span class="file-explorer-icon" class:file-explorer-drag-out={dragOut} draggable={dragOut && !dragOutOnPointer ? true : undefined} title={dragOut ? '他のアプリへドラッグ' : undefined}>
-                  {@render glyph(look, iconAction, 18)}
+                  {@render glyph(look, iconAction, 18, e)}
                 </span>
                 {@render name()}
                 <span class="file-explorer-col-kind">{kindText(e)}</span>
@@ -5172,8 +5173,8 @@
 {/snippet}
 
 <!-- 項目のアイコン（本体が決めた見た目があればそれ。無ければ、種類のアイコン） -->
-{#snippet glyph(look: EntryStyle | null, kind: string, size: number)}
-  <EntryGlyph {look} {kind} {size} />
+{#snippet glyph(look: EntryStyle | null, kind: string, size: number, entry?: Entry)}
+  {#if entry}<AppGlyph {explorer} {entry} {look} {kind} {size} />{:else}<EntryGlyph {look} {kind} {size} />{/if}
 {/snippet}
 
 <!-- 検索結果の名前（一覧と同じく、色を付け、長いときは本体だけを省略して拡張子を残す） -->

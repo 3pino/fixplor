@@ -110,6 +110,39 @@ function pick(el: HTMLElement, file: File): void {
   input.dispatchEvent(new Event('change', { bubbles: true }));
 }
 
+describe('アプリのアイコン', () => {
+  const icon = 'data:image/png;base64,AAAA';
+  afterEach(() => {
+    delete explorer.api.appIcon;
+    delete explorer.host.appIcons;
+    h.current = null;
+  });
+
+  it('一覧のアプリのファイルはファイルごとのアイコンにし、取れないものと他のファイルは、本体の指定したアイコンのまま。色は保つ', async () => {
+    h.current = [entry('app.exe'), entry('broken.apk'), entry('memo.txt')];
+    const appIcon = vi.fn(async (path: string) => (path === 'app.exe' ? icon : null));
+    explorer.api.appIcon = appIcon;
+    explorer.host.appIcons = () => true;
+    const el = await render({ entryStyle: () => ({ color: 'red' }) });
+    const row = (name: string): HTMLElement => el.querySelector<HTMLElement>(`.file-explorer-item[data-path="${name}"]`)!;
+    await vi.waitFor(() => expect(row('app.exe').querySelector<HTMLImageElement>('img.entry-app-icon')?.src).toBe(icon));
+    expect(row('app.exe').getAttribute('style')).toContain('--entry-color: red');
+    expect(row('broken.apk').querySelector('img')).toBeNull();
+    expect(row('broken.apk').querySelector('.file-explorer-icon svg')).not.toBeNull();
+    expect(appIcon.mock.calls.map(([p]) => p).sort()).toEqual(['app.exe', 'broken.apk']);
+  });
+
+  it('表示しない設定では、読まない', async () => {
+    h.current = [entry('off.exe')];
+    const appIcon = vi.fn(async () => icon);
+    explorer.api.appIcon = appIcon;
+    explorer.host.appIcons = () => false;
+    const el = await render();
+    expect(el.querySelector('.file-explorer-item img')).toBeNull();
+    expect(appIcon).not.toHaveBeenCalled();
+  });
+});
+
 describe('置き場所の書き込み', () => {
   it('同名のファイルは、確認してから上書きする（確認なしには送らない）', async () => {
     const el = await render();

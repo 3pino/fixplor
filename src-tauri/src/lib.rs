@@ -284,10 +284,10 @@ async fn fs_trash_many(work: Work<'_>, index: tauri::State<'_, Index>, paths: Ve
     .await
 }
 
-/// `.exe` ファイルの埋め込みアイコンを data URL として返す（無ければ null）
+/// アプリのファイル（exe・lnk・apk・AppImage・.desktop）のアイコンを data URL として返す（取れなければ null）
 #[tauri::command]
-async fn fs_exe_icon(path: String) -> FsResult<Option<String>> {
-    blocking("fs_exe_icon", move || fs::pe_icon::exe_icon(&fs::abs(&path)?)).await
+async fn fs_app_icon(path: String) -> FsResult<Option<String>> {
+    blocking("fs_app_icon", move || Ok(fs::app_icon::app_icon(&fs::abs(&path)?))).await
 }
 
 #[tauri::command]
@@ -1064,7 +1064,7 @@ pub fn run() {
             fs_drives_without_trash,
             fs_trash,
             fs_trash_many,
-            fs_exe_icon,
+            fs_app_icon,
             fs_archive_compress,
             fs_archive_extract,
             fs_grep,

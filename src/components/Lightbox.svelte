@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ExternalLink from '@lucide/svelte/icons/external-link';
   import LightboxView from '@3pino/viewer-kit-web/viewers/LightboxView.svelte';
   import { defaultViewers } from '@3pino/viewer-kit-web/viewers';
   import { cachedAlphaTone, isAlphaImageName, probeAlphaUrlTone, type CheckerTone } from '@3pino/explorer-kit';
@@ -65,6 +66,8 @@
   hideNeighbors
   closeOnEscape={false}
   openLabel="既定のアプリで開く"
+  downloadIcon={ExternalLink}
+  downloadLabel="既定のアプリで開く"
   ondownload={(ev, item) => {
     ev.preventDefault();
     void open({ url: item.downloadUrl, name: item.alt });

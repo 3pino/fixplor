@@ -49,6 +49,11 @@ export function isExeName(name: string): boolean {
   return /\.exe$/i.test(name);
 }
 
+/** ファイルごとのアイコンを持つことがあるアプリのファイル */
+export function isAppName(name: string): boolean {
+  return /\.(exe|lnk|apk|appimage|desktop)$/i.test(name);
+}
+
 /** 名前や種類が「文字」と言っているか（言っていない拡張子は、中身を読んで決める：viewer-kit-web の `isTextCandidate`） */
 export function isTextPreviewName(name: string, mime?: string | null): boolean {
   return isTextName(name, mime);

@@ -742,7 +742,7 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
         on?.signal?.removeEventListener('abort', stop);
       }
     },
-    exeIcon: android ? undefined : async (path) => run<string | null>('fs_exe_icon', { path: readPath(path) }),
+    appIcon: (path) => run<string | null>('fs_app_icon', { path: readPath(path) }),
   };
 
   const sources = createSources();

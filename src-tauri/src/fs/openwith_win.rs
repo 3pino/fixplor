@@ -23,9 +23,9 @@ use windows::Win32::UI::WindowsAndMessaging::{DestroyIcon, GetIconInfo, HICON, I
 const ICON_SIZE: u32 = 32;
 
 /// このスレッドで COM を使う間だけ初期化する
-struct Com(bool);
+pub(super) struct Com(bool);
 impl Com {
-    fn init() -> Self {
+    pub(super) fn init() -> Self {
         // SAFETY: 同じスレッドで、drop のときに対で終わらせる
         Com(unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_ok() })
     }
@@ -139,7 +139,7 @@ fn icon_png(h: &IAssocHandler) -> Option<PathBuf> {
     if png.is_file() {
         return Some(png);
     }
-    let (w, h_, rgba) = icon_pixels(&file, index)?;
+    let (w, h_, rgba) = icon_pixels(&file, index, ICON_SIZE)?;
     std::fs::create_dir_all(&dir).ok()?;
     let tmp = png.with_extension("tmp");
     let out = std::fs::File::create(&tmp).ok()?;
@@ -152,7 +152,7 @@ fn icon_png(h: &IAssocHandler) -> Option<PathBuf> {
 }
 
 /// `%SystemRoot%` などの環境変数を展開する
-fn expand(s: &str) -> String {
+pub(super) fn expand(s: &str) -> String {
     let src = wide(s);
     // SAFETY: src は 0 終わり。必要な長さを先に聞いてから、その長さで受ける
     unsafe {
@@ -166,12 +166,12 @@ fn expand(s: &str) -> String {
     }
 }
 
-/// ファイルの中のアイコンを、RGBA の画素にする
-fn icon_pixels(file: &str, index: i32) -> Option<(u32, u32, Vec<u8>)> {
+/// ファイルの中のアイコンを、1 辺が `size` の RGBA の画素にする
+pub(super) fn icon_pixels(file: &str, index: i32, size: u32) -> Option<(u32, u32, Vec<u8>)> {
     let path = wide(file);
     let mut large = HICON::default();
     // SAFETY: large に HICON が入る。使い終えたら DestroyIcon する
-    let hr = unsafe { SHDefExtractIconW(PCWSTR(path.as_ptr()), index, 0, Some(&mut large), None, ICON_SIZE) };
+    let hr = unsafe { SHDefExtractIconW(PCWSTR(path.as_ptr()), index, 0, Some(&mut large), None, size) };
     if hr.is_err() || large.is_invalid() {
         return None;
     }
