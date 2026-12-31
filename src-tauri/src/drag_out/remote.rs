@@ -769,7 +769,8 @@ fn stand_ins(files: &RemoteFiles) -> FsResult<(Vec<PathBuf>, Vec<std::fs::File>)
 static KEPT: Mutex<Option<(String, Vec<PathBuf>)>> = Mutex::new(None);
 
 fn kept_key(files: &RemoteFiles) -> String {
-    format!("{:?}", (&files.proto, &files.place, &files.base, &files.items))
+    let items: Vec<_> = files.items.iter().map(|item| (&item.path, item.dir, item.size, item.modified)).collect();
+    format!("{:?}", (&files.proto, &files.place, &files.base, items))
 }
 
 fn last_name(path: &str) -> FsResult<&str> {
