@@ -5,7 +5,6 @@ import type { DavPlace } from './places.svelte';
 
 // Pinohub Share（サーバー機の共有フォルダ。SMB）を、ネットワークの場所として自動で足す。
 // 接続先は、Pinohub が持つサーバーの `/disnans`（Android も PC も `plugin:pinohub|server`）。共有フォルダは、その URL と同じホストの `smb://<ホスト>/pinohub-share/`。アカウントは決まっている（ユーザー名とパスワードが `pinohub`）ので、Fixplor が入れる。
-// 前の URL（WebDAV・`disnans` 共有）で保存した場所は、id を変えずにこの URL に書き換える。
 // 足した場所の id と、そのときのサーバーの URL を保存しておく。
 // - このデバイスの disnans の接続先が変わったら（サーバーの移行など）、足した場所の URL も変える
 // - 場所の一覧は他のデバイスとそろう（Pinohub の「アプリの設定」）。同じサーバーを別の書き方で持つデバイスが足した場所は、
@@ -20,8 +19,6 @@ export const SHARE_USER = 'pinohub';
 export const SHARE_PASSWORD = 'pinohub';
 /** 決まっているアカウントを入れた URL */
 export const SHARE_CRED_KEY = 'fixplor.sharecred';
-/** 前に自動で付けていた名前（自動で足した場所がこの名前のままなら、付け直す） */
-const OLD_SHARE_NAMES = ['disnans', 'Disnans'];
 
 type Record = { id: string; server: string };
 
@@ -112,11 +109,9 @@ export function syncDisnansPlace(server: string | null, places: PlaceList, store
   if (rec) {
     const p = places.get(rec.id);
     if (p) {
-      const name = OLD_SHARE_NAMES.includes(p.name) ? SHARE_NAME : p.name;
-      // The address is written again only when this device's server changed, or it has an earlier form
-      const moved = rec.server !== server || !isShareUrl(p.url);
-      if (moved || name !== p.name) {
-        if (!places.update(p.id, name, moved ? url : p.url, p.jumpIndex).ok) return null;
+      // The address is written again only when this device's server changed
+      if (rec.server !== server) {
+        if (!places.update(p.id, p.name, url, p.jumpIndex).ok) return null;
         store.write(DISNANS_KEY, JSON.stringify({ id: p.id, server }));
       }
       return p.id;

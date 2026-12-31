@@ -45,7 +45,7 @@
   // 設定（タブの 1 つ）: 「操作」の「ホットキー」（押すと、操作ごとにキーを変えられる画面が開く）と、バージョン（いまの版と、アプリの更新の確認・入れ替え）。
   // 見た目は disnans の設定に合わせる（節 Section・行 SettingRow・スクロールの .scroll・サブページの戻る）。
   // 更新は、取得して入れ替えたあと、アプリを起動し直す。updater は土台の Updater（試験では偽物）。開いたときに版を読む。
-  // 確認は、押したときだけ（裏の確認は土台の startUpdateWatch が行う）。手で確認して最新だったときだけ、notify で「最新です」を表示する。
+  // It checks for updates only when the button is pressed; notify shows 「最新です」 only when that check finds none.
   let {
     updater,
     addBack,

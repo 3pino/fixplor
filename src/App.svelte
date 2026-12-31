@@ -74,7 +74,7 @@
   const host = new HostState();
   // 作業の途中の更新は、確認してから中断する
   updater.confirm = (o) => host.confirm(o);
-  // 画面の枠の起動（app-kit-web の startAppShell）: 画面の高さと拡大の止め、右クリックの既定のメニューを出さない、外部リンク、更新の確認。
+  // 画面の枠の起動（app-kit-web の startAppShell）: 画面の高さと拡大の止め、右クリックの既定のメニューを出さない、外部リンク。
   // 戻る操作: 層（ライトボックス・パネルの戻る）の深さを WebView の履歴に合わせる（Android の戻るボタン、マウスの戻るボタン）。
   // Alt+← と開発者ツールのキーは、設定で変えられる（hotkeys.ts。土台は扱わない）
   startAppShell({
@@ -85,11 +85,6 @@
     backKey: 'none',
     devtools: false,
     openExternal: (href) => void openLink(href).catch(() => {}),
-    update: {
-      updater,
-      keyPrefix: 'fixplor',
-      notify: (version) => host.toast(`新しいバージョン v${version} があります`, 'info', { label: '設定を開く', run: openSettings }),
-    },
   });
   /** 開いている（または開いたことのある）置き場所。切り替えても、開いていたフォルダ・選択を保つ */
   type Bundle = { id: string; explorer: Explorer; open: (req: { url: string; name: string }) => Promise<void>; local?: LocalFs; dav?: { base: string } };
@@ -794,7 +789,7 @@
     const onFocus = () => void checkAllFiles();
     window.addEventListener('focus', onFocus);
     if (isAndroid()) permissionWatch = startPermissionWatch({ items: () => PERMISSIONS, onmissing: () => {}, onopen: showPermissions });
-    // いまの版を読む（更新の裏の確認と新しい版のトーストは startAppShell）
+    // Reads the current version
     void updater.loadVersion();
     let stopLaunchFolders: (() => void) | undefined;
     let stopped = false;

@@ -82,14 +82,6 @@ describe('Pinohub Share の場所', () => {
     expect(places.list).toHaveLength(1);
   });
 
-  it('WebDAV で保存した場所は、id と名前を保って SMB に書き換える', () => {
-    const places = fakePlaces([{ id: 'old', name: '家の共有', url: 'http://h:8100/disnans/dav/', jumpIndex: false }]);
-    const store = fakeStore();
-    store.write(DISNANS_KEY, JSON.stringify({ id: 'old', server: 'http://h:8100/disnans' }));
-    expect(syncDisnansPlace('http://h:8100/disnans', places, store)).toBe('old');
-    expect(places.list).toEqual([{ id: 'old', name: '家の共有', url: 'smb://h/pinohub-share/', jumpIndex: false }]);
-  });
-
   it('接続先が無ければ、何もしない', () => {
     const places = fakePlaces();
     const store = fakeStore();
@@ -130,15 +122,6 @@ describe('Pinohub Share の場所', () => {
     expect(syncDisnansPlace('http://other:8100/disnans', places, store)).toBe(id);
     expect(places.get(id)).toEqual({ id, name: '家の共有', url: 'smb://other/pinohub-share/', jumpIndex: false });
     expect(JSON.parse(store.map.get(DISNANS_KEY)!)).toEqual({ id, server: 'http://other:8100/disnans' });
-  });
-
-  it.each(['disnans', 'Disnans'])('前に自動で付けた名前（%s）のままなら、Pinohub Share に付け直す', (old) => {
-    const places = fakePlaces();
-    const store = fakeStore();
-    const id = syncDisnansPlace('http://h:8080', places, store)!;
-    places.update(id, old, places.get(id)!.url);
-    expect(syncDisnansPlace('http://h:8080', places, store)).toBe(id);
-    expect(places.get(id)!.name).toBe('Pinohub Share');
   });
 
   it('一覧から消えていても、接続先があればアプリ側で付け直す（常に固定）', () => {
