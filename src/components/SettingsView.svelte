@@ -258,7 +258,7 @@
 
           <Section title="アプリについて">
             <UpdateSettings {updater} appName="Fixplor" {notify} />
-            {#if isTauri()}<DiagnosticsRow onclick={openDiag} />{/if}
+            {#if isTauri()}<DiagnosticsRow onclick={() => openOwnPage('diag')} />{/if}
           </Section>
         {/if}
       </div>
