@@ -170,12 +170,28 @@ export function parseRules(raw: string | null): AppearanceRule[] {
   }
 }
 
+/** 製品のファイルのルールの条件。同じ製品のフォルダのルールと隣り合わせに並ぶので、フォルダには当てない */
+const FILE_ONLY: RuleCondition = { field: 'kind', op: 'is', value: 'file' };
+const isFileOnly = (c: RuleCondition): boolean => c.field === FILE_ONLY.field && c.op === FILE_ONLY.op && c.value === FILE_ONLY.value && !c.not;
+
 /**
  * 初めから入っているルール（「デフォルトに戻す」でこの状態になる）。上のものほど優先:
- * よくあるフォルダ・.git・.github・開発で使うフォルダのアイコン → 隠しファイルを薄く → フォルダ全般（folder、色相 104） → ファイルの種類（名前で決まるもの → 拡張子で決まるもの） → 画像・PDF・その他のファイル（表示はこの設定に任せる）。
+ * よくあるフォルダ・切れたシンボリックリンク → 製品（同じ製品のファイルとフォルダは隣り合わせ）と 3pino Works のアプリ → フォルダへのシンボリックリンク → 隠しファイルを薄く → フォルダ全般（folder、色相 104） → 一般のファイルの種類 → 画像・PDF・その他のファイル（表示はこの設定に任せる）。
  * 見た目の項目ごとに最初に当たったものを使うので、Desktop は「monitor で、色相 104」になる
  */
 export function defaultRules(): AppearanceRule[] {
+  const g = ruleGroups();
+  const products = g.files.flatMap((f) => [f, ...g.dirs.filter((d) => d.id === `${f.id}-dir`)]);
+  return [...g.places, g.linkBroken, ...g.git, ...products, ...g.apps, g.linkDir, ...g.general, ...g.others];
+}
+
+/** v0.1.87-beta.3 までの初めの並びの id。製品のフォルダとファイルが、リンク・フォルダ全般のルールの前後に分かれていた */
+function formerOrder(g: ReturnType<typeof ruleGroups>): string[] {
+  return [...g.places, ...g.git, ...g.dirs, ...g.apps, g.linkBroken, g.linkDir, ...g.general, ...g.files, ...g.others].map((r) => r.id);
+}
+
+/** 初めのルールを、まとまりごとに。並べる順は defaultRules */
+function ruleGroups() {
   const dir = (stem: string): RuleCondition[] => [
     { field: 'kind', op: 'is', value: 'dir' },
     { field: 'stem', op: 'is', value: stem },
@@ -196,7 +212,7 @@ export function defaultRules(): AppearanceRule[] {
   const kind = (id: string, name: string, conditions: RuleCondition[], look: RuleLook): AppearanceRule => ({ id: `default-${id}`, name, enabled: true, conditions, look });
   /** 製品のフォルダ（id は `default-<製品>-dir`） */
   const tool = (product: string, name: string, hue: number, conditions: RuleCondition[]): AppearanceRule => kind(`${product}-dir`, name, conditions, { icon: `brand-${product}`, hue });
-  return [
+  const places = [
     named('Desktop', 'desktop', 'monitor'),
     named('Downloads', 'downloads', 'download', ['download']),
     named('Documents', 'documents', 'file-text'),
@@ -205,9 +221,13 @@ export function defaultRules(): AppearanceRule[] {
     named('Videos', 'videos', 'video', ['movies']),
     named('Library', 'library', 'book'),
     named('Public', 'public', 'building'),
+  ];
+  const git = [
     kind('git-dir', '.git', dir('.git'), { icon: 'brand-git' }),
     kind('github-dir', '.github', dir('.github'), { icon: 'brand-github' }),
-    // 開発や制作で使うフォルダ。名前と色は、同じ製品のファイルのルールと同じ
+  ];
+  // 開発や制作で使うフォルダ。名前と色は、同じ製品のファイルのルールと同じ
+  const dirs = [
     tool('android', 'Android', 154, folders(['android', '.android'])),
     tool('apple', 'Apple', 257, [{ field: 'kind', op: 'is', value: 'dir' }, { field: 'basename', op: 'regex', value: '^(ios|macos)$|\\.(xcodeproj|xcworkspace)$' }]),
     tool('gradle', 'Gradle', 217, folders(['gradle', '.gradle'])),
@@ -268,19 +288,25 @@ export function defaultRules(): AppearanceRule[] {
     tool('dropbox', 'Dropbox', 261, [{ field: 'kind', op: 'is', value: 'dir' }, ...matching('^(\\.dropbox(\\.cache)?|Dropbox( \\(.+\\))?)$')]),
     tool('gtk', 'GTK', 135, folders(['gtk-2.0', 'gtk-3.0', 'gtk-4.0'])),
     tool('vagrant', 'Vagrant', 261, folders(['.vagrant', '.vagrant.d'])),
-    // 3pino Works のアプリ名（先頭一致）のフォルダに、それぞれのロゴと色を与える
+  ];
+  // 3pino Works のアプリ名（先頭一致）のフォルダに、それぞれのロゴと色を与える
+  const apps = [
     kind('app-disnans', 'Disnans', [{ field: 'kind', op: 'is', value: 'dir' }, { field: 'stem', op: 'startsWith', value: 'disnans' }], { icon: 'disnans-logo', hue: 248 }),
     kind('app-fixplor', 'Fixplor', [{ field: 'kind', op: 'is', value: 'dir' }, { field: 'stem', op: 'startsWith', value: 'fixplor' }], { icon: 'fixplor-logo', hue: 104 }),
     kind('app-kakiume', 'Kakiume', [{ field: 'kind', op: 'is', value: 'dir' }, { field: 'stem', op: 'startsWith', value: 'kakiume' }], { icon: 'kakiume-logo', hue: 8 }),
     kind('app-pinohub', 'Pinohub', [{ field: 'kind', op: 'is', value: 'dir' }, { field: 'stem', op: 'startsWith', value: 'pinohub' }], { icon: 'pinohub-logo', hue: 170 }),
     kind('app-offsave', 'Offsave', [{ field: 'kind', op: 'is', value: 'dir' }, { field: 'stem', op: 'startsWith', value: 'offsave' }], { icon: 'offsave-logo', hue: 144 }),
-    // リンク・ショートカット。フォルダへのリンクと切れたリンクは、フォルダやファイルの種類より優先する
-    kind('link-broken', '切れたシンボリックリンク', [{ field: 'link', op: 'is', value: 'broken' }], { icon: 'link-2-off' }),
-    kind('link-dir', 'フォルダへのシンボリックリンク', [{ field: 'kind', op: 'is', value: 'dir' }, { field: 'link', op: 'is', value: 'symlink' }], { icon: 'folder-symlink' }),
+  ];
+  // リンク・ショートカット。フォルダへのリンクと切れたリンクは、フォルダやファイルの種類より優先する
+  const linkBroken = kind('link-broken', '切れたシンボリックリンク', [{ field: 'link', op: 'is', value: 'broken' }], { icon: 'link-2-off' });
+  const linkDir = kind('link-dir', 'フォルダへのシンボリックリンク', [{ field: 'kind', op: 'is', value: 'dir' }, { field: 'link', op: 'is', value: 'symlink' }], { icon: 'folder-symlink' });
+  const general: AppearanceRule[] = [
     { id: 'default-hidden', name: '隠しファイル', enabled: true, conditions: [{ field: 'hidden', op: 'is', value: 'true' }], look: { opacity: true } },
-    // フォルダ全般（色相 104 は、アプリの色）。下のファイルのルールより前にあるので、フォルダはどれも folder になる
+    // フォルダ全般（色相 104 は、アプリの色）
     kind('folder', 'フォルダ', [{ field: 'kind', op: 'is', value: 'dir' }], { icon: 'folder', hue: 104 }),
-    // ファイルの種類。名前で決まるもの（AI の指示・Playwright）を、拡張子で決まるものより前におく。CLAUDE.md は、AI の指示より前
+  ];
+  // 製品のファイル。上のものほど優先で、名前で決まるもの（AI の指示・Playwright）を、拡張子で決まるものより前におく。CLAUDE.md は、AI の指示より前
+  const files = [
     kind('claude', 'Claude', exactly(['CLAUDE.md', 'CLAUDE.local.md', '.claude.json']), { icon: 'brand-claude', hue: 39 }),
     kind('agents', 'AGENTS.md', exactly(['AGENTS.md', 'CLAUDE.md', 'GEMINI.md', 'copilot-instructions.md', 'QWEN.md', 'CONVENTIONS.md']), { icon: 'bot' }),
     kind('playwright', 'Playwright', [{ field: 'basename', op: 'startsWith', value: 'playwright.config.' }], { icon: 'brand-playwright', hue: 143 }),
@@ -393,6 +419,8 @@ export function defaultRules(): AppearanceRule[] {
     kind('javascript', 'JavaScript', [{ field: 'basename', op: 'regex', value: '\\.(js|mjs|cjs)$|^jsconfig(\\..+)?\\.json$' }], { icon: 'brand-javascript', hue: 101 }),
     kind('html', 'HTML', ext(['html', 'htm', 'xhtml']), { icon: 'brand-html5', hue: 36 }),
     kind('css', 'CSS', ext(['css']), { icon: 'brand-css3', hue: 247 }),
+  ].map((r) => ({ ...r, conditions: [FILE_ONLY, ...r.conditions] }));
+  const others: AppearanceRule[] = [
     kind(
       'settings',
       '設定ファイル',
@@ -415,6 +443,7 @@ export function defaultRules(): AppearanceRule[] {
     kind('link-file', 'ファイルへのシンボリックリンク', [{ field: 'kind', op: 'is', value: 'file' }, { field: 'link', op: 'is', value: 'symlink' }], { icon: 'file-symlink' }),
     { id: 'default-file', name: 'ファイル', enabled: true, conditions: [{ field: 'kind', op: 'is', value: 'file' }], look: { icon: 'file' } },
   ];
+  return { places, git, dirs, apps, linkBroken, linkDir, general, files, others };
 }
 
 /** 開発や制作で使うフォルダとファイルのルール（初めのルールと同じ順。claude のファイルは、置く場所が違うので別） */
@@ -436,7 +465,8 @@ const MORE_FILES = [
 
 /**
  * あとから初めのルールに足したものの id と、入れる場所（その id のルールの前。無ければ、次の id の前）。保存済みのルールに無ければ、そこへ入れる（不要なら、無効にする）。
- * 入れたルールは、利用者が足した・変えたルールに譲る（そのルールがどこにあっても、更新の前と同じ表示になる）
+ * 入れたルールは、利用者が足した・変えたルールに譲る（そのルールがどこにあっても、更新の前と同じ表示になる）。
+ * 入れる場所は v0.1.87-beta.3 までの並びのもので、今の並びへは入れたあとに regrouped が動かす
  */
 const ADDED_LATER: [id: string, ...before: string[]][] = [
   ['default-app-disnans', 'default-folder'],
@@ -444,7 +474,7 @@ const ADDED_LATER: [id: string, ...before: string[]][] = [
   ['default-app-kakiume', 'default-folder'],
   ['default-app-pinohub', 'default-folder'],
   ['default-app-offsave', 'default-folder'],
-  ['default-link-broken', 'default-folder'],
+  ['default-link-broken', 'default-claude', 'default-folder'],
   ['default-link-dir', 'default-folder'],
   ['default-link-file', 'default-file'],
   ...TOOL_DIRS.map((x): [string, string] => [`default-${x}-dir`, 'default-app-disnans']),
@@ -482,15 +512,96 @@ const FORMER: Record<string, Partial<Pick<AppearanceRule, 'name' | 'conditions' 
   'default-spreadsheet': { conditions: [{ field: 'ext', op: 'regex', value: '^(xls|xlsx)$' }] },
 };
 
+type Shape = Pick<AppearanceRule, 'conditions' | 'look'>;
+
 /** 表示を決める内容（条件と見た目）。名前、オン・オフ、順番は含めない */
-const shapeOf = ({ conditions, look }: Pick<AppearanceRule, 'conditions' | 'look'>): string =>
+const shapeOf = ({ conditions, look }: Shape): string =>
   JSON.stringify([conditions.map((c) => [c.field, c.op, c.value, c.not === true]), [look.icon, look.hue, look.color, look.opacity]]);
 
 /** 利用者が足したか、条件か見た目を変えたルールか（初め = 同じ id の初めのルール） */
-function isUsersRule(r: AppearanceRule, initial: AppearanceRule | undefined): boolean {
+function isUsersRule(r: AppearanceRule, initial: AppearanceRule | undefined, comparable: (r: Shape) => string): boolean {
   if (!initial) return true;
-  const shape = shapeOf(r);
-  return shape !== shapeOf(initial) && shape !== shapeOf({ ...initial, ...FORMER[r.id] });
+  const shape = comparable(r);
+  return shape !== comparable(initial) && shape !== comparable({ ...initial, ...FORMER[r.id] });
+}
+
+/** v0.1.87-beta.3 までの並びで、置き場所が版や更新の仕方で違うもの */
+const FLOATING_LINKS = ['default-link-broken', 'default-link-dir', 'default-hidden'];
+const FLOATING_TAIL = ['default-link-file', 'default-image', 'default-pdf'];
+
+function givingWay(rule: AppearanceRule, ids: string[]): AppearanceRule {
+  const all = [...new Set([...(rule.givesWayTo ?? []), ...ids])];
+  return all.length === (rule.givesWayTo?.length ?? 0) ? rule : { ...rule, givesWayTo: all };
+}
+
+/**
+ * v0.1.87-beta.3 までの初めの並びのままの一覧を、製品のルールをまとめた今の並びにする。当たる項目の見た目は変えない。
+ * 並びを自分で変えた一覧（初めのルールの順が違う・足したルールが製品のルールの間にある・「フォルダ」を無効にした）は、そのまま。
+ * users = 利用者が足したか変えたルールの id。added = いま入れた初めのルールの id（利用者が並べたものではない）
+ */
+function regrouped(list: AppearanceRule[], users: ReadonlySet<string>, added: ReadonlySet<string>): AppearanceRule[] {
+  const g = ruleGroups();
+  const former = new Map(formerOrder(g).map((id, i) => [id, i]));
+  const floating = [...FLOATING_LINKS, ...FLOATING_TAIL];
+  const isDefault = (r: AppearanceRule): boolean => former.has(r.id);
+  const settled = (r: AppearanceRule): boolean => isDefault(r) && !floating.includes(r.id);
+  // 並べ替えたかは、保存されていた行だけで見る（削除した初めのルールは、初めの位置ではないところへ入れ直される）
+  const stays = (r: AppearanceRule): boolean => settled(r) && !added.has(r.id);
+  const ranks = list.filter(stays).map((r) => former.get(r.id)!);
+  if (ranks.some((x, i) => i > 0 && x < ranks[i - 1])) return list;
+  const idsOf = (rules: AppearanceRule[]): Set<string> => new Set(rules.map((r) => r.id));
+  const dirs = idsOf([...g.dirs, ...g.apps]);
+  const files = idsOf(g.files);
+  const firstDir = list.findIndex((r) => dirs.has(r.id));
+  const firstFile = list.findIndex((r) => files.has(r.id));
+  if (firstDir < 0 || firstFile < 0 || !list.some((r) => r.id === 'default-folder' && r.enabled)) return list;
+  const prevSettled = (i: number): string | undefined => list.slice(0, i).reverse().find(stays)?.id;
+  const nextSettled = (i: number): string | undefined => list.slice(i + 1).find(stays)?.id;
+  const firstKeptDir = list.find((r) => dirs.has(r.id) && !added.has(r.id))?.id;
+  const moved = list.some((r, i) => {
+    if (added.has(r.id)) return false;
+    if (FLOATING_LINKS.includes(r.id)) return ![firstKeptDir, 'default-folder', 'default-claude'].includes(nextSettled(i));
+    return FLOATING_TAIL.includes(r.id) && nextSettled(i) !== 'default-file' && prevSettled(i) !== 'default-folder';
+  });
+  // .git から製品のルールの終わりまでの間に足したルールがあると、並べ替えると優先順位が変わる
+  const block = idsOf([...g.git, ...g.dirs, ...g.apps, ...g.files]);
+  const inBlock = (r: AppearanceRule): boolean => block.has(r.id) && !added.has(r.id);
+  const first = list.findIndex(inBlock);
+  const last = list.reduce((at, r, i) => (inBlock(r) ? i : at), first);
+  if (moved || list.some((r, i) => !isDefault(r) && i > first && i < last)) return list;
+
+  const order = defaultRules().map((r) => r.id);
+  // リンクのルールが製品のルールより上にあった一覧は、上のまま（リンクのアイコンで見えていたものを変えない）
+  const raised = new Set<string>();
+  for (const [id, below] of [['default-link-dir', firstDir], ['default-link-file', firstFile]] as const) {
+    const at = list.findIndex((r) => r.id === id);
+    if (at < 0 || at > below) continue;
+    raised.add(id);
+    order.splice(order.indexOf(id), 1);
+    order.splice(order.indexOf('default-link-broken') + 1, 0, id);
+  }
+  const result = list.filter(isDefault).sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
+  // 足したルールは、製品のルールの上にあったものは直前の初めのルールの後ろ、下にあったものは直後の初めのルールの前
+  for (let i = first - 1; i >= 0; i--) {
+    if (isDefault(list[i])) continue;
+    const anchor = prevSettled(i);
+    result.splice(anchor ? result.findIndex((r) => r.id === anchor) + 1 : 0, 0, list[i]);
+  }
+  for (let i = last + 1; i < list.length; i++) {
+    if (isDefault(list[i])) continue;
+    const anchor = list.slice(i + 1).find((r) => isDefault(r) && !added.has(r.id))?.id;
+    result.splice(anchor ? result.findIndex((r) => r.id === anchor) : result.length, 0, list[i]);
+  }
+
+  const was = new Map(list.map((r, i) => [r.id, i]));
+  return result.map((r, i) => {
+    // 変えた製品のファイルのルールは、条件を変えずに、今までどおりフォルダに当てない
+    if (users.has(r.id)) return files.has(r.id) ? givingWay(r, ['default-folder']) : r;
+    let next = files.has(r.id) && !r.conditions.some(isFileOnly) ? { ...r, conditions: [FILE_ONLY, ...r.conditions] } : r;
+    // 利用者のルールより上へ動いたルールは、そのルールに譲る。上へ移したリンクのルールは、もともと上にあったアイコンのあるルール（.git・画像など）に譲る
+    const yields = (u: AppearanceRule): boolean => users.has(u.id) || (raised.has(r.id) && u.look.icon !== undefined);
+    return givingWay(next, result.slice(i + 1).filter((u) => yields(u) && was.get(u.id)! < was.get(r.id)!).map((u) => u.id));
+  });
 }
 
 /** 譲る相手を外す（id が無ければ、全部） */
@@ -521,13 +632,16 @@ const WIDENED: Record<string, string> = { 'default-downloads': 'downloads', 'def
 export function withAddedDefaults(saved: AppearanceRule[]): AppearanceRule[] {
   const defaults = defaultRules();
   const byId = new Map(defaults.map((r) => [r.id, r]));
+  const files = new Set(ruleGroups().files.map((r) => r.id));
+  // 製品のファイルのルールは、「種類がファイル」の条件を除いて比べる（v0.1.87-beta.3 までは無かった）
+  const comparableFor = (id: string) => (r: Shape): string => shapeOf(files.has(id) ? { ...r, conditions: r.conditions.filter((c) => !isFileOnly(c)) } : r);
   let out = saved
     // ショートカット（.lnk）専用ルールはシンボリックリンクのルールへ統合されたので、未編集なら外す
     .filter((r) => !(r.id === 'default-shortcut' && r.conditions.length === 1 && r.conditions[0].field === 'ext' && r.conditions[0].op === 'regex' && r.conditions[0].value === '^(lnk)$'))
     .map((r) => {
       const initial = byId.get(r.id);
       const former = FORMER[r.id];
-      if (initial && r.name === former?.name && shapeOf(r) === shapeOf({ ...initial, ...former })) return { ...r, name: initial.name, look: initial.look };
+      if (initial && r.name === former?.name && comparableFor(r.id)(r) === comparableFor(r.id)({ ...initial, ...former })) return { ...r, name: initial.name, look: initial.look };
       if (r.id === 'default-hidden' && r.conditions.length === 1 && r.conditions[0].field === 'basename' && r.conditions[0].op === 'startsWith' && r.conditions[0].value === '.' && !r.conditions[0].not) {
         return { ...r, conditions: byId.get('default-hidden')!.conditions };
       }
@@ -535,15 +649,18 @@ export function withAddedDefaults(saved: AppearanceRule[]): AppearanceRule[] {
       const old = stem && r.conditions.length === 2 && r.conditions[0].field === 'kind' && r.conditions[0].value === 'dir' && !r.conditions[0].not && r.conditions[1].field === 'stem' && r.conditions[1].op === 'is' && r.conditions[1].value === stem && !r.conditions[1].not;
       return old ? { ...r, conditions: byId.get(r.id)!.conditions } : r;
     });
-  const usersRules = out.filter((r) => isUsersRule(r, byId.get(r.id))).map((r) => r.id);
+  const usersRules = out.filter((r) => isUsersRule(r, byId.get(r.id), comparableFor(r.id))).map((r) => r.id);
+  const added = new Set<string>();
   for (const [id, ...before] of ADDED_LATER) {
     if (out.some((r) => r.id === id)) continue;
+    added.add(id);
     const anchor = before.find((b) => out.some((r) => r.id === b));
     const at = out.findIndex((r) => r.id === anchor);
     if (at < 0) continue;
     const rule = byId.get(id)!;
     out = [...out.slice(0, at), usersRules.length > 0 && !ADDED_BY_ORDER.has(id) ? { ...rule, givesWayTo: usersRules } : rule, ...out.slice(at)];
   }
+  out = regrouped(out, new Set(usersRules), added);
   return out.length === saved.length && out.every((r, i) => r === saved[i]) ? saved : out;
 }
 
