@@ -206,6 +206,86 @@ describe('見た目を重ねる', () => {
   });
 });
 
+describe('開発で使うファイルとフォルダ', () => {
+  const toolIds = (d: AppearanceRule[]): string[] => d.filter((r) => r.look.icon && TOOL_ICONS.includes(r.look.icon)).map((r) => r.id);
+  const TOOL_ICONS = ['kotlin', 'svelte', 'swift', 'android', 'gradle', 'tauri', 'npm', 'pnpm', 'vite', 'tailwind', 'toml', 'c', 'cpp', 'csharp', 'go', 'lua', 'powershell', 'apple', 'windows', 'vim'].map((x) => `brand-${x}`);
+
+  it('ファイルは、名前か拡張子で、製品のアイコンと色になる', () => {
+    const d = defaultRules();
+    const cases: [RuleLook, string[]][] = [
+      [{ icon: 'brand-tauri', hue: 205 }, ['tauri.conf.json', 'tauri.conf.json5', 'tauri.windows.conf.json', 'tauri.android.conf.json', 'Tauri.toml', 'Tauri.linux.toml']],
+      [{ icon: 'brand-npm', hue: 26 }, ['package.json', 'package-lock.json', 'npm-shrinkwrap.json']],
+      [{ icon: 'brand-pnpm', hue: 62 }, ['pnpm-lock.yaml', 'pnpm-workspace.yaml', '.pnpmfile.cjs']],
+      [{ icon: 'brand-vite', hue: 276 }, ['vite.config.ts', 'vite.config.js', 'vite.config.mts']],
+      [{ icon: 'brand-tailwind', hue: 215 }, ['tailwind.config.js', 'tailwind.config.ts']],
+      [{ icon: 'brand-gradle', hue: 217 }, ['build.gradle', 'build.gradle.kts', 'settings.gradle.kts', 'gradlew', 'gradlew.bat', 'gradle.properties', 'gradle-wrapper.properties', 'gradle-wrapper.jar']],
+      [{ icon: 'brand-android', hue: 154 }, ['app.apk', 'app.apks', 'app.aab', 'lib.aar', 'AndroidManifest.xml']],
+      [{ icon: 'brand-kotlin', hue: 289 }, ['Main.kt', 'script.kts']],
+      [{ icon: 'brand-svelte', hue: 34 }, ['App.svelte', 'settings.svelte.ts', 'state.svelte.js', 'svelte.config.js']],
+      [{ icon: 'brand-swift', hue: 32 }, ['ContentView.swift', 'Package.swift']],
+      [{ icon: 'brand-toml', hue: 39 }, ['Cargo.toml', 'libs.versions.toml']],
+      [{ icon: 'brand-c', hue: 251 }, ['main.c', 'MAIN.C']],
+      [{ icon: 'brand-cpp', hue: 250 }, ['a.cpp', 'a.cc', 'a.cxx', 'a.hpp', 'a.hh', 'a.hxx']],
+      [{ icon: 'brand-csharp', hue: 282 }, ['Program.cs', 'a.csx', 'App.csproj']],
+      [{ icon: 'brand-go', hue: 224 }, ['main.go', 'go.mod', 'go.sum', 'go.work']],
+      [{ icon: 'brand-lua', hue: 278 }, ['init.lua', 'x-1.0-1.rockspec']],
+      [{ icon: 'brand-powershell', hue: 261 }, ['build.ps1', 'a.psm1', 'a.psd1']],
+      [{ icon: 'brand-apple', color: 'var(--text)' }, ['a.dmg', 'a.ipa', 'Info.plist', 'icon.icns', 'a.mobileconfig', 'a.mobileprovision']],
+      [{ icon: 'brand-windows', hue: 251 }, ['setup.exe', 'a.msi', 'a.msix', 'a.msixbundle', 'a.appx', 'a.appxbundle', 'a.msu', 'a.dll', 'a.reg']],
+      [{ icon: 'brand-vim', hue: 147 }, ['a.vim', 'vimrc']],
+    ];
+    for (const [look, names] of cases) for (const name of names) expect(lookOf(e(name), d), name).toEqual(look);
+    for (const name of ['.npmrc', '.npmignore']) expect(lookOf(e(name), d), name).toEqual({ icon: 'brand-npm', hue: 26, opacity: true });
+    for (const name of ['.vimrc', '.gvimrc', '.viminfo', '.ideavimrc']) expect(lookOf(e(name), d), name).toEqual({ icon: 'brand-vim', hue: 147, opacity: true });
+    expect(lookOf(e('_vimrc'), d)).toEqual({ icon: 'brand-vim', hue: 147 });
+    // 意味が 1 つに決まらないものは、汎用のアイコンのまま
+    for (const name of ['a.h', 'a.m', 'a.mm', 'a.pkg', 'a.cmd', 'go.txt', 'my-package.txt', 'a.golang']) expect(lookOf(e(name), d), name).toEqual({ icon: 'file' });
+    // 前からの表示は変えない
+    expect(lookOf(e('a.bat'), d)).toEqual({ icon: 'settings' });
+    expect(lookOf(e('.DS_Store'), d)).toEqual({ icon: 'settings', opacity: true });
+    for (const name of ['tsconfig.json', 'package.json5', 'tauri.json']) expect(lookOf(e(name), d)!.icon, name).not.toMatch(/^brand-/);
+  });
+
+  it('フォルダは、名前で製品のアイコンになる。色はフォルダの色のまま', () => {
+    const d = defaultRules();
+    const cases: [string, string[]][] = [
+      ['brand-android', ['android', 'Android', '.android']],
+      ['brand-apple', ['ios', 'macos', 'App.xcodeproj', 'App.xcworkspace']],
+      ['brand-gradle', ['gradle', '.gradle']],
+      ['brand-tauri', ['src-tauri']],
+      ['brand-svelte', ['.svelte-kit']],
+      ['brand-npm', ['.npm']],
+      ['brand-pnpm', ['.pnpm', '.pnpm-store']],
+      ['brand-vim', ['.vim', 'vimfiles']],
+    ];
+    for (const [icon, names] of cases) for (const name of names) expect(lookOf(e(name, 'dir'), d), name).toEqual({ icon, hue: 104, ...(name.startsWith('.') ? { opacity: true } : {}) });
+    // ファイルのルールは、フォルダには当たらない
+    for (const name of ['windows', 'node_modules', 'go', 'kios', 'a.kt', 'main.c', 'xgradle']) expect(lookOf(e(name, 'dir'), d), name).toEqual({ icon: 'folder', hue: 104 });
+  });
+
+  it('保存済みの初めのルールにも入る。自分で足したルールと無効にしたルールはそのまま', () => {
+    const d = defaultRules();
+    const added = toolIds(d);
+    expect(added).toHaveLength(28);
+    const old = d.filter((r) => !added.includes(r.id));
+    // 手を入れていない人は、「デフォルトに戻す」と同じ並びになる
+    expect(withAddedDefaults(old)).toEqual(d);
+    const mine = rule('mine', [{ field: 'ext', op: 'is', value: 'kt' }], { icon: 'star' });
+    const edited = [mine, ...old.map((r) => (r.id === 'default-python' ? { ...r, enabled: false } : r))];
+    const next = withAddedDefaults(edited);
+    expect(next[0]).toBe(mine);
+    expect(lookOf(e('a.kt'), next)).toEqual({ icon: 'star', hue: 289 });
+    expect(next.find((r) => r.id === 'default-python')!.enabled).toBe(false);
+    expect(withAddedDefaults(next)).toBe(next);
+    // 設定ファイルのルールを削除していても入る
+    const without = withAddedDefaults(old.filter((r) => r.id !== 'default-settings'));
+    expect(toolIds(without)).toEqual(added);
+    expect(lookOf(e('Main.kt'), without)!.icon).toBe('brand-kotlin');
+    // 全部削除した人には、足さない
+    expect(withAddedDefaults([])).toEqual([]);
+  });
+});
+
 describe('ショートカットとシンボリックリンクの統合', () => {
   it('ショートカット（.lnk）とシンボリックリンクは同じ 3 つのリンクルールで扱う', () => {
     const d = defaultRules();
