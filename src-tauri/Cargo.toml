@@ -1,6 +1,6 @@
 [package]
 name = "fixplor"
-version = "0.1.86-beta.4"
+version = "0.1.87-beta.1"
 description = "fixplor: ファイルエクスプローラー"
 edition = "2021"
 publish = false
@@ -28,6 +28,8 @@ tauri-plugin-pinohub = { git = "https://github.com/3pino/tauri-kit", tag = "v0.2
 tauri-plugin-diag = { git = "https://github.com/3pino/tauri-kit", tag = "v0.25.0" }
 # 更新の前の作業の確認・保存・終了と、再起動した後の復元
 tauri-plugin-update-restart = { git = "https://github.com/3pino/tauri-kit", tag = "v0.25.0" }
+# The theme shared by the apps (works' docs/themes.md)
+tauri-plugin-theme = { git = "https://github.com/3pino/tauri-kit", tag = "v0.25.0" }
 # ファイルを既定のアプリで開く
 tauri-plugin-opener = "2"
 serde = { version = "1", features = ["derive"] }
