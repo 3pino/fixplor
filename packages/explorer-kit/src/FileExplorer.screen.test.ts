@@ -2942,6 +2942,26 @@ describe('ドラッグの印（EXPLORER_DRAG_TYPE）', () => {
     expect(el.querySelector('.file-explorer-rename')).toBeNull();
   });
 
+  it('名前の入力欄を開いていても、行の他の所から他のアプリへ渡せる', async () => {
+    dsk.desktop = true;
+    const dragOut = vi.fn<NonNullable<typeof explorer.host.dragOut>>((_entries, begin) => { begin?.(); });
+    const el = await render({ explorer: { ...explorer, host: { ...explorer.host, dragOut } } });
+    vi.useFakeTimers();
+    onTestFinished(() => void vi.useRealTimers());
+    rowOf(el, 'a.txt').querySelector<HTMLElement>('.file-explorer-name-text')!.click();
+    vi.advanceTimersByTime(DOUBLE_CLICK_MS + 20);
+    flushSync();
+    const item = el.querySelector('li.file-explorer-item[data-path="a.txt"]')!;
+    press(item.querySelector('.file-explorer-col-kind')!, 'pointerdown', 10, 1);
+    // ブラウザは、押した所へフォーカスが移る。入力欄が閉じて、行の要素が作り直される
+    el.querySelector<HTMLTextAreaElement>('.file-explorer-rename')!.blur();
+    await vi.advanceTimersByTimeAsync(0);
+    flushSync();
+    expect(el.querySelector('.file-explorer-rename')).toBeNull();
+    press(window, 'pointermove', 25, 1);
+    expect(dragOut).toHaveBeenCalledTimes(1);
+  });
+
   /** 行の、名前とアイコンでない所から運ぶ */
   async function dragFromRow(name: string, extra: Partial<typeof explorer.host> = {}) {
     dsk.desktop = true;

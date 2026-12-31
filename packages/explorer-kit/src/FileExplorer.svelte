@@ -3571,7 +3571,8 @@
     const editing = renamingPath === e.path && (pressInRename || renameTo !== shownBase(e.path));
     if (!dragOutOnPointer || !explorerSelection.desktop || ev.pointerType !== 'mouse' || !dragOutAllowed(e) || editing) return;
     // 項目のどの要素から始めても、同じ OS のドラッグにする（ブラウザのドラッグは、他のアプリで禁止の印になる）。「.file-explorer-drag-out」の印では見ない。直前がタッチ・ペンの押しだと、この押しの時点では印がまだ無い
-    const source = ev.target;
+    // 名前の入力欄を開いている項目は、入力欄の外を押すと入力欄が閉じて、行の要素が作り直される。作り直されない項目の要素で受ける
+    const source = renamingPath === e.path ? ev.currentTarget : ev.target;
     if (!(source instanceof Element)) return;
     dragOutPress = { entry: e, pointer: ev.pointerId, x: ev.clientX, y: ev.clientY, source, started: false };
     source.setPointerCapture?.(ev.pointerId);
