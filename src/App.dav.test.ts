@@ -481,9 +481,9 @@ describe('Pinohub Share の場所', () => {
     expect(called('dav_list')).toEqual([]);
   });
 
-  it('以前に保存した Disnans も既定で検索対象にし、オフにした設定は保存する', async () => {
+  it('searches a Pinohub Share saved earlier by default, and keeps the choice when it is turned off', async () => {
     fake.pinohub.server = server('connected');
-    places.add('Disnans', `${DISNANS}/dav/`);
+    places.add('Pinohub Share', 'smb://100.1.2.3/pinohub-share/');
     localStorage.setItem('fixplor.disnans', JSON.stringify({ id: places.list[0].id, server: DISNANS }));
     app = mount(App, { target });
     await settle();
