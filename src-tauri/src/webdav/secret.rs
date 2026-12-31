@@ -1,13 +1,11 @@
 //! ネットワークの置き場所の資格情報（ユーザー名・パスワード・秘密鍵）。保管は fixplor 独自（設定フォルダの `dav-creds.json`。`FileStore`。暗号化しない）。
 //! 保管先が使えないとき（設定フォルダが分からない・ファイルが壊れている）は、他の場所へ書かずに、`keychain` の失敗にする（名前は、以前のキーチェーンのころのまま）。
 //!
-//! - 以前（v0.1.24 まで）は OS のキーチェーンに保管していた。残っているものは、`Creds::migrate`（起動時に、画面が置き場所の id を渡して呼ぶ）と、
-//!   使うときの `load` が、新しい保管先へ移し、キーチェーンの項目を消す（`legacy`）。
 //! - 一覧の画面（`CredInfo`）には、パスワードを返さない。設定の「ネットワークの場所」だけが、`all` で全部（パスワード・鍵も）受け取る（一括の「表示」のため）。変えるときは、画面が新しい値を渡す。
 //! - 保管するものは「置き場所の id」→ {接続先の URL・ユーザー名・パスワード}。使うときは、要求の接続先が、
 //!   保管したものと同じでなければ使わない（別のサーバーへ、保管したパスワードを送らない）。
 //! - 暗号化されない http へは送らない（このデバイスの中の http だけは許す）。
-//! - 読んだ値は、このプロセスの中に一時記憶する（キーチェーンへの問い合わせを、要求のたびにしない）。
+//! - 読んだ値は、このプロセスの中に一時記憶する。
 
 use super::url::parse_any;
 use crate::fs::{FsError, FsResult};
@@ -16,24 +14,16 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-/// 保管の入れ物（本物は `FileStore`。以前の OS のキーチェーンも、これで読む。試験では、メモリの偽物に差し替える）
+/// Where the secrets are kept (`FileStore`; tests use a fake in memory)
 pub trait SecretStore: Send + Sync {
     /// 無ければ `Ok(None)`。使えないときは `Err(Unavailable)`
     fn get(&self, id: &str) -> Result<Option<String>, Unavailable>;
     fn set(&self, id: &str, secret: &str) -> Result<(), Unavailable>;
     /// 無くても成功
     fn delete(&self, id: &str) -> Result<(), Unavailable>;
-    /// 以前のキーチェーンからの引っ越しが済んでいるか。印を持たない入れ物は、いつも「済み」（引っ越しの対象にならない）
-    fn migrated(&self) -> Result<bool, Unavailable> {
-        Ok(true)
-    }
-    /// 引っ越しが済んだ印を付ける
-    fn mark_migrated(&self) -> Result<(), Unavailable> {
-        Ok(())
-    }
 }
 
-/// 保管先が使えない（設定フォルダが分からない・ファイルが壊れている・キーチェーンが無い など）。理由は診断用
+/// The store cannot be used (the settings folder is unknown, the file is broken, ...). The reason is for diagnosis
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Unavailable(pub String);
 
@@ -43,7 +33,7 @@ impl From<Unavailable> for FsError {
     }
 }
 
-/// キーチェーンの中の 1 件の中身
+/// What one entry holds
 #[derive(Clone, Serialize, Deserialize)]
 struct Stored {
     base: String,
@@ -101,80 +91,14 @@ pub struct CredSecret {
     pub key: Option<String>,
 }
 
-/// 以前のキーチェーンからの引っ越しの結果
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
-pub struct Migrated {
-    /// 移した件数
-    pub moved: usize,
-    /// 移せなかった（キーチェーンを読めない・項目を消せない）ときの理由。あれば、次の起動でもう一度試す
-    pub failed: Option<String>,
-}
-
 pub struct Creds {
     store: Arc<dyn SecretStore>,
-    /// 以前の保管先（OS のキーチェーン）。引っ越しが済むまで、読むときに探す
-    legacy: Option<Arc<dyn SecretStore>>,
     cache: Mutex<HashMap<String, Option<Stored>>>,
 }
 
 impl Creds {
     pub fn new(store: Arc<dyn SecretStore>) -> Self {
-        Self { store, legacy: None, cache: Mutex::new(HashMap::new()) }
-    }
-
-    /// 以前の保管先を足す（引っ越しの元）
-    pub fn with_legacy(mut self, legacy: Arc<dyn SecretStore>) -> Self {
-        self.legacy = Some(legacy);
-        self
-    }
-
-    /// 以前の保管先に残っているものを、新しい保管先へ移す（移せたら、以前のものを消す）。引っ越しが済むまでの、使うときの探し方
-    fn take_legacy(&self, place: &str) -> Option<String> {
-        let legacy = self.legacy.as_ref()?;
-        if self.store.migrated().unwrap_or(true) {
-            return None;
-        }
-        // 以前の保管先が使えなくても、使うのを止めない（無いものとして扱う）
-        let raw = legacy.get(place).ok().flatten()?;
-        if self.store.set(place, &raw).is_ok() {
-            let _ = legacy.delete(place);
-        }
-        Some(raw)
-    }
-
-    /// 以前のキーチェーンに残っている、これらの置き場所の資格情報を、新しい保管先へ移す。全部の確認が済めば、済んだ印を付ける（次からは探さない）
-    pub fn migrate(&self, places: &[String]) -> FsResult<Migrated> {
-        let Some(legacy) = &self.legacy else { return Ok(Migrated::default()) };
-        if self.store.migrated()? {
-            return Ok(Migrated::default());
-        }
-        let mut out = Migrated::default();
-        for id in places {
-            // 新しい保管先にもう有るものは、そのまま。以前のものが残っていれば、消す
-            let moving = if self.store.get(id)?.is_some() {
-                None
-            } else {
-                match legacy.get(id) {
-                    Ok(found) => found,
-                    Err(e) => {
-                        out.failed = Some(e.0);
-                        continue;
-                    }
-                }
-            };
-            if let Some(raw) = &moving {
-                self.store.set(id, raw)?;
-                self.cache.lock().unwrap().remove(id);
-                out.moved += 1;
-            }
-            if let Err(e) = legacy.delete(id) {
-                out.failed = Some(e.0);
-            }
-        }
-        if out.failed.is_none() {
-            self.store.mark_migrated()?;
-        }
-        Ok(out)
+        Self { store, cache: Mutex::new(HashMap::new()) }
     }
 
     /// 保管している資格情報の全部（これらの置き場所のうち、あるものだけ）
@@ -192,11 +116,7 @@ impl Creds {
         if let Some(hit) = self.cache.lock().unwrap().get(place) {
             return Ok(hit.clone());
         }
-        let raw = match self.store.get(place)? {
-            Some(raw) => Some(raw),
-            None => self.take_legacy(place),
-        };
-        let found = match raw {
+        let found = match self.store.get(place)? {
             None => None,
             // 読めない中身は、無いものとして扱う（上書きで直せる）
             Some(raw) => serde_json::from_str::<Stored>(&raw).ok(),
@@ -262,12 +182,6 @@ impl Creds {
     /// 保管している資格情報を消す（無くても成功）
     pub fn clear(&self, place: &str) -> FsResult<()> {
         self.store.delete(place)?;
-        // 引っ越し前なら、以前の保管先に残っているものも消す（消したのに、次の起動で戻ってしまわないように。使えなくても、消すこと自体は止めない）
-        if let Some(legacy) = &self.legacy {
-            if !self.store.migrated().unwrap_or(true) {
-                let _ = legacy.delete(place);
-            }
-        }
         self.cache.lock().unwrap().insert(place.to_string(), None);
         Ok(())
     }
@@ -322,88 +236,5 @@ impl SecretStore for MemoryStore {
         }
         self.map.lock().unwrap().remove(id);
         Ok(())
-    }
-}
-
-/// OS のキーチェーン（以前の保管先。いまは、引っ越しの元として読むだけ）
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
-pub struct OsStore;
-
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
-impl OsStore {
-    const SERVICE: &'static str = "fixplor-webdav";
-
-    fn entry(id: &str) -> Result<keyring::Entry, Unavailable> {
-        keyring::Entry::new(Self::SERVICE, id).map_err(|e| Unavailable(e.to_string()))
-    }
-}
-
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
-impl SecretStore for OsStore {
-    fn get(&self, id: &str) -> Result<Option<String>, Unavailable> {
-        match Self::entry(id)?.get_password() {
-            Ok(s) => Ok(Some(s)),
-            Err(keyring::Error::NoEntry) => Ok(None),
-            Err(e) => Err(Unavailable(e.to_string())),
-        }
-    }
-    fn set(&self, id: &str, secret: &str) -> Result<(), Unavailable> {
-        Self::entry(id)?.set_password(secret).map_err(|e| Unavailable(e.to_string()))
-    }
-    fn delete(&self, id: &str) -> Result<(), Unavailable> {
-        match Self::entry(id)?.delete_credential() {
-            Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-            Err(e) => Err(Unavailable(e.to_string())),
-        }
-    }
-}
-
-/// Android: Keystore の鍵で包んだファイル（storage プラグインの Kotlin。1 件 1 ファイルで、平文は書かない）。
-/// 使えないとき（鍵が無い・壊れている・プラグインが無い）は `Unavailable` を返す（平文へは逃がさない）。
-#[cfg(target_os = "android")]
-pub struct OsStore;
-
-#[cfg(target_os = "android")]
-impl OsStore {
-    fn call(command: &str, payload: serde_json::Value) -> Result<serde_json::Value, Unavailable> {
-        tauri_plugin_fixplor_storage::call_secret(command, payload).map_err(Unavailable)
-    }
-}
-
-#[cfg(target_os = "android")]
-impl SecretStore for OsStore {
-    fn get(&self, id: &str) -> Result<Option<String>, Unavailable> {
-        let r = Self::call("secretGet", serde_json::json!({ "id": id }))?;
-        if r.get("found").and_then(|v| v.as_bool()) == Some(true) {
-            match r.get("value").and_then(|v| v.as_str()) {
-                Some(s) => Ok(Some(s.to_string())),
-                None => Err(Unavailable("資格情報の形が違います".into())),
-            }
-        } else {
-            Ok(None)
-        }
-    }
-    fn set(&self, id: &str, secret: &str) -> Result<(), Unavailable> {
-        Self::call("secretSet", serde_json::json!({ "id": id, "value": secret })).map(|_| ())
-    }
-    fn delete(&self, id: &str) -> Result<(), Unavailable> {
-        Self::call("secretDelete", serde_json::json!({ "id": id })).map(|_| ())
-    }
-}
-
-/// iOS（対象外）: いつも使えない
-#[cfg(target_os = "ios")]
-pub struct OsStore;
-
-#[cfg(target_os = "ios")]
-impl SecretStore for OsStore {
-    fn get(&self, _: &str) -> Result<Option<String>, Unavailable> {
-        Err(Unavailable("この OS には対応していません".into()))
-    }
-    fn set(&self, _: &str, _: &str) -> Result<(), Unavailable> {
-        self.get("").map(|_| ())
-    }
-    fn delete(&self, _: &str) -> Result<(), Unavailable> {
-        self.get("").map(|_| ())
     }
 }

@@ -63,9 +63,6 @@ vi.mock('@tauri-apps/api/core', () => ({
 import App from './App.svelte';
 import { updater } from './lib/stores/updater.svelte';
 import { bookmarks } from './lib/bookmarks.svelte';
-import { updateWatchKeys } from '@3pino/app-kit-web/updater';
-
-const { checkedAt: CHECKED_AT_KEY, notified: NOTIFIED_KEY } = updateWatchKeys('fixplor');
 
 const settle = async (): Promise<void> => {
   for (let i = 0; i < 10; i++) {
@@ -110,8 +107,6 @@ describe('アプリの更新', () => {
     expect(aboutRow().textContent).toContain('Fixplor v0.1.0');
     expect(dot()).toBeNull();
     expect(h.state.log).toEqual([]);
-    expect(localStorage.getItem(CHECKED_AT_KEY)).toBeNull();
-    expect(localStorage.getItem(NOTIFIED_KEY)).toBeNull();
     expect(document.querySelector('.toast')).toBeNull();
   });
 
@@ -119,11 +114,9 @@ describe('アプリの更新', () => {
     h.state.update = { version: '0.2.0', body: '直したこと\n- あれ' };
     app = mount(App, { target });
     await settle();
-    localStorage.setItem(CHECKED_AT_KEY, '0');
     window.dispatchEvent(new Event('focus'));
     await settle();
     expect(h.state.log).toEqual([]);
-    expect(localStorage.getItem(NOTIFIED_KEY)).toBeNull();
     expect(document.querySelector('.toast')).toBeNull();
     expect(dot()).toBeNull();
   });
@@ -134,7 +127,6 @@ describe('アプリの更新', () => {
     await settle();
     expect(h.state.log).toEqual([]);
     expect(document.querySelector('.toast')).toBeNull();
-    expect(localStorage.getItem(NOTIFIED_KEY)).toBeNull();
     expect(dot()).toBeNull();
     aboutRow().click();
     await settle();
@@ -142,7 +134,6 @@ describe('アプリの更新', () => {
     await settle();
     expect(h.state.log).toEqual(['check']);
     expect(document.querySelector('.toast')).toBeNull();
-    expect(localStorage.getItem(NOTIFIED_KEY)).toBeNull();
     expect(modalText()).toContain('バージョン');
     expect(modalText()).toContain('v0.1.0');
     expect(modalText()).toContain('新しいバージョンがあります: v0.2.0');

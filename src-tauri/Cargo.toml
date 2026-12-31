@@ -77,8 +77,6 @@ rustls-native-certs = "0.8"
 # 登録は tauri-kit の with_updater だが、権限（updater:default など）を見つけるために、直接の依存にも置く
 tauri-plugin-updater = "2"
 tauri-plugin-process = "2"
-# 資格情報（WebDAV のユーザー名・パスワード）は OS のキーチェーンへ（Linux: Secret Service・Windows: 資格情報マネージャー）。openssl は使わない
-keyring = "4"
 
 # プロパティの所有者・グループの名前（getpwuid_r・getgrgid_r）。tauri が使っているものと同じ
 [target.'cfg(unix)'.dependencies]

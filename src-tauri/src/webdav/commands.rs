@@ -2,7 +2,7 @@
 //! 置き場所は、呼ぶたびに `base`（接続先の URL）で受ける（接続の状態は持たない）。
 
 use super::pin::{pinned_client, probe, Fingerprint, PinInfo, Pins, Probe};
-use super::secret::{CredInfo, CredSecret, Creds, Migrated, SecretStore};
+use super::secret::{CredInfo, CredSecret, Creds, SecretStore};
 use super::{build_client, Dav, DavEntry, Progress};
 use crate::fs::{FsError, FsResult};
 use crate::work::{Operation, Operations};
@@ -697,13 +697,6 @@ pub async fn dav_cred_set(conns: State<'_, Conns>, place: String, base: String, 
 pub async fn dav_cred_all(conns: State<'_, Conns>, places: Vec<String>) -> FsResult<Vec<CredSecret>> {
     let creds = conns.creds.clone();
     tokio::task::spawn_blocking(move || creds.all(&places)).await.map_err(|e| FsError::new("io", e.to_string()))?
-}
-
-/// 以前のキーチェーンに残っている資格情報を、新しい保管先へ移す（起動時に、置き場所の id を渡して呼ぶ。済んでいれば何もしない）
-#[tauri::command]
-pub async fn dav_cred_migrate(conns: State<'_, Conns>, places: Vec<String>) -> FsResult<Migrated> {
-    let creds = conns.creds.clone();
-    tokio::task::spawn_blocking(move || creds.migrate(&places)).await.map_err(|e| FsError::new("io", e.to_string()))?
 }
 
 /// 保管している資格情報を消す

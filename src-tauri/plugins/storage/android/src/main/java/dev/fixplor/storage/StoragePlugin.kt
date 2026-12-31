@@ -11,8 +11,6 @@ import android.os.Environment
 import android.os.PowerManager
 import android.provider.OpenableColumns
 import android.net.Uri
-import android.security.keystore.KeyGenParameterSpec
-import android.security.keystore.KeyProperties
 import android.view.DragEvent
 import android.view.View
 import android.webkit.MimeTypeMap
@@ -28,11 +26,8 @@ import app.tauri.plugin.JSObject
 import app.tauri.plugin.Plugin
 import java.io.File
 import java.io.InputStream
-import java.security.KeyStore
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicLong
-import javax.crypto.KeyGenerator
-import javax.crypto.SecretKey
 import kotlin.math.abs
 
 @InvokeArg
@@ -43,12 +38,6 @@ class OpenFileArgs {
 @InvokeArg
 class FileOperationsArgs {
   var active: Boolean = false
-}
-
-@InvokeArg
-class SecretArgs {
-  lateinit var id: String
-  var value: String? = null
 }
 
 @InvokeArg
@@ -134,8 +123,7 @@ class DndSessionArgs {
 }
 
 /**
- * 全ファイルへのアクセス（check・request）と、資格情報の箱（secretGet・secretSet・secretDelete）。
- * 資格情報は、Rust（OsStore）からだけ呼ぶ。WebView の JS へは権限を出さない（default.toml に入れない）。
+ * 全ファイルへのアクセス（check・request）。
  *
  * 全ファイルへのアクセス: Android 11 以上は「すべてのファイルへのアクセス」の許可、Android 10 以下は保存領域（読み書き）の許可。
  * ここは確認だけ。与えるのは tauri-plugin-shizuku の「直す」（all_files。Shizuku の shell で付ける）。
@@ -143,8 +131,6 @@ class DndSessionArgs {
 @TauriPlugin
 class StoragePlugin(private val activity: Activity) : Plugin(activity) {
   companion object {
-    private const val KEY_ALIAS = "fixplor-secrets"
-    private const val SECRET_DIR = "secrets"
     private const val DND_DIR = "dnd-inbox"
     private const val MAX_DROP_SESSIONS = 4
     private const val SESSION_TTL_MS = 60_000L
@@ -952,71 +938,4 @@ class StoragePlugin(private val activity: Activity) : Plugin(activity) {
     }
   }
 
-  /** Android Keystore の鍵（無ければ作る）。鍵はデバイスの外へ出ない（エクスポートできない） */
-  private fun boxKey(): SecretKey {
-    val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-    (ks.getKey(KEY_ALIAS, null) as? SecretKey)?.let { return it }
-    val gen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
-    gen.init(
-      KeyGenParameterSpec.Builder(KEY_ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
-        .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-        .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-        .setKeySize(256)
-        .build(),
-    )
-    return gen.generateKey()
-  }
-
-  private fun secretDir(): File = File(activity.filesDir, SECRET_DIR).apply { mkdirs() }
-
-  private fun secretFile(id: String): File = File(secretDir(), SecretBox.fileName(id))
-
-  @Command
-  fun secretGet(invoke: Invoke) {
-    try {
-      val args = invoke.parseArgs(SecretArgs::class.java)
-      val file = secretFile(args.id)
-      val ret = JSObject()
-      if (!file.exists()) {
-        ret.put("found", false)
-      } else {
-        ret.put("found", true)
-        ret.put("value", SecretBox(boxKey()).open(args.id, file.readBytes()))
-      }
-      invoke.resolve(ret)
-    } catch (e: Exception) {
-      invoke.reject("資格情報を読めません")
-    }
-  }
-
-  @Command
-  fun secretSet(invoke: Invoke) {
-    try {
-      val args = invoke.parseArgs(SecretArgs::class.java)
-      val value = args.value ?: throw IllegalArgumentException("値がありません")
-      val blob = SecretBox(boxKey()).seal(args.id, value)
-      // 書きかけを残さない: 一時の名前へ書いてから付け替える
-      val file = secretFile(args.id)
-      val tmp = File(file.parentFile, file.name + ".tmp")
-      tmp.writeBytes(blob)
-      if (!tmp.renameTo(file)) {
-        tmp.delete()
-        throw IllegalStateException("保存できません")
-      }
-      invoke.resolve()
-    } catch (e: Exception) {
-      invoke.reject("資格情報を保存できません")
-    }
-  }
-
-  @Command
-  fun secretDelete(invoke: Invoke) {
-    try {
-      val args = invoke.parseArgs(SecretArgs::class.java)
-      secretFile(args.id).delete()
-      invoke.resolve()
-    } catch (e: Exception) {
-      invoke.reject("資格情報を削除できません")
-    }
-  }
 }

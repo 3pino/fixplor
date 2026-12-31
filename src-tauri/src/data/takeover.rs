@@ -153,9 +153,6 @@ fn document(kind: Kind, bytes: &[u8], ours: bool) -> Option<Document> {
         Kind::Creds => {
             let Value::Object(map) = serde_json::from_slice(bytes).ok()? else { return None };
             let mut out = Vec::new();
-            if let Some(migrated) = map.get("migrated") {
-                out.push(("migrated".to_string(), Part::Value(migrated.clone())));
-            }
             match map.get("entries") {
                 Some(Value::Object(entries)) => out.push(("entries".to_string(), sorted(entries))),
                 Some(_) => return None,

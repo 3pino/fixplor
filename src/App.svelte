@@ -74,7 +74,7 @@
   const host = new HostState();
   // 作業の途中の更新は、確認してから中断する
   updater.confirm = (o) => host.confirm(o);
-  // 画面の枠の起動（app-kit-web の startAppShell）: 画面の高さと拡大の止め、右クリックの既定のメニューを出さない、外部リンク、更新の確認。
+  // 画面の枠の起動（app-kit-web の startAppShell）: 画面の高さと拡大の止め、右クリックの既定のメニューを出さない、外部リンク。
   // 戻る操作: 層（ライトボックス・パネルの戻る）の深さを WebView の履歴に合わせる（Android の戻るボタン、マウスの戻るボタン）。
   // Alt+← と開発者ツールのキーは、設定で変えられる（hotkeys.ts。土台は扱わない）
   startAppShell({
@@ -85,11 +85,6 @@
     backKey: 'none',
     devtools: false,
     openExternal: (href) => void openLink(href).catch(() => {}),
-    update: {
-      updater,
-      keyPrefix: 'fixplor',
-      notify: (version) => host.toast(`新しいバージョン v${version} があります`, 'info', { label: '設定を開く', run: openSettings }),
-    },
   });
   /** 開いている（または開いたことのある）置き場所。切り替えても、開いていたフォルダ・選択を保つ */
   type Bundle = { id: string; explorer: Explorer; open: (req: { url: string; name: string }) => Promise<void>; local?: LocalFs; dav?: { base: string } };
@@ -790,20 +785,11 @@
     configRead = config.catch(() => {});
     void config.then((stop) => (stopped ? stop() : (stopConfig = stop)));
     void checkAllFiles();
-    // OS のキーチェーンに保管していた認証情報を、fixplor 独自の保管先へ移す（済んでいれば何もしない。置き場所を開くときの読み込みでも、同じことをする）
-    if (saved.list.length > 0) {
-      creds.migrate(saved.list.map((p) => p.id)).then(
-        (r) => {
-          if (r.failed) host.toast(`以前のキーチェーンから、認証情報をすべては移せませんでした（次の起動でもう一度試します）: ${r.failed}`, 'error');
-        },
-        () => {},
-      );
-    }
     // Shizuku のアプリ（許可の画面）から戻ったとき、許可されたかを確認し直す
     const onFocus = () => void checkAllFiles();
     window.addEventListener('focus', onFocus);
     if (isAndroid()) permissionWatch = startPermissionWatch({ items: () => PERMISSIONS, onmissing: () => {}, onopen: showPermissions });
-    // いまの版を読む（更新の裏の確認と新しい版のトーストは startAppShell）
+    // Reads the current version
     void updater.loadVersion();
     let stopLaunchFolders: (() => void) | undefined;
     let stopped = false;

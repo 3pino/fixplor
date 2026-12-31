@@ -28,8 +28,6 @@ export const LOCAL_KEYS: readonly LocalKey[] = [
   { key: 'fixplor.sharecred', owner: 'lib/disnans.ts', purpose: 'Pinohub Share に共有のアカウントを入れた URL（利用者が入れ直したアカウントを上書きしない）', kind: 'state' },
   { key: 'fixplor.bookmarks', owner: 'lib/bookmarks.svelte.ts', purpose: 'ブックマーク（置き場所とフォルダ）。左の欄の上の節', kind: 'state' },
   { key: 'fixplor.visits', owner: 'lib/visits.svelte.ts', purpose: '訪れたフォルダの履歴（回数と最後の時刻。「フォルダへジャンプ」の候補）', kind: 'state' },
-  { key: 'fixplor.updateCheckedAt', owner: 'App.svelte（土台の startUpdateWatch）', purpose: 'アプリの更新を最後に確認した時刻', kind: 'cache' },
-  { key: 'fixplor.updateNotifiedVersion', owner: 'App.svelte（土台の startUpdateWatch）', purpose: '通知済みの更新の版（同じ版は再通知しない）', kind: 'cache' },
 ];
 
 export const registeredKey = (key: string): LocalKey | undefined => findRegisteredKey(LOCAL_KEYS, key);

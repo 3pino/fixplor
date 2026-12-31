@@ -947,10 +947,10 @@ pub fn run() {
             }
             // 証明書の固定の保存先
             let pins = locations.as_ref().map(|l| l.pins.clone());
-            // 資格情報の保管先（dav-creds.json。暗号化しない）。以前の OS のキーチェーンに残っているものは、読むときと起動時に移す
+            // Where the credentials are kept (dav-creds.json, not encrypted)
             let cred_file = locations.as_ref().map(|l| l.creds.clone());
             let config = std::sync::Arc::new(settings::SettingsFile::new(locations.as_ref().map(|l| l.settings.clone())));
-            let creds = webdav::secret::Creds::new(std::sync::Arc::new(webdav::filestore::FileStore::load(cred_file))).with_legacy(std::sync::Arc::new(webdav::secret::OsStore));
+            let creds = webdav::secret::Creds::new(std::sync::Arc::new(webdav::filestore::FileStore::load(cred_file)));
             let (conns, jobs, puts) = webdav::commands::state(creds, webdav::pin::Pins::load(pins));
             let operations = register_operations(app.handle());
             app.manage(conns);
@@ -1182,7 +1182,6 @@ pub fn run() {
             webdav::commands::dav_cred_info,
             webdav::commands::dav_cred_set,
             webdav::commands::dav_cred_all,
-            webdav::commands::dav_cred_migrate,
             webdav::commands::dav_cred_clear,
             webdav::commands::dav_cert_probe,
             webdav::commands::dav_pin_info,
