@@ -168,7 +168,7 @@ export function parseRules(raw: string | null): AppearanceRule[] {
 
 /**
  * 初めから入っているルール（「デフォルトに戻す」でこの状態になる）。上のものほど優先:
- * よくあるフォルダ・.git・.github のアイコン → 隠しファイルを薄く → フォルダ全般（folder、色相 104） → ファイルの種類（名前で決まるもの → 拡張子で決まるもの） → 画像・PDF・その他のファイル（表示はこの設定に任せる）。
+ * よくあるフォルダ・.git・.github・開発で使うフォルダのアイコン → 隠しファイルを薄く → フォルダ全般（folder、色相 104） → ファイルの種類（名前で決まるもの → 拡張子で決まるもの） → 画像・PDF・その他のファイル（表示はこの設定に任せる）。
  * 見た目の項目ごとに最初に当たったものを使うので、Desktop は「monitor で、色相 104」になる
  */
 export function defaultRules(): AppearanceRule[] {
@@ -185,6 +185,8 @@ export function defaultRules(): AppearanceRule[] {
   const endsWith = (list: string[]): RuleCondition[] => [{ field: 'basename', op: 'regex', value: `(^|\\.)(${list.map((s) => s.replace(/\./g, '\\.')).join('|')})$` }];
   const ext = (list: string[]): RuleCondition[] => [{ field: 'ext', op: 'regex', value: `^(${list.join('|')})$` }];
   const exactly = (list: string[]): RuleCondition[] => [{ field: 'basename', op: 'regex', value: `^(${list.map((s) => s.replace(/\./g, '\\.')).join('|')})$` }];
+  /** 名前が、一覧のどれかのフォルダ */
+  const folders = (list: string[]): RuleCondition[] => [{ field: 'kind', op: 'is', value: 'dir' }, ...exactly(list)];
   const kind = (id: string, name: string, conditions: RuleCondition[], look: RuleLook): AppearanceRule => ({ id: `default-${id}`, name, enabled: true, conditions, look });
   return [
     named('Desktop', 'desktop', 'monitor'),
@@ -197,6 +199,25 @@ export function defaultRules(): AppearanceRule[] {
     named('Public', 'public', 'building'),
     kind('git-dir', '.git', dir('.git'), { icon: 'brand-git' }),
     kind('github-dir', '.github', dir('.github'), { icon: 'brand-github' }),
+    // 開発で使うフォルダ。.git と同じく、色はフォルダの色のまま
+    kind('android-dir', 'Android のフォルダ', folders(['android', '.android']), { icon: 'brand-android' }),
+    kind('apple-dir', 'Apple のフォルダ', [{ field: 'kind', op: 'is', value: 'dir' }, { field: 'basename', op: 'regex', value: '^(ios|macos)$|\\.(xcodeproj|xcworkspace)$' }], { icon: 'brand-apple' }),
+    kind('gradle-dir', 'Gradle のフォルダ', folders(['gradle', '.gradle']), { icon: 'brand-gradle' }),
+    kind('tauri-dir', 'Tauri のフォルダ', folders(['src-tauri']), { icon: 'brand-tauri' }),
+    kind('svelte-dir', 'Svelte のフォルダ', folders(['.svelte-kit']), { icon: 'brand-svelte' }),
+    kind('npm-dir', 'npm のフォルダ', folders(['.npm']), { icon: 'brand-npm' }),
+    kind('pnpm-dir', 'pnpm のフォルダ', folders(['.pnpm', '.pnpm-store']), { icon: 'brand-pnpm' }),
+    kind('vim-dir', 'Vim のフォルダ', folders(['.vim', 'vimfiles']), { icon: 'brand-vim' }),
+    kind('claude-dir', 'Claude のフォルダ', folders(['.claude']), { icon: 'brand-claude' }),
+    kind('vscode-dir', 'VS Code のフォルダ', folders(['.vscode']), { icon: 'brand-vscode' }),
+    kind('visual-studio-dir', 'Visual Studio のフォルダ', folders(['.vs']), { icon: 'brand-visual-studio' }),
+    kind('linux-dir', 'Linux のフォルダ', folders(['linux']), { icon: 'brand-linux' }),
+    kind('hyprland-dir', 'Hyprland のフォルダ', folders(['hypr']), { icon: 'brand-hyprland' }),
+    kind('cloudflare-dir', 'Cloudflare のフォルダ', folders(['.wrangler']), { icon: 'brand-cloudflare' }),
+    kind('bun-dir', 'Bun のフォルダ', folders(['.bun']), { icon: 'brand-bun' }),
+    kind('deno-dir', 'Deno のフォルダ', folders(['.deno']), { icon: 'brand-deno' }),
+    kind('jupyter-dir', 'Jupyter のフォルダ', folders(['.jupyter', '.ipynb_checkpoints']), { icon: 'brand-jupyter' }),
+    kind('obsidian-dir', 'Obsidian のフォルダ', folders(['.obsidian']), { icon: 'brand-obsidian' }),
     // 3pino Works のアプリ名（先頭一致）のフォルダに、それぞれのロゴと色を与える
     kind('app-disnans', 'Disnans', [{ field: 'kind', op: 'is', value: 'dir' }, { field: 'stem', op: 'startsWith', value: 'disnans' }], { icon: 'disnans-logo', hue: 248 }),
     kind('app-fixplor', 'Fixplor', [{ field: 'kind', op: 'is', value: 'dir' }, { field: 'stem', op: 'startsWith', value: 'fixplor' }], { icon: 'fixplor-logo', hue: 104 }),
@@ -209,12 +230,60 @@ export function defaultRules(): AppearanceRule[] {
     { id: 'default-hidden', name: '隠しファイル', enabled: true, conditions: [{ field: 'hidden', op: 'is', value: 'true' }], look: { opacity: true } },
     // フォルダ全般（色相 104 は、アプリの色）。下のファイルのルールより前にあるので、フォルダはどれも folder になる
     kind('folder', 'フォルダ', [{ field: 'kind', op: 'is', value: 'dir' }], { icon: 'folder', hue: 104 }),
-    // ファイルの種類。名前で決まるもの（AI の指示・Playwright）を、拡張子で決まるものより前におく
+    // ファイルの種類。名前で決まるもの（AI の指示・Playwright）を、拡張子で決まるものより前におく。CLAUDE.md は、AI の指示より前
+    kind('claude', 'Claude', exactly(['CLAUDE.md', 'CLAUDE.local.md', '.claude.json']), { icon: 'brand-claude', hue: 39 }),
     kind('agents', 'AGENTS.md', exactly(['AGENTS.md', 'CLAUDE.md', 'GEMINI.md', 'copilot-instructions.md', 'QWEN.md', 'CONVENTIONS.md']), { icon: 'bot' }),
     kind('playwright', 'Playwright', [{ field: 'basename', op: 'startsWith', value: 'playwright.config.' }], { icon: 'brand-playwright', hue: 143 }),
     kind('markdown', 'Markdown', ext(['md', 'mdx', 'markdown', 'rmd']), { icon: 'brand-markdown', color: 'var(--text)' }),
     kind('python', 'Python', endsWith(['py.typed', 'py', 'pyc', 'pyd', 'pyi', 'pyo', 'pyw', 'pyx', 'pxi', 'pxd']), { icon: 'brand-python', hue: 82 }),
     kind('docker', 'Docker', endsWith(['dockerfile', 'dockerignore']), { icon: 'brand-docker', hue: 254 }),
+    // 開発や制作で使うファイル。名前で決まるものを、拡張子で決まるものより前におく（build.gradle.kts は Gradle、wrangler.toml は Cloudflare）。
+    // 設定ファイル・JSON・アーカイブのルールより前にある（package.json は npm、pnpm-lock.yaml は pnpm、.pkg.tar.zst は Arch Linux）
+    kind('tauri', 'Tauri', [{ field: 'basename', op: 'regex', value: '^tauri(\\.(windows|linux|macos|android|ios))?(\\.conf\\.json5?|\\.toml)$' }], { icon: 'brand-tauri', hue: 205 }),
+    kind('npm', 'npm', exactly(['package.json', 'package-lock.json', 'npm-shrinkwrap.json', '.npmrc', '.npmignore']), { icon: 'brand-npm', hue: 26 }),
+    kind('pnpm', 'pnpm', exactly(['pnpm-lock.yaml', 'pnpm-workspace.yaml', '.pnpmfile.cjs']), { icon: 'brand-pnpm', hue: 62 }),
+    kind('vite', 'Vite', [{ field: 'basename', op: 'startsWith', value: 'vite.config.' }], { icon: 'brand-vite', hue: 276 }),
+    kind('tailwind', 'Tailwind CSS', [{ field: 'basename', op: 'startsWith', value: 'tailwind.config.' }], { icon: 'brand-tailwind', hue: 215 }),
+    kind('gradle', 'Gradle', endsWith(['gradle', 'gradle.kts', 'gradlew', 'gradlew.bat', 'gradle.properties', 'gradle-wrapper.properties', 'gradle-wrapper.jar']), { icon: 'brand-gradle', hue: 217 }),
+    kind('android', 'Android', endsWith(['apk', 'apks', 'aab', 'aar', 'AndroidManifest.xml']), { icon: 'brand-android', hue: 154 }),
+    kind('eslint', 'ESLint', [{ field: 'basename', op: 'regex', value: '^(\\.eslintrc(\\.(js|cjs|mjs|json|yaml|yml))?|\\.eslintignore|eslint\\.config\\.[cm]?[jt]s)$' }], { icon: 'brand-eslint', hue: 282 }),
+    kind('prettier', 'Prettier', [{ field: 'basename', op: 'regex', value: '^(\\.prettierrc(\\..+)?|\\.prettierignore|prettier\\.config\\.[cm]?[jt]s)$' }], { icon: 'brand-prettier', hue: 80 }),
+    kind('vitest', 'Vitest', [{ field: 'basename', op: 'regex', value: '^vitest\\.(config|workspace)\\.' }], { icon: 'brand-vitest', hue: 129 }),
+    kind('bun', 'Bun', exactly(['bun.lock', 'bun.lockb', 'bunfig.toml', '.bunfig.toml']), { icon: 'brand-bun', color: 'var(--text)' }),
+    kind('deno', 'Deno', exactly(['deno.json', 'deno.jsonc', 'deno.lock']), { icon: 'brand-deno', color: 'var(--text)' }),
+    kind('cloudflare', 'Cloudflare', exactly(['wrangler.toml', 'wrangler.json', 'wrangler.jsonc']), { icon: 'brand-cloudflare', hue: 53 }),
+    kind('archlinux', 'Arch Linux', endsWith(['PKGBUILD', 'SRCINFO', 'pkg.tar.zst', 'pkg.tar.xz']), { icon: 'brand-archlinux', hue: 238 }),
+    kind('hyprland', 'Hyprland', exactly(['hyprland.conf', 'hyprlock.conf', 'hypridle.conf', 'hyprpaper.conf']), { icon: 'brand-hyprland', hue: 215 }),
+    // .fig は、MATLAB の図でも使うので、入れない
+    kind('figma', 'Figma', [{ field: 'basename', op: 'regex', value: '^figma\\.config\\.json$|\\.figma\\.[jt]sx?$' }], { icon: 'brand-figma', hue: 36 }),
+    kind('kotlin', 'Kotlin', ext(['kt', 'kts']), { icon: 'brand-kotlin', hue: 289 }),
+    kind('svelte', 'Svelte', endsWith(['svelte', 'svelte.js', 'svelte.ts', 'svelte.config.js', 'svelte.config.ts']), { icon: 'brand-svelte', hue: 34 }),
+    kind('swift', 'Swift', ext(['swift']), { icon: 'brand-swift', hue: 32 }),
+    kind('toml', 'TOML', ext(['toml']), { icon: 'brand-toml', hue: 39 }),
+    // .h は、C・C++・Objective-C のどれかを名前で区別できないので、入れない
+    kind('c', 'C', ext(['c']), { icon: 'brand-c', hue: 251 }),
+    kind('cpp', 'C++', ext(['cpp', 'cc', 'cxx', 'hpp', 'hh', 'hxx']), { icon: 'brand-cpp', hue: 250 }),
+    kind('csharp', 'C#', ext(['cs', 'csx', 'csproj']), { icon: 'brand-csharp', hue: 282 }),
+    kind('go', 'Go', endsWith(['go', 'go.mod', 'go.sum', 'go.work']), { icon: 'brand-go', hue: 224 }),
+    kind('lua', 'Lua', ext(['lua', 'rockspec']), { icon: 'brand-lua', hue: 278 }),
+    kind('powershell', 'PowerShell', ext(['ps1', 'psm1', 'psd1']), { icon: 'brand-powershell', hue: 261 }),
+    kind('apple', 'Apple', ext(['dmg', 'ipa', 'plist', 'icns', 'mobileconfig', 'mobileprovision']), { icon: 'brand-apple', color: 'var(--text)' }),
+    kind('windows', 'Windows', ext(['exe', 'msi', 'msix', 'msixbundle', 'appx', 'appxbundle', 'msu', 'dll', 'reg']), { icon: 'brand-windows', hue: 251 }),
+    kind('vim', 'Vim', endsWith(['vim', 'vimrc', '_vimrc', 'gvimrc', 'viminfo', 'ideavimrc']), { icon: 'brand-vim', hue: 147 }),
+    kind('sass', 'Sass', ext(['scss', 'sass']), { icon: 'brand-sass', hue: 351 }),
+    kind('yaml', 'YAML', ext(['yaml', 'yml']), { icon: 'brand-yaml', hue: 27 }),
+    kind('vscode', 'VS Code', endsWith(['code-workspace', 'vsix', 'vscodeignore']), { icon: 'brand-vscode', hue: 249 }),
+    kind('visual-studio', 'Visual Studio', endsWith(['sln', 'slnx', 'vcxproj', 'vcxproj.filters', 'vsconfig']), { icon: 'brand-visual-studio', hue: 301 }),
+    kind('linux', 'Linux', ext(['appimage', 'deb', 'rpm', 'flatpak', 'flatpakref', 'desktop']), { icon: 'brand-linux', hue: 88 }),
+    kind('blender', 'Blender', ext(['blend', 'blend1', 'blend2']), { icon: 'brand-blender', hue: 57 }),
+    kind('zig', 'Zig', ext(['zig', 'zon']), { icon: 'brand-zig', hue: 72 }),
+    kind('nix', 'Nix', endsWith(['nix', 'flake.lock']), { icon: 'brand-nix', hue: 263 }),
+    kind('wasm', 'WebAssembly', ext(['wasm', 'wat']), { icon: 'brand-wasm', hue: 282 }),
+    kind('jupyter', 'Jupyter', ext(['ipynb']), { icon: 'brand-jupyter', hue: 48 }),
+    kind('adobe', 'Adobe', ext(['indd', 'idml', 'aep', 'aepx', 'prproj', 'xd', 'sesx']), { icon: 'brand-adobe', hue: 29 }),
+    kind('photoshop', 'Photoshop', ext(['psd', 'psb']), { icon: 'brand-photoshop', hue: 246 }),
+    kind('illustrator', 'Illustrator', ext(['ai']), { icon: 'brand-illustrator', hue: 65 }),
+    kind('obsidian', 'Obsidian', ext(['canvas']), { icon: 'brand-obsidian', hue: 293 }),
     kind(
       'settings',
       '設定ファイル',
@@ -239,8 +308,15 @@ export function defaultRules(): AppearanceRule[] {
   ];
 }
 
-/** あとから初めのルールに足したものの id と、入れる場所（その id のルールの前）。保存済みのルールに無ければ、そこへ入れる（不要なら、無効にする） */
-const ADDED_LATER: [id: string, before: string][] = [
+/** 開発や制作で使うフォルダとファイルのルール（初めのルールと同じ順。claude のファイルは、置く場所が違うので別） */
+const TOOL_DIRS = ['android', 'apple', 'gradle', 'tauri', 'svelte', 'npm', 'pnpm', 'vim', 'claude', 'vscode', 'visual-studio', 'linux', 'hyprland', 'cloudflare', 'bun', 'deno', 'jupyter', 'obsidian'];
+const TOOL_FILES = [
+  ...['tauri', 'npm', 'pnpm', 'vite', 'tailwind', 'gradle', 'android', 'eslint', 'prettier', 'vitest', 'bun', 'deno', 'cloudflare', 'archlinux', 'hyprland', 'figma'],
+  ...['kotlin', 'svelte', 'swift', 'toml', 'c', 'cpp', 'csharp', 'go', 'lua', 'powershell', 'apple', 'windows', 'vim', 'sass', 'yaml', 'vscode', 'visual-studio', 'linux', 'blender', 'zig', 'nix', 'wasm', 'jupyter', 'adobe', 'photoshop', 'illustrator', 'obsidian'],
+];
+
+/** あとから初めのルールに足したものの id と、入れる場所（その id のルールの前。無ければ、次の id の前）。保存済みのルールに無ければ、そこへ入れる（不要なら、無効にする） */
+const ADDED_LATER: [id: string, ...before: string[]][] = [
   ['default-app-disnans', 'default-folder'],
   ['default-app-fixplor', 'default-folder'],
   ['default-app-kakiume', 'default-folder'],
@@ -249,6 +325,9 @@ const ADDED_LATER: [id: string, before: string][] = [
   ['default-link-broken', 'default-folder'],
   ['default-link-dir', 'default-folder'],
   ['default-link-file', 'default-file'],
+  ...TOOL_DIRS.map((x): [string, string] => [`default-${x}-dir`, 'default-app-disnans']),
+  ['default-claude', 'default-agents', 'default-settings', 'default-file'],
+  ...TOOL_FILES.map((x): [string, string, string] => [`default-${x}`, 'default-settings', 'default-file']),
 ];
 
 /** 初めのルールのうち、あとから条件を広げたもの（条件が初めのままなら、新しい条件にする）。Android の Download・Movies */
@@ -268,9 +347,10 @@ export function withAddedDefaults(saved: AppearanceRule[]): AppearanceRule[] {
       const old = stem && r.conditions.length === 2 && r.conditions[0].field === 'kind' && r.conditions[0].value === 'dir' && !r.conditions[0].not && r.conditions[1].field === 'stem' && r.conditions[1].op === 'is' && r.conditions[1].value === stem && !r.conditions[1].not;
       return old ? { ...r, conditions: byId.get(r.id)!.conditions } : r;
     });
-  for (const [id, before] of ADDED_LATER) {
+  for (const [id, ...before] of ADDED_LATER) {
     if (out.some((r) => r.id === id)) continue;
-    const at = out.findIndex((r) => r.id === before);
+    const anchor = before.find((b) => out.some((r) => r.id === b));
+    const at = out.findIndex((r) => r.id === anchor);
     if (at < 0) continue;
     out = [...out.slice(0, at), byId.get(id)!, ...out.slice(at)];
   }
