@@ -226,6 +226,10 @@ async fn download_onto(
 ) -> FsResult<()> {
     use tauri::Manager;
     use crate::webdav::commands::{Conns, Jobs};
+    // So that the screen says it is getting the files as soon as the drag is over: a server may take a while to send the first byte
+    if let Some(report) = crate::webdav::commands::reporter(app.clone(), files.jobs.first().cloned()) {
+        report(0, 0);
+    }
     for ((path, job), stand_in) in files.paths.iter().zip(&files.jobs).zip(&stand_ins) {
         let (to, conns, jobs) = (app.clone(), app.state::<Conns>(), app.state::<Jobs>());
         let (place, base, path, job) = (files.place.clone(), files.base.clone(), path.clone(), Some(job.clone()));
