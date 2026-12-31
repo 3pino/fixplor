@@ -202,7 +202,7 @@ pub async fn start_remote(
     }
     released?;
     fetched?;
-    let paths = if complete { stand_ins.iter().map(|p| crate::fs::name::wire(p)).collect() } else { Vec::new() };
+    let paths = if complete { stand_ins.iter().map(crate::fs::name::wire).collect() } else { Vec::new() };
     Ok(RemoteEnd { early, paths })
 }
 
