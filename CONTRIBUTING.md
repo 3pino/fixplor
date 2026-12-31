@@ -21,8 +21,8 @@ Windows の開発用ビルドは、NTFS インデックスサービス（`window
 
 ```sh
 git config core.hooksPath .githooks
-npx --yes -p github:3pino/works#v0.29.2 check-docs
-npx --yes -p github:3pino/works#v0.29.2 check-typos
+npx --yes -p github:3pino/works#v0.29.3 check-docs
+npx --yes -p github:3pino/works#v0.29.3 check-typos
 ```
 
 push の前には、`.githooks/pre-push` が CI の検査のうちコンパイルの要らないものを動かします。
