@@ -1,7 +1,7 @@
 {
   "name": "fixplor",
   "private": true,
-  "version": "0.1.88",
+  "version": "0.1.89-beta.1",
   "type": "module",
   "workspaces": [
     "packages/*"
