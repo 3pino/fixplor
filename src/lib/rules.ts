@@ -176,19 +176,59 @@ const isFileOnly = (c: RuleCondition): boolean => c.field === FILE_ONLY.field &&
 
 /**
  * 初めから入っているルール（「デフォルトに戻す」でこの状態になる）。上のものほど優先:
- * よくあるフォルダ・切れたシンボリックリンク → 製品（同じ製品のファイルとフォルダは隣り合わせ）と 3pino Works のアプリ → フォルダへのシンボリックリンク → 隠しファイルを薄く → フォルダ全般（folder、色相 104） → 一般のファイルの種類 → 画像・PDF・その他のファイル（表示はこの設定に任せる）。
+ * よくあるフォルダ・切れたシンボリックリンク → 製品（同じ製品のファイルとフォルダは隣り合わせ）と 3pino Works のアプリ → フォルダへのシンボリックリンク → 隠しファイルを薄く → よくある名前のフォルダ（src・docs など） → フォルダ全般（folder、色相 104） → 一般のファイルの種類 → 画像・PDF・その他のファイル（表示はこの設定に任せる）。
  * 見た目の項目ごとに最初に当たったものを使うので、Desktop は「monitor で、色相 104」になる
  */
 export function defaultRules(): AppearanceRule[] {
   const g = ruleGroups();
   const products = g.files.flatMap((f) => [f, ...g.dirs.filter((d) => d.id === `${f.id}-dir`)]);
-  return [...g.places, g.linkBroken, ...g.git, ...products, ...g.apps, g.linkDir, ...g.general, ...g.others];
+  return [...g.places, g.linkBroken, ...g.git, ...products, ...g.apps, g.linkDir, g.hidden, ...g.named, g.folder, ...g.others];
 }
 
 /** v0.1.87-beta.3 までの初めの並びの id。製品のフォルダとファイルが、リンク・フォルダ全般のルールの前後に分かれていた */
 function formerOrder(g: ReturnType<typeof ruleGroups>): string[] {
-  return [...g.places, ...g.git, ...g.dirs, ...g.apps, g.linkBroken, g.linkDir, ...g.general, ...g.files, ...g.others].map((r) => r.id);
+  return [...g.places, ...g.git, ...g.dirs, ...g.apps, g.linkBroken, g.linkDir, g.hidden, ...g.named, g.folder, ...g.files, ...g.others].map((r) => r.id);
 }
+
+/**
+ * 製品ではない、よくある名前のフォルダ（名前は Material Icon Theme のアイコン名。id は `default-folder-<名前>`）。当てる名前も Material Icon Theme に合わせ、色は「フォルダ」のまま。
+ * 利用者のフォルダ（Downloads・Documents・Library）の名前は入れない。console の xbox・ps4・switch・games などは、ターミナルのアイコンに合わないので入れない
+ */
+const NAMED_FOLDERS: [name: string, icon: string, folders: string[]][] = [
+  ['src', 'folder-code', ['src', 'srcs', 'source', 'sources', 'code']],
+  ['test', 'folder-check', ['test', 'tests', 'testing', 'snapshots', 'spec', 'specs', 'testfiles']],
+  ['mock', 'folder-pen', ['draft', 'drafts', 'mock', 'mocks', 'fixture', 'fixtures', 'concept', 'concepts', 'sketch', 'sketches']],
+  ['dist', 'folder-output', ['dist', 'out', 'output', 'outputs', 'build', 'builds', 'release', 'bin', 'distribution', 'built', 'compiled', 'export', 'exports', 'exported']],
+  ['config', 'folder-cog', ['cfg', 'cfgs', 'conf', 'confs', 'config', 'configs', 'configuration', 'configurations', 'setting', 'settings', 'META-INF', 'option', 'options', 'pref', 'prefs', 'preference', 'preferences', 'props', 'properties']],
+  ['packages', 'folder-package', ['package', 'packages', 'pkg', 'pkgs', 'serverpackages', 'devpackages', 'dependencies', 'lib', 'libs', 'libraries', 'vendor', 'vendors', 'thirdparty', 'third-party', 'lib64', 'external', 'externals', 'crates']],
+  ['plugin', 'folder-plug', ['plugin', 'plugins', 'mod', 'mods', 'modding', 'extension', 'extensions', 'addon', 'addons', 'addin', 'addins', 'module', 'modules']],
+  ['shared', 'folder-share', ['shared', 'common']],
+  ['console', 'folder-terminal', ['console']],
+  ['font', 'folder-type', ['font', 'fonts', 'typeface', 'typefaces']],
+  ['database', 'folder-database', ['db', 'data', 'database', 'databases', 'sql', 'storage', 'migrations', 'migration', 'seeds', 'seeders', 'seed', 'seeding']],
+  ['json', 'folder-braces', ['json', 'jsons', 'jsonc', 'jsonl']],
+  ['input', 'folder-input', ['input', 'inputs', 'io', 'in', 'import', 'imports', 'imported']],
+  ['upload', 'folder-arrow-up', ['uploads', 'upload']],
+  ['downloader', 'folder-arrow-down', ['downloader', 'downloaders']],
+  ['server', 'folder-cloud', ['server', 'servers', 'backend', 'backends', 'inventory', 'inventories', 'infrastructure', 'infra', 'serverless']],
+  ['client', 'folder-users', ['client', 'clients', 'frontend', 'frontends', 'pwa', 'spa']],
+  ['admin', 'folder-user', ['admin', 'admins', 'manager', 'managers', 'moderator', 'moderators']],
+  ['container', 'folder-box', ['container', 'containers', 'devcontainer']],
+  ['ci', 'folder-play', ['ci']],
+  ['docs', 'folder-text', ['doc', 'docs', 'document', 'documentation', 'post', 'posts', 'article', 'articles', 'wiki', 'news', 'blog', 'knowledge', 'diary', 'note', 'notes', 'instruction', 'instructions']],
+  ['bibliography', 'folder-bookmark', ['bibliography', 'bibliographies', 'book', 'books']],
+  ['review', 'folder-search', ['review', 'reviews', 'revisal', 'revisals', 'reviewed', 'preview', 'previews']],
+  ['tasks', 'folder-kanban', ['tasks', 'tickets']],
+  ['agents', 'folder-ai', ['bot', 'bots', 'robot', 'robots', 'agent', 'agents', 'prompt', 'prompts']],
+  ['skills', 'folder-zap', ['skill', 'skills']],
+  ['git', 'folder-git', ['git', 'patches', 'githooks', 'submodules']],
+  ['keys', 'folder-key', ['key', 'keys', 'token', 'tokens', 'jwt', 'secret', 'secrets']],
+  ['secure', 'folder-lock', ['auth', 'authentication', 'secure', 'security', 'cert', 'certs', 'certificate', 'certificates', 'ssl', 'cipher', 'cypher', 'tls', 'private']],
+  ['guard', 'folder-shield', ['guard', 'guards', 'policy', 'policies']],
+  ['temp', 'folder-clock', ['temp', 'tmp', 'cached', 'cache']],
+  ['update', 'folder-sync', ['update', 'updates', 'upgrade', 'upgrades']],
+  ['archive', 'folder-archive', ['arc', 'arcs', 'archive', 'archives', 'archival']],
+];
 
 /** 初めのルールを、まとまりごとに。並べる順は defaultRules */
 function ruleGroups() {
@@ -293,6 +333,7 @@ function ruleGroups() {
   const apps = [
     kind('app-disnans', 'Disnans', [{ field: 'kind', op: 'is', value: 'dir' }, { field: 'stem', op: 'startsWith', value: 'disnans' }], { icon: 'disnans-logo', hue: 248 }),
     kind('app-fixplor', 'Fixplor', [{ field: 'kind', op: 'is', value: 'dir' }, { field: 'stem', op: 'startsWith', value: 'fixplor' }], { icon: 'fixplor-logo', hue: 104 }),
+    kind('app-hastrok', 'Hastrok', [{ field: 'kind', op: 'is', value: 'dir' }, { field: 'stem', op: 'startsWith', value: 'hastrok' }], { icon: 'hastrok-logo', hue: 84 }),
     kind('app-kakiume', 'Kakiume', [{ field: 'kind', op: 'is', value: 'dir' }, { field: 'stem', op: 'startsWith', value: 'kakiume' }], { icon: 'kakiume-logo', hue: 8 }),
     kind('app-pinohub', 'Pinohub', [{ field: 'kind', op: 'is', value: 'dir' }, { field: 'stem', op: 'startsWith', value: 'pinohub' }], { icon: 'pinohub-logo', hue: 170 }),
     kind('app-offsave', 'Offsave', [{ field: 'kind', op: 'is', value: 'dir' }, { field: 'stem', op: 'startsWith', value: 'offsave' }], { icon: 'offsave-logo', hue: 144 }),
@@ -300,11 +341,16 @@ function ruleGroups() {
   // リンク・ショートカット。フォルダへのリンクと切れたリンクは、フォルダやファイルの種類より優先する
   const linkBroken = kind('link-broken', '切れたシンボリックリンク', [{ field: 'link', op: 'is', value: 'broken' }], { icon: 'link-2-off' });
   const linkDir = kind('link-dir', 'フォルダへのシンボリックリンク', [{ field: 'kind', op: 'is', value: 'dir' }, { field: 'link', op: 'is', value: 'symlink' }], { icon: 'folder-symlink' });
-  const general: AppearanceRule[] = [
-    { id: 'default-hidden', name: '隠しファイル', enabled: true, conditions: [{ field: 'hidden', op: 'is', value: 'true' }], look: { opacity: true } },
-    // フォルダ全般（色相 104 は、アプリの色）
-    kind('folder', 'フォルダ', [{ field: 'kind', op: 'is', value: 'dir' }], { icon: 'folder', hue: 104 }),
-  ];
+  const hidden: AppearanceRule = { id: 'default-hidden', name: '隠しファイル', enabled: true, conditions: [{ field: 'hidden', op: 'is', value: 'true' }], look: { opacity: true } };
+  // Material Icon Theme の gh-workflows。名前だけでは決まらないので、パスで見る
+  const workflows = kind('folder-workflows', '.github/workflows', [{ field: 'kind', op: 'is', value: 'dir' }, { field: 'path', op: 'regex', value: '(^|[/\\\\])\\.github[/\\\\]workflows$' }], { icon: 'folder-play' });
+  // 「フォルダ」のすぐ上に並べる。色は指定せず、「フォルダ」の色になる。`.`・`_`・`-` が前に付く名前と `__名前__` にも当てる（Material Icon Theme と同じ）
+  const commonFolders = NAMED_FOLDERS.flatMap(([name, icon, list]) => {
+    const rule = kind(`folder-${name}`, name, [{ field: 'kind', op: 'is', value: 'dir' }, ...matching(`^(?:(__)|[._-])?(${list.join('|')})\\1$`)], { icon });
+    return name === 'ci' ? [rule, workflows] : [rule];
+  });
+  // フォルダ全般（色相 104 は、アプリの色）
+  const folder = kind('folder', 'フォルダ', [{ field: 'kind', op: 'is', value: 'dir' }], { icon: 'folder', hue: 104 });
   // 製品のファイル。上のものほど優先で、名前で決まるもの（AI の指示・Playwright）を、拡張子で決まるものより前におく。CLAUDE.md は、AI の指示より前
   const files = [
     kind('claude', 'Claude', exactly(['CLAUDE.md', 'CLAUDE.local.md', '.claude.json']), { icon: 'brand-claude', hue: 39 }),
@@ -383,6 +429,8 @@ function ruleGroups() {
     kind('figma', 'Figma', [{ field: 'basename', op: 'regex', value: '^figma\\.config\\.json$|\\.figma\\.[jt]sx?$' }], { icon: 'brand-figma', hue: 36 }),
     kind('rust', 'Rust', [{ field: 'basename', op: 'regex', value: '\\.(rs|rlib)$|^(Cargo\\.(toml|lock)|rust-toolchain(\\.toml)?|\\.?rustfmt\\.toml|\\.?clippy\\.toml)$' }], { icon: 'brand-rust', hue: 50 }),
     kind('nodejs', 'Node.js', [{ field: 'basename', op: 'regex', value: '\\.node$|^\\.(nvmrc|node-version)$' }], { icon: 'brand-nodejs', hue: 139 }),
+    // gradle-wrapper.jar は Gradle のまま（上にある）
+    kind('java', 'Java', ext(['java', 'jar']), { icon: 'brand-java', hue: 63 }),
     kind('kotlin', 'Kotlin', ext(['kt', 'kts']), { icon: 'brand-kotlin', hue: 289 }),
     kind('svelte', 'Svelte', endsWith(['svelte', 'svelte.js', 'svelte.ts', 'svelte.config.js', 'svelte.config.ts']), { icon: 'brand-svelte', hue: 34 }),
     kind('swift', 'Swift', ext(['swift']), { icon: 'brand-swift', hue: 32 }),
@@ -393,6 +441,8 @@ function ruleGroups() {
     kind('csharp', 'C#', ext(['cs', 'csx', 'csproj']), { icon: 'brand-csharp', hue: 282 }),
     kind('go', 'Go', endsWith(['go', 'go.mod', 'go.sum', 'go.work']), { icon: 'brand-go', hue: 224 }),
     kind('lua', 'Lua', ext(['lua', 'rockspec']), { icon: 'brand-lua', hue: 278 }),
+    kind('ruby', 'Ruby', ext(['rb']), { icon: 'brand-ruby', hue: 28 }),
+    kind('bash', 'Bash', ext(['sh']), { icon: 'brand-bash', hue: 138 }),
     kind('powershell', 'PowerShell', ext(['ps1', 'psm1', 'psd1']), { icon: 'brand-powershell', hue: 261 }),
     kind('apple', 'Apple', ext(['dmg', 'ipa', 'plist', 'icns', 'mobileconfig', 'mobileprovision']), { icon: 'brand-apple', hue: 257 }),
     kind('windows', 'Windows', ext(['exe', 'msi', 'msix', 'msixbundle', 'appx', 'appxbundle', 'msu', 'dll', 'reg']), { icon: 'brand-windows', hue: 251 }),
@@ -402,11 +452,16 @@ function ruleGroups() {
     kind('vscode', 'VS Code', endsWith(['code-workspace', 'vsix', 'vscodeignore']), { icon: 'brand-vscode', hue: 249 }),
     kind('visual-studio', 'Visual Studio', endsWith(['sln', 'slnx', 'vcxproj', 'vcxproj.filters', 'vsconfig']), { icon: 'brand-visual-studio', hue: 301 }),
     kind('linux', 'Linux', ext(['appimage', 'deb', 'rpm', 'flatpak', 'flatpakref', 'desktop']), { icon: 'brand-linux', hue: 88 }),
+    kind('unity', 'Unity', ext(['unity', 'prefab', 'unitypackage']), { icon: 'brand-unity', hue: 251 }),
     kind('blender', 'Blender', ext(['blend', 'blend1', 'blend2']), { icon: 'brand-blender', hue: 57 }),
     kind('zig', 'Zig', ext(['zig', 'zon']), { icon: 'brand-zig', hue: 72 }),
     kind('nix', 'Nix', endsWith(['nix', 'flake.lock']), { icon: 'brand-nix', hue: 263 }),
     kind('wasm', 'WebAssembly', ext(['wasm', 'wat']), { icon: 'brand-wasm', hue: 282 }),
     kind('jupyter', 'Jupyter', ext(['ipynb']), { icon: 'brand-jupyter', hue: 48 }),
+    // 他の拡張子（.docm・.odt など）は、下の「ワードプロセッサ」「表計算」「プレゼンテーション」
+    kind('word', 'Word', ext(['doc', 'docx']), { icon: 'brand-word', hue: 260 }),
+    kind('excel', 'Excel', ext(['xls', 'xlsx']), { icon: 'brand-excel', hue: 155 }),
+    kind('powerpoint', 'PowerPoint', ext(['ppt', 'pptx']), { icon: 'brand-powerpoint', hue: 35 }),
     kind('adobe', 'Adobe', ext(['indd', 'idml', 'aep', 'aepx', 'prproj', 'xd', 'sesx']), { icon: 'brand-adobe', hue: 29 }),
     kind('photoshop', 'Photoshop', ext(['psd', 'psb']), { icon: 'brand-photoshop', hue: 246 }),
     kind('illustrator', 'Illustrator', ext(['ai']), { icon: 'brand-illustrator', hue: 65 }),
@@ -439,11 +494,11 @@ function ruleGroups() {
     kind('ebook', '電子書籍', ext(['ebook', 'epub', 'mobi']), { icon: 'book-open', hue: 70 }),
     kind('sha', 'sha', ext(['sha1', 'sha224', 'sha256', 'sha384', 'sha512']), {icon: 'shield-check'}),
     { id: 'default-image', name: '画像', enabled: true, conditions: ext(['png', 'jpe?g', 'gif', 'webp', 'svgz?', 'bmp', 'avif', 'ico']), look: { icon: 'image' } },
-    { id: 'default-pdf', name: 'PDF', enabled: true, conditions: [{ field: 'ext', op: 'is', value: 'pdf' }], look: { icon: 'file-text' } },
+    { id: 'default-pdf', name: 'PDF', enabled: true, conditions: [{ field: 'ext', op: 'is', value: 'pdf' }], look: { icon: 'file-pdf' } },
     kind('link-file', 'ファイルへのシンボリックリンク', [{ field: 'kind', op: 'is', value: 'file' }, { field: 'link', op: 'is', value: 'symlink' }], { icon: 'file-symlink' }),
     { id: 'default-file', name: 'ファイル', enabled: true, conditions: [{ field: 'kind', op: 'is', value: 'file' }], look: { icon: 'file' } },
   ];
-  return { places, git, dirs, apps, linkBroken, linkDir, general, files, others };
+  return { places, git, dirs, apps, linkBroken, linkDir, hidden, named: commonFolders, folder, files, others };
 }
 
 /** 開発や制作で使うフォルダとファイルのルール（初めのルールと同じ順。claude のファイルは、置く場所が違うので別） */
@@ -482,6 +537,14 @@ const ADDED_LATER: [id: string, ...before: string[]][] = [
   ...TOOL_FILES.map((x): [string, string, string] => [`default-${x}`, 'default-settings', 'default-file']),
   // 保存済みの TOOL_FILES より前に入れる（あとに入れると、next.config.ts が TypeScript、pubspec.yaml が YAML になる）
   ...MORE_FILES.map((x): [string, ...string[]] => [`default-${x}`, 'default-tauri', 'default-settings', 'default-file']),
+  // ここから下は v0.1.88 で足したもの。入れる場所は、製品のルールをまとめた今の並びでの、すぐ下の初めのルール
+  ['default-app-hastrok', 'default-app-kakiume', 'default-link-dir', 'default-folder'],
+  ['default-java', 'default-kotlin', 'default-settings', 'default-file'],
+  ['default-ruby', 'default-powershell', 'default-settings', 'default-file'],
+  ['default-bash', 'default-powershell', 'default-settings', 'default-file'],
+  ['default-unity', 'default-blender', 'default-settings', 'default-file'],
+  ...['word', 'excel', 'powerpoint'].map((x): [string, ...string[]] => [`default-${x}`, 'default-adobe', 'default-settings', 'default-file']),
+  ...ruleGroups().named.map((r): [string, ...string[]] => [r.id, 'default-folder', 'default-settings', 'default-file']),
 ];
 
 /** ADDED_LATER のうち、利用者のルールに譲らないもの。譲る仕組みより前の版で足して、画面にもう出ているので、並びの順のままにする（ここへは足さない） */
@@ -510,6 +573,7 @@ const FORMER: Record<string, Partial<Pick<AppearanceRule, 'name' | 'conditions' 
   'default-markdown': { conditions: [{ field: 'ext', op: 'regex', value: '^(md|mdx)$' }] },
   'default-python': { conditions: [{ field: 'basename', op: 'regex', value: '(^|\\.)(py\\.typed|py|pyc|pyd|pyi|pyo|pyw|pyx)$' }] },
   'default-spreadsheet': { conditions: [{ field: 'ext', op: 'regex', value: '^(xls|xlsx)$' }] },
+  'default-pdf': { name: 'PDF', look: { icon: 'file-text' } },
 };
 
 type Shape = Pick<AppearanceRule, 'conditions' | 'look'>;
@@ -640,10 +704,15 @@ export function withAddedDefaults(saved: AppearanceRule[]): AppearanceRule[] {
   });
   const usersRules = out.filter((r) => isUsersRule(r, byId.get(r.id), comparableFor(r.id))).map((r) => r.id);
   const added = new Set<string>();
+  // 「フォルダ」をリンクとアプリのルールより上へ動かした一覧では、名前のフォルダのルールを「フォルダ」の下に入れる（当たる項目の見た目を変えない）
+  const folderAt = saved.findIndex((r) => r.id === 'default-folder');
+  const under = folderAt >= 0 ? saved.slice(folderAt + 1) : [];
+  const raisedFolder = under.some((r) => r.id === 'default-link-dir') && under.some((r) => r.id.startsWith('default-app-'));
+  const common = new Set(ruleGroups().named.map((r) => r.id));
   for (const [id, ...before] of ADDED_LATER) {
     if (out.some((r) => r.id === id)) continue;
     added.add(id);
-    const anchor = before.find((b) => out.some((r) => r.id === b));
+    const anchor = raisedFolder && common.has(id) ? under[0].id : before.find((b) => out.some((r) => r.id === b));
     const at = out.findIndex((r) => r.id === anchor);
     if (at < 0) continue;
     const rule = byId.get(id)!;

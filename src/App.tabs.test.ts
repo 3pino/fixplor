@@ -1064,9 +1064,9 @@ describe('左の欄: ブックマークとドライブ・戻る／進む', () =>
     const driveIcons = (): (string | null)[] => [...target.querySelectorAll('section[aria-label="ドライブ"] .place-open .place-icon svg')].map((s) => s.getAttribute('data-icon'));
     const tabIcons = (): (string | null)[] => [...target.querySelectorAll('.tabbar .tab-icon svg')].map((s) => s.getAttribute('data-icon'));
     expect(marks()).toEqual(['me', 'docs']);
-    expect(icons()).toEqual(['folder', 'folder']);
+    expect(icons()).toEqual(['folder', 'folder-text']);
     expect(driveIcons()).toEqual(['folder-sync']);
-    expect(tabIcons()).toEqual(['folder']);
+    expect(tabIcons()).toEqual(['folder-text']);
     // ルールを変えると、ブックマーク・タブのアイコンも変わる
     settings.rules = [{ id: 'x', name: 'docs', enabled: true, conditions: [{ field: 'stem', op: 'is', value: 'docs' }], look: { icon: 'book', hue: 30 } }];
     await settle();

@@ -17,9 +17,12 @@ const BETA3_ORDER =
     .split(' ')
     .map((x) => `default-${x}`);
 
+/** v0.1.87 が保存した PDF のルールのアイコンは file-text */
+const oldPdf = (r: AppearanceRule): AppearanceRule => (r.id === 'default-pdf' ? { ...r, look: { icon: 'file-text' } } : r);
+
 /** v0.1.87-beta.3 が保存した初めのルール。製品のファイルのルールに「種類がファイル」の条件が無く、並びも違う */
 const beta3 = (): AppearanceRule[] => {
-  const byId = new Map(defaultRules().map((r) => [r.id, r]));
+  const byId = new Map(defaultRules().map((r) => [r.id, oldPdf(r)]));
   return BETA3_ORDER.map((id) => {
     const r = byId.get(id)!;
     const productFile = id !== 'default-file' && id !== 'default-link-file' && r.conditions[0].field === 'kind' && r.conditions[0].value === 'file';
@@ -146,12 +149,12 @@ describe('見た目を重ねる', () => {
       ['Videos', { icon: 'video', hue: 104 }],
       ['Library', { icon: 'book', hue: 104 }],
       ['Public', { icon: 'building', hue: 104 }],
-      ['src', { icon: 'folder', hue: 104 }],
+      ['src', { icon: 'folder-code', hue: 104 }],
       ['my.zip', { icon: 'folder', hue: 104 }], // フォルダは、名前がファイルらしくても folder
-      ['config', { icon: 'folder', hue: 104 }],
+      ['config', { icon: 'folder-cog', hue: 104 }],
       ['.git', { icon: 'brand-git', hue: 104, opacity: true }],
       ['.github', { icon: 'brand-github', hue: 104, opacity: true }],
-      ['.cache', { icon: 'folder', hue: 104, opacity: true }],
+      ['.cache', { icon: 'folder-clock', hue: 104, opacity: true }],
       ['disnans', { icon: 'disnans-logo', hue: 248 }],
       ['fixplor-main', { icon: 'fixplor-logo', hue: 104 }],
       ['KakiumeApp', { icon: 'kakiume-logo', hue: 8 }],
@@ -164,7 +167,7 @@ describe('見た目を重ねる', () => {
       ['a.txt', { icon: 'file' }],
       ['.env', { icon: 'file', opacity: true }],
       ['Photo.PNG', { icon: 'image' }],
-      ['x.pdf', { icon: 'file-text' }],
+      ['x.pdf', { icon: 'file-pdf' }],
       // Markdown: 文字の色。AI の指示は、アイコンだけ bot
       ['README.md', { icon: 'brand-markdown', color: 'var(--text)' }],
       ['a.mdx', { icon: 'brand-markdown', color: 'var(--text)' }],
@@ -188,7 +191,7 @@ describe('見た目を重ねる', () => {
       ['a.tgz', { icon: 'folder-archive', hue: 76 }],
       ['a.sqlite3', { icon: 'database' }],
       ['a.sql', { icon: 'database' }],
-      ['a.xlsx', { icon: 'file-spreadsheet', hue: 155 }],
+      ['a.xlsx', { icon: 'brand-excel', hue: 155 }],
       ['a.csv', { icon: 'table', hue: 145 }],
       ['a.tsv', { icon: 'table', hue: 145 }],
       ['a.json', { icon: 'braces', hue: 109 }],
@@ -199,9 +202,10 @@ describe('見た目を重ねる', () => {
       ['a.pxd', { icon: 'brand-python', hue: 82 }],
       ['a.ods', { icon: 'file-spreadsheet', hue: 155 }],
       ['a.xlsm', { icon: 'file-spreadsheet', hue: 155 }],
-      ['a.docx', { icon: 'file-text', hue: 260 }],
+      ['a.docx', { icon: 'brand-word', hue: 260 }],
+      ['a.docm', { icon: 'file-text', hue: 260 }],
       ['a.odt', { icon: 'file-text', hue: 260 }],
-      ['a.pptx', { icon: 'file-chart-pie', hue: 227 }],
+      ['a.pptx', { icon: 'brand-powerpoint', hue: 35 }],
       ['a.odp', { icon: 'file-chart-pie', hue: 227 }],
       ['a.sha256', { icon: 'shield-check' }],
       ['a.sha512', { icon: 'shield-check' }],
@@ -656,24 +660,26 @@ describe('製品のルールの並び', () => {
 
   it('並びを自分で変えた一覧は、そのまま', () => {
     const old = beta3();
-    for (const [id, to] of [['default-javascript', 0], ['default-folder', 0], ['default-link-dir', 0], ['default-app-fixplor', 12], ['default-css', old.length - 1]] as const) {
-      const saved = moveRule(old, id, to);
-      expect(withAddedDefaults(saved), id).toBe(saved);
-    }
+    // あとから入れるルールは増えるが、保存されていた行の順番と条件はそのまま
+    const unmoved = (saved: AppearanceRule[], note: string): void => {
+      const had = new Set(saved.map((r) => r.id));
+      const rows = (list: AppearanceRule[]) => list.filter((r) => had.has(r.id)).map((r) => [r.id, r.conditions]);
+      expect(rows(withAddedDefaults(saved)), note).toEqual(rows(saved));
+    };
+    for (const [id, to] of [['default-javascript', 0], ['default-folder', 0], ['default-link-dir', 0], ['default-app-fixplor', 12], ['default-css', old.length - 1]] as const) unmoved(moveRule(old, id, to), id);
     // 足したルールを、製品のルールの間に置いた一覧と、「フォルダ」を無効にした一覧
     const mine = rule('mine', [{ field: 'ext', op: 'is', value: 'x' }], { icon: 'star' });
     for (const after of ['default-github-dir', 'default-vim-dir', 'default-folder', 'default-rust']) {
-      const inside = old.flatMap((r) => (r.id === after ? [r, mine] : [r]));
-      expect(withAddedDefaults(inside), after).toBe(inside);
+      unmoved(old.flatMap((r) => (r.id === after ? [r, mine] : [r])), after);
     }
-    const off = old.map((r) => (r.id === 'default-folder' ? { ...r, enabled: false } : r));
-    expect(withAddedDefaults(off)).toBe(off);
+    unmoved(old.map((r) => (r.id === 'default-folder' ? { ...r, enabled: false } : r)), 'off');
   });
 
   it('一番上と一番下に足したルールはそのままで、ほかは今の並びになる', () => {
     const top = rule('top', [{ field: 'ext', op: 'is', value: 'x' }], { icon: 'star' });
     const bottom = rule('bottom', [{ field: 'ext', op: 'is', value: 'y' }], { icon: 'star' });
-    expect(withAddedDefaults([top, ...beta3(), bottom])).toEqual([top, ...defaultRules(), bottom]);
+    // いま入れたルールは、足したルールに譲る
+    expect(withAddedDefaults([top, ...beta3(), bottom]).map(({ givesWayTo: _, ...r }) => r)).toEqual([top, ...defaultRules(), bottom]);
   });
 
   it('初めのルールを削除した一覧は、入れ直したルールも含めて今の並びになる', () => {
@@ -689,6 +695,124 @@ describe('製品のルールの並び', () => {
     for (const [id, look] of Object.entries(changed)) expect(next.find((r) => r.id === id)).toMatchObject({ conditions: saved.find((r) => r.id === id)!.conditions, look });
     for (const item of [e('chart.js', 'dir'), e('a.js'), e('node_modules', 'dir'), link('chart.js', 'dir')]) expect(lookOf(item, next), item.name).toEqual(lookOf(item, saved));
     expect(withAddedDefaults(next)).toBe(next);
+  });
+});
+
+describe('製品・フォルダのアイコンの追加（v0.1.88）', () => {
+  const NEW_PRODUCTS = ['java', 'ruby', 'bash', 'word', 'excel', 'powerpoint', 'unity', 'app-hastrok'].map((x) => `default-${x}`);
+  const isNew = (r: AppearanceRule): boolean => r.id.startsWith('default-folder-') || NEW_PRODUCTS.includes(r.id);
+  /** v0.1.87 が保存した初めのルール */
+  const v0187 = (): AppearanceRule[] => defaultRules().filter((r) => !isNew(r)).map(oldPdf);
+  const moved = (list: AppearanceRule[], id: string, to: number): AppearanceRule[] => {
+    const next = list.filter((r) => r.id !== id);
+    next.splice(to, 0, list.find((r) => r.id === id)!);
+    return next;
+  };
+  const dir = (path: string): Entry => e(path.slice(path.lastIndexOf('/') + 1), 'dir', path);
+
+  it('ファイルは、拡張子で製品のアイコンと色になる。Hastrok のフォルダは、ほかのアプリと同じ', () => {
+    const d = defaultRules();
+    const cases: [RuleLook, string[]][] = [
+      [{ icon: 'brand-java', hue: 63 }, ['Main.java', 'app.JAR']],
+      [{ icon: 'brand-ruby', hue: 28 }, ['a.rb']],
+      [{ icon: 'brand-bash', hue: 138 }, ['install.sh']],
+      [{ icon: 'brand-word', hue: 260 }, ['a.doc', 'a.docx']],
+      [{ icon: 'brand-excel', hue: 155 }, ['a.xls', 'a.xlsx']],
+      [{ icon: 'brand-powerpoint', hue: 35 }, ['a.ppt', 'a.pptx']],
+      [{ icon: 'brand-unity', hue: 251 }, ['Level.unity', 'Player.prefab', 'kit.unitypackage']],
+      [{ icon: 'brand-gradle', hue: 217 }, ['gradle-wrapper.jar']],
+    ];
+    for (const [look, names] of cases) {
+      for (const name of names) {
+        expect(lookOf(e(name), d), name).toEqual(look);
+        expect(lookOf(e(name, 'dir'), d), name).toEqual({ icon: 'folder', hue: 104 });
+      }
+    }
+    expect(lookOf(e('hastrok-web', 'dir'), d)).toEqual({ icon: 'hastrok-logo', hue: 84 });
+  });
+
+  it('よくある名前のフォルダは、フォルダの色のままアイコンになる。`.`・`_`・`-` が前に付く名前と `__名前__` も', () => {
+    const d = defaultRules();
+    const cases: [string, string[]][] = [
+      ['folder-code', ['src', 'Source', 'code']],
+      ['folder-check', ['test', '__tests__', '__snapshots__', 'spec']],
+      ['folder-pen', ['__mocks__', 'fixtures', 'drafts']],
+      ['folder-output', ['dist', '_build', 'bin', 'exports']],
+      ['folder-cog', ['config', 'META-INF', 'Settings']],
+      ['folder-package', ['packages', 'lib', 'vendor', 'third-party']],
+      ['folder-plug', ['plugins', 'modules']],
+      ['folder-share', ['shared', 'common']],
+      ['folder-terminal', ['console']],
+      ['folder-type', ['fonts']],
+      ['folder-database', ['data', 'db', 'migrations', 'seeds']],
+      ['folder-braces', ['json']],
+      ['folder-input', ['input', 'imports']],
+      ['folder-arrow-up', ['uploads']],
+      ['folder-arrow-down', ['downloader']],
+      ['folder-cloud', ['server', 'infra', 'serverless']],
+      ['folder-users', ['client', 'frontend']],
+      ['folder-user', ['admin']],
+      ['folder-box', ['containers', 'devcontainer']],
+      ['folder-play', ['ci']],
+      ['folder-text', ['docs', 'Document', 'notes', 'instructions']],
+      ['folder-bookmark', ['books']],
+      ['folder-search', ['review', 'previews']],
+      ['folder-kanban', ['tasks']],
+      ['folder-ai', ['agents', 'prompts', 'bot']],
+      ['folder-zap', ['skills']],
+      ['folder-git', ['git', 'patches', '.githooks']],
+      ['folder-key', ['keys', 'secrets']],
+      ['folder-lock', ['certs', 'private', 'auth']],
+      ['folder-shield', ['guards', 'policy']],
+      ['folder-clock', ['tmp', 'Temp', '.cache']],
+      ['folder-sync', ['updates']],
+      ['folder-archive', ['archive']],
+    ];
+    for (const [icon, names] of cases) {
+      for (const name of names) {
+        expect(lookOf(e(name, 'dir'), d), name).toEqual({ icon, hue: 104, ...(name.startsWith('.') ? { opacity: true } : {}) });
+        expect(lookOf(e(name), d)!.icon, name).not.toBe(icon);
+      }
+    }
+    // どのルールのアイコンも、例にある
+    const icons = d.filter((r) => r.id.startsWith('default-folder-')).map((r) => r.look.icon);
+    expect(new Set(icons)).toEqual(new Set(cases.map(([icon]) => icon)));
+    // .github/workflows は、場所で決める
+    for (const path of ['home/me/repo/.github/workflows', 'C:\\repo\\.github\\workflows']) expect(lookOf({ ...e('workflows', 'dir'), path }, d)).toEqual({ icon: 'folder-play', hue: 104 });
+    expect(lookOf(dir('home/me/n8n/workflows'), d)).toEqual({ icon: 'folder', hue: 104 });
+    // 利用者のフォルダと製品のフォルダは、今のアイコンのまま
+    const kept: [string, string][] = [['Download', 'download'], ['Documents', 'file-text'], ['Library', 'book'], ['Movies', 'video'], ['Public', 'building'], ['.git', 'brand-git']];
+    for (const [name, icon] of kept) expect(lookOf(e(name, 'dir'), d)!.icon, name).toBe(icon);
+    // アイコンに合わない名前は入れない
+    for (const name of ['games', 'switch', 'xbox', 'srcx', '__src']) expect(lookOf(e(name, 'dir'), d)!.icon, name).toBe('folder');
+  });
+
+  it('v0.1.87 の保存済みのルールは、初めのルールと同じになる', () => {
+    const next = withAddedDefaults(parseRules(JSON.stringify(v0187())));
+    expect(next).toEqual(defaultRules());
+    expect(withAddedDefaults(next)).toBe(next);
+  });
+
+  it('v0.1.87 で自分が変えた・足したルールはそのままで、当たる項目の見た目も同じ', () => {
+    const mine = rule('mine', [{ field: 'basename', op: 'regex', value: '^(src|a\\.java)$' }], { icon: 'star' });
+    const changed = v0187().map((r) => (r.id === 'default-pdf' ? { ...r, look: { icon: 'file-text', hue: 5 } } : r.id === 'default-document' ? { ...r, look: { icon: 'file-text', hue: 6 } } : r));
+    const saved = [...changed, mine];
+    const next = withAddedDefaults(saved);
+    for (const item of [e('src', 'dir'), e('a.java'), e('a.pdf'), e('a.docx')]) expect(lookOf(item, next), item.name).toEqual(lookOf(item, saved));
+    expect(next.at(-1)).toBe(mine);
+    expect(lookOf(e('a.rb'), next)).toEqual({ icon: 'brand-ruby', hue: 28 });
+    expect(lookOf(e('docs', 'dir'), next)).toEqual({ icon: 'folder-text', hue: 104 });
+  });
+
+  it('「フォルダ」を上へ動かした一覧では、フォルダの見た目が変わらない。並びもそのまま', () => {
+    const old = v0187();
+    for (const to of [0, old.findIndex((r) => r.id === 'default-app-disnans')]) {
+      const saved = moved(old, 'default-folder', to);
+      const next = withAddedDefaults(saved);
+      for (const name of ['src', 'docs', '.cache']) expect(lookOf(e(name, 'dir'), next), name).toEqual(lookOf(e(name, 'dir'), saved));
+      expect(next.filter((r) => saved.some((s) => s.id === r.id)).map((r) => r.id)).toEqual(saved.map((r) => r.id));
+      expect(withAddedDefaults(next)).toBe(next);
+    }
   });
 });
 
