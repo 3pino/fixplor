@@ -17,7 +17,7 @@ export const parseNetworkRebuild = (raw: string | null): NetworkRebuild => (raw 
 // 各デバイスに保存する設定（localStorage）。隠しファイルを出すか・フォルダごとの表示方法と並び順。
 // 使うキーは localKeys.ts に登録する（試験が止める）。
 
-const KEYS = { showHidden: 'fixplor.showHidden', foldersFirst: 'fixplor.foldersFirst', dirs: 'fixplor.dirs', defaultView: 'fixplor.defaultView', columns: 'fixplor.columns', menus: 'fixplor.menus', rules: 'fixplor.rules', views: 'fixplor.views', haptics: 'fixplor.haptics', networkRebuild: 'fixplor.networkRebuild' } as const;
+const KEYS = { showHidden: 'fixplor.showHidden', foldersFirst: 'fixplor.foldersFirst', dirs: 'fixplor.dirs', defaultView: 'fixplor.defaultView', columns: 'fixplor.columns', menus: 'fixplor.menus', rules: 'fixplor.rules', views: 'fixplor.views', haptics: 'fixplor.haptics', appIcons: 'fixplor.appIcons', networkRebuild: 'fixplor.networkRebuild' } as const;
 
 /** 読む・書く（localStorage を直接は使わず、土台のストレージを通す。使えない環境や容量不足でも落ちない） */
 const writeListeners = new Set<(key: string, value: string) => void>();
@@ -106,6 +106,7 @@ class Settings {
   #rules = $state.raw<AppearanceRule[]>(initialRules(read(KEYS.rules)));
   #views = $state.raw<ViewSettings>(parseViews(read(KEYS.views)));
   #haptics = $state(read(KEYS.haptics) !== '0');
+  #appIcons = $state(read(KEYS.appIcons) !== '0');
   #networkRebuild = $state<NetworkRebuild>(parseNetworkRebuild(read(KEYS.networkRebuild)));
 
   get showHidden(): boolean {
@@ -159,6 +160,15 @@ class Settings {
     write(KEYS.haptics, on ? '1' : '0');
   }
 
+  /** アプリのファイル（exe・apk など）を、ファイルごとのアイコンで表示するか（既定はする） */
+  get appIcons(): boolean {
+    return this.#appIcons;
+  }
+  set appIcons(on: boolean) {
+    this.#appIcons = on;
+    write(KEYS.appIcons, on ? '1' : '0');
+  }
+
   /** このデバイスでネットワークの場所のインデックスを再作成するか（他のデバイスとはそろえないので、settings.jsonc には入れない） */
   get networkRebuild(): NetworkRebuild {
     return this.#networkRebuild;
@@ -204,6 +214,7 @@ class Settings {
     this.#rules = initialRules(read(KEYS.rules));
     this.#views = parseViews(read(KEYS.views));
     this.#haptics = read(KEYS.haptics) !== '0';
+    this.#appIcons = read(KEYS.appIcons) !== '0';
     this.#networkRebuild = parseNetworkRebuild(read(KEYS.networkRebuild));
   }
 }

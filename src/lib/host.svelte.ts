@@ -17,6 +17,7 @@ import { createAndroidOsDrop, recordShadowMetrics } from './androidDrop';
 import { readDragShadowStyle } from './dragShadowStyle';
 import { playableVideo } from './media';
 import { uiTrace } from './uiTrace';
+import { settings } from './settings.svelte';
 
 // 共有の部品（エクスプローラー）へ貸す、本体の機能: 通知・確認・「戻る」・ファイルを開く・クリップボード・このデバイスの種類。
 // 通知・確認・戻るの状態は、土台の Shell（@3pino/app-kit-web/shell）が持つ。
@@ -345,6 +346,7 @@ export function createHost(state: HostState, fs: OpenSource): ExplorerHost {
     viewerKind: (name, mime) => basicViewerKind(name, mime) ?? (isVideoName(name, mime) ? 'video' : null),
     previewKind: basicPreviewKind,
     previewOnTap: true,
+    appIcons: () => settings.appIcons,
     playableVideo,
     isImage: isImageName,
     errorText: failureText,

@@ -228,6 +228,11 @@
                 <Select label="既定の表示" value={settings.defaultView} options={FOLDER_VIEW_OPTIONS} onchange={(v) => (settings.defaultView = v)} />
               {/snippet}
             </SettingRow>
+            <SettingRow name="アプリのアイコン" class="settings-app-icons">
+              {#snippet control()}
+                <Toggle checked={settings.appIcons} label="アプリのアイコンを表示" onchange={(on) => (settings.appIcons = on)} />
+              {/snippet}
+            </SettingRow>
             {#if android}
               <SettingRow name="右スワイプで表示する画面" class="settings-swipe-view">
                 {#snippet control()}

@@ -16,7 +16,8 @@ afterEach(async () => {
   target?.remove();
   instance = undefined;
   target = undefined;
-  delete explorer.api.exeIcon;
+  delete explorer.api.appIcon;
+  delete explorer.host.appIcons;
   resetUi();
 });
 
@@ -145,13 +146,26 @@ describe('PreviewPane: 拡張プレビュー', () => {
     expect(videoEl.querySelector('.preview-video video')).not.toBeNull();
   });
 
-  it('.exe の埋め込みアイコンを取り出して表示する', async () => {
+  it('アプリのファイルは、本体が許せば、ファイルごとのアイコンを表示する', async () => {
     const iconUrl = 'data:image/png;base64,AAAA';
-    explorer.api.exeIcon = vi.fn(async () => iconUrl);
+    const appIcon = vi.fn(async () => iconUrl);
+    explorer.api.appIcon = appIcon;
+    explorer.host.appIcons = () => true;
     const el = await showPreview({ ...entry('app.exe'), size: 4096 });
     await vi.waitFor(() => {
-      const img = el.querySelector<HTMLImageElement>('img.preview-exe-icon');
+      const img = el.querySelector<HTMLImageElement>('.preview-info img.entry-app-icon');
       expect(img?.src).toBe(iconUrl);
     });
+    expect(appIcon).toHaveBeenCalledWith('app.exe');
+  });
+
+  it('アプリのアイコンを表示しない設定では、読まない', async () => {
+    const appIcon = vi.fn(async () => 'data:image/png;base64,AAAA');
+    explorer.api.appIcon = appIcon;
+    explorer.host.appIcons = () => false;
+    const el = await showPreview({ ...entry('other.apk'), size: 4096 });
+    expect(el.querySelector('.preview-info img')).toBeNull();
+    expect(el.querySelector('.preview-info svg')).not.toBeNull();
+    expect(appIcon).not.toHaveBeenCalled();
   });
 });

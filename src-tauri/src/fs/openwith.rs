@@ -50,16 +50,26 @@ pub fn rgba_from_bgra(color: &[u8], mask: Option<&[u8]>) -> Vec<u8> {
 /// テーマのアイコン名から、アイコンのファイルを探す（`hicolor` と、よくあるテーマ。小さめの大きさから）。`/` を含む名前はパスとしてそのまま
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub fn find_icon(name: &str, data_dirs: &[std::path::PathBuf]) -> Option<std::path::PathBuf> {
+    find_in_themes(name, data_dirs, &["32x32", "48x48", "64x64", "24x24", "22x22", "16x16", "128x128", "256x256", "32", "48", "64", "24", "22", "16", "scalable"])
+}
+
+/// [`find_icon`] の、大きい絵から探すもの（一覧の .desktop のアイコン）
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub(crate) fn find_large_icon(name: &str, data_dirs: &[std::path::PathBuf]) -> Option<std::path::PathBuf> {
+    find_in_themes(name, data_dirs, &["128x128", "256x256", "96x96", "64x64", "128", "96", "64", "scalable", "512x512", "48x48", "48", "32x32", "32", "24x24", "22x22", "16x16"])
+}
+
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn find_in_themes(name: &str, data_dirs: &[std::path::PathBuf], sizes: &[&str]) -> Option<std::path::PathBuf> {
     if name.contains('/') {
         let p = std::path::PathBuf::from(name);
         return p.is_file().then_some(p);
     }
     const THEMES: &[&str] = &["hicolor", "breeze", "Adwaita", "Papirus", "gnome", "elementary"];
-    const SIZES: &[&str] = &["32x32", "48x48", "64x64", "24x24", "22x22", "16x16", "128x128", "256x256", "32", "48", "64", "24", "22", "16", "scalable"];
     const EXTS: &[&str] = &["png", "svg"];
     for base in data_dirs {
         for theme in THEMES {
-            for size in SIZES {
+            for size in sizes {
                 for ext in EXTS {
                     for p in [base.join("icons").join(theme).join(size).join("apps").join(format!("{name}.{ext}")), base.join("icons").join(theme).join("apps").join(size).join(format!("{name}.{ext}"))] {
                         if p.is_file() {

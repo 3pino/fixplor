@@ -236,8 +236,8 @@ export interface ExplorerApi {
   compress?(sources: string[], destPath: string, format: ArchiveFormat, on?: { progress(done: number, total: number): void; signal?: AbortSignal }): Promise<Entry>;
   /** 書庫（zip / 7z）をスマートに解凍する（任意）。作ったフォルダの Entry を返す */
   extract?(archivePath: string, destParent?: string, on?: { progress(done: number, total: number): void; signal?: AbortSignal }): Promise<Entry>;
-  /** 実行ファイル（.exe）の埋め込みアイコンを data URL として取り出す（任意） */
-  exeIcon?(path: string): Promise<string | null>;
+  /** アプリのファイル（exe・lnk・apk・AppImage・.desktop）のアイコンを data URL として取り出す（任意。取れなければ null） */
+  appIcon?(path: string): Promise<string | null>;
 }
 
 export type ArchiveFormat = 'zip' | '7z';
@@ -363,6 +363,8 @@ export interface ExplorerHost {
     },
   ) => void | boolean | Promise<boolean>;
   dragOutFilesOnly?: boolean;
+  /** アプリのファイルを、ファイルごとのアイコンで表示するか（任意。省くと表示しない）。読むたびに今の設定を返す */
+  appIcons?: () => boolean;
   viewerKind(name: string, mime?: string | null): string | null;
   /** プレビュー（Space など）で開ける種類。省くと viewerKind を使う */
   previewKind?: (name: string, mime?: string | null) => string | null;
