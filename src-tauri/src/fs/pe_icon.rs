@@ -127,7 +127,7 @@ pub(super) fn icon<R: Read + Seek>(source: &mut Source<R>) -> Option<String> {
         return None;
     }
     let count = usize::from(u16_at(&group, 4)?).min(64);
-    let mut images: Vec<&[u8]> = group.get(6..)?.chunks_exact(14).take(count).collect();
+    let mut images: Vec<&[u8; 14]> = group.get(6..)?.as_chunks::<14>().0.iter().take(count).collect();
     // 大きいもの、色の多いものから
     let score = |e: &[u8]| {
         let side = |b: u8| if b == 0 { 256 } else { u32::from(b) };
