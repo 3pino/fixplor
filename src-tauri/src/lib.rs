@@ -782,6 +782,23 @@ async fn fs_drag_out(
     result
 }
 
+/// Files of a network place, downloaded only once the pointer has left the app (Windows)
+#[tauri::command]
+async fn fs_drag_out_remote(
+    window: tauri::WebviewWindow,
+    files: drag_out::RemoteFiles,
+    drag_id: Option<String>,
+    drag_image: Option<drag_out::DragImageArg>,
+) -> FsResult<drag_out::RemoteEnd> {
+    let app = tauri::Manager::app_handle(&window).clone();
+    let result = drag_out::start_remote(window, files, drag_id, drag_image).await;
+    trace("fs_drag_out_remote", &result);
+    if result.as_ref().is_err_and(|e| e.code != "aborted") {
+        diagnostics::record(&app, "drag-failed", 0);
+    }
+    result
+}
+
 #[tauri::command]
 async fn fs_drag_out_deferred(
     items: Vec<drag_out::DeferredDragItem>,
@@ -1099,6 +1116,7 @@ pub fn run() {
             video_sound::video_sound,
             video_sound::video_sound_set,
             fs_drag_out,
+            fs_drag_out_remote,
             fs_drag_out_deferred,
             clipboard_set_files,
             clipboard_token,
