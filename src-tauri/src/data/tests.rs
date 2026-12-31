@@ -5,7 +5,7 @@ use super::*;
 use crate::settings::SettingsFile;
 use crate::webdav::filestore::FileStore;
 use crate::webdav::pin::Pins;
-use crate::webdav::secret::{Creds, MemoryStore};
+use crate::webdav::secret::Creds;
 use serde_json::{json, Value};
 use std::fs;
 use std::sync::Arc;
@@ -39,8 +39,6 @@ impl Env {
         let creds = env.creds(&env.old("dav-creds.json"));
         creds.set("p1", "https://nas.example/dav/", "taro", Some("secret-1")).unwrap();
         creds.set_with_key("p2", "sftp://box.example/home/u/", "u", Some(""), Some("-----BEGIN OPENSSH PRIVATE KEY-----\nabc\n")).unwrap();
-        // As after the move from the OS keychain, which every installed version has done
-        Creds::new(Arc::new(FileStore::load(Some(env.old("dav-creds.json"))))).with_legacy(Arc::new(MemoryStore::default())).migrate(&[]).unwrap();
         Pins::load(Some(env.old("dav-pins.json"))).set("p1", "https://nas.example/dav/", &"ab".repeat(32)).unwrap();
         fs::write(env.old(".window-state.json"), r#"{"main":{"width":900,"height":600,"x":10,"y":20,"prev_x":0,"prev_y":0,"maximized":false,"visible":true,"decorated":false,"fullscreen":false}}"#).unwrap();
         fs::write(env.legacy.logs.join("diagnostics.log"), "1 0.1.77-beta.7 1 native-startup 0\n").unwrap();

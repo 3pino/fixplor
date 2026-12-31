@@ -7,9 +7,6 @@ export type CredInfo = { user: string; base: string; /** 秘密鍵を保管し�
 
 export type CredSecret = { place: string; base: string; user: string; password: string; key: string | null };
 
-/** 以前のキーチェーンからの引っ越しの結果。failed があれば、移せなかった理由（次の起動でもう一度試す） */
-export type Migrated = { moved: number; failed: string | null };
-
 export type Creds = {
   /** 保管している資格情報の様子。無ければ null（保管先が使えなければ、失敗） */
   info(place: string): Promise<CredInfo | null>;
@@ -21,8 +18,6 @@ export type Creds = {
   clear(place: string): Promise<void>;
   /** これらの置き場所の資格情報を、パスワード・鍵も含めて全部受け取る（あるものだけ。編集ダイアログ用） */
   all(places: string[]): Promise<CredSecret[]>;
-  /** OS のキーチェーンに保管していた資格情報を、fixplor 独自の保管先へ移す。済んでいれば何もしない */
-  migrate(places: string[]): Promise<Migrated>;
 };
 
 export function createCreds(call: Call = tauriCall): Creds {
@@ -32,6 +27,5 @@ export function createCreds(call: Call = tauriCall): Creds {
     set: (place, base, user, password, key = null) => run<void>('dav_cred_set', { place, base, user, password, key }),
     clear: (place) => run<void>('dav_cred_clear', { place }),
     all: (places) => run<CredSecret[]>('dav_cred_all', { places }),
-    migrate: (places) => run<Migrated>('dav_cred_migrate', { places }),
   };
 }

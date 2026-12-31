@@ -9,7 +9,7 @@ const fake = vi.hoisted(() => {
   const calls: [string, unknown, Record<string, string> | undefined][] = [];
   // What Pinohub says (null: no answer yet), the listeners of its changes, and how often it was opened
   const pinohub = { server: null as null | Record<string, unknown>, listeners: [] as ((s: never) => void)[], opened: 0 };
-  const state = { offline: false, auth: false, credFail: false, cert: null as { fingerprint: string; not_after: string | null } | null, probeFail: false, smbFail: false, migrated: 0, migrateFail: null as string | null };
+  const state = { offline: false, auth: false, credFail: false, cert: null as { fingerprint: string; not_after: string | null } | null, probeFail: false, smbFail: false };
   const pins = new Map<string, { base: string; fingerprint: string }>();
   const creds = new Map<string, { user: string; base: string; password?: string; key?: string | null }>();
   const rawOf = (path: string) => ({
@@ -55,7 +55,6 @@ const fake = vi.hoisted(() => {
         creds.set(args!.place, { user: args!.user, base: args!.base, password: args!.password, key: args!.key });
         return null;
       case 'dav_cred_clear': creds.delete(args!.place); return null;
-      case 'dav_cred_migrate': return { moved: state.migrated, failed: state.migrateFail };
       case 'dav_cred_all':
         if (state.credFail) throw { code: 'keychain', message: 'キーチェーンが使えません: 試験' };
         return (args!.places as unknown as string[]).flatMap((id) => {
@@ -147,8 +146,6 @@ beforeEach(() => {
   fake.state.cert = null;
   fake.state.probeFail = false;
   fake.state.smbFail = false;
-  fake.state.migrated = 0;
-  fake.state.migrateFail = null;
   fake.dav.clear();
   for (const [p, k] of [['docs', 'dir'], ['docs/in.txt', 'file'], ['a.txt', 'file']] as const) fake.dav.set(p, { kind: k, etag: `e-${p}` });
   target = document.createElement('div');
@@ -815,29 +812,6 @@ describe('ネットワークの場所（SMB：アプリの中でつないで開�
     // 認証の失敗は案内 1 つだけ（一覧の「読み込めませんでした: SMB […]」と「再読み込み」は重ねない）
     expect(document.querySelector('.auth-banner')?.textContent).toContain('認証できませんでした');
     expect(document.body.textContent).not.toContain('再読み込み');
-  });
-});
-
-describe('以前のキーチェーンからの引っ越し', () => {
-  it('起動したとき、保存している置き場所の id を渡して、Rust に引っ越しを頼み、置き場所が無ければ呼ばない', async () => {
-    app = mount(App, { target });
-    await settle();
-    expect(called('dav_cred_migrate')).toEqual([]);
-    void unmount(app);
-    const a = places.add('自宅', 'https://nas.example/dav');
-    if (!a.ok) throw new Error('追加できません');
-    app = mount(App, { target });
-    await settle();
-    expect(called('dav_cred_migrate')).toEqual([{ places: [a.place.id] }]);
-    expect(document.body.textContent).not.toContain('移せませんでした');
-  });
-
-  it('移せなかったときは、理由をトーストで知らせる（次の起動でもう一度試す）', async () => {
-    fake.state.migrateFail = 'キーチェーンがロックされています';
-    places.add('自宅', 'https://nas.example/dav');
-    app = mount(App, { target });
-    await settle();
-    expect(document.body.textContent).toContain('キーチェーンがロックされています');
   });
 });
 

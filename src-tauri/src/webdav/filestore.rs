@@ -1,10 +1,9 @@
 //! 資格情報の保管先（fixplor 独自）。設定フォルダの JSON（`dav-creds.json`）に、置き場所の id ごとに書く。
 //!
-//! - **暗号化しない**（OS のキーチェーンも使わない）。ユーザーが決めた方式。ファイルは、作るときに所有者だけが読み書きできる権限にする（Unix 系）。
-//! - 中身は人が読める JSON（`{"version":1,"migrated":true,"entries":{"<id>":{"base":…,"user":…,"password":…}}}`）。
+//! - **暗号化しない**（OS のキーチェーンは使わない）。ユーザーが決めた方式。ファイルは、作るときに所有者だけが読み書きできる権限にする（Unix 系）。
+//! - 中身は人が読める JSON（`{"version":1,"entries":{"<id>":{"base":…,"user":…,"password":…}}}`）。
 //! - 書くときは、一時のファイルへ書いてから付け替える（途中で止まっても、前の中身が残る）。書けなければ、メモリの中の値も変えない。
 //! - 読めない中身（壊れている・読む権限が無い）は、空として扱わず、使えない（`keychain` の失敗）ことにする。空として上書きして、残っている資格情報を失わないため。
-//! - `migrated` は、以前のキーチェーンからの引っ越しが済んだ印（`Creds::migrate`）。
 
 use super::secret::{SecretStore, Unavailable};
 use serde::{Deserialize, Serialize};
@@ -18,8 +17,6 @@ const VERSION: u32 = 1;
 struct FileData {
     #[serde(default)]
     version: u32,
-    #[serde(default)]
-    migrated: bool,
     #[serde(default)]
     entries: BTreeMap<String, serde_json::Value>,
 }
@@ -122,14 +119,6 @@ impl SecretStore for FileStore {
             d.entries.remove(id);
         })
     }
-
-    fn migrated(&self) -> Result<bool, Unavailable> {
-        self.read(|d| d.migrated)
-    }
-
-    fn mark_migrated(&self) -> Result<(), Unavailable> {
-        self.update(|d| d.migrated = true)
-    }
 }
 
 #[cfg(test)]
@@ -169,13 +158,11 @@ mod tests {
     }
 
     #[test]
-    fn 引っ越し済みの印は_読み直しても残る() {
+    fn a_file_of_an_earlier_version_with_the_migration_mark_is_read() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("dav-creds.json");
-        let s = FileStore::load(Some(path.clone()));
-        assert!(!s.migrated().unwrap());
-        s.mark_migrated().unwrap();
-        assert!(FileStore::load(Some(path)).migrated().unwrap());
+        std::fs::write(&path, r#"{"version":1,"migrated":true,"entries":{"a":{"user":"u"}}}"#).unwrap();
+        assert!(FileStore::load(Some(path)).get("a").unwrap().is_some());
     }
 
     #[test]

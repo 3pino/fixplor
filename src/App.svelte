@@ -790,15 +790,6 @@
     configRead = config.catch(() => {});
     void config.then((stop) => (stopped ? stop() : (stopConfig = stop)));
     void checkAllFiles();
-    // OS のキーチェーンに保管していた認証情報を、fixplor 独自の保管先へ移す（済んでいれば何もしない。置き場所を開くときの読み込みでも、同じことをする）
-    if (saved.list.length > 0) {
-      creds.migrate(saved.list.map((p) => p.id)).then(
-        (r) => {
-          if (r.failed) host.toast(`以前のキーチェーンから、認証情報をすべては移せませんでした（次の起動でもう一度試します）: ${r.failed}`, 'error');
-        },
-        () => {},
-      );
-    }
     // Shizuku のアプリ（許可の画面）から戻ったとき、許可されたかを確認し直す
     const onFocus = () => void checkAllFiles();
     window.addEventListener('focus', onFocus);

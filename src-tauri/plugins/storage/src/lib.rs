@@ -1,6 +1,5 @@
-//! Android の「すべてのファイルへのアクセス」（MANAGE_EXTERNAL_STORAGE）と、資格情報の箱（Android Keystore の鍵で包んだファイル）。
+//! Android の「すべてのファイルへのアクセス」（MANAGE_EXTERNAL_STORAGE）。
 //! 確認（check）と、設定画面を開く（request）は、WebView から呼べる（default の権限）。
-//! 資格情報（secret_get・secret_set・secret_delete）は Rust（webdav::secret の OsStore）からだけ呼ぶ。権限は WebView へ出さない。
 //! 権限を与えたかどうかは、戻ってきたあとに check で確認する（設定画面の結果は受け取れない）。
 
 use tauri::{
@@ -120,9 +119,3 @@ pub fn start_drag_deferred(
     Ok(tokens)
 }
 
-/// 資格情報の箱（Kotlin）を呼ぶ。Android 以外・登録の前は失敗する（呼び出し側は「使えない」にする）
-#[cfg(target_os = "android")]
-pub fn call_secret(command: &str, payload: serde_json::Value) -> Result<serde_json::Value, String> {
-    let call = CALL.get().ok_or_else(|| "プラグインが登録されていません".to_string())?;
-    call(command, payload)
-}

@@ -1,7 +1,7 @@
 [package]
 name = "tauri-plugin-fixplor-storage"
 version = "0.1.0"
-description = "Android: 全ファイルへのアクセス（MANAGE_EXTERNAL_STORAGE）の確認と設定画面、資格情報の箱（Keystore）"
+description = "Android: checking all-files access (MANAGE_EXTERNAL_STORAGE) and its settings screen, file operations and drag and drop"
 edition = "2021"
 publish = false
 links = "tauri-plugin-fixplor-storage"
