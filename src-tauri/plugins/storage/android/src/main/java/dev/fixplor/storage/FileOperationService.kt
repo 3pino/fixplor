@@ -49,10 +49,8 @@ class FileOperationService : Service() {
   override fun onBind(intent: Intent?): IBinder? = null
 
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-      val channel = NotificationChannel(CHANNEL, "ファイル操作", NotificationManager.IMPORTANCE_LOW)
-      getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
-    }
+    val channel = NotificationChannel(CHANNEL, "ファイル操作", NotificationManager.IMPORTANCE_LOW)
+    getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
     val open = packageManager.getLaunchIntentForPackage(packageName)?.let {
       PendingIntent.getActivity(this, 0, it, PendingIntent.FLAG_IMMUTABLE)
     }
