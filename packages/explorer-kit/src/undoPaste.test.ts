@@ -6,8 +6,7 @@ import { compareTree, readTree } from './placeOps';
 import type { ConfirmOptions } from './types';
 import { memoryPlace, readMemory, type MemoryPlace } from './test-support/memoryPlace';
 
-// Undo and cancel must never lose data. The table of cases: places with and without a trash × copy and cut ×
-// one file, a folder, several items × finished, cancelled, partly failed × undo and redo.
+// Undo and cancel must never lose data
 
 const errorText = (e: unknown): string => (e as Error).message;
 
@@ -242,18 +241,16 @@ describe('undoing a copy in a place without a trash', () => {
       const local = memoryPlace({ 'in/big.bin': '' }, { trash: false });
       remote.source.urls = { href: (e) => e.path, readUrl: () => 'fixdav://localhost/big.bin', thumbUrl: () => null, pdfSource: () => null };
       local.source.urls = { href: (e) => e.path, readUrl: () => 'asset://localhost/big.bin', thumbUrl: () => null, pdfSource: () => null };
-      // Case a: remote -> local with recorded digests (destination is Tauri asset).
       await verifyPair(remote.source, 'big.bin', local.source, 'in/big.bin', snap, undefined, new Map([['', expected]]));
       expect(localReads.length).toBeGreaterThan(expected.length);
       expect(localReads[0]).toBe(`bytes=0-${chunk - 1}`);
       expect(localReads[1]).toBe(`bytes=${TAURI_MAX}-${chunk - 1}`);
 
-      // Case b: local <-> SMB without digests (both sides read by Range).
       localReads.length = 0;
       await verifyPair(local.source, 'in/big.bin', remote.source, 'big.bin', snap);
       expect(localReads.length).toBeGreaterThan(expected.length);
 
-      // Case c: cut from local with untrusted mtime (60_000) runs 2nd digest-less verifyPair.
+      // Cut from local with untrusted mtime (60_000) runs a 2nd digest-less verifyPair.
       const src = memoryPlace({ 'big.bin': '' }, { trash: false });
       const dst = memoryPlace({ 'in/': '' }, { trash: false });
       src.nodes.get('big.bin')!.modified = 60_000;
@@ -282,7 +279,6 @@ describe('undoing a copy in a place without a trash', () => {
       // Both 1st and 2nd verifyPair read the 1000 KiB-truncated local file.
       expect(localReads.length).toBeGreaterThan(expected.length * 2);
 
-      // Invalid / non-advancing 206 responses and continuation 200 all fail safely.
       for (const bad of ['gap', 'reverse', 'over', 'badTotal', 'shortBody', 'cont200'] as const) {
         mode = bad;
         await expect(verifyDigests('asset://localhost/big.bin', size, expected)).rejects.toThrow(/範囲|長さ/);

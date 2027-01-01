@@ -2,10 +2,8 @@ import { readHead } from '@3pino/viewer-kit-web/viewers/textDecode';
 import { urlReader, type Reader } from '@3pino/viewer-kit-web/viewers/urlReader';
 import { oggPackets } from './details';
 
-/** 音声ファイルから埋め込みジャケット画像を取り出す（ID3v2 APIC/PIC・FLAC PICTURE・Ogg（Vorbis・Opus）のコメント・MP4 covr） */
-
 const MAX_AUDIO_HEAD = 2 * 1024 * 1024;
-/** MP4 の索引（moov）の中の、画像が入る箇の大きさの上限 */
+/** MP4 の索引（moov）の中の、画像が入る箱の大きさの上限 */
 const MAX_MP4_META = 4 * 1024 * 1024;
 const coverCache = new Map<string, string | null>();
 
@@ -46,7 +44,6 @@ function extractId3(bytes: Uint8Array): { mime: string; data: Uint8Array } | nul
   const flags = bytes[5];
   const tagEnd = Math.min(bytes.length, 10 + synchsafe(bytes, 6));
   let pos = 10;
-  // 拡張ヘッダを読み飛ばす
   if ((flags & 0x40) !== 0 && pos + 4 <= tagEnd) {
     const extSize = ver >= 4 ? synchsafe(bytes, pos) : u32be(bytes, pos);
     pos += ver >= 4 ? extSize : 4 + extSize;
@@ -88,7 +85,7 @@ function extractId3(bytes: Uint8Array): { mime: string; data: Uint8Array } | nul
   return null;
 }
 
-/** FLAC の画像の塗の形（Ogg のコメント METADATA_BLOCK_PICTURE も同じ形） */
+/** Ogg のコメント METADATA_BLOCK_PICTURE も、FLAC の PICTURE ブロックと同じ形 */
 function flacPicture(b: Uint8Array): { mime: string; data: Uint8Array } | null {
   if (b.length < 32) return null;
   let p = 4; // picture type
@@ -117,7 +114,6 @@ function fromBase64(text: Uint8Array): Uint8Array | null {
   }
 }
 
-/** Ogg（Vorbis・Opus）のコメントに入った画像 */
 function extractOgg(bytes: Uint8Array): { mime: string; data: Uint8Array } | null {
   if (bytes.length < 27 || ascii(bytes, 0, 4) !== 'OggS') return null;
   const comments = oggPackets(bytes)[1];
@@ -173,7 +169,6 @@ function extractMp4Covr(bytes: Uint8Array): { mime: string; data: Uint8Array } |
   return extractMp4Box(bytes);
 }
 
-/** 箱の並びから covr の画像を探す */
 function extractMp4Box(bytes: Uint8Array): { mime: string; data: Uint8Array } | null {
   const search = (start: number, end: number): { mime: string; data: Uint8Array } | null => {
     let p = start;
@@ -214,7 +209,7 @@ export function extractAudioCoverBytes(bytes: Uint8Array): { mime: string; data:
 }
 
 /**
- * 先頭に画像が無い MP4 の、末尾にある索引（moov）などから画像を探す。箱の見出しを順に読み、音声や対応表は読まずに、
+ * 索引（moov）は末尾にあることがある。箱の見出しを順に読み、音声や対応表は読まずに、
  * 画像の入る箱（udta・meta）のみを読む
  */
 export async function findMp4Cover(r: Reader): Promise<{ mime: string; data: Uint8Array } | null> {

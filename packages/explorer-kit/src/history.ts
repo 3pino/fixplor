@@ -5,8 +5,6 @@ import { baseName, childPath, parentOf } from './path';
 import { canTrash, compareTree, errorCodeOf, findEntry, holdsTree, namesText, readTree, removeTreeForGood, takeAwayTree, type PlaceRef, type TreeSnapshot, type TreeState } from './placeOps';
 import type { ConfirmOptions, ExplorerApi, TrashEntry } from './types';
 
-// 元に戻す・やり直す（Ctrl+Z・Ctrl+Y）の履歴。画面に依らない。アプリ全体で 1 つ（タブ・置き場所をまたぐ）。
-// 対象: 名前の変更・移動・ペースト（コピーしたものの貼り付け）・ゴミ箱へ移す・新しいファイル（フォルダ）。
 // Undoing a paste into a place without a trash deletes for good: it always asks first and never deletes what changed after the paste.
 // Operations that cannot be undone (overwrites, permanent deletes, uploads…) leave a barrier, so that the next Ctrl+Z says so
 // instead of silently undoing an older, unrelated operation.
@@ -14,7 +12,6 @@ import type { ConfirmOptions, ExplorerApi, TrashEntry } from './types';
 
 export type HistoryProgress = (done: number, total: number) => void;
 
-/** What an undo or redo may ask of the screen. */
 export type HistoryEnv = {
   confirm(opts: ConfirmOptions): Promise<boolean>;
   /** Something the user has to know although the operation succeeded (for example, items that were kept). */
@@ -97,12 +94,11 @@ export class ExplorerHistory {
   get redoTotal(): number {
     return this.#redo.at(-1)?.total ?? 1;
   }
-  /** The entry the next undo or redo works on. */
   peek(way: 'undo' | 'redo'): HistoryEntry | null {
     return (way === 'undo' ? this.#undo : this.#redo).at(-1) ?? null;
   }
 
-  /** 操作を積む（やり直しの履歴は捨てる） */
+  /** やり直しの履歴は捨てる */
   push(e: HistoryEntry): void {
     this.#undo.push(e);
     if (this.#undo.length > LIMIT) this.#undo.shift();
@@ -115,7 +111,6 @@ export class ExplorerHistory {
     this.push({ label, blocked: reason, undo: refuse, redo: refuse });
   }
 
-  /** Forgets one entry (it was undone another way, or the user gave up on it). */
   drop(e: HistoryEntry): void {
     this.#undo = this.#undo.filter((x) => x !== e);
     this.#redo = this.#redo.filter((x) => x !== e);
@@ -135,7 +130,7 @@ export class ExplorerHistory {
   }
 
   /**
-   * 元に戻す。戻した操作の名前を返す（履歴が無ければ null）。失敗したら、その操作は履歴に残したまま、reject する。
+   * 戻した操作の名前を返す（履歴が無ければ null）。失敗したら、その操作は履歴に残したまま reject する。
    * 実行中に呼ばれたときは何もしない（null）
    */
   async undo(onProgress?: HistoryProgress, env?: HistoryEnv): Promise<string | null> {
@@ -184,17 +179,15 @@ export class ExplorerHistory {
 
 export const explorerHistory = new ExplorerHistory();
 
-// ---- 操作ごとの履歴の作り方 ----
 // Every entry remembers per item which side it is on, so a retry after a partial failure only handles what is left.
 
 const messageOf = (e: unknown, env?: HistoryEnv): string => env?.errorText?.(e) ?? (e instanceof Error ? e.message : String(e));
 
-/** 失敗した件をまとめて 1 つの文にする */
 function throwFailed(failed: readonly string[], progressed: boolean): void {
   if (failed.length > 0) throw new HistoryStepError(failed.length === 1 ? failed[0] : `${failed.length} 件で失敗しました: ${failed[0]}`, progressed);
 }
 
-/** 複数の項目を、順に扱う。1 件でも失敗したら、残りも扱ってから、その文を持って reject する（成功した分は済んでいる） */
+/** 1 件失敗しても残りを扱い、最後に reject する（成功した分は済んでいる） */
 async function each<T>(list: readonly T[], run: (item: T) => Promise<void>, onProgress?: HistoryProgress, env?: HistoryEnv): Promise<void> {
   const failed: string[] = [];
   let done = 0;
@@ -211,7 +204,6 @@ async function each<T>(list: readonly T[], run: (item: T) => Promise<void>, onPr
 
 type Api = Pick<ExplorerApi, 'move' | 'moveMany' | 'copy' | 'copyMany' | 'trash' | 'trashMany' | 'restore' | 'restoreMany'>;
 
-/** 失敗の理由に、項目の名前を入れる（同名がある・見つからない） */
 function named(path: string, way: 'undo' | 'redo', e: { code?: unknown; message: string }): string {
   if (e.code === 'exists') return `${way === 'undo' ? '元の場所に' : ''}同じ名前があります: ${shownBase(path)}`;
   if (e.code === 'not_found') return `見つかりません: ${shownBase(path)}`;
@@ -256,7 +248,6 @@ export function moveEntry(api: Pick<Api, 'move' | 'moveMany'>, moves: readonly {
   return { label, total: moves.length, undo: (p, env) => run('undo', p, env), redo: (p, env) => run('redo', p, env) };
 }
 
-/** One item that a paste (or 新規作成) created. */
 type MadeItem = {
   path: string;
   /** What it looked like right after it was created. Without it, later changes cannot be noticed */
@@ -427,13 +418,12 @@ export type EntryPlace = { trash?: boolean; where?: (dir: string) => string };
 
 const defaultWhere = (dir: string): string => (dir === '' ? 'いちばん上' : dir);
 
-/** Fails with the item's name when the source is gone or the name at the destination is taken. */
 async function checkRedo(from: ExplorerApi, source: string, to: ExplorerApi, dest: string): Promise<void> {
   if (!(await findEntry(from, source))) throw new Error(`見つかりません: ${shownBase(source)}`);
   if (await findEntry(to, dest)) throw new Error(`同じ名前があります: ${shownBase(dest)}`);
 }
 
-/** コピー（from → to）。元に戻すと、できたコピーを取り除く（ゴミ箱が無ければ、確認のうえ完全に削除）。やり直しは、もう一度コピーする */
+/** ゴミ箱が無ければ、元に戻すときに確認のうえ完全に削除する */
 export function copyEntry(
   api: Pick<Api, 'copy' | 'copyMany' | 'trash' | 'trashMany' | 'restore'> & Partial<ExplorerApi>,
   copies: readonly { from: string; to: string; snapshot?: TreeSnapshot }[],
@@ -473,7 +463,6 @@ export type CrossHistoryContext = {
 };
 
 /**
- * Cross-place copy history entry.
  * Undo removes the copied items at the destination (asking first when it has no trash) without touching the source.
  */
 export function crossCopyEntry(ctx: CrossHistoryContext, copies: readonly CrossApplied[]): HistoryEntry {
@@ -527,13 +516,11 @@ export function crossCopyEntry(ctx: CrossHistoryContext, copies: readonly CrossA
   });
 }
 
-/** 失敗の文に、片付けられなかった途中のコピーがあることを足す */
 export function leftoverText(message: string, leftovers: readonly string[] | undefined): string {
   return leftovers && leftovers.length > 0 ? `${message}。途中のコピーが貼り付け先に残っています: ${namesText(leftovers)}` : message;
 }
 
 /**
- * Cross-place move (cut-paste) history entry.
  * Undo returns moved items to their original paths without overwriting existing names.
  * One side always holds complete data: an item is only removed after the other side was read back.
  */
@@ -680,7 +667,7 @@ export function crossMoveEntry(ctx: CrossHistoryContext, moves: readonly CrossAp
 }
 
 /**
- * One paste that ended in several kinds of results. The parts are undone and redone together.
+ * The parts are undone and redone together.
  * `note` tells what stays (for example, overwritten files).
  */
 export function groupEntry(label: string, parts: readonly HistoryEntry[], note?: string): HistoryEntry {
@@ -712,9 +699,7 @@ export function groupEntry(label: string, parts: readonly HistoryEntry[], note?:
   return { label, total: parts.reduce((n, p) => n + (p.total ?? 1), 0), undo: (p, env) => run('undo', p, env), redo: (p, env) => run('redo', p, env) };
 }
 
-/**
- * ゴミ箱へ移した項目（path と、入ったときの id）。元に戻すと、元の場所へ戻す。やり直しは、もう一度ゴミ箱へ（id は新しくなる）
- */
+/** `items` の id はゴミ箱に入ったときのもの。やり直すと新しくなる */
 export function trashEntry(api: Pick<Api, 'trash' | 'trashMany' | 'restore' | 'restoreMany'>, items: { path: string; id: string }[], onChange: (path: string) => void = () => {}): HistoryEntry {
   const state = items.map((i) => ({ ...i, trashed: true }));
   return {
@@ -773,7 +758,7 @@ export function trashEntry(api: Pick<Api, 'trash' | 'trashMany' | 'restore' | 'r
   };
 }
 
-/** 新しいファイル・フォルダ。元に戻すと取り除く（ゴミ箱が無ければ、確認のうえ完全に削除。中身を書いたあとなら、削除しない） */
+/** ゴミ箱が無ければ、元に戻すときに確認のうえ完全に削除する（中身を書いたあとなら削除しない） */
 export function createEntry(
   api: Pick<Api, 'trash' | 'restore'> & Partial<ExplorerApi>,
   path: string,

@@ -6,7 +6,6 @@
   import NamedIcon from '@3pino/ui-kit-web/Icon.svelte';
   import type { EntryStyle } from './types';
 
-  // 項目のアイコン 1 つ。本体が決めた見た目（アイコンの部品・登録簿の名前・画像の URL）があればそれ。無ければ、種類のアイコン。
   // kind は、開いたときの動き（'enter' = フォルダ・'image'・'pdf'・それ以外 = ファイル）
   let { look = null, kind, size }: { look?: EntryStyle | null; kind: string; size: number } = $props();
   const custom = $derived(look?.icon);

@@ -9,11 +9,9 @@
   import MenuItem from '@3pino/ui-kit-web/MenuItem.svelte';
   import FileProperties from './FileProperties.svelte';
 
-  // 項目の「…」: プロパティだけ。名前の変更は一覧の名前を押して行い、
-  // コピー・切り取り・削除は選択（長押し）して上端のバーから行う
   let { explorer, entry, entries, placement = 'overlay' }: { explorer: Explorer; entry: Entry; /** 選んだ項目の 1 つなら、その全部（プロパティはまとめて見る） */ entries?: Entry[]; placement?: 'overlay' | 'inline' } = $props();
 
-  /** 開いたときに見る項目（開いたあとに選択が変わっても、そのまま） */
+  /** 開いたあとに選択が変わっても、開いたときの項目のままにする */
   let shown = $state.raw<Entry[] | undefined>(undefined);
 
   const name = $derived(entryLabel(entry));

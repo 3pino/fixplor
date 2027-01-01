@@ -1,5 +1,3 @@
-// 一覧（エクスプローラーの部品）の操作のホットキー。キーの文字・イベントとの照合は、土台の `@3pino/app-kit-web/core/hotkeys`（ここからも、そのまま出す）。
-
 export {
   formatHotkey,
   hotkeyFromEvent,
@@ -44,7 +42,7 @@ export type ExplorerHotkeyId =
   | 'redo';
 export type Keymap = Partial<Record<ExplorerHotkeyId, readonly string[]>>;
 
-/** 既定のホットキー。部品の利用者は、`keymap` で置き換えられる（空の一覧は、キーを割り当てない） */
+/** `keymap` で置き換えられる（空の一覧は、キーを割り当てない） */
 export const EXPLORER_HOTKEYS: Record<ExplorerHotkeyId, readonly string[]> = {
   search: ['Ctrl+F'],
   editPath: ['Ctrl+L'],

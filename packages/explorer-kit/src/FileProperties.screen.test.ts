@@ -7,8 +7,6 @@ import FilePropertiesHost from './test-support/FilePropertiesHost.svelte';
 import type { Entry, ExplorerApi } from './types';
 import { explorer, fileActionRun, h } from './test-support/screen.svelte';
 
-// プロパティの画面（読むだけ）。置き場所・本体は、メモリの中の偽物（test-support/screen.svelte.ts）
-
 let instance: ReturnType<typeof mount> | undefined;
 let target: HTMLElement | undefined;
 afterEach(async () => {
@@ -198,7 +196,6 @@ describe('フォルダサイズの stale ガード', () => {
     const dirA: Entry = { ...base, name: 'docs', path: 'docs', kind: 'dir', size: 0, mime: null, modified: 0 };
     const dirB: Entry = { ...base, name: 'sub', path: 'sub', kind: 'dir', size: 0, mime: null, modified: 0 };
 
-    // 1 つのプロパティを開いたまま、見る項目を A → B → A と切り替える
     target = document.createElement('div');
     document.body.appendChild(target);
     const host = mount(FilePropertiesHost, { target, props: { explorer, entry: dirA } });
@@ -213,14 +210,13 @@ describe('フォルダサイズの stale ガード', () => {
     host.show(dirA);
     flushSync();
 
-    // A1 のレスポンスを今届ける（stale: 切り替えで世代が進んでいる）。出ない
+    // A1 は切り替えより前の世代なので、届いても出ない
     resolveA1({ size: 1111, files: 5, dirs: 2 });
     await new Promise((r) => setTimeout(r, 0));
     flushSync();
     expect(document.body.textContent).not.toContain('5 ファイル');
     expect(document.body.textContent).toContain('計算中');
 
-    // A2 のレスポンス（採用）
     resolveA2({ size: 2222, files: 7, dirs: 3 });
     await vi.waitFor(() => expect(document.body.textContent).toContain('7 ファイル'));
     expect(document.body.textContent).not.toContain('5 ファイル');

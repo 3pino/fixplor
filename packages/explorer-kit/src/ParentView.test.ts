@@ -20,7 +20,6 @@ afterEach(async () => {
 });
 
 async function show(): Promise<HTMLElement> {
-  // 親フォルダは、いま開いているフォルダ docs の親（いちばん上）
   fileExplorer.open('docs');
   target = document.createElement('div');
   document.body.append(target);
@@ -45,16 +44,13 @@ describe('親フォルダのビューへのドラッグ', () => {
     explorer.dropDragged = dropped;
     setExplorerDragItems([{ path: 'docs/in.txt', kind: 'file' }]);
     const row = itemOf(el, 'a.txt');
-    // ファイルの行は、親フォルダそのものへ
     row.dispatchEvent(dragEvent('dragover'));
     row.dispatchEvent(dragEvent('drop'));
     expect(dropped).toHaveBeenLastCalledWith('', 'move');
     setExplorerDragItems([{ path: 'a.txt', kind: 'file' }]);
     const docs = itemOf(el, 'docs');
-    // いま開いているフォルダ（docs）の行には落とせない
     docs.dispatchEvent(dragEvent('drop'));
     expect(dropped).toHaveBeenCalledTimes(1);
-    // すでに親フォルダにある項目は、親フォルダへは落とせない
     const overSame = dragEvent('dragover');
     el.querySelector('.parent-view .mini-list')!.dispatchEvent(overSame);
     expect(overSame.defaultPrevented).toBe(false);

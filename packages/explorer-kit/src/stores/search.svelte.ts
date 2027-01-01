@@ -10,7 +10,6 @@ export function matchesName(name: string, text: string): boolean {
 
 /**
  * 名前が text で始まる項目を先に並べる（大文字・小文字は区別しない）。それぞれの中の順は変えない。
- * 絞り込み・サブフォルダの検索の両方で使う（先頭一致を優先する）。
  */
 export function preferPrefix<T extends { name: string }>(items: readonly T[], text: string): T[] {
   const t = text.trim().toLowerCase();
@@ -26,12 +25,6 @@ export type SearchMode = 'name' | 'content';
 /** 中身の検索の、1 つのファイルの続きの行を 1 度に足す数 */
 export const GREP_LINES_PAGE = 200;
 
-/**
- * エクスプローラー 1 つ分の検索。
- *  - 名前の絞り込み（mode === 'name' && !recursive）: 開いているフォルダの一覧を、名前で絞る。
- *  - サブフォルダも（mode === 'name' && recursive && api.search）: 置き場所に頼んで、見つかった順に hits へ溜める。
- *  - 中身の検索（mode === 'content' && api.grep）: ripgrep 等でファイルの中身から探す。
- */
 export class ExplorerSearch {
   open = $state(false);
   text = $state('');
@@ -80,7 +73,6 @@ export class ExplorerSearch {
     return this.open && !this.showingResults && this.text.trim() !== '';
   }
 
-  /** 検索を（予約して）やり直す */
   refresh(dir: string): void {
     this.#cancelRun();
     this.hits = [];
@@ -99,7 +91,7 @@ export class ExplorerSearch {
     this.outcome = { partial: 'stopped' };
   }
 
-  /** 中身の検索で続きがあるファイルの、次の行を結果へ足す。失敗は呼んだ側へ投げる */
+  /** 失敗は reject する */
   async moreLines(path: string): Promise<void> {
     const hit = this.grepHits.find((h) => h.entry.path === path);
     if (!hit?.more || !this.api.grepLines || this.loadingLines.has(path)) return;
@@ -117,7 +109,6 @@ export class ExplorerSearch {
     }
   }
 
-  /** 削除した項目を、結果から外す */
   forget(path: string): void {
     this.hits = this.hits.filter((h) => h.path !== path);
   }

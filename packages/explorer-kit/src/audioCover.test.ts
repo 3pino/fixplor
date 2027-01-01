@@ -9,10 +9,10 @@ const png = [0x89, 0x50, 0x4e, 0x47, ...Array.from({ length: 70_000 }, (_, i) =>
 const picture = [...be32(3), ...be32(9), ...text('image/png'), ...be32(0), ...be32(1), ...be32(1), ...be32(24), ...be32(0), ...be32(png.length), ...png];
 const base64 = (b: number[]): string => btoa(b.map((c) => String.fromCharCode(c)).join(''));
 
-/** コメントの並び（先頭は作ったものの名前） */
+/** 先頭は作ったものの名前 */
 const comments = (...entries: string[]): number[] => [...le32(2), ...text('fx'), ...le32(entries.length), ...entries.flatMap((e) => [...le32(e.length), ...text(e)])];
 
-/** 1 ページに最大 255 の区切りで、パケットを順に詰めた Ogg */
+/** 1 ページの区切りは最大 255 */
 function ogg(...packets: number[][]): Uint8Array {
   const out: number[] = [];
   for (const packet of packets) {
@@ -61,7 +61,6 @@ describe('曲の画像', () => {
     expect(extractAudioCoverBytes(ogg(head, [3, ...text('vorbis'), ...comments('METADATA_BLOCK_PICTURE=!!!')]))).toBeNull();
     expect(extractAudioCoverBytes(ogg(head, [3, ...text('vorbis'), ...le32(0xffffffff)]))).toBeNull();
     const whole = ogg(head, [3, ...text('vorbis'), ...comments(`METADATA_BLOCK_PICTURE=${base64(picture)}`)]);
-    // 画像の途中で切れたもの
     for (let end = 0; end < whole.length - 500; end += 997) expect(extractAudioCoverBytes(whole.subarray(0, end))).toBeNull();
   });
 
@@ -77,7 +76,7 @@ describe('曲の画像', () => {
     const none = new Uint8Array([...box('ftyp', text('M4A ')), ...box('moov', box('udta', Array(8).fill(0)))]);
     expect(await findMp4Cover(reader(none))).toBeNull();
     expect(await findMp4Cover(reader(new Uint8Array(box('free', []))))).toBeNull();
-    // ファイルの外を読もうとして失敗する（読み込む側は、画像無しとして扱う）
+    // ファイルの外を読もうとする大きさは、例外になる
     const huge = new Uint8Array([...box('ftyp', text('M4A ')), ...be32(1), ...text('moov'), ...be32(0xffffffff), ...be32(0xffffffff)]);
     await expect(findMp4Cover(reader(huge))).rejects.toThrow();
   });

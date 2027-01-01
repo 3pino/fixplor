@@ -2,12 +2,6 @@ import { shownBase, shownName } from './names';
 import { childPath, parentOf } from './path';
 import type { Entry, EntryKind, ExplorerApi } from './types';
 
-// Rules shared by pasting (same place and across places), undo/redo and cancel:
-//  - whether an item goes to a trash or disappears for good when it is removed
-//  - what a pasted item looked like, so that later changes are noticed before anything is deleted
-//  - removing only what a paste created
-// UI independent. A "place" is anything with an ExplorerApi and a flag telling whether it has a trash.
-
 export type PlaceRef = { api: ExplorerApi; trash: boolean };
 
 export const errorCodeOf = (e: unknown): unknown => (e && typeof e === 'object' ? (e as { code?: unknown }).code : undefined);
@@ -17,7 +11,7 @@ export const abortError = (): Error & { code: 'aborted' } => Object.assign(new E
 export const isAbortError = (e: unknown): boolean =>
   !!e && typeof e === 'object' && (errorCodeOf(e) === 'aborted' || (e as { name?: unknown }).name === 'AbortError');
 
-/** Runs up to `n` functions at once. A freed slot is handed to the next waiter, so the count never exceeds `n`. */
+/** A freed slot is handed to the next waiter, so the count never exceeds `n`. */
 export function limiter(n: number): <T>(fn: () => Promise<T>) => Promise<T> {
   let active = 0;
   const waiting: (() => void)[] = [];
@@ -81,8 +75,6 @@ export async function folderReadingAs(api: ExplorerApi, typed: string): Promise<
   }
   return dir;
 }
-
-// ---- What an item looked like ----
 
 /** One item inside a tree. `link` marks a symbolic link that is kept as a link (its target is not part of the tree). */
 export type TreeNode = { kind: EntryKind; size: number; modified: number; link?: true };
@@ -154,8 +146,6 @@ export function holdsTree(now: TreeSnapshot, expected: TreeSnapshot): boolean {
   }
   return true;
 }
-
-// ---- Removing ----
 
 /** Deletes for good. A place without `remove` (its trash is the only way) goes through the trash. */
 export async function removeForGood(place: PlaceRef, path: string): Promise<void> {
@@ -254,7 +244,6 @@ export async function inspectFailed(api: ExplorerApi, to: string, code?: string)
   return code === 'exists' || !(await findEntry(api, to)) ? 'none' : 'mixed';
 }
 
-/** Names for a message: 「a.txt」, or 「a.txt」など 3 件. */
 export function namesText(paths: readonly string[]): string {
   return paths.length === 1 ? `「${shownBase(paths[0])}」` : `「${shownBase(paths[0])}」など ${paths.length} 件`;
 }

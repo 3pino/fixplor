@@ -2,8 +2,7 @@ import type { Component } from 'svelte';
 import type { VideoSource } from '@3pino/viewer-kit-web/viewers/types';
 import type { NameForm } from './names';
 
-// 共有の部品が外とやりとりする 2 つの口（置き場所 ExplorerApi・本体から借りる機能 ExplorerHost）と、その上を流れる値。
-// 項目の形（Entry）は、置き場所が違っても同じ。置き場所が持たない欄は null（または省く）にする。
+// 置き場所が持たない欄は null（または省く）にする。
 
 export type EntryKind = 'file' | 'dir';
 
@@ -14,7 +13,7 @@ export type TrashEntry = {
   size: number;
   deleted_at: number;
   trash_path?: string;
-  /** 元の場所の見せ方（置き場所のパスの書き方が違うとき。デスクトップの OS のゴミ箱） */
+  /** 置き場所のパスの書き方が違うときの、元の場所の見せ方 */
   original_text?: string;
 };
 
@@ -34,7 +33,6 @@ export type Entry = {
   modified: number;
   /** 作成時刻（UNIX 時刻のミリ秒）。置き場所・OS が持たなければ省く */
   created?: number;
-  /** 種類（分かるときだけ） */
   mime: string | null;
   /** ゴミ箱の仮想のフォルダの中の項目だけ */
   trash?: TrashNode;
@@ -42,7 +40,7 @@ export type Entry = {
   iconKind?: EntryKind;
   /** ショートカット（Windows の .lnk）。名前の拡張子は出さず、種類はリンク先に合わせて「フォルダ」か「ファイル」 */
   shortcut?: boolean;
-  /** シンボリックリンク（Linux）。開くときはリンク先の種類として扱う。見た目は、本体のルール（entryStyle）が決める */
+  /** シンボリックリンク（Linux）。開くときはリンク先の種類として扱う */
   symlink?: boolean;
   /** シンボリックリンクの先が無い（切れている） */
   broken?: boolean;
@@ -57,11 +55,11 @@ export type OpenApp = { id: string; name: string; /** アイコンの URL（無�
 
 export type Size = { size: number; files: number; dirs: number };
 
-/** プロパティに出す、置き場所が持つ情報。取れないものは省く（画面は、項目ごと出さない） */
+/** 取れないものは省く */
 export type EntryProps = {
   /** OS の絶対パス */
   path?: string;
-  /** ネットワーク上など。真なら、中身を勝手に読まない */
+  /** ネットワーク上など（中身を勝手に読まないこと） */
   remote: boolean;
   accessed?: number;
   sizeOnDisk?: number;
@@ -78,12 +76,11 @@ export type EntryProps = {
   volume?: { total: number; free: number; fsType?: string };
 };
 
-/** 送信（アップロード）の 1 件。abort で止められる */
 export type UploadHandle = { promise: Promise<unknown>; abort: () => void };
 
 /**
- * 置き場所（このデバイス・ネットワークドライブ・サーバーのフォルダなど）。パスは、いちばん上からの相対（`docs/a.txt`）。
- * 同名の扱い: write は黙って上書きする（呼ぶ側が先に確認する）。move・copy は overwrite が真のときだけ、ファイルを置き換える。
+ * パスは、いちばん上からの相対（`docs/a.txt`）。
+ * 同名の扱い: write は黙って上書きする（確認するのは呼び出しの前）。move・copy は overwrite が真のときだけ、ファイルを置き換える。
  */
 export interface ExplorerApi {
   /**
@@ -92,7 +89,7 @@ export interface ExplorerApi {
    */
   stageFolders?: boolean;
   /**
-   * UTF-8 でない名前のうち、この置き場所がそのまま書けるもの（別の置き場所から運ぶときに、書けない名前は読める形にして書く。`names.ts` の `nameFor`）。
+   * UTF-8 でない名前のうち、この置き場所がそのまま書けるもの（書けない名前は読める形にして書く。`names.ts` の `nameFor`）。
    * 省くと UTF-8 の名前だけ
    */
   nameForm?: NameForm;
@@ -101,7 +98,7 @@ export interface ExplorerApi {
   /** Attach a download marker to a newly created item, never replacing an existing stream. */
   putZone?(path: string, data: number[]): Promise<void>;
   list(path: string): Promise<Entry[]>;
-  /** 隠しファイルも含めた一覧（任意。置き場所をまたぐ貼り付けで、フォルダの中身を全部運ぶため。省くと list） */
+  /** 隠しファイルも含めた一覧（任意。省くと list） */
   listAll?(path: string): Promise<Entry[]>;
   /**
    * Reads one item (optional; without it the parent folder is listed). Rejects with code `not_found` when it does not exist.
@@ -116,13 +113,12 @@ export interface ExplorerApi {
   trashMany?(paths: string[]): Promise<TrashEntry[]>;
   /** ゴミ箱から元の場所へ戻す（caps.restore が真のときだけ呼ぶ） */
   restore(id: string): Promise<Entry>;
-  /** 複数のゴミ箱項目をまとめて元の場所へ戻す（任意） */
   restoreMany?(ids: string[]): Promise<{ path?: string; error?: string }[]>;
   /** ゴミ箱の項目を完全に消す（caps.restore が真のときだけ呼ぶ） */
   purge(id: string): Promise<void>;
   /**
-   * 完全に削除する（元に戻せない）。ゴミ箱の無い置き場所（caps.trash が偽）だけが持つ。
-   * 確認は呼び出し側が取るので、ここでは取らない
+   * 完全に削除する（元に戻せない）。caps.trash が偽の置き場所と、trashable が偽を返す項目で使う。
+   * 確認は、ここでは取らない
    */
   remove?(path: string): Promise<void>;
   /**
@@ -130,7 +126,6 @@ export interface ExplorerApi {
    * Optional: used to ensure verified tree deletion never removes late additions.
    */
   removeEmpty?(path: string, kind: EntryKind): Promise<void>;
-  /** 複数の項目をまとめて完全に削除する（任意） */
   removeMany?(paths: string[]): Promise<{ error?: string }[]>;
   /**
    * そのパスの項目を、ゴミ箱へ移せるか（任意。省くと移せる）。偽のとき（例: WSL の中は、OS のゴミ箱に入らず消えてしまう）は、
@@ -138,7 +133,7 @@ export interface ExplorerApi {
    * `trash` may still reject with code `no_trash` (nothing was deleted) when the place only finds out later.
    */
   trashable?(path: string): boolean;
-  /** 項目へのショートカットを、同じフォルダに作る（任意。無ければ、右クリックに「ショートカットを作成」を出さない）。作った項目を返す */
+  /** 項目へのショートカットを同じフォルダに作り、作った項目を返す（任意。無ければ、操作を出さない） */
   createShortcut?(path: string): Promise<Entry>;
   /**
    * 「アプリを選択して開く」（任意。無ければ、その操作を出さない）。
@@ -150,8 +145,8 @@ export interface ExplorerApi {
     run(path: string, app: string | null): Promise<void>;
   };
   /**
-   * ショートカット（`iconKind` が `dir` のファイル。Windows の .lnk）のリンク先のフォルダ（任意）。フォルダなら、そのパス。解けない・フォルダでなければ null。
-   * 部品は、ショートカットを開くとき（Enter・ダブルクリック）、これが答えたフォルダへ入る。null や失敗のときは、ふつうのファイルとして開く
+   * ショートカット（`iconKind` が `dir` のファイル。Windows の .lnk）のリンク先のフォルダ（任意）。
+   * 解けない・フォルダでなければ null（ふつうのファイルとして開く）
    */
   linkTarget?(path: string): Promise<string | null>;
   /** ホームのフォルダのパス（任意。パス欄の `~` が指す。省くと `~` は解かない） */
@@ -161,8 +156,8 @@ export interface ExplorerApi {
   /** The full path to show and copy, when the place writes this path in its own way (Windows WSL). Null or absent: the default form */
   displayPath?(path: string): string | null;
   /**
-   * The real path of a screen path, for a place whose screen paths are not the OS paths (Android). Shown in the path field,
-   * the top of the breadcrumbs, the properties and the preview. Unlike `displayPath`, names (crumbs, hints) stay as they are
+   * The real path of a screen path, for a place whose screen paths are not the OS paths (Android).
+   * Unlike `displayPath`, names (crumbs, hints) stay as they are
    */
   fullPath?(path: string): string;
   /**
@@ -173,17 +168,17 @@ export interface ExplorerApi {
   /** A place that supports `signal` stops counting and rejects. Others ignore it */
   size(path: string, signal?: AbortSignal): Promise<Size>;
   /**
-   * 複数の項目の大きさを足して数える（任意。プロパティ）。途中の値を progress で渡し、signal で止まる。
+   * 複数の項目の大きさを足して数える（任意）。途中の値を progress で渡し、signal で止まる。
    * 選んだファイルは files に入り、選んだフォルダ自身は dirs に数えない。省くと、size を 1 件ずつ呼ぶ
    */
   sizeLive?(paths: string[], on: { progress(s: Size): void; signal: AbortSignal }): Promise<Size>;
-  /** プロパティに出す情報（任意）。中身は読まず、すぐ返す。持たない置き場所では、詳細はボタンを押したときのみ読む */
+  /** 中身は読まず、すぐ返すこと（任意。省くと、詳細はボタンを押したときのみ読む） */
   properties?(path: string): Promise<EntryProps>;
   /** ファイルの SHA-256（任意）。読んだバイト数を progress で渡し、signal で止まる */
   hash?(path: string, on: { progress(bytes: number): void; signal: AbortSignal }): Promise<string>;
   /**
    * 一覧の「サイズ」の列に出す、フォルダの大きさ（任意。持たない置き場所は、フォルダの欄を空にする）。
-   * 大きなフォルダで長く掛からないよう、数える量に上限を持つこと。上限で止めたら partial を真にする（画面は「以上」と出す）。
+   * 大きなフォルダで長く掛からないよう、数える量に上限を持つこと。上限で止めたら partial を真にする。
    */
   folderSize?(path: string): Promise<{ size: number; partial: boolean }>;
   /**
@@ -202,20 +197,16 @@ export interface ExplorerApi {
     overwrite: boolean,
     opts?: { signal?: AbortSignal; onProgress?: (ratio: number) => void },
   ): Promise<Entry>;
-  /** 複数のコピーをまとめて行う（任意） */
   copyMany?(pairs: readonly { from: string; to: string; overwrite?: boolean }[], signal?: AbortSignal): Promise<{ entry?: Entry; error?: string; code?: string }[]>;
   /** この置き場所の中の移動・コピーを、同時にいくつまで送ってよいか（任意。省くと 1。moveMany・copyMany があれば、そちらを使う） */
   transferConcurrency?: number;
   /** Sends a file. With `createOnly`, a place that can must fail with code `exists` instead of replacing an item that appeared meanwhile */
   upload(path: string, file: Blob, onProgress?: (ratio: number) => void, options?: { createOnly?: boolean }): UploadHandle;
-  /**
-   * このデバイスの中の、OS のパス（任意。デバイスの外・解けないときは null）。
-   * 置き場所をまたぐ貼り付けで、相手が putNative・getNative を持つとき、中身を画面に通さずに運ぶ
-   */
+  /** このデバイスの中の、OS のパス（任意。デバイスの外・解けないときは null） */
   nativePath?(path: string): string | null;
   /**
-   * この置き場所では扱えない項目なら、その理由（任意。扱えるなら null）。中身を URL で読む所（拡大表示・プレビュー・置き場所をまたぐ貼り付け）は、
-   * 読みに行く前に理由を出す（URL の失敗からは理由が分からない）
+   * この置き場所では扱えない項目なら、その理由（任意。扱えるなら null）。
+   * 中身を URL で読む前に理由を出すためのもの（URL の失敗からは理由が分からない）
    */
   refusal?(path: string): string | null;
   /** このデバイスの OS のパス（相手の nativePath の戻り値）にあるファイルを、path に新しく書く（任意。同名があれば失敗） */
@@ -228,7 +219,7 @@ export interface ExplorerApi {
    * 置き場所が、上限（件数・調べる数・深さ）を決める。上限で止めたときは、resolve で partial に理由を返す（黙って打ち切らない）。
    */
   search?(query: SearchQuery, on: { hits(entries: Entry[]): void; signal: AbortSignal }): Promise<SearchOutcome>;
-  /** フォルダの中（サブフォルダも）から、ファイルの中身に文字を含む項目を探す（ripgrep。任意） */
+  /** フォルダの中（サブフォルダも）から、ファイルの中身に文字を含む項目を探す（任意） */
   grep?(query: GrepQuery, on: { hits(hits: GrepHit[]): void; signal: AbortSignal }): Promise<SearchOutcome>;
   /** `grep` が `more` で続きありとした行を取り出す: `path` の一致する行を、`skip` 行を飛ばして `take` 行まで（任意） */
   grepLines?(query: { path: string; text: string; caseSensitive?: boolean }, skip: number, take: number, signal: AbortSignal): Promise<GrepMatch[]>;
@@ -242,7 +233,6 @@ export interface ExplorerApi {
 
 export type ArchiveFormat = 'zip' | '7z';
 
-/** 中身の検索の問い合わせ */
 export type GrepQuery = { dir: string; text: string; caseSensitive?: boolean; useIgnore?: boolean };
 
 export type GrepMatch = { line: number; text: string };
@@ -280,7 +270,6 @@ export type RuleTexts = {
   overwriteBody?: string;
 };
 
-/** 置き場所ごとのルール（名前・特別なフォルダ） */
 export type Rules = {
   /**
    * 特別なフォルダ（いちばん上からの相対パス。例 `reserved`）。無ければ null。
@@ -297,11 +286,11 @@ export type Rules = {
   nameError(dir: string, name: string): string | null;
   /** フォルダのパスを文に書くときの形（省くと画面のパス） */
   pathText?(dir: string): string;
-  /** 利用者へ出す文（省くと一般の文） */
+  /** 省くと一般の文 */
   texts?: RuleTexts;
 };
 
-/** 置き場所が変わったか（接続先を切り替えられるサーバーなど）を見分けるインターフェース。操作の途中で変わったら、新しい方へは書かない */
+/** 操作の途中で key が変わったら、新しい置き場所へは書かない */
 export type ScopeSource = {
   /** いまの置き場所の見分け（同じ文字列なら同じ置き場所） */
   key(): string;
@@ -338,9 +327,6 @@ export type OwnDropEvent = { dragId: string; position: { x: number; y: number } 
 export type DragEndEvent = { dragId: string; accepted: boolean; outside?: boolean };
 export type OsDropEvent = { id: number | null; error?: string | null; position: { x: number; y: number } | null };
 
-/**
- * 本体（この部品を使うアプリ）から借りる機能。部品は、通知や確認の出し方・クリップボードの読み方・このデバイスの種類を自分では決めない。
- */
 export interface ExplorerHost {
   toast(text: string, kind?: ToastKind, action?: ToastAction): unknown;
   confirm(opts: ConfirmOptions): Promise<boolean>;
@@ -392,7 +378,6 @@ export interface ExplorerHost {
     textName(): string;
     /**
      * コピー・切り取りした項目を、OS のクリップボードにファイルとして書く（任意。省くと、アプリの中のバッファだけ）。
-     * OS のファイルとして渡せる項目（このデバイスのファイル）を扱う置き場所だけが持つ。
      */
     files?: {
       /** 書く。token は、書いたものの印（貼り付けのとき、まだ自分が書いたままかを確認する）。書けたら true（書けなかったら false） */
@@ -408,7 +393,6 @@ export interface ExplorerHost {
     /** リンクの押しを、保存の処理に差し替える（差し替えたら true） */
     intercept(ev: MouseEvent, req: { url: string; name: string }): boolean;
   };
-  /** OS からのドロップ（フォルダごと取り込む） */
   osDrop: {
     /** True when entries are staged as native file paths (fail fast if destination lacks copyLocalFile/putNative). */
     nativePaths?: boolean;
@@ -423,11 +407,11 @@ export interface ExplorerHost {
   };
   /** プレビューの欄の動画の再生に使う URL の用意（任意。urls.readUrl がそのまま再生できない環境向け） */
   playableVideo?: VideoSource;
-  /** PDF のページ数と題名（任意。プロパティ）。要る分のみ読み、signal で止まる */
+  /** 要る分のみ読み、signal で止まること（任意） */
   pdfInfo?(url: string, signal: AbortSignal): Promise<{ pages: number; title?: string }>;
   /** PDF のサムネイルを描く部品（無ければ、アイコンを出す） */
   PdfThumb?: Component<{ url: string; key: string }>;
-  /** ファイルのプロパティに出す、本体の操作（例: アプリの別の機能の呼び出し）。無ければ出さない */
+  /** ファイルのプロパティに出す操作。無ければ出さない */
   fileAction?: { label: string; icon: Component<{ size?: number; class?: string }>; run(entry: Entry, label: string): void };
 }
 
@@ -443,14 +427,14 @@ export interface DirIndexLike {
   state(dir: string): DirState | undefined;
   ensure(dir: string): void;
   invalidate(changed: string): void;
-  /** すべてのキャッシュを古いものにする。keep のフォルダだけは、一覧を見せたまま読み直す（省ける実装もある） */
+  /** すべてのキャッシュを古いものにする。keep のフォルダだけは、一覧を見せたまま読み直す */
   invalidateAll?(keep: readonly string[]): void;
 }
 
 /** 項目のアイコン。アイコンの部品か、共通の登録簿（@3pino/ui-kit-web/icons）の名前（lucide・アプリのロゴなど）か、画像の URL */
 export type EntryIcon = Component<{ size?: number | string }> | { iconName: string } | { src: string };
 
-/** 項目の見た目（本体が、条件に合う項目に与える）。省いたものは、既定のまま */
+/** 省いたものは、既定のまま */
 export type EntryStyle = {
   icon?: EntryIcon;
   color?: string;
@@ -461,7 +445,6 @@ export type EntryStyle = {
 /** 詳細の列の幅（px）。省いた列は既定の幅。名前の列は、残りの幅 */
 export type ColumnWidths = Partial<Record<'name' | 'kind' | 'size' | 'modified' | 'created', number>>;
 
-/** フォルダごとの表示方法を保存する先（本体の設定） */
 export type ViewStore = {
   /** 保存されている値（形は部品が確認する） */
   read(): unknown;

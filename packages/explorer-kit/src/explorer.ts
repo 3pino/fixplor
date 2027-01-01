@@ -9,7 +9,7 @@ import type { ForeignPaste } from './crossPlace';
 import type { ViewMode } from './dirs';
 import type { DirIndexLike, Entry, EntryUrls, ExplorerApi, ExplorerHost, Rules, ScopeSource, ViewStore } from './types';
 
-/** できること（無い操作は出さない） */
+/** 無い操作は出さない */
 export type ExplorerCaps = {
   /** ゴミ箱へ入れたものを、この部品から元へ戻せる（削除のあとの「取り消す」） */
   restore: boolean;
@@ -26,7 +26,6 @@ export type ExplorerLabels = {
   upload?: string;
 };
 
-/** エクスプローラー 1 つ分（置き場所・本体から借りる機能・状態） */
 type RankNameSearch = (dir: string, text: string, entries: readonly Entry[], signal: AbortSignal) => Promise<readonly string[]>;
 
 export type Explorer = {
@@ -44,23 +43,17 @@ export type Explorer = {
   selection: ExplorerSelection;
   view: ExplorerView;
   search: ExplorerSearch;
-  /** 数えたフォルダのサイズのキャッシュ（タブを切り替えても、数え直さない） */
   folderSizeCache: FolderSizeCache;
-  /** この並び替えの項目で、フォルダを先に並べるか */
   foldersFirst: (key: SortKey) => boolean;
-  /** フォルダごとに、最後に選んだ項目（パス）。戻る・下へ入る・上がるとき、そこを選び直す（アプリを閉じるまで。保存はしない） */
+  /** フォルダごとに、最後に選んだ項目（パス）。フォルダを移ったときに選び直す。保存はしない */
   lastSelected: Map<string, string>;
   /**
-   * 次にフォルダを移ったときに、一覧で選んでカーソルを置く項目のパス（親フォルダのビューが、押した項目を一覧で見せるために立てる）。
+   * 次にフォルダを移ったときに、一覧で選んでカーソルを置く項目のパス。
    * 移り先のフォルダ直下の項目で、一覧にあれば、上へ上がったときの「いたフォルダ」より優先する。使ったら空にする
    */
   revealRequest: string | null;
-  /**
-   * いまドラッグしている項目（このエクスプローラーの一覧から始めたもの）を、別のフォルダへ移す・コピーする。
-   * 一覧の外のドロップ先（左の欄のブックマークなど）へ渡すための関数。ドラッグしていないときは、何もしない
-   */
+  /** このエクスプローラーの一覧から始めてドラッグしている項目を移す・コピーする。ドラッグしていないときは何もしない */
   dropDragged: ((destDir: string, op: 'move' | 'copy') => Promise<void>) | null;
-  /** 他の置き場所でコピー・切り取りしたもの（いちばん新しいもの）。自分のバッファより新しければ、貼り付けはこれを運ぶ */
   foreign: () => ForeignPaste | null;
 };
 
@@ -79,34 +72,34 @@ export type ExplorerOptions = {
   labels: ExplorerLabels;
   /** 置き場所が変わるもの（接続先を切り替えられるサーバーなど）だけ渡す。省くと、変わらない置き場所 */
   scope?: ScopeSource;
-  /** 一覧のキャッシュを本体が持っているとき（他の画面と共有する）。省くと、ここで作る */
+  /** 省くと、ここで作る */
   index?: DirIndexLike;
   /**
-   * 切り取り・コピーのバッファ。同じ置き場所を、複数のエクスプローラー（タブ）で開くとき、それらで 1 つを共有するために渡す。
+   * 切り取り・コピーのバッファ。同じ置き場所を複数のエクスプローラーで開くとき、それらで 1 つを共有するために渡す。
    * 省くと、ここで作る（そのエクスプローラーだけのもの）。置き場所が違うものとは共有しないこと（パスが別の置き場所のものになる）。
    */
   buffer?: ExplorerBuffer;
   /**
-   * 数えたフォルダのサイズのキャッシュ。同じ置き場所を、複数のエクスプローラー（タブ）で開くとき、それらで 1 つを共有するために渡す（タブを切り替えても、数え直さない）。
+   * 数えたフォルダのサイズのキャッシュ。同じ置き場所を複数のエクスプローラーで開くとき、それらで 1 つを共有するために渡す。
    * 省くと、ここで作る。置き場所が違うものとは共有しないこと。
    */
   folderSizeCache?: FolderSizeCache;
-  /** 並び替えの項目ごとに、フォルダを先に並べるか（利用者が決める。省くといつも先）。画面の状態を読む関数でよい（変わると一覧が並び直す） */
+  /** 並び替えの項目ごとに、フォルダを先に並べるか（省くといつも先）。リアクティブな状態を読んでよい（変わると一覧が並び直す） */
   foldersFirst?: (key: SortKey) => boolean;
-  /** 検索を始めるまでの待ち時間（ms。文字を打ち終えるのを待つ。試験で縮める。既定 250） */
+  /** 検索を始めるまでの待ち時間（ms。既定 250） */
   searchDelayMs?: number;
   /** Rank matching names using the host's search ranking. The result contains paths in order. */
   rankNameSearch?: RankNameSearch;
   /** 一覧の失敗が「そのフォルダが無い」か（index を省いたときだけ使う） */
   isMissing?(e: unknown): boolean;
-  /** 他の置き場所のバッファ（いちばん新しいもの）。置き場所をまたいで貼り付けるときだけ渡す。画面の状態を読む関数でよい */
+  /** 他の置き場所のバッファ（いちばん新しいもの）。置き場所をまたいで貼り付けるときだけ渡す。リアクティブな状態を読んでよい */
   foreign?: () => ForeignPaste | null;
 };
 
 const FIXED_SCOPE: ScopeSource = { key: () => '', onChange: () => () => {} };
 
 /**
- * エクスプローラーを 1 つ作る。置き場所が変わったら（scope）、前の場所を開いたままにしない
+ * 置き場所が変わったら（scope）、前の場所を開いたままにしない
  * （いちばん上へ戻し、選択・切り取りの控えを捨てる。ここで作った一覧のキャッシュも捨てる）。
  */
 export function createExplorer(options: ExplorerOptions): Explorer {

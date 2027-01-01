@@ -1,9 +1,8 @@
-// What is stored per folder, and how it takes precedence over the host's default view.
 import { describe, expect, it } from 'vitest';
 import type { ViewMode } from '../dirs';
 import { ExplorerView } from './view.svelte';
 
-/** A fake store, and the host's default view (changed by the tests). Without one, the host passes none */
+/** Without `defaultView`, the host passes none */
 function setup(defaultView?: ViewMode) {
   const host = { saved: undefined as unknown, defaultView: defaultView ?? ('details' as ViewMode) };
   const store = { read: () => host.saved, write: (map: unknown) => void (host.saved = map) };

@@ -14,13 +14,9 @@
   import type { Entry, EntryProps, Size } from './types';
   import type { Explorer } from './explorer';
 
-  // 項目のプロパティ（読むだけ）。説明の文は出さず、項目名と値のみ。取れない項目は、項目ごと出さない。
-  // すぐ分かるものを先に出し、時間のかかるもの（フォルダの中・詳細）は後から埋める。閉じると、数える・読むのをやめる。
   // 中身を勝手に読むのは、置き場所が「このデバイスのもの」と答えた（properties の remote が偽の）ファイルのみ。他はボタンを押したとき。
-  // 名前とパスは押すとコピーする。ファイルには、本体の操作（host.fileAction。例: アプリの別の機能の呼び出し）を出せる。
   let { explorer, entry, entries, onclose }: { explorer: Explorer; entry: Entry; entries?: Entry[]; onclose: () => void } = $props();
   const fileAction = $derived(explorer.host.fileAction);
-  /** 複数を選んで開いたとき（1 件なら null） */
   const many = $derived(entries && entries.length > 1 ? entries : null);
   const isFile = $derived(!many && entry.kind === 'file');
   /** 名前（ゴミ箱の直下の項目は元の名前。パスは別名のまま、元の場所を別に出す） */
@@ -31,7 +27,6 @@
   let count = $state<Count | null>(null);
   let info = $state.raw<EntryProps | null>(null);
   let details = $state.raw<Detail[]>([]);
-  /** 詳細を読むボタンを出す */
   let canLoad = $state(false);
   type Hash = { kind: 'running'; done: number } | { kind: 'ok'; value: string } | null;
   let hash = $state.raw<Hash>(null);
@@ -289,7 +284,6 @@
     gap: var(--space-3) var(--space-4);
     margin: 0;
     font-size: var(--fs-sm);
-    /* 項目が多いファイルは、ここだけを送る */
     max-height: 65vh;
   }
   .file-properties dt {

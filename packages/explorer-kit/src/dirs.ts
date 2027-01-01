@@ -1,22 +1,16 @@
-// Pure helpers for how a folder is listed (view and sort order), kept per folder.
-// The host stores them in its `explorerDirs` setting, on each device.
 // Shape: { "<folder path (the root is an empty string)>": { view, viewChosen?, sortKey, sortOrder } }.
 // `viewChosen` is written by hosts with a default view setting: true marks a view the user picked, false a view
 // stored along with a sort order. Entries without it are read by isViewChosen and markDetailsBelowGrid.
 // Every entry keeps a `view`, so that versions which do not know the mark still read all of them.
-// There is no limit on the number of folders: what the user chose is not forgotten. Unreadable and unknown values are dropped.
-// Note: object key order puts number-like keys first, and a host may reorder keys when it stores them,
-//       so "the last changed folder is last" holds only as far as the key order is kept.
 
 import type { SortKey, SortOrder } from './listing';
 
 export type ViewMode = 'details' | 'grid';
 export type DirView = { view: ViewMode; sortKey: SortKey; sortOrder: SortOrder };
-/** What is stored */
 export type SavedDirView = DirView & { viewChosen?: boolean };
 export type DirViewMap = Record<string, SavedDirView>;
 
-/** The view types and their on-screen names, in the order of the view menu and of the default view choices */
+/** In the order in which they are offered */
 export const VIEW_LABELS: Readonly<Record<ViewMode, string>> = { details: '詳細', grid: 'アイコン' };
 export const VIEW_MODES = Object.keys(VIEW_LABELS) as readonly ViewMode[];
 
@@ -54,7 +48,6 @@ export function withDirView(map: DirViewMap, dir: string, v: SavedDirView): DirV
   return Object.fromEntries(entries);
 }
 
-/** The nearest stored entry, of this folder or of one above it, that matches */
 function nearest(map: DirViewMap, dir: string, parentOf: (d: string) => string, match: (v: SavedDirView) => boolean): SavedDirView | undefined {
   for (let d = dir; ; d = parentOf(d)) {
     if (Object.hasOwn(map, d) && match(map[d])) return map[d];

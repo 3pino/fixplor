@@ -3,7 +3,6 @@ import { appIconKey, cachedAppIcon, hasAppIcon, requestAppIcon } from './appIcon
 import { fakeApi, file } from './test-support/fakes';
 import type { ExplorerApi } from './types';
 
-/** 答えを手で返す置き場所 */
 function held(): { api: ExplorerApi; asked: string[]; answer(path: string, url: string | null): Promise<void> } {
   const api = fakeApi([]);
   const asked: string[] = [];
@@ -44,9 +43,7 @@ describe('アプリのアイコンの読み込み', () => {
     expect(got).toEqual(['data:one', 'data:one']);
     expect(cachedAppIcon(api, appIconKey(file('1.exe')))).toBe('data:one');
     for (const n of ['2.exe', '3.exe', '4.exe', '6.exe']) await answer(n, null);
-    // アイコンが無いことも覚える
     expect(cachedAppIcon(api, appIconKey(file('2.exe')))).toBeNull();
-    // 置き場所が違えば、別のファイル
     expect(cachedAppIcon(held().api, appIconKey(file('1.exe')))).toBeUndefined();
   });
 

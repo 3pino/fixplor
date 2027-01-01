@@ -3,14 +3,11 @@ import { basicNameError } from '../ops';
 import { basicViewerKind, isImageName } from '../kinds';
 import type { Entry, EntryUrls, ExplorerApi, ExplorerHost, Rules, TrashEntry } from '../types';
 
-// 試験用の置き場所と本体。置き場所は、メモリの中の木（パス → 項目）。
-
 export const file = (path: string, size = 1): Entry => ({
   name: path.split('/').pop()!, path, kind: 'file', size, modified: 0, mime: null,
 });
 export const dir = (path: string): Entry => ({ ...file(path, 0), kind: 'dir' });
 
-/** 特別なフォルダの無い、ふつうの置き場所のルール */
 export const PLAIN_RULES: Rules = { specialDir: null, nameError: (_dir, name) => basicNameError(name) };
 
 export function fakeApi(initial: Entry[]): ExplorerApi & { tree: Map<string, Entry> } {

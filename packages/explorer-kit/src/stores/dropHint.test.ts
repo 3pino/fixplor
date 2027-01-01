@@ -43,13 +43,9 @@ describe('ドラッグ中の一言', () => {
     dropHint.hide();
     expect(dropHint.touch).toBe(false);
 
-    // 通常位置: 指の上・中央揃え
     expect(clampTouchHintPos(200, 300, 120, 32, 400, 800)).toEqual({ left: 140, top: 220 });
-    // 左端
     expect(clampTouchHintPos(10, 300, 120, 32, 400, 800)).toEqual({ left: 8, top: 220 });
-    // 右端
     expect(clampTouchHintPos(395, 300, 120, 32, 400, 800)).toEqual({ left: 272, top: 220 });
-    // 上端
     expect(clampTouchHintPos(200, 20, 120, 32, 400, 800)).toEqual({ left: 140, top: 8 });
   });
 });

@@ -21,26 +21,20 @@ import {
 import { copyName, type TransferItem, type TransferOp } from './transfer';
 import type { DirIndexLike, Entry, EntryUrls, ExplorerApi } from './types';
 
-/**
- * 他の置き場所でコピー・切り取りしたもの（貼り付けの元）。本体が、置き場所ごとのバッファから作って、貼り付ける側のエクスプローラーへ渡す。
- * 貼り付ける側は、自分のバッファより新しい（at）ときだけ、これを貼る
- */
+/** 他の置き場所でコピー・切り取りしたもの。貼り付ける側は、自分のバッファより新しい（at）ときだけ貼る */
 export type ForeignPaste = {
   op: TransferOp;
   items: readonly TransferItem[];
   /** コピー・切り取りした時刻（ms） */
   at: number;
-  /** 元の置き場所の名前（通知に使う） */
+  /** 元の置き場所の名前 */
   label: string;
-  /** 元の置き場所 */
   source: CrossSource;
   /** 切り取りを移し終えた項目を、元のバッファから外す */
   done(paths: readonly string[]): void;
 };
 
-/** 元の置き場所（中身は readUrl で読む） */
 export type CrossSource = { api: ExplorerApi; urls: EntryUrls; index: DirIndexLike; trash: boolean };
-/** 貼り付ける先の置き場所 */
 export type CrossDest = { api: ExplorerApi; index: DirIndexLike; trash?: boolean; urls?: EntryUrls };
 
 export type CrossResult = {
@@ -56,22 +50,17 @@ export type CrossResult = {
   copied?: CrossCopied[];
   /** Destination paths of unfinished copies that could not be cleaned up (for example, the connection was lost). */
   leftovers?: string[];
-  /** Set to true when cancelled via `signal`. */
   aborted?: boolean;
 };
 
-/** Record of one item completely transferred by `crossTransfer`. */
 export type CrossApplied = {
   item: TransferItem;
-  /** Destination entry name used under `destDir`. */
   name: string;
-  /** Destination path created under the destination place. */
   to: string;
   /** Source trash ID when `op === 'move'` moved the source item into restorable trash. */
   trashId?: string;
   /** What the pasted item looked like at the destination (a cut, or a copy into a place without a trash). */
   snapshot?: TreeSnapshot;
-  /** What the source looked like when it was read. */
   sourceSnapshot?: TreeSnapshot;
   /** Per-file SHA-256 chunk digests keyed by the source's relative path (`''` for a single file). */
   digests?: ReadonlyMap<string, Uint8Array[]>;
@@ -111,9 +100,8 @@ export type CrossOptions = {
   from: CrossSource;
   to: CrossDest;
   errorText: (e: unknown) => string;
-  /** 中身を読む（既定は fetch） */
+  /** 既定は fetch */
   read?: (url: string, signal?: AbortSignal) => Promise<Blob>;
-  /** 運んだファイルの数（進み具合） */
   onFile?: (name: string) => void;
   /** ルートの 1 件が進んだとき */
   onItem?: (done: number, total: number, name: string) => void;
@@ -123,7 +111,6 @@ export type CrossOptions = {
   onApplied?: (applied: CrossApplied[]) => void;
   /** 同時に進める操作（ファイル 1 件を運ぶ・フォルダを作って中を読む・元を消す）の数（既定 4） */
   concurrency?: number;
-  /** Cancels in-flight and queued transfers when aborted. */
   signal?: AbortSignal;
 };
 
@@ -146,7 +133,6 @@ class SourceKeptError extends Error {
   }
 }
 
-/** What one item read from the source and wrote to the destination. */
 type Trace = { read: Map<string, TreeNode>; original?: TreeSnapshot; attempted: boolean; plannedTrash: boolean; digests: Map<string, Uint8Array[]>; renamed: Map<string, string> };
 
 const CHUNK = 4 * 1024 * 1024;
@@ -176,8 +162,8 @@ async function readPart(url: string, start: number, end: number, total?: number)
   while (pos < end) {
     const res = await fetch(url, { cache: 'no-store', headers: { Range: `bytes=${pos}-${end - 1}` } });
     const cr = res.headers.get('Content-Range');
-    // Answers of a place that cannot read a part: the whole file (200), and from the WebDAV relay (proxy.rs) for a
-    // server that ignores Range, 501 for a part after the start and an unknown length (`/*`) for the start
+    // Answers of a place that cannot read a part: the whole file (200), 501 for a part after the start, and an unknown
+    // length (`/*`) for the start
     if ((res.status === 200 && pos === start) || res.status === 501 || (res.status === 206 && cr?.endsWith('/*'))) {
       res.body?.cancel?.().catch(() => {});
       throw new RangeUnsupportedError('範囲を確認できないため元を残しました');
@@ -218,7 +204,6 @@ function sameDigests(a: readonly Uint8Array[], b: readonly Uint8Array[]): boolea
   return a.length === b.length && a.every((h, i) => h.length === b[i].length && h.every((v, j) => v === b[i][j]));
 }
 
-/** Verifies that `entry` at `url` matches recorded chunk digests (using Range chunks above RANGE_AFTER). */
 export async function verifyDigests(url: string, size: number, sent: readonly Uint8Array[], read = fetchBlob): Promise<boolean> {
   if (!globalThis.crypto?.subtle) throw new Error('内容を照合できません');
   if (read === fetchBlob && size > RANGE_AFTER) {
@@ -280,11 +265,11 @@ export async function verifyPair(
   if (a.api.moveStreams) for (const rel of expected.keys()) await a.api.moveStreams(rel ? childPath(left, rel) : left);
 }
 
-/** 付け替えを試し直す間隔と長さ。Windows では、ウイルス対策などが開いているあいだは失敗する（解凍と同じ、最長 5 秒） */
+/** Windows では、ウイルス対策などが開いているあいだは付け替えが失敗するので、試し直す */
 const RENAME_RETRY_MS = 500;
 const RENAME_RETRY_FOR_MS = 5000;
 
-/** 一時の名前のフォルダを、最後の名前にする。一時的な失敗は少し待ってやり直す。`stop` なら、やり直さない */
+/** `stop` が true なら、やり直さない */
 export async function renameStaged(api: Pick<ExplorerApi, 'move'>, from: string, to: string, stop: () => boolean): Promise<void> {
   const deadline = Date.now() + RENAME_RETRY_FOR_MS;
   for (;;) {
@@ -303,11 +288,7 @@ export async function renameStaged(api: Pick<ExplorerApi, 'move'>, from: string,
 }
 
 /**
- * 他の置き場所の項目を、この置き場所へ運ぶ（コピー。切り取りなら、運び終えたものを元から消す）。
- * ファイルは中身を読んで送る（片方がこのデバイスのパスを知り、もう片方が putNative・getNative を持つときは、画面を通さずに運ぶ）。
- * フォルダは作ってから中身（隠しファイルも）を運ぶ。同時に `concurrency` 件まで進める。
- * 宛先に同名があるものは運ばない（上書きしない）。切り取りの元は、全部運べた項目だけ消す（ゴミ箱があれば、ゴミ箱へ）。
- * Before the source is removed, the destination is read back (names and sizes) and the source is checked for changes made meanwhile.
+ * 宛先に同名があるものは運ばない（上書きしない）。切り取りの元は、全部運べた項目だけ消す。
  * A final name is not an ownership token. Report incomplete items instead of deleting by path.
  * 結果の並びは、渡された項目の順
  */
@@ -323,7 +304,6 @@ export async function crossTransfer(o: CrossOptions): Promise<CrossResult> {
   // What the names there read as (those that are not UTF-8 are the names they read as to the user)
   const readings = new Set([...existing].map(shownName).filter((n) => !n.includes('\uFFFD')));
   if (isAborted()) return { done: [], skipped: [], failed: [], aborted: true };
-  /** 元のフォルダごとの一覧（項目の Entry を引く） */
   const parents = new Map<string, Promise<Entry[]>>();
   const entryOf = async (path: string): Promise<Entry> => {
     let found: Entry | null | undefined;
@@ -407,7 +387,6 @@ export async function crossTransfer(o: CrossOptions): Promise<CrossResult> {
     o.onFile?.(e.name);
   }
 
-  /** Removes the source of a cut item, once the destination is known to hold everything. */
   async function removeSource(item: TransferItem, target: string, trace: Trace): Promise<{ trashId: string; snapshot: TreeSnapshot }> {
     // Any doubt leaves both sides in place.
     const expected = rekey(trace.read, trace.renamed);
@@ -459,7 +438,7 @@ export async function crossTransfer(o: CrossOptions): Promise<CrossResult> {
     o.items.map(async (item): Promise<Outcome> => {
       if (isAborted()) return { kind: 'aborted' };
       const name = nameFor(form, item.name ?? baseName(item.path));
-      // An item given a name of its own is put back under exactly that name (undo): only that name is in the way
+      // An item given a name of its own is put back under exactly that name: only that name is in the way
       if (existing.has(name) || (item.name === undefined && readings.has(shownName(name)))) {
         o.onItem?.(++processed, total, name);
         return { kind: 'skipped' };
@@ -487,7 +466,7 @@ export async function crossTransfer(o: CrossOptions): Promise<CrossResult> {
         try {
           await carry(root, writing, '', '', trace);
         } catch (e) {
-          // 失敗・中止で途中までのものは、今までどおり名前の付いた場所に残す。更新のための中断は、一時の名前のままにする
+          // 失敗・中止で途中までのものは、名前の付いた場所に残す。更新のための中断は、一時の名前のままにする
           if (trace.attempted && !explorerTasks.closing) await publish().catch(() => {});
           throw e;
         }

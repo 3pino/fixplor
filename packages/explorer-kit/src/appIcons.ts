@@ -1,6 +1,3 @@
-// アプリのファイル（exe・lnk・apk・AppImage・.desktop）のアイコンの読み込み。読むのは、画面に出ている行の分のみ（AppGlyph.svelte）。
-// 同じファイルは 1 回だけ読む。同時に読む数を抑え、読み始める前に画面から外れた分は、読まない。
-
 import { isAppName } from './kinds';
 import type { Entry, ExplorerApi } from './types';
 
@@ -15,7 +12,7 @@ type Job = { key: string; path: string; api: ExplorerApi; waiting: Set<(url: str
 const caches = new WeakMap<ExplorerApi, Map<string, string | null>>();
 const jobs = new WeakMap<ExplorerApi, Map<string, Job>>();
 const queue: Job[] = [];
-/** 覚えたものを、古い順に */
+/** 古い順 */
 const kept: { cache: Map<string, string | null>; key: string; size: number }[] = [];
 let keptChars = 0;
 let running = 0;
@@ -23,10 +20,9 @@ let running = 0;
 /** アプリのアイコンを出せる項目か。ゴミ箱の中と、読むと受け取りが始まるファイルは読まない */
 export const hasAppIcon = (e: Entry): boolean => e.kind === 'file' && e.iconKind !== 'dir' && !e.trash && !e.onlineOnly && isAppName(e.name);
 
-/** 中身が変わったら、読み直す */
 export const appIconKey = (e: Entry): string => `${e.path}\n${e.modified}\n${e.size}`;
 
-/** 読んだ結果（null はアイコン無し）。まだ読んでいなければ undefined */
+/** null はアイコン無し、undefined はまだ読んでいない */
 export const cachedAppIcon = (api: ExplorerApi, key: string): string | null | undefined => caches.get(api)?.get(key);
 
 function remember(api: ExplorerApi, key: string, url: string | null): void {
@@ -64,7 +60,7 @@ function next(): void {
   }
 }
 
-/** `path` のアイコンを頼み、読み終えたら `tell` を呼ぶ。戻り値で取り消す */
+/** 戻り値で取り消す */
 export function requestAppIcon(api: ExplorerApi, key: string, path: string, tell: (url: string | null) => void): () => void {
   let byKey = jobs.get(api);
   if (!byKey) jobs.set(api, (byKey = new Map()));
@@ -80,7 +76,6 @@ export function requestAppIcon(api: ExplorerApi, key: string, path: string, tell
   return () => {
     mine.waiting.delete(tell);
     const at = queue.indexOf(mine);
-    // まだ読み始めていなくて、待つものが無くなったら、読まない
     if (mine.waiting.size > 0 || at < 0) return;
     queue.splice(at, 1);
     byKey.delete(mine.key);

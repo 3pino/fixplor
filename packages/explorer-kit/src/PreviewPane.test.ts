@@ -182,7 +182,6 @@ describe('プレビュー: フォルダの中身', () => {
     list.dispatchEvent(dragEvent('dragover', true));
     list.dispatchEvent(dragEvent('drop', true));
     expect(dropped).toHaveBeenLastCalledWith('box', 'copy');
-    // 運んでいるフォルダそのもの（とその中）へは落とせない
     setExplorerDragItems([{ path: 'box', kind: 'dir' }]);
     list.dispatchEvent(dragEvent('drop'));
     sub.dispatchEvent(dragEvent('drop'));

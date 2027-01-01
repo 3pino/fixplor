@@ -1,4 +1,3 @@
-// 複数選択から決まる値（操作に渡す形・できない理由）。純粋な関数だけ。見た目は持たない。
 import { entryLabel, trashItemOf, trashPlace } from './trashFolder';
 import { parentOf } from './path';
 import { checkTransfer, type TransferItem } from './transfer';
@@ -18,12 +17,11 @@ export function allWholeTrash(entries: readonly Entry[]): boolean {
   return entries.length > 0 && entries.every((e) => trashPlace(e) === 'item');
 }
 
-/** 選んだ項目に、コピーできないもの（ゴミ箱のフォルダ）があれば、その理由 */
 export function copyBlockedReason(items: readonly TransferItem[]): string | null {
   return items.some((i) => i.trash?.where === 'root') ? 'ゴミ箱のフォルダはコピーできません' : null;
 }
 
-/** 選んだ項目に、切り取りできないもの（特別なフォルダ・ゴミ箱のフォルダや中身など）があれば、その理由。ゴミ箱の直下の項目は切り取れる（貼り付けで元の場所だけ） */
+/** ゴミ箱の直下の項目は切り取れる（貼り付け先は元の場所だけ） */
 export function cutBlockedReason(rules: Rules, items: readonly TransferItem[]): string | null {
   return (
     items
@@ -32,7 +30,7 @@ export function cutBlockedReason(rules: Rules, items: readonly TransferItem[]): 
   );
 }
 
-/** 選んだ項目を削除できない理由。ゴミ箱のフォルダ・中身は消せない。ゴミ箱の項目は完全削除（ふつうの項目と混ぜない） */
+/** ゴミ箱の項目は完全削除（ふつうの項目と混ぜない） */
 export function deleteBlockedReason(rules: Rules, entries: readonly Entry[], items: readonly TransferItem[]): string | null {
   const places = entries.map(trashPlace);
   if (places.includes('root')) return 'ゴミ箱のフォルダは削除できません';

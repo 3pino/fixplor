@@ -6,8 +6,6 @@ import { createExplorer, type Explorer } from './explorer';
 import { PLAIN_RULES, dir, fakeApi, fakeHost, fakeUrls, file } from './test-support/fakes';
 import type { Entry, ExplorerApi, ExplorerHost, Rules, SearchOutcome, SearchQuery } from './types';
 
-// 検索の画面: 名前の絞り込み（フォルダの一覧を、名前で絞る）と、サブフォルダも探す（置き場所の search）。
-
 const tick = async (): Promise<void> => {
   for (let i = 0; i < 6; i++) {
     await new Promise((r) => setTimeout(r, 0));
@@ -132,7 +130,6 @@ describe('名前の絞り込み', () => {
     await tick();
     expect(t.target.querySelector('.file-explorer-search')).toBeNull();
     expect(t.names()).toEqual(['docs', 'a.txt', 'Cat.png']);
-    // 開いているときの Ctrl+F は、入力の文字を選ぶ（打ち直せる）。ほかのキーは、何もしない
     await t.openBar();
     await t.type('abc');
     t.input().setSelectionRange(0, 0);
@@ -145,7 +142,6 @@ describe('名前の絞り込み', () => {
     await tick();
     expect(g.defaultPrevented).toBe(false);
     expect(t.target.querySelector('.file-explorer-search')).toBeNull();
-    // Shift・Alt が付いた F は別の操作
     const other = new KeyboardEvent('keydown', { key: 'f', ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true });
     window.dispatchEvent(other);
     expect(other.defaultPrevented).toBe(false);
@@ -170,7 +166,7 @@ describe('名前の絞り込み', () => {
     await tick();
     await t.openBar();
     const box = t.target.querySelector<HTMLInputElement>('.file-explorer-search-sub input')!;
-    expect(box.checked).toBe(true); // 既定は、サブフォルダも探す
+    expect(box.checked).toBe(true);
     box.checked = false;
     box.dispatchEvent(new Event('change', { bubbles: true }));
     await tick();
@@ -184,7 +180,7 @@ describe('名前の絞り込み', () => {
     await tick();
     await t.openBar();
     await t.type('t');
-    // いつもの並びは a.txt・Cat.png（docs は t を含まない）。「t」で始まるものは無いので、そのまま
+    // 「t」で始まる名前が無いので、いつもの並びのまま
     expect(t.names()).toEqual(['a.txt', 'Cat.png']);
     await t.type('c');
     expect(t.names()).toEqual(['Cat.png', 'docs']);
@@ -240,7 +236,6 @@ describe('サブフォルダも探す', () => {
     await tick();
     await t.openBar();
     await t.recursive();
-    // 文字が無いうちは、フォルダの一覧のまま
     expect(t.names()).toEqual(['docs', 'a.txt', 'Cat.png']);
     expect(search).not.toHaveBeenCalled();
     await t.type('cat');
@@ -543,18 +538,16 @@ describe('見えていない項目は、操作の対象にしない', () => {
     expect(confirm).not.toHaveBeenCalled();
     expect(t.explorer.buffer.items).toEqual([]);
 
-    // すべて選択は、絞り込みでは見えている項目のみ。結果の後ろの一覧は選ばない
+    // 結果の後ろにある一覧は選ばない
     await key({ key: 'a', ctrlKey: true });
     expect(t.explorer.selection.paths()).toEqual(kind === 'filter' ? ['Cat.png'] : []);
 
-    // 名前の変更は、絞り込みでは見えているカーソルの項目へ。検索の結果を出している間はしない
     expect(t.command('rename')).toBe(kind === 'filter');
     await tick();
     const field = renaming(t);
     expect(field?.closest('.file-explorer-item')?.getAttribute('data-path') ?? null).toBe(kind === 'filter' ? 'Cat.png' : null);
     field?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
 
-    // 検索を閉じても、外した選択は戻らない。名前の入力欄も出ない
     t.explorer.search.close();
     await tick();
     expect(t.explorer.selection.paths()).not.toContain('a.txt');

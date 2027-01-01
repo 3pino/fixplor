@@ -16,7 +16,6 @@ function index(): DirIndexLike & { invalidate: Spy } {
 type SpyApi = ExplorerApi & Record<string, Spy>;
 function source(tree: Record<string, Entry[]>, opts: { trash?: boolean } = {}): CrossSource & { api: SpyApi } {
   const api = {
-    // 一覧（隠しファイルを除く）と、全部の一覧（隠しファイルも）
     list: vi.fn(async (p: string) => (tree[p] ?? []).filter((e) => !e.name.startsWith('.'))),
     listAll: vi.fn(async (p: string) => tree[p] ?? []),
     trash: vi.fn(async () => ({ id: 't', original_path: '', kind: 'file', size: 0, deleted_at: 0 })),
@@ -94,7 +93,6 @@ describe('置き場所をまたぐ貼り付け', () => {
     const r = await crossTransfer({ op: 'move', items: [{ path: SJIS, kind: 'dir' }], destDir: 'up', from, to, errorText: String, read, onApplied: (list) => (applied = list) });
     expect(r).toEqual({ done: [SJIS], skipped: [], failed: [] });
     expect(to.mkdirs).toEqual(['up/テスト']);
-    // UTF-8 の名前はそのまま。読んで同じになる方は、同じフォルダへのコピーと同じ名前
     // The two files are sent at the same time, in either order
     expect([...to.sent].sort()).toEqual([['up/テスト/テスト copy.txt', `src:${SJIS}/${SJIS}.txt`], ['up/テスト/テスト.txt', `src:${SJIS}/テスト.txt`]]);
     expect([...applied[0].renamed!]).toEqual([[`${SJIS}.txt`, 'テスト copy.txt']]);
@@ -189,7 +187,6 @@ describe('置き場所をまたぐ貼り付け', () => {
 
   it('このデバイスのパスで渡せるときは、中身を読まずに putNative・getNative で運ぶ', async () => {
     const readSpy = vi.fn(read);
-    // このデバイス → ネットワーク
     const local = source({ '': [file('a.txt')] });
     local.api.nativePath = vi.fn((p: string) => `/home/u/${p}`);
     const remote = dest();
@@ -199,7 +196,6 @@ describe('置き場所をまたぐ貼り付け', () => {
     expect(remote.api.putNative).toHaveBeenCalledWith('up/a.txt', '/home/u/a.txt');
     expect(remote.api.upload).not.toHaveBeenCalled();
 
-    // ネットワーク → このデバイス
     const net = source({ '': [file('b.txt')] });
     net.api.getNative = vi.fn(async () => {});
     const here = dest();
@@ -210,7 +206,6 @@ describe('置き場所をまたぐ貼り付け', () => {
     expect(here.api.upload).not.toHaveBeenCalled();
     expect(readSpy).not.toHaveBeenCalled();
 
-    // パスを解けないときは、今までどおり中身を読んで送る
     const unknown = source({ '': [file('c.txt')] });
     unknown.api.nativePath = vi.fn(() => null);
     const other = dest();
@@ -251,9 +246,7 @@ describe('置き場所をまたぐ貼り付け', () => {
     const r = await crossTransfer({ op: 'move', items: [{ path: 'd', kind: 'dir' }], destDir: 'up', from, to, errorText: (e) => (e as Error).message, read: failing });
     expect(r.failed).toEqual([{ path: 'd', message: '読めませんでした' }]);
     expect([...to.sent.keys()].sort()).toEqual(['up/d/a.txt', 'up/d/b.txt']);
-    // 全部運べなかったので、元は消さない
     expect(from.api.trash).not.toHaveBeenCalled();
-    // The half-copied folder is taken back.
     expect(to.api.remove).not.toHaveBeenCalled();
     expect(r.leftovers).toEqual(['up/d']);
   });
