@@ -87,13 +87,14 @@ fn describe(path: &Path, meta: &Metadata, symlink: bool, broken: bool) -> Entry 
     }
 }
 
-/// `entry_of` for an item met while its folder is read. On Windows the reading itself tells everything but what a link
-/// points at, while asking by path opens each file: that is most of the time of listing a large folder
+/// `entry_of` for an item met while its folder is read. On Windows the reading itself tells what is needed of a plain
+/// file, while asking by path opens each one: that is most of the time of listing a large folder. A link is asked by
+/// path for what it points at, and a folder because the time the reading gives for it can be long out of date
 fn entry_of_item(item: &fs::DirEntry) -> FsResult<Entry> {
     #[cfg(windows)]
     {
         if let Ok(meta) = item.metadata() {
-            if !meta.file_type().is_symlink() {
+            if !meta.is_dir() && !meta.file_type().is_symlink() {
                 return Ok(describe(&item.path(), &meta, false, false));
             }
         }
