@@ -1,8 +1,4 @@
-// lucide の名前の一覧と別名（昔の名前・別の呼び名）を、src/lib/ に書き出す。アイコンの絞り込み（別名でも見つかる）で使う。
-//   lucideNames.json   本来の名前の一覧（名前順）
-//   lucideAliases.json 別名 → 今の名前
-// アイコンそのものは、共通の登録簿（@3pino/ui-kit-web/icons）が、名前から読み込む。
-// lucide を上げたときに、`node scripts/gen-lucide-aliases.mjs` で作り直す。
+// アイコンを別名でも絞り込めるための一覧。lucide を上げたときに、`node scripts/gen-lucide-aliases.mjs` で作り直す。
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 

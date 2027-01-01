@@ -1,7 +1,4 @@
 // プラグインの境界の検査（本体の中身へ手を伸ばさない・成果物が 1 つで完結している）。
-//  1. ソース（plugins/fixplor/src、試験を除く）の import は、相対・svelte・@lucide/svelte・@3pino/*（共有の部品）だけ
-//  2. 成果物の main.js は、import / export … from / 動的 import / require を 1 つも持たない（全部同梱）。Tauri の内部も参照しない
-//  3. manifest.json の決まり（id・版・minApiVersion・permissions）
 // 使い方: node plugins/fixplor/scripts/check-boundary.mjs [--dist]   （--dist で成果物も見る。先に build:plugin）
 import { readdirSync, readFileSync, statSync, existsSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
@@ -21,7 +18,7 @@ function walk(dir) {
 }
 
 /**
- * ソースの中の import の相手（`import x from 'a'`・`import 'a'`・`export … from 'a'`・`import('a')`・`require('a')`）。型だけの import も同じに見る
+ * 型だけの import も数える
  * @param {string} src @returns {string[]}
  */
 export function specifiers(src) {
@@ -41,10 +38,7 @@ export function sourceProblems(file, src) {
     .map((s) => `${file}: 使えない import です: '${s}'（許すのは 相対・svelte・@lucide/svelte・@3pino/*）`);
 }
 
-/**
- * 成果物（1 つにまとめた main.js）の検査
- * @param {string} file @param {string} js @returns {string[]}
- */
+/** @param {string} file @param {string} js @returns {string[]} */
 export function bundleProblems(file, js) {
   /** @type {string[]} */
   const out = [];

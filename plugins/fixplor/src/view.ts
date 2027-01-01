@@ -20,10 +20,6 @@ export function createShelf(): Shelf {
 
 export type PluginDeps = { plugin: HostPluginBase; disnans: HostGlobal; shelf?: Shelf };
 
-/**
- * 共有フォルダのエクスプローラー（本体のパネルの中身）。画面と動作は共有の部品（@3pino/explorer-kit）。
- * ここは、その 2 つのインターフェースへ本体の実装（`this.files`・`disnans.ui`）を渡して、`containerEl` に載せるだけ。
- */
 export function createExplorerView({ plugin, disnans, shelf = createShelf() }: PluginDeps): HostView & { explorer: Explorer | null } {
   const persisted = createViewStore(plugin, () => plugin.legacyData);
   let component: ReturnType<typeof mount> | null = null;

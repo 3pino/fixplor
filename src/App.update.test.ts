@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushSync, mount, unmount } from 'svelte';
 
-// アプリの更新: 外枠の「fixplor vX」の行・新しい版のトースト・「バージョン情報」。土台の Updater は本物、仕組み（Tauri）の口だけ偽物。
+// Updater は本物で、Tauri の口だけ偽物
 const h = vi.hoisted(() => {
   type Ev = { event: 'Started'; data: { contentLength: number } } | { event: 'Progress'; data: { chunkLength: number } } | { event: 'Finished' };
   const state = {
@@ -79,7 +79,6 @@ const button = (label: string): HTMLButtonElement => {
 };
 const aboutRow = (): HTMLElement => target.querySelector<HTMLElement>('.about-row')!;
 const dot = (): Element | null => target.querySelector('.update-dot');
-/** 設定のタブの中身（ホットキー・バージョン） */
 const modalText = (): string => document.querySelector('[aria-label="設定"][role="region"]')?.textContent ?? '';
 
 beforeEach(() => {

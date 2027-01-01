@@ -5,8 +5,6 @@
 // 注: fixplor はいまコアのプラグイン（本体が同梱して読む。同じ ID の開発用・配布は読まれない）。同梱の版ではなく、いま作った成果物を確かめるため、
 //   同梱のファイルの取得（/core-plugins/fixplor/*）を、CDP の Fetch で、作った成果物に差し替える（本体のコードは変えない）。
 //   入口は、プラグインのコマンド（plugin-nav:fixplor:files）。利用者がナビバーに足した状態にして試す。
-// 共有フォルダは、この検査が立てる仮のサーバー（メモリ上のフォルダ）。本物のサーバー・Tauri は要らない。
-// 見た目の良し悪しは見ない（スクリーンショットなし）。
 //
 // 使い方（先に npm run build:plugin）:
 //   DISNANS_APP=~/repos/disnans/app xvfb-run -a npm run check:host
@@ -42,7 +40,6 @@ const { connectCdp, launchChrome, makeProfile, openPage, stopChrome } = await im
 const { fixtureScript } = await import(pathToFileURL(join(APP_DIR, 'scripts/touch-fixture.mjs')).href);
 const { createServer } = createRequire(join(APP_DIR, 'package.json'))('vite');
 
-// ---- 仮のサーバー（共有フォルダ。/api/shared・/api/shared-trash・/api/shared-size・ファイルの中身・変更の知らせ） ----
 const now = Date.now();
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
 const PDF = Buffer.from(

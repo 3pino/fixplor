@@ -1,5 +1,4 @@
-// 試験用の、本体の偽物（グローバルの `disnans`・`this.files`・`disnans.ui`）。メモリの中の共有フォルダで、サーバーと同じ仕様で動く:
-// 同名の作成は exists、親が無ければ parent_missing、move・copy は overwrite が真のときだけファイルを置き換える、ゴミ箱は id で戻す。
+// 試験用の偽物。共有フォルダは、サーバーと同じ仕様で動く
 import type { HostFiles, HostGlobal, HostUi, HostView, LightboxItem, NavItemOptions, SharedEntry, SharedTrash } from '../sdk';
 
 export class HostError extends Error {
@@ -11,7 +10,6 @@ export class HostError extends Error {
 type Node = { kind: 'file' | 'dir'; body: string; modified: number; file_id?: string };
 
 export type FakeFiles = HostFiles & {
-  /** 呼ばれたメソッドと引数 */
   calls: [string, ...unknown[]][];
   tree: Map<string, Node>;
   /** サーバーの側の変更（他のデバイス）を通知する */
@@ -209,7 +207,7 @@ export type FakeUi = HostUi & {
   /** 次の confirm の戻り値 */
   answer: boolean;
   backs: (() => void)[];
-  /** 拡大表示の呼び出し。gallery は読んだときに並びを作る（本体も、必要になってから読む） */
+  /** gallery は読んだときに並びを作る（本体も、必要になってから読む） */
   lightbox: { item: LightboxItem; items: () => LightboxItem[]; readonly gallery: LightboxItem[] }[];
   thumbs: { el: HTMLElement; url: string; key: string; stopped: boolean }[];
   downloads: { url: string; name: string }[];
@@ -286,24 +284,17 @@ export type FakeDisnans = {
   files: FakeFiles;
   views: Map<string, (session: unknown | null) => HostView>;
   saved: { data: unknown };
-  /** サーバーの切り替えを通知する */
   switchServer(): void;
   serverListeners: number;
   isMobile: boolean;
   legacy: unknown;
-  /** registerView の第 3 引数（type → options） */
   viewOptions: Map<string, { layout?: 'full' } | undefined>;
-  /** openView(type) で開いた view */
   opened: string[];
-  /** 本文のファイルリンクの開き手 */
   linkOpeners: ((path: string, alias: string | null) => void)[];
-  /** this.register で渡された後始末（プラグインを外すときに、本体が呼ぶ） */
   registered: (() => void)[];
-  /** 外す（登録した後始末を呼ぶ） */
   unload(): void;
 };
 
-/** グローバルの `disnans` の偽物。Plugin の基底は、`this.files`・`loadData`・`saveData`・`registerView` だけを持つ */
 export function fakeDisnans(files: FakeFiles = fakeFiles(), opts: { data?: unknown; isMobile?: boolean; legacy?: unknown } = {}): FakeDisnans {
   const ui = fakeUi();
   const views = new Map<string, (session: unknown | null) => HostView>();

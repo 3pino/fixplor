@@ -4,8 +4,6 @@ import { createHost } from './host';
 import { fakeUi } from './test-support/fakeHost';
 import { errorText } from './errors';
 
-// プラグインの口（disnans.ui）が、エクスプローラーの部品が借りる機能（ExplorerHost）になること。
-
 function make() {
   const ui = fakeUi();
   const host = createHost({ ui }, { platform: { tauri: true, os: 'linux', linuxDesktop: true } });

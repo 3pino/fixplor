@@ -1,5 +1,4 @@
-// 成果物をそろえる: dist-plugin/<id>-<version>/{manifest.json,main.js,styles.css,icon.svg} と SHA256SUMS。
-// 配るのは、この 4 つだけ（合計 5 MB まで。icon.svg は 64 KB まで）。
+// 配るのは manifest.json・main.js・styles.css・icon.svg の 4 つだけ（合計 5 MB まで。icon.svg は 64 KB まで）。
 import { copyFileSync, existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { dirname, join } from 'node:path';
@@ -12,7 +11,6 @@ const out = join(root, '..', '..', 'dist-plugin', `${manifest.id}-${manifest.ver
 if (!existsSync(join(out, 'main.js'))) throw new Error(`${out}/main.js がありません（先に vite build）`);
 
 copyFileSync(join(root, 'manifest.json'), join(out, 'manifest.json'));
-// the plugin's icon is the app's logo
 copyFileSync(join(root, '..', '..', 'icon.svg'), join(out, 'icon.svg'));
 const files = ['manifest.json', 'main.js', 'styles.css', 'icon.svg'];
 for (const f of files) if (!existsSync(join(out, f))) throw new Error(`${f} がありません`);

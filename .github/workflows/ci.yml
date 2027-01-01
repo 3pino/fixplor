@@ -25,7 +25,7 @@ jobs:
       - run: npx --yes -p github:3pino/works#v0.29.9 check-pins
       - run: npx --yes -p github:3pino/works#v0.29.9 check-app fixplor
       - run: npx --yes -p github:3pino/works#v0.29.9 release-version check
-      # Windows の索引サービスの中身を変えたのに、版を上げ忘れていないか（基準は、PR では合流先、push では前のコミット）
+      # Windows の索引サービスの中身を変えたのに、版を上げ忘れていないか
       - run: |
           git fetch --depth=1 origin "$BASE"
           node scripts/ntfs-service-revision.mjs check "$BASE"
@@ -35,7 +35,6 @@ jobs:
       - run: npm run check
       - run: npm test
       - run: npm run build
-      # Disnans のプラグイン（plugins/fixplor）: 成果物を作り、境界を検査し、作った main.js を本体の偽物の上で動かす
       - run: npm run build:plugin
       - run: npm run check:plugin -- --dist
       - run: npx vitest run plugins/fixplor/src/bundle.test.ts
@@ -109,7 +108,6 @@ jobs:
           FIXPLOR_SMB_TEST: ${{ runner.os == 'Linux' && 'smb://127.0.0.1/' || '' }}
           FIXPLOR_SMB_USER: fixplor
           FIXPLOR_SMB_PASS: fixplor-test
-      # 本物のサービスを入れて、アプリの Rust（クライアントと jump.rs）から使う
       - name: 索引サービスの結合試験
         if: runner.os == 'Windows'
         shell: pwsh
@@ -118,8 +116,6 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "choco install nsis failed ($LASTEXITCODE)" }
           ./windows/index/test-ci.ps1
 
-  # Android: APK（デバッグ・x86_64）がコンパイルできること、プラグインの JVM 試験（資格情報の保存・更新）（3pino/works の tauri-build）。
-  # APK は配らない（配布は release.yml の署名つきだけ）。実機・エミュレーターでは動かさない。
   android:
     runs-on: ubuntu-26.04
     steps:

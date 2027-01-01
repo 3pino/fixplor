@@ -1,6 +1,4 @@
-// プラグインが本体（グローバルの `disnans`）から使う API の型。使う分だけを、ここに写してある。
-// 本体の正は packages/plugin-sdk/index.d.ts（Disnans のリポジトリ。API 19 の形に合わせてある）。食い違いが分かったら、本体側へ伝える。
-// この型は import しても実行時には何も残らない（型だけ）。
+// Disnans の packages/plugin-sdk/index.d.ts から、使う分だけを写した型
 
 export type EntryKind = 'file' | 'dir';
 
@@ -31,7 +29,7 @@ export type Cleanup = () => void;
 
 export type HostPlatform = { readonly tauri: boolean; readonly os: string; readonly linuxDesktop: boolean };
 
-/** `this.files`（共有フォルダ。permissions に "files" が要る） */
+/** permissions に "files" が要る */
 export interface HostFiles {
   list(path?: string): Promise<SharedEntry[]>;
   stat(path: string): Promise<SharedEntry>;
@@ -49,7 +47,7 @@ export interface HostFiles {
   trash(path: string): Promise<SharedTrash>;
   restore(id: string): Promise<SharedEntry>;
   purge(id: string): Promise<void>;
-  /** Optional (API 21, Android): start a deferred cross-app read-only drag for shared files. */
+  /** API 21, Android only */
   dragOut?(
     items: readonly SharedEntry[],
     opts?: {
@@ -64,18 +62,15 @@ export type LightboxItem = { src: string; alt: string; downloadUrl?: string; kin
 
 export type NavItemOptions = { id: string; label: string; icon: string; view?: string; onOpen?(): void; badge?: number | string | null };
 
-/** `disnans.ui` のうち、このプラグインが使う分 */
 export interface HostUi {
   toast(text: string, kind?: 'info' | 'error', action?: { label: string; run: () => void }): void;
   confirm(opts: { title: string; body?: string; okLabel?: string; ngLabel?: string; danger?: boolean }): Promise<boolean>;
   onBack(handler: () => void): Cleanup;
-  // ---- API 19 ----
   navItem(opts: NavItemOptions): { setBadge(badge: number | string | null): void; close(): void };
   /** gallery は、呼ぶたびに今の並びを返す */
   openLightbox(item: LightboxItem, gallery?: () => LightboxItem[]): void;
-  /** PDF の 1 ページ目のサムネイルを el に描く（本体の部品）。source は URL。戻り値で片付ける */
+  /** source は URL。戻り値で片付ける */
   renderPdfThumb(el: HTMLElement, source: string, opts?: { key?: string }): Cleanup;
-  /** 本体の保存（サーバーの URL）。Tauri は直接保存、ブラウザは <a download> */
   download(req: { url: string; name: string }): Promise<void>;
   interceptDownload(ev: MouseEvent, req: { url: string; name: string }): boolean;
   openSearch(query?: string): void;
@@ -89,7 +84,6 @@ export interface HostUi {
   osDrop: ExplorerHost['osDrop'];
 }
 
-/** `disnans.chat`（本文のファイルリンクの「開く」を任せる API） */
 export interface HostChat {
   registerLinkOpener(handle: (path: string, alias: string | null) => void): Cleanup;
 }

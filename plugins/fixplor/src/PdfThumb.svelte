@@ -1,8 +1,7 @@
 <script lang="ts">
   import { bridge } from './pdfThumbBridge';
 
-  // PDF の 1 ページ目のサムネイル。描くのは本体（ui.renderPdfThumb。pdf.js は本体にあり、プラグインには入れない）。
-  // ここは、枠いっぱいの箱を作って、本体へ渡すだけ。
+  // pdf.js はプラグインに入れないので、描くのは本体（ui.renderPdfThumb）
   let { url, key }: { url: string; key: string } = $props();
   let el: HTMLSpanElement | undefined = $state();
 
