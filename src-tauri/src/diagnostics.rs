@@ -32,6 +32,8 @@ const EVENTS: &[&str] = &[
     // the move of the data (data/)
     "data-no-home", "data-moved", "data-move-failed", "data-take-over-failed", "data-taken-over", "data-record-unreadable",
     "data-kept-backup", "data-app-folder-left",
+    // the removal of the old folders (data/cleanup.rs)
+    "data-old-removed", "data-old-failed",
     // the NTFS index service (fs/ntfs_service/)
     "ntfs-unsupported", "ntfs-msi-identity", "ntfs-msi-open", "ntfs-msi-location", "ntfs-msi-moved", "ntfs-msi-mismatch",
     "ntfs-msi-missing", "ntfs-system-dir", "ntfs-msiexec-launch", "ntfs-msiexec", "ntfs-sc-launch", "ntfs-sc-wait", "ntfs-sc",
@@ -257,6 +259,7 @@ mod tests {
             (include_str!("data/mod.rs"), "events.push((\""),
             (include_str!("data/mod.rs"), "old(vec![(\""),
             (include_str!("data/takeover.rs"), "events.push((\""),
+            (include_str!("data/cleanup.rs"), "events.push((\""),
             (include_str!("fs/ntfs_service.rs"), "ActionError::new(\""),
             (include_str!("fs/ntfs_service/installer.rs"), "ActionError::new(\""),
             (include_str!("lib.rs"), "diagnostics::record(app.handle(), \""),

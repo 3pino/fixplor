@@ -922,6 +922,11 @@ pub fn run() {
             let prepared = Some(data::prepare_android(app.path().app_data_dir()?, app.path().app_cache_dir()?));
             #[cfg(not(target_os = "android"))]
             let prepared = early;
+            // After the instance lock: a second start removes nothing of what the versions before left
+            let prepared = prepared.map(|mut prepared| {
+                prepared.remove_old(&app_paths::old::process_env);
+                prepared
+            });
             let (locations, events) = prepared.map(|p| (p.locations, p.events)).unzip();
             if let Some(locations) = &locations {
                 app.manage(locations.clone());

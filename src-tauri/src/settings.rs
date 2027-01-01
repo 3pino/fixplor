@@ -213,6 +213,11 @@ impl IndexIgnoreFile {
     }
 }
 
+/// Whether the file of [`write_index_ignore`] is there and can be read
+pub fn index_ignore_readable(file: &Path) -> bool {
+    fs::read(file).is_ok_and(|bytes| serde_json::from_slice::<Saved>(&bytes).is_ok())
+}
+
 pub fn write_index_ignore(file: &Path, ignore: Option<Vec<String>>) -> std::io::Result<()> {
     let bytes = serde_json::to_vec_pretty(&Saved { ignore })?;
     app_paths::fs::atomic_write(file, &bytes)
