@@ -349,27 +349,32 @@ async fn cancelling_a_move_between_shares_keeps_the_source_and_leaves_nothing() 
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_file_of_another_place_of_the_same_server_is_copied_inside_it() {
+async fn a_file_of_another_place_of_the_same_server_is_copied_by_one_connection() {
     let Some(c) = conn() else { return };
-    // A second place, registered at another share
-    let other = conn_at(&format!("{}fixplor2", base().unwrap()));
     let dir = format!("fixplor/{}", unique("places"));
-    let name = unique("places");
     ops::mkdir(&c, &dir).await.unwrap();
     let data = pattern(20 * MIB + 5, 10);
+    let size = data.len() as u64;
     put(&c, &format!("{dir}/a.bin"), &data).await;
 
-    let (told, progress) = recorded();
-    let entry = ops::copy_between(&c, &format!("{dir}/a.bin"), &other, &name, never(), Some(progress)).await.unwrap();
-    assert_eq!(entry.size, Some(data.len() as u64));
-    assert!(read_all(&other, &name, data.len()).await == data);
-    assert!(!other.srv_copy_off_cross.load(Ordering::Relaxed), "server-side copy が使われていません");
-    let size = data.len() as u64;
-    assert_eq!(told.lock().unwrap().last(), Some(&(size, size)));
-    // A taken name is not replaced
-    let again = ops::copy_between(&c, &format!("{dir}/a.bin"), &other, &name, never(), None).await.unwrap_err();
-    assert_eq!(again.code, "exists");
-    ops::remove(&other, &name).await.unwrap();
+    // A second place, registered at a folder of the same share, and one at another share
+    let inner = conn_at(&format!("{}{dir}", base().unwrap()));
+    let outer = conn_at(&format!("{}fixplor2", base().unwrap()));
+    let name = unique("places");
+    for (other, to) in [(&inner, "b.bin"), (&outer, name.as_str())] {
+        let (told, progress) = recorded();
+        let entry = ops::copy_between(&c, &format!("{dir}/a.bin"), other, to, never(), Some(progress)).await.unwrap();
+        assert_eq!(entry.size, Some(size));
+        assert!(read_all(other, to, data.len()).await == data);
+        // Bytes counted by a server-side copy that the server refused are not counted twice
+        assert_eq!(told.lock().unwrap().iter().map(|&(done, _)| done).max(), Some(size));
+        // A taken name is not replaced
+        let again = ops::copy_between(&c, &format!("{dir}/a.bin"), other, to, never(), None).await.unwrap_err();
+        assert_eq!(again.code, "exists");
+    }
+    // Samba copies inside the server only within one share
+    assert!(!inner.srv_copy_off_same.load(Ordering::Relaxed), "server-side copy が使われていません");
+    ops::remove(&outer, &name).await.unwrap();
     ops::remove(&c, &dir).await.unwrap();
 }
 
