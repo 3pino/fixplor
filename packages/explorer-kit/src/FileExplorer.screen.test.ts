@@ -585,29 +585,40 @@ describe('複数選択（選択モード）', () => {
 
 describe('内部 DnD（performInternalTransfer）', () => {
   it('drop 先が未読のとき api.list を呼んで一覧取得後に移動（1 回で完結）', async () => {
-    // jsdom は DragEvent を再現しきれないので、貼り付けで「貼り付け先の一覧を読んでから移す」道を通す（performInternalTransfer は通らない）
-    h.list.mockImplementation(async (path?: string) => {
-      if (path === 'docs') return [];
-      return h.current ?? listing;
-    });
-    h.move.mockResolvedValueOnce({ name: 'a.txt', path: 'docs/a.txt', kind: 'file' as const, size: 1, modified: 0, mime: null });
+    h.list.mockImplementation(async (path?: string) => (path === 'docs' ? [] : listing));
+    h.move.mockResolvedValueOnce({ ...entry('a.txt'), path: 'docs/a.txt' });
+    const el = await render();
+    const row = (path: string) => el.querySelector<HTMLElement>(`li.file-explorer-item[data-path="${path}"]`)!;
 
-    await render();
-    const countBefore = h.list.mock.calls.length;
+    // jsdom には DragEvent と DataTransfer が無いので、MouseEvent に代りの dataTransfer を付けて送る
+    const data: Record<string, string> = {};
+    const dataTransfer = {
+      get types() {
+        return Object.keys(data);
+      },
+      setData: (k: string, v: string) => void (data[k] = v),
+      effectAllowed: '',
+      dropEffect: 'none',
+    };
+    const drag = (path: string, type: string): Event => {
+      const ev = new MouseEvent(type, { bubbles: true, cancelable: true });
+      Object.defineProperty(ev, 'dataTransfer', { value: dataTransfer });
+      row(path).dispatchEvent(ev);
+      flushSync();
+      return ev;
+    };
 
-    // docs を未読にする
-    dirIndex.invalidate('docs/x');
-    flushSync();
+    drag('a.txt', 'dragstart');
+    expect(drag('docs', 'dragover').defaultPrevented).toBe(true);
+    expect(h.list).not.toHaveBeenCalledWith('docs');
+    drag('docs', 'drop');
+    drag('a.txt', 'dragend');
 
-    explorerBuffer.set('move', [{ path: 'a.txt', kind: 'file' }]);
-    fileExplorer.open('docs');
-    flushSync();
-    await vi.waitFor(() => expect(h.list).toHaveBeenCalledWith('docs'));
-    pasteClick(document.body as unknown as HTMLElement);
-
-    await vi.waitFor(() => expect(h.move).toHaveBeenCalledTimes(1), { timeout: 3000 });
+    await vi.waitFor(() => expect(h.move).toHaveBeenCalledTimes(1));
     expect(h.move).toHaveBeenCalledWith('a.txt', 'docs/a.txt', false);
-    expect(h.list.mock.calls.length).toBeGreaterThan(countBefore);
+    const listed = h.list.mock.calls.findIndex((c) => c[0] === 'docs');
+    expect(listed).toBeGreaterThanOrEqual(0);
+    expect(h.list.mock.invocationCallOrder[listed]).toBeLessThan(h.move.mock.invocationCallOrder[0]);
   });
 });
 
