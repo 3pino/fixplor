@@ -32,7 +32,11 @@ const asOf0188 = (r: AppearanceRule): AppearanceRule => {
   if (r.id.startsWith('default-folder-')) return { ...r, conditions: r.conditions.filter((c) => !c.not), look: { icon: r.look.icon } };
   return r.id in OLD_VALUES ? { ...r, conditions: [{ ...r.conditions[0], value: OLD_VALUES[r.id] }] } : r;
 };
-const v0188 = (): AppearanceRule[] => defaultRules().map(asOf0188);
+/** v0.1.90 のあとで足した名前のフォルダ */
+const ADDED_FOLDERS = ['link', 'home', 'mobile', 'video', 'audio', 'functions', 'coverage', 'mappings', 'routes', 'snippet', 'license', 'error', 'deprecated', 'backup'].map((x) => `default-folder-${x}`);
+/** v0.1.90 が保存した初めのルール */
+const v0190 = (): AppearanceRule[] => defaultRules().filter((r) => !ADDED_FOLDERS.includes(r.id));
+const v0188 = (): AppearanceRule[] => v0190().map(asOf0188);
 
 /** v0.1.87-beta.3 が保存した初めのルール。製品のファイルのルールに「種類がファイル」の条件が無く、並びも違う */
 const beta3 = (): AppearanceRule[] => {
@@ -740,7 +744,7 @@ describe('製品・フォルダのアイコンの追加（v0.1.88。色はその
 
   it('よくある名前のフォルダは、名前ごとのアイコンと色になる。`.`・`_`・`-` が前に付く名前と `__名前__` も', () => {
     const d = defaultRules();
-    const cases: [string, number, string[]][] = [
+    const cases: [string, number | string, string[]][] = [
       ['folder-code', 144, ['src', 'Source', 'code']],
       ['folder-check', 178, ['test', '__tests__', '__snapshots__', 'spec']],
       ['folder-pen', 40, ['__mocks__', 'fixtures', 'drafts']],
@@ -774,10 +778,24 @@ describe('製品・フォルダのアイコンの追加（v0.1.88。色はその
       ['folder-clock', 208, ['tmp', 'Temp', '.cache']],
       ['folder-sync', 144, ['updates']],
       ['folder-archive', 70, ['archive']],
+      ['folder-link', 298, ['link', 'Links']],
+      ['folder-house', 25, ['home', 'start', 'main', 'landing']],
+      ['folder-smartphone', 25, ['mobile', 'mobiles', 'phone', 'phones']],
+      ['folder-video-camera', 62, ['vid', 'vids', 'video', 'movie']],
+      ['folder-audio', 240, ['aud', 'audio', 'sounds', 'voices', 'songs', 'Recordings', 'playlists']],
+      ['folder-function', 243, ['func', 'functions', 'lambda', 'logic', 'math', 'calc', 'composables']],
+      ['folder-percent', 185, ['coverage', '.nyc_output', 'nyc-output']],
+      ['folder-arrows-left-right', 112, ['mappings', 'mapping']],
+      ['folder-map-pin', 144, ['routes', 'router', 'navigation', 'routing']],
+      ['folder-scissors', 64, ['snippet', 'snippets']],
+      ['folder-badge', 37, ['LICENSES', 'license']],
+      ['folder-alert', 25, ['error', 'errors', 'errs', 'crashes']],
+      ['folder-ban', 'var(--text-muted)', ['deprecated', '_deprecated']],
+      ['folder-archive', 70, ['bak', 'bkp', 'Backup', 'backups', 'back-up', 'history', '.history']],
     ];
-    for (const [icon, hue, names] of cases) {
+    for (const [icon, tint, names] of cases) {
       for (const name of names) {
-        expect(lookOf(e(name, 'dir'), d), name).toEqual({ icon, hue, ...(name.startsWith('.') ? { opacity: true } : {}) });
+        expect(lookOf(e(name, 'dir'), d), name).toEqual({ icon, ...(typeof tint === 'number' ? { hue: tint } : { color: tint }), ...(name.startsWith('.') ? { opacity: true } : {}) });
         expect(lookOf(e(name), d)!.icon, name).not.toBe(icon);
       }
     }
@@ -788,10 +806,10 @@ describe('製品・フォルダのアイコンの追加（v0.1.88。色はその
     for (const path of ['home/me/repo/.github/workflows', 'C:\\repo\\.github\\workflows']) expect(lookOf({ ...e('workflows', 'dir'), path }, d)).toEqual({ icon: 'folder-play', hue: 228 });
     expect(lookOf(dir('home/me/n8n/workflows'), d)).toEqual({ icon: 'folder', hue: 104 });
     // 利用者のフォルダと製品のフォルダは、今のアイコンのまま
-    const kept: [string, string][] = [['Download', 'download'], ['Documents', 'file-text'], ['Library', 'book'], ['Movies', 'video'], ['Public', 'building'], ['.git', 'brand-git']];
+    const kept: [string, string][] = [['Download', 'download'], ['Documents', 'file-text'], ['Library', 'book'], ['Music', 'headphones'], ['Videos', 'video'], ['Movies', 'video'], ['Public', 'building'], ['.git', 'brand-git']];
     for (const [name, icon] of kept) expect(lookOf(e(name, 'dir'), d)!.icon, name).toBe(icon);
     // アイコンに合わない名前は入れない
-    for (const name of ['games', 'switch', 'xbox', 'srcx', '__src']) expect(lookOf(e(name, 'dir'), d)!.icon, name).toBe('folder');
+    for (const name of ['games', 'switch', 'xbox', 'srcx', '__src', '_music', '_videos', 'portable', 'media', 'e2e', 'it', 'integration-tests']) expect(lookOf(e(name, 'dir'), d)!.icon, name).toBe('folder');
   });
 
   it('v0.1.87 の保存済みのルールは、初めのルールと同じになる', () => {
@@ -857,7 +875,7 @@ describe('v0.1.88 からの修正（拡張子の重なりと、名前のフォ�
     // 他のルールは、今の中身になる。並びは変わらない
     expect(byId(next, 'default-folder-config').look).toEqual({ icon: 'folder-cog', hue: 210 });
     expect(byId(next, 'default-settings')).toEqual(byId(defaultRules(), 'default-settings'));
-    expect(next.map((r) => r.id)).toEqual(list.map((r) => r.id));
+    expect(next.map((r) => r.id).filter((id) => !ADDED_FOLDERS.includes(id))).toEqual(list.map((r) => r.id));
     expect(withAddedDefaults(next)).toBe(next);
   });
 
@@ -909,6 +927,29 @@ describe('v0.1.88 からの修正（拡張子の重なりと、名前のフォ�
   it('以前の版が保存した「表計算」（xls・xlsx だけ）も、変えていなければ今の中身になる', () => {
     const next = withAddedDefaults(only('default-spreadsheet', { conditions: [{ field: 'ext', op: 'regex', value: '^(xls|xlsx)$' }] }));
     expect(byId(next, 'default-spreadsheet')).toEqual(byId(defaultRules(), 'default-spreadsheet'));
+  });
+});
+
+describe('名前のフォルダの追加（v0.1.90 のあと）', () => {
+  it('v0.1.90 の保存済みのルールは、初めのルールと同じになる', () => {
+    const next = withAddedDefaults(parseRules(JSON.stringify(v0190())));
+    expect(next).toEqual(defaultRules());
+    expect(withAddedDefaults(next)).toBe(next);
+  });
+
+  it('自分で足した・変えたルールが当たるフォルダは、見た目が変わらない', () => {
+    const mine = rule('mine', [{ field: 'stem', op: 'is', value: 'audio' }], { icon: 'star' });
+    const archive = { conditions: [{ field: 'stem', op: 'regex', value: '^(archive|backup)$' }], look: { icon: 'folder-archive', hue: 5 } } satisfies Partial<AppearanceRule>;
+    const saved = [mine, ...v0190().map((r) => (r.id === 'default-folder-archive' ? { ...r, ...archive } : r))];
+    const next = withAddedDefaults(parseRules(JSON.stringify(saved)));
+    for (const name of ['audio', 'backup', 'archive']) expect(lookOf(e(name, 'dir'), next), name).toEqual(lookOf(e(name, 'dir'), saved));
+    expect(lookOf(e('license', 'dir'), next)).toEqual({ icon: 'folder-badge', hue: 37 });
+    expect(withAddedDefaults(next)).toBe(next);
+  });
+
+  it('利用者が色を消したルールに、色を戻さない', () => {
+    const saved = defaultRules().map((r) => (ADDED_FOLDERS.includes(r.id) ? { ...r, look: { icon: r.look.icon } } : r));
+    expect(withAddedDefaults(saved)).toBe(saved);
   });
 });
 

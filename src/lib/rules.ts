@@ -183,11 +183,14 @@ function formerOrder(g: ReturnType<typeof ruleGroups>): string[] {
   return [...g.places, ...g.git, ...g.dirs, ...g.apps, g.linkBroken, g.linkDir, g.hidden, ...g.named, g.folder, ...g.files, ...g.others].map((r) => r.id);
 }
 
+/** tint は色相。色相で表せない色は、CSS の色 */
+type NamedFolder = [name: string, icon: string, tint: number | string, folders: string[]];
+
 /**
  * 製品ではない、よくある名前のフォルダ（名前は Material Icon Theme のアイコン名。id は `default-folder-<名前>`）。当てる名前も Material Icon Theme に合わせ、色相は、そのアイコンのフォルダの色のもの（明るさと濃さは、他のルールと同じ）。
  * 利用者のフォルダ（Downloads・Documents・Library）の名前は入れない。console の xbox・ps4・switch・games などは、ターミナルのアイコンに合わないので入れない
  */
-const NAMED_FOLDERS: [name: string, icon: string, hue: number, folders: string[]][] = [
+const NAMED_FOLDERS: NamedFolder[] = [
   ['src', 'folder-code', 144, ['src', 'srcs', 'source', 'sources', 'code']],
   ['test', 'folder-check', 178, ['test', 'tests', 'testing', 'snapshots', 'spec', 'specs', 'testfiles']],
   ['mock', 'folder-pen', 40, ['draft', 'drafts', 'mock', 'mocks', 'fixture', 'fixtures', 'concept', 'concepts', 'sketch', 'sketches']],
@@ -221,6 +224,29 @@ const NAMED_FOLDERS: [name: string, icon: string, hue: number, folders: string[]
   ['temp', 'folder-clock', 208, ['temp', 'tmp', 'cached', 'cache']],
   ['update', 'folder-sync', 144, ['update', 'updates', 'upgrade', 'upgrades']],
   ['archive', 'folder-archive', 70, ['arc', 'arcs', 'archive', 'archives', 'archival']],
+];
+
+/**
+ * NAMED_FOLDERS の続き。色の無い形で保存されたことがないので、UNTIL_0188 には入れない（入れると、利用者が色を消したルールに色が戻る）。
+ * 音声・動画は、同じ種類のファイルのルールと同じ色相。backup は、フォルダ版のアイコンが無いので、archive と同じアイコンと色相。
+ * Material の名前のうち、利用者のフォルダ（music・videos・movies）と、アイコンに合わないもの（portable・portability は持ち運べるアプリ、media は画像なども入る、e2e・it・integration-test はカバレッジではなく試験）は入れない
+ */
+const MORE_NAMED_FOLDERS: NamedFolder[] = [
+  ['link', 'folder-link', 298, ['link', 'links']],
+  ['home', 'folder-house', 25, ['home', 'start', 'main', 'landing']],
+  ['mobile', 'folder-smartphone', 25, ['mobile', 'mobiles', 'phone', 'phones']],
+  ['video', 'folder-video-camera', 62, ['vid', 'vids', 'video', 'movie']],
+  ['audio', 'folder-audio', 240, ['aud', 'auds', 'audio', 'audios', 'song', 'songs', 'sound', 'sounds', 'voice', 'voices', 'recordings', 'playlist', 'playlists']],
+  ['functions', 'folder-function', 243, ['func', 'funcs', 'function', 'functions', 'lambda', 'lambdas', 'logic', 'math', 'maths', 'calc', 'calcs', 'calculation', 'calculations', 'composable', 'composables']],
+  ['coverage', 'folder-percent', 185, ['coverage', 'nyc-output', 'nyc_output']],
+  ['mappings', 'folder-arrows-left-right', 112, ['mappings', 'mapping']],
+  ['routes', 'folder-map-pin', 144, ['routes', 'router', 'routers', 'navigation', 'navigations', 'routing']],
+  ['snippet', 'folder-scissors', 64, ['snippet', 'snippets']],
+  ['license', 'folder-badge', 37, ['license', 'licenses']],
+  ['error', 'folder-alert', 25, ['error', 'errors', 'err', 'errs', 'crash', 'crashes']],
+  // Material では灰色で、色相では表せない
+  ['deprecated', 'folder-ban', 'var(--text-muted)', ['deprecated']],
+  ['backup', 'folder-archive', 70, ['bkp', 'bkps', 'bak', 'baks', 'backup', 'backups', 'back-up', 'back-ups', 'history', 'histories']],
 ];
 
 /** 名前のフォルダの「git」は、`.` が前に付く名前にも当たるが、`.git` は「.git」のルールのもの */
@@ -337,9 +363,9 @@ function ruleGroups() {
   // Material Icon Theme の gh-workflows。名前だけでは決まらないので、パスで見る
   const workflows = kind('folder-workflows', '.github/workflows', [{ field: 'kind', op: 'is', value: 'dir' }, { field: 'path', op: 'regex', value: '(^|[/\\\\])\\.github[/\\\\]workflows$' }], { icon: 'folder-play', hue: 228 });
   // 「フォルダ」のすぐ上に並べる。`.`・`_`・`-` が前に付く名前と `__名前__` にも当てる（Material Icon Theme と同じ）
-  const commonFolders = NAMED_FOLDERS.flatMap(([name, icon, hue, list]) => {
+  const commonFolders = [...NAMED_FOLDERS, ...MORE_NAMED_FOLDERS].flatMap(([name, icon, tint, list]) => {
     const conditions: RuleCondition[] = [{ field: 'kind', op: 'is', value: 'dir' }, ...matching(`^(?:(__)|[._-])?(${list.join('|')})\\1$`), ...(name === 'git' ? [NOT_DOT_GIT] : [])];
-    const rule = kind(`folder-${name}`, name, conditions, { icon, hue });
+    const rule = kind(`folder-${name}`, name, conditions, typeof tint === 'number' ? { icon, hue: tint } : { icon, color: tint });
     return name === 'ci' ? [rule, workflows] : [rule];
   });
   // 色相 104 は、アプリの色
