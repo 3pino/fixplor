@@ -3,11 +3,9 @@
   import Icon from '@3pino/ui-kit-web/Icon.svelte';
   import { DEFAULT_ICON, iconName, searchIcons } from '../lib/ruleIcons';
 
-  // アイコンの選び方: 「アイコンを設定する」にすると、今のアイコン（初めは lucide の file）が出る。それを押すと、
-  // lucide（別名でも探せる）とアプリのロゴ（`fixplor`）を、名前で絞り込んで選ぶ一覧が開く。選ぶと閉じる。
-  // 一覧は、見えている分だけ読み込む（数が多いので、先頭の MAX 個まで出す。絞り込むと、その中から）。
   let { value, onpick }: { value: string | undefined; onpick: (name: string | undefined) => void } = $props();
 
+  // アイコンは数が多いので、先頭のこの数まで出す（残りは件数を出す。絞り込むと出てくる）
   const MAX = 96;
   let open = $state(false);
   let query = $state('');

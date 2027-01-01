@@ -31,7 +31,6 @@ describe('JSONC パーサーと設定ファイル同期', () => {
     expect(text).toContain('// Fixplor 設定ファイル (JSONC');
     expect(text).toContain('// 隠しファイル・フォルダを表示するか');
 
-    // 別状態に書き換えた後、JSONC を適用すると元に戻る
     localStorage.clear();
     settings.reload();
     hotkeys.reload();

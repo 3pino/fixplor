@@ -2,13 +2,11 @@ import { matchesHotkey, matchesMouse, registerHotkeySequences } from '@3pino/app
 import { read, write } from './settings.svelte';
 import { addKey, COMMANDS, effectiveKeys, explorerKeymap, findConflicts, overrideOf, parseOverrides, removeKey, type CommandId, type Overrides } from './hotkeys';
 
-// ホットキーの設定（各デバイスに保存する）。変えた分だけを保存する。
-
 const KEY = 'fixplor.hotkeys';
 
 class Hotkeys {
   #over = $state.raw<Overrides>(parseOverrides(read(KEY)));
-  /** 設定で、新しいホットキーを記録しているあいだは、他の操作を働かせない */
+  /** 新しいホットキーを記録しているあいだは、他の操作を働かせない */
   recording = $state(false);
 
   constructor() {
@@ -18,7 +16,6 @@ class Hotkeys {
   #syncSequences(): void {
     registerHotkeySequences(COMMANDS.flatMap((c) => effectiveKeys(c.id, this.#over)));
   }
-  /** 保存した値を読み直す（テストで、保存を差し替えたあとに使う） */
   reload(): void {
     this.#over = parseOverrides(read(KEY));
     this.#syncSequences();

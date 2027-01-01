@@ -8,8 +8,6 @@
   import AudioViewer from './AudioViewer.svelte';
   import VideoViewer from './VideoViewer.svelte';
 
-  // 写真・PDF・テキスト・音声・動画の拡大表示。土台（@3pino/viewer-kit-web）の表示に、
-  // 本体の拡張ビューアーをつなぎ、背面の一覧にキーを渡さない。
   let { host, open }: { host: HostState; open: (req: { url: string; name: string }) => Promise<void> } = $props();
 
   const viewers = {

@@ -1,9 +1,6 @@
 import { savedDir } from './fs/mapping';
 import { read, write } from './settings.svelte';
 
-// ブックマーク（左の欄の上の節）。置き場所（このデバイス・ネットワークの場所・SD カード）と、その中のフォルダを登録する。各デバイスに保存する。
-// 初めて開いたときだけ、このデバイスのよく使うフォルダ（ホーム・ダウンロードなど）を入れる。そのあとは、追加も削除も利用者が決める（全部消しても、戻さない）。
-
 export type Bookmark = { id: string; place: string; dir: string; name: string };
 
 const KEY = 'fixplor.bookmarks';
@@ -70,13 +67,12 @@ class Bookmarks {
     if (this.list.some((b) => b.place === place)) this.save(this.list.filter((b) => b.place !== place));
   }
 
-  /** 初めて開いたときだけ、最初の一覧を入れる（保存が既にあれば、何もしない） */
+  /** 初めて開いたときだけ、最初の一覧を入れる（保存が既にあれば、何もしない。全部消しても戻さない） */
   seed(initial: readonly Omit<Bookmark, 'id'>[]): void {
     if (!this.fresh) return;
     this.save(initial.map((b) => ({ ...b, id: newId() })));
   }
 
-  /** 保存の中身を読み直す（テストで保存を差し替えたあとに使う） */
   reload(): void {
     this.fresh = read(KEY) === null;
     this.list = parseBookmarks(read(KEY));

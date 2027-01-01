@@ -31,7 +31,7 @@ describe('PlacesNav（他のアプリへ渡せるドラッグを落とす）', (
     const ondropdirs = vi.fn();
     const bookmarks: NavEntry[] = [{ key: 'b1', label: 'ドキュメント', current: false, open: () => {}, openTab: () => {}, remove: () => {} }];
     target = document.createElement('div');
-    // 左の欄の外側（本体では App が付ける）。この上にフォルダが来ると、追加の欄が出る
+    // この class の要素の上にフォルダが来ると、追加の欄が出る
     target.className = 'places';
     document.body.append(target);
     instance = mount(PlacesNav, { target, props: { bookmarks, drives: [], canWindow: false, canAddBookmark: true, onaddbookmark: () => {}, onaddnetwork: () => {}, ondropdirs, onmovebookmark: () => {}, onmoveinto } });
@@ -91,14 +91,13 @@ describe('PlacesNav (Android 並び替え)', () => {
     });
     flushSync();
 
-    // 並び替えモードに入る
     target.querySelector<HTMLButtonElement>('.places-sort')!.click();
     flushSync();
 
     const rows = [...target.querySelectorAll<HTMLElement>('.places-list .place-row')];
     expect(rows).toHaveLength(2);
     expect(rows[0].getAttribute('draggable')).toBe('false');
-    // 行の高さモック (offsetHeight > 0 にすると slotAt が座標で判定する。ここでは fallback=2行目へ)
+    // jsdom は高さが測れないので、行の位置を与える（slotAt が座標で判定する）
     Object.defineProperty(rows[0], 'offsetTop', { value: 0 });
     Object.defineProperty(rows[0], 'offsetHeight', { value: 32 });
     Object.defineProperty(rows[1], 'offsetTop', { value: 32 });
@@ -109,7 +108,7 @@ describe('PlacesNav (Android 並び替え)', () => {
     rows[0].dispatchEvent(new PointerEvent('pointermove', { pointerId: 1, clientY: 50, bubbles: true }));
     flushSync();
 
-    // 重要: Android の HTML5 drag hiding (`place-row-dragging`) は付かず、視覚的ドラッグクラスだけが付く
+    // ポインターのドラッグでは、HTML5 のドラッグで行を隠す class は付けない
     expect(rows[0].classList.contains('place-row-dragging')).toBe(false);
     expect(rows[0].classList.contains('place-row-touch-drag')).toBe(true);
 

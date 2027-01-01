@@ -4,7 +4,6 @@ import { fromOs, isWindowsPath, toOs, withWslDollar, wslInText, wslPath, wslRoot
 describe('WSL paths: shown and copied as \\\\wsl.localhost, used as \\\\wsl$', () => {
   it('shows the distribution and every folder, with \\ and without a trailing separator', () => {
     const shown = '\\\\wsl.localhost\\Ubuntu\\home\\sanpino\\repos';
-    // screen paths, OS paths, both host names and `/`
     for (const path of ['\\\\wsl$\\Ubuntu/home/sanpino/repos', '\\\\wsl.localhost\\Ubuntu/home/sanpino/repos', '\\\\wsl$\\Ubuntu\\home\\sanpino\\repos\\', '\\\\WSL.LocalHost\\Ubuntu//home/sanpino\\repos/']) {
       expect(wslText(path), path).toBe(shown);
     }

@@ -3,12 +3,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushSync, mount, unmount } from 'svelte';
 import type { FsEntry } from './lib/fs/types';
 
-// アプリ全体（外枠 + 共有の部品 + このデバイスの置き場所）を、Rust の代わりの偽物の上で動かす。
-// 偽物は、OS のパスをキーにしたメモリの中の木。呼ばれたコマンドを記録する。
+// 偽物のファイルの木は、OS のパスをキーにする。
 const fake = vi.hoisted(() => {
   const tree = new Map<string, 'file' | 'dir'>();
   const calls: [string, unknown][] = [];
-  /** Android: すべてのファイルへのアクセスの許可と、権限の通知から開いたか */
+  /** openRequest は、権限の通知から開いたか */
   const android = { granted: true, openRequest: false, sd: false };
   const parent = (p: string): string => p.slice(0, p.lastIndexOf('/')) || '/';
   const entry = (path: string): FsEntry => ({
@@ -34,7 +33,6 @@ const fake = vi.hoisted(() => {
       case 'fs_move': tree.set(args!.to, tree.get(args!.from)!); tree.delete(args!.from); return entry(args!.to);
       case 'fs_open': return null;
       case 'fs_search': {
-        // Rust の代わり: 根の下の、名前に文字を含む項目を、入れ物（onHits）へ流す
         const { dir, text, onHits } = args as unknown as { dir: string; text: string; onHits: { onmessage: (b: FsEntry[]) => void } };
         onHits.onmessage([...tree.keys()].filter((p) => p.startsWith(dir + '/') && p.slice(p.lastIndexOf('/') + 1).toLowerCase().includes(text.toLowerCase())).map(entry));
         return { partial: null };
@@ -134,7 +132,6 @@ describe('Fixplor の画面（このデバイスのファイル）', () => {
       await settle();
       await vi.waitFor(() => expect(parentRows()).toEqual(['docs', 'a.txt']));
       expect(current()).toBe('docs');
-      // 親の中の項目（ファイル）を押すと、一覧がその親フォルダを開き、その項目を選んでフォーカスする
       const prow = (name: string): HTMLButtonElement => [...target.querySelectorAll<HTMLButtonElement>('.parent-view .mini-row')].find((b) => b.textContent?.trim() === name)!;
       const selectedInMain = (): string[] => [...target.querySelectorAll('.file-explorer-item-selected .file-explorer-name-text')].map((n) => n.textContent ?? '');
       prow('a.txt').click();
@@ -172,7 +169,6 @@ describe('Fixplor の画面（このデバイスのファイル）', () => {
         await arrow('ArrowDown');
         expect(pane().querySelector('.preview-title')?.textContent).toBe('docs');
         await vi.waitFor(() => expect([...pane().querySelectorAll('.mini-name')].map((n) => n.textContent)).toEqual(['in.txt']));
-        // 並びはフォルダが先、名前順: docs・a.txt・logo.svg・main.js
         expect(names()).toEqual(['docs', 'a.txt', 'logo.svg', 'main.js']);
         await arrow('ArrowDown');
         await arrow('ArrowDown');
@@ -220,7 +216,6 @@ describe('Fixplor の画面（このデバイスのファイル）', () => {
   it('隠しファイルの切り替えは、読み直して反映し、次に開いたときも保存されている', async () => {
     app = mount(App, { target });
     await settle();
-    // 隠しファイルの切り替えは、≡ のメニューの中
     button('メニュー').click();
     await settle();
     button('隠しファイルを表示').click();
@@ -312,7 +307,6 @@ describe('Fixplor の画面（このデバイスのファイル）', () => {
     expect(called('fs_open')).toHaveLength(opened);
     expect(document.querySelector('[aria-label="フォルダやファイルにジャンプ"], [aria-label="フォルダにジャンプ"]')).toBeNull();
     expect(document.querySelector('.lightbox-file-name')!.textContent).toBe('p.png');
-    // 次の画像へ
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
     // 切り替えのアニメーションのあとで、次の画像になる
     await vi.waitFor(() => expect(document.querySelector('.lightbox-file-name')!.textContent).toBe('q.png'));
@@ -395,7 +389,6 @@ describe('Fixplor の画面（このデバイスのファイル）', () => {
     const toast = document.querySelector('.toast')!;
     expect(toast.textContent).toContain('1 件をゴミ箱に移しました');
     expect(toast.querySelector('.toast-action')).toBeNull();
-    // 閉じるボタンで消える（本体の状態を、土台の部品へつないである）
     toast.querySelector<HTMLButtonElement>('button[aria-label="閉じる"]')!.click();
     await settle();
     expect(document.querySelector('.toast')).toBeNull();
@@ -558,7 +551,6 @@ describe('Android の権限の不足', () => {
     expect(tabs()).toHaveLength(101);
     expect(tabs()[1].getAttribute('aria-selected')).toBe('true');
     expect(permissionRows()).toEqual(['Android の権限', 'すべてのファイルへのアクセス']);
-    // 通知で開いた設定のタブを閉じて、場所の欄の印からもう一度開く
     button('「設定」のタブを閉じる').click();
     await settle();
     expect(tabs()).toHaveLength(100);
@@ -614,7 +606,6 @@ describe('Android の SD カードの行', () => {
   });
 });
 
-/** Android の狭い画面: 右へのスワイプで場所の欄を出し、左へのスワイプ・外側・戻るで閉じる。デスクトップは、どんなに狭くても、いつも見える */
 describe('場所の欄（Android の狭い画面のドロワー）', () => {
   const platform = (android: boolean): void => {
     (window as unknown as Record<string, unknown>).__APP_PLATFORM__ = { os: android ? 'android' : 'linux', desktop: !android, android, capabilities: null };
@@ -632,7 +623,6 @@ describe('場所の欄（Android の狭い画面のドロワー）', () => {
     delete (window as unknown as Record<string, unknown>).__APP_PLATFORM__;
   });
 
-  /** 指で（x1,y1）から（x2,y2）へ動かす */
   const swipe = (from: [number, number], to: [number, number], at: Element = target): void => {
     const touch = (type: string, [x, y]: [number, number]): void => {
       const ev = new Event(type, { bubbles: true, cancelable: true });
@@ -814,11 +804,11 @@ describe('場所の欄（Android の狭い画面のドロワー）', () => {
     await settle();
     expect(isOpen()).toBe(false);
     await open();
-    nav().querySelector<HTMLElement>('.places-title')!.click(); // 場所の欄の中を押す（この試験のデバイスには、場所の項目が無い）
+    nav().querySelector<HTMLElement>('.places-title')!.click(); // この試験のデバイスには場所の項目が無いので、見出しを押す
     await settle();
     expect(isOpen()).toBe(false);
     await open();
-    nav().querySelector<HTMLButtonElement>('.about-row')!.click(); // 「設定」の行を押す（設定の画面では、場所の欄は出さない）
+    nav().querySelector<HTMLButtonElement>('.about-row')!.click(); // 設定の画面では、場所の欄は出さない
     await settle();
     expect(target.querySelector('nav.places')).toBeNull();
   });

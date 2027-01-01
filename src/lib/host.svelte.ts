@@ -19,9 +19,6 @@ import { playableVideo } from './media';
 import { uiTrace } from './uiTrace';
 import { settings } from './settings.svelte';
 
-// 共有の部品（エクスプローラー）へ貸す、本体の機能: 通知・確認・「戻る」・ファイルを開く・クリップボード・このデバイスの種類。
-// 通知・確認・戻るの状態は、土台の Shell（@3pino/app-kit-web/shell）が持つ。
-
 /**
  * 土台の Shell の「戻る」の層を、ふつうの配列でも持つ。層を外す関数は effect の後片付けから呼ばれ、後片付けの中で状態を読むと、Svelte は変わる前の値を返す。
  * その値から外すと、同じ更新で足した層が消える（Android の引き出しを閉じながらフォルダを移ると、「戻る」でアプリの外へ出る）
@@ -47,10 +44,6 @@ class LayerShell extends Shell<unknown, LightboxItem> {
   }
 }
 
-/**
- * 本体の画面の状態。通知・確認・「戻る」の層は土台の Shell（@3pino/app-kit-web/shell）が持ち、ここはその上の薄い包み。
- * 通知と確認の表示は、土台の Toasts.svelte・ConfirmDialog.svelte が `shell` を読んで出す。
- */
 export class HostState {
   readonly shell: Shell<unknown, LightboxItem> = new LayerShell();
 
@@ -66,7 +59,6 @@ export class HostState {
   confirm(opts: ConfirmOptions): Promise<boolean> {
     this.shell.confirmReq?.resolve(false);
     const p = this.shell.confirm(opts);
-    // 確認は「戻る」で取り消せる層（開いているあいだだけ積む）
     const off = this.addBack(() => this.shell.confirmReq?.resolve(false));
     return p.finally(off);
   }
@@ -79,7 +71,7 @@ export class HostState {
     return this.shell.backDepth(0) > 0;
   }
 
-  /** 「戻る」。積まれた処理のうち、いちばん新しいものを外してから呼ぶ。無ければ false */
+  /** 積まれた処理が無ければ false */
   back(): boolean {
     return this.shell.back(() => false);
   }
@@ -88,7 +80,6 @@ export class HostState {
 /** The message from Rust says more than the code: what cannot be done with a name, and which of certificate or host key */
 const OWN_TEXT: ReadonlySet<FsErrorCode> = new Set<FsErrorCode>(['bad_name', 'tls', 'cert_changed', 'cert_expired']);
 
-/** 失敗を、利用者向けの文にする（Rust の code から。他はそのままの文） */
 export function failureText(e: unknown): string {
   if (e instanceof FsError) return OWN_TEXT.has(e.code) ? e.message : errorText(e.code);
   return e instanceof Error ? e.message : String(e);
@@ -97,10 +88,9 @@ export function failureText(e: unknown): string {
 export type OpenSource = {
   open: (path: string) => Promise<void>;
   sources: Sources;
-  /** 画面のパス → OS の絶対パス（このデバイスのファイルだけが持つ。あれば、コピーを OS のクリップボードへファイルとして書く） */
+  /** このデバイスのファイルだけが持つ */
   osPath?: (path: string) => string;
   downloadFile?: (path: string, opts?: { forDrag?: boolean; signal?: AbortSignal; onProgress?: (done: number, total: number) => void }) => Promise<string>;
-  /** Windows: このデバイスに無いファイルの OS のドラッグ（`DavFs.dragRemote`） */
   dragRemote?: (items: RemoteDragItem[], opts?: RemoteDragOpts) => Promise<RemoteDrag>;
 };
 
@@ -344,7 +334,6 @@ export function createHost(state: HostState, fs: OpenSource): ExplorerHost {
     addBack: (run) => state.addBack(run),
     openViewer: (item, gallery) => state.shell.openLightbox(forViewer(item), () => gallery().map(forViewer)),
     dragOut: nativeFiles || androidFileDrag || networkFileDrag ? fileDrag(state, fs, os) : undefined,
-    // 動画も、画像と同じ操作で拡大表示に開く（タッチの押しで開く。PC の「開く」は、画像と同じく既定のアプリ）
     viewerKind: (name, mime) => basicViewerKind(name, mime) ?? (isVideoName(name, mime) ? 'video' : null),
     previewKind: basicPreviewKind,
     previewOnTap: true,
@@ -365,7 +354,7 @@ export function createHost(state: HostState, fs: OpenSource): ExplorerHost {
     },
     clipboard: {
       copyText,
-      // 文字・画像があるかだけを OS に尋ねる（中身は読まない）。尋ねられない OS（Android）では、貼り付けは押せるままにする
+      // 中身は読まず、文字・画像があるかだけを OS に尋ねる
       peek: () => peekClipboard(osName()),
       async readText() {
         try {
@@ -377,7 +366,6 @@ export function createHost(state: HostState, fs: OpenSource): ExplorerHost {
       readImage: async () => null,
       readNativeImage: async () => null,
       textName: () => `貼り付け ${new Date().toISOString().slice(0, 19).replace(/[T:]/g, '-')}.txt`,
-      // コピー・切り取りは、このデバイスのファイルならファイルとして OS に渡す（Windows・Linux）。WebDAV・Android は、アプリの中のバッファだけ（コピーした時点のクリップボードの中身を控えて、貼るときに比べる）
       files: nativeFiles ? fileClipboard(osPath) : undefined,
     },
     download: {

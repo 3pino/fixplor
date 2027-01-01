@@ -1,8 +1,5 @@
 import { read, write } from './settings.svelte';
 
-// 追加したネットワークの置き場所（WebDAV・SFTP・FTP・SMB）。名前・URL・検索の設定を各デバイスに保存する（資格情報は別に保管する）。
-// 置き場所を消しても、サーバーのファイルは消えない（一覧から外すだけ）。
-
 export type DavPlace = { id: string; name: string; url: string; jumpIndex?: boolean };
 
 const KEY = 'fixplor.places';
@@ -11,7 +8,7 @@ const PROTOCOLS = ['http:', 'https:', 'sftp:', 'ftp:', 'ftps:', 'smb:'];
 
 export type UrlCheck = { ok: true; url: string } | { ok: false; reason: string };
 
-/** 利用者が打った URL を確認して、正しい形（末尾の / つき・検索語と # なし）にする */
+/** 末尾に / を付け、? と # は落とす */
 export function checkUrl(raw: string): UrlCheck {
   const text = raw.trim();
   if (text === '') return { ok: false, reason: 'URL を入力してください' };
@@ -56,7 +53,6 @@ function newId(): string {
 class Places {
   list = $state.raw<DavPlace[]>(load());
 
-  /** 保存した値を読み直す（JSONC 設定ファイルの読み込み後・試験用） */
   reload(): void {
     this.list = load();
   }
@@ -70,7 +66,7 @@ class Places {
     return this.list.find((p) => p.id === id);
   }
 
-  /** 追加する。名前が空なら、URL のホスト名を名前にする。URL が正しくなければ理由を返す */
+  /** 名前が空なら、URL のホスト名を名前にする */
   add(name: string, rawUrl: string, jumpIndex = false): { ok: true; place: DavPlace } | { ok: false; reason: string } {
     const c = checkUrl(rawUrl);
     if (!c.ok) return c;

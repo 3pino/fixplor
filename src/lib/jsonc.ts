@@ -1,10 +1,4 @@
-/**
- * JSONC (JSON with Comments and Trailing Commas) パーサー・フォーマッター。
- * 文字列リテラルの中を壊さずに `//` 行コメント、`/* ... *\/` ブロックコメント、および末尾カンマを除去する。
- */
-
 export function stripJsonc(text: string): string {
-  // UTF-8 BOM を落とす
   const src = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
   let out = '';
   let inString = false;
@@ -34,14 +28,12 @@ export function stripJsonc(text: string): string {
       continue;
     }
 
-    // 行コメント //
     if (ch === '/' && src[i + 1] === '/') {
       i += 2;
       while (i < n && src[i] !== '\n' && src[i] !== '\r') i++;
       continue;
     }
 
-    // ブロックコメント /* ... */
     if (ch === '/' && src[i + 1] === '*') {
       i += 2;
       while (i < n && !(src[i] === '*' && src[i + 1] === '/')) i++;
@@ -53,7 +45,6 @@ export function stripJsonc(text: string): string {
     i++;
   }
 
-  // 文字列の外側の末尾カンマ（`, }` / `, ]`）を取り除く
   let cleaned = '';
   inString = false;
   escaped = false;
@@ -104,7 +95,6 @@ const SECTION_COMMENTS: Record<string, string> = {
   dirs: 'フォルダごとの表示形式・ソート設定（"details" の指定には "viewChosen": true。false は指定なし）',
 };
 
-/** 人が読み書きしやすいコメント付き JSONC 文字列として整形する */
 export function formatSettingsJsonc(obj: Record<string, unknown>): string {
   const keys = Object.keys(obj).filter((k) => obj[k] !== undefined);
   const lines: string[] = [

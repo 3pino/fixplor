@@ -45,7 +45,6 @@ describe('開発者 CLI の画面側', () => {
         onclose: () => {},
       },
     });
-    // 目のボタンで、パスワードと秘密鍵を表示する
     for (const label of ['パスワードを表示', '秘密鍵を表示']) document.querySelector<HTMLElement>(`[aria-label="${label}"]`)!.click();
     flushSync();
     expect(document.querySelector<HTMLInputElement>('#place-password')!.value).toBe('dummy-password');

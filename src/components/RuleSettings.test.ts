@@ -45,7 +45,7 @@ describe('設定の「見た目のルール」', () => {
     expect(settings.rules).toHaveLength(1);
     q('.rule-reset').click();
     await settle();
-    expect(document.querySelector('.modal[role="dialog"][aria-label="デフォルトに戻す"]')).not.toBeNull(); // ポップアップ
+    expect(document.querySelector('.modal[role="dialog"][aria-label="デフォルトに戻す"]')).not.toBeNull();
     expect(settings.rules).toHaveLength(1); // 確認が先
     q('.rule-reset-no').click();
     await settle();

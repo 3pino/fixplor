@@ -1,6 +1,4 @@
-// 画面に出す「ビュー」（場所の欄・親フォルダ・プレビューのような、一覧の他の面）。
-// デスクトップでは、出す・出さないを選ぶ。Android では、右へのスワイプで引き出す画面を選ぶ（選べるのは、引き出せるビュー = drawer の中から）。
-// 親フォルダとプレビューは、部品だけ用意してあり、Android では出さない。
+// 「ビュー」は、場所の欄・親フォルダ・プレビューのような、一覧の他の面。
 
 export type ViewDef = { id: string; label: string; /** Android で、右スワイプで引き出せるか */ drawer?: boolean };
 
@@ -18,7 +16,7 @@ export const DEFAULT_VIEWS: ViewSettings = { hidden: [], swipe: VIEWS[0].id };
 const known = (id: unknown): id is string => typeof id === 'string' && VIEWS.some((v) => v.id === id);
 const knownDrawer = (id: unknown): id is string => typeof id === 'string' && VIEWS.some((v) => v.id === id && v.drawer);
 
-/** 保存した文字から読む（壊れていれば既定。知らないビューは捨てる） */
+/** 壊れていれば既定。知らないビューは捨てる */
 export function parseViews(raw: string | null): ViewSettings {
   if (raw === null) return { ...DEFAULT_VIEWS, hidden: [] };
   try {

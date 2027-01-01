@@ -8,28 +8,21 @@ import { parseViews, type ViewSettings } from './views';
 /** 見た目のルール。保存したものが無ければ、初めから入っているルール（全部消したときは「[]」を保存するので、空のまま） */
 const initialRules = (raw: string | null): AppearanceRule[] => (raw === null ? defaultRules() : withAddedDefaults(parseRules(raw)));
 
-/** Reads the stored default view (details when there is none, or for a value it does not know) */
 export const parseDefaultView = (raw: string | null): ViewMode => parseView(raw) ?? DEFAULT_DIR_VIEW.view;
 
-/** ネットワークの場所のインデックスの再作成（無ければする） */
 export const parseNetworkRebuild = (raw: string | null): NetworkRebuild => (raw === 'battery' || raw === 'off' ? raw : 'on');
-
-// 各デバイスに保存する設定（localStorage）。隠しファイルを出すか・フォルダごとの表示方法と並び順。
-// 使うキーは localKeys.ts に登録する（試験が止める）。
 
 const KEYS = { showHidden: 'fixplor.showHidden', foldersFirst: 'fixplor.foldersFirst', dirs: 'fixplor.dirs', defaultView: 'fixplor.defaultView', columns: 'fixplor.columns', menus: 'fixplor.menus', rules: 'fixplor.rules', views: 'fixplor.views', haptics: 'fixplor.haptics', appIcons: 'fixplor.appIcons', networkRebuild: 'fixplor.networkRebuild' } as const;
 
-/** 読む・書く（localStorage を直接は使わず、土台のストレージを通す。使えない環境や容量不足でも落ちない） */
 const writeListeners = new Set<(key: string, value: string) => void>();
 let syncSuspended = 0;
 
-/** 設定の書き込み通知を購読する（JSONC ファイルへの自動保存用）。戻り値で解除 */
 export function onConfigWrite(listener: (key: string, value: string) => void): () => void {
   writeListeners.add(listener);
   return () => writeListeners.delete(listener);
 }
 
-/** ファイルからの読み込み中など、自動保存を発火させずに localStorage を更新する */
+/** fn の中の書き込みは、購読者へ通知しない */
 export function withoutConfigSync<T>(fn: () => T): T {
   syncSuspended++;
   try {
@@ -56,7 +49,7 @@ function parse(raw: string | null): unknown {
   }
 }
 
-/** 保存した列の幅を読む（知らない列・数でない値・範囲の外は捨てる） */
+/** 知らない列・数でない値・範囲の外は捨てる */
 export function parseColumns(raw: string | null): ColumnWidths {
   const v = parse(raw);
   const out: ColumnWidths = {};
@@ -70,7 +63,7 @@ export function parseColumns(raw: string | null): ColumnWidths {
 
 export const SORT_KEYS: readonly SortKey[] = ['name', 'kind', 'modified', 'created', 'size'];
 
-/** フォルダを先に並べるか。決めた並び替えの項目だけ持つ（形の違う値は捨てる） */
+/** 決めた並び替えの項目だけ持つ */
 export function parseFoldersFirst(raw: string | null): Partial<Record<SortKey, boolean>> {
   const v = parse(raw);
   const out: Partial<Record<SortKey, boolean>> = {};
@@ -97,7 +90,7 @@ function savedDirViews(raw: unknown): unknown {
 class Settings {
   #foldersFirst = $state.raw<Partial<Record<SortKey, boolean>>>(parseFoldersFirst(read(KEYS.foldersFirst)));
   #showHidden = $state(read(KEYS.showHidden) === '1');
-  /** フォルダごとの表示（形は共有の部品が確認する。壊れた値は既定になる） */
+  /** 形は explorer-kit が確認する（壊れた値は既定になる） */
   #dirs = $state.raw<unknown>(savedDirViews(parse(read(KEYS.dirs))));
   #defaultView = $state<ViewMode>(parseDefaultView(read(KEYS.defaultView)));
 
@@ -117,7 +110,7 @@ class Settings {
     write(KEYS.showHidden, on ? '1' : '0');
   }
 
-  /** この並び替えの項目で、フォルダを先に並べるか（決めていなければ、名前の順のときだけ先） */
+  /** 決めていなければ、名前の順のときだけ先 */
   foldersFirst(key: SortKey): boolean {
     return this.#foldersFirst[key] ?? key === 'name';
   }
@@ -142,7 +135,6 @@ class Settings {
     write(KEYS.menus, JSON.stringify(layouts));
   }
 
-  /** 見た目のルール（上のものほど優先） */
   get rules(): AppearanceRule[] {
     return this.#rules;
   }
@@ -151,7 +143,6 @@ class Settings {
     write(KEYS.rules, JSON.stringify(list));
   }
 
-  /** 長押しでメニューを出すときに振動するか（Android。既定はする） */
   get haptics(): boolean {
     return this.#haptics;
   }
@@ -160,7 +151,7 @@ class Settings {
     write(KEYS.haptics, on ? '1' : '0');
   }
 
-  /** アプリのファイル（exe・apk など）を、ファイルごとのアイコンで表示するか（既定はする） */
+  /** exe・apk などを、ファイルごとのアイコンで表示するか */
   get appIcons(): boolean {
     return this.#appIcons;
   }
@@ -169,7 +160,7 @@ class Settings {
     write(KEYS.appIcons, on ? '1' : '0');
   }
 
-  /** このデバイスでネットワークの場所のインデックスを再作成するか（他のデバイスとはそろえないので、settings.jsonc には入れない） */
+  /** デバイスごとの値なので、settings.jsonc には入れない */
   get networkRebuild(): NetworkRebuild {
     return this.#networkRebuild;
   }
@@ -194,7 +185,6 @@ class Settings {
     write(KEYS.dirs, JSON.stringify(map));
   }
 
-  /** The view of a folder where none was chosen */
   get defaultView(): ViewMode {
     return this.#defaultView;
   }
@@ -203,7 +193,6 @@ class Settings {
     write(KEYS.defaultView, view);
   }
 
-  /** 保存した値（JSONC 設定ファイル読み込み後など）を読み直す */
   reload(): void {
     this.#foldersFirst = parseFoldersFirst(read(KEYS.foldersFirst));
     this.#showHidden = read(KEYS.showHidden) === '1';

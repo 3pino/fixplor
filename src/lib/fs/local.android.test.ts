@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { androidStoragePath, createLocalFs, type Call } from './local';
 
-// Android: 置き場所のいちばん上は内部ストレージ。ゴミ箱は、その直下の .fixplor-trash（画面の仮想のフォルダ）
 vi.mock('@3pino/app-kit-web/core/platform', () => ({ isAndroid: () => true }));
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(), convertFileSrc: (p: string) => `asset://${p}` }));
 

@@ -1,5 +1,4 @@
-// Rust が入れるデバイスの事実のグローバルの名前（src-tauri/src/lib.rs の `PLATFORM_GLOBAL`。入れるのは 3pino/tauri-kit の `with_platform`）を、土台に教える。
-// 起動の最初（main.ts の先頭）と、試験の前処理（vite.config.ts の setupFiles）で読み込む。
+// src-tauri/src/lib.rs の `PLATFORM_GLOBAL` と同じ名前を土台に教える。土台を使うより先に読み込むこと。
 import { configurePlatform } from '@3pino/app-kit-web/core/platform';
 
 export const PLATFORM_GLOBAL = '__APP_PLATFORM__';

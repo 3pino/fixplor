@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-// Tauri のアップデーターへのつなぎ（口の形と、リポジトリ名）を、偽の plugin で確かめる
 const mocks = vi.hoisted(() => ({
   check: vi.fn(),
   relaunch: vi.fn(),

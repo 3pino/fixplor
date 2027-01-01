@@ -1,10 +1,8 @@
 import { isAndroid } from '@3pino/app-kit-web/core/platform';
 import { invoke } from '@tauri-apps/api/core';
 
-// デスクトップのウィンドウの操作（自前のタイトルバー: 最小化・最大化・閉じる・ウィンドウを動かす・別のウィンドウで開く）。
 // Tauri の API は、使うときに読み込む（ブラウザ・試験では、動かさない）。
 
-/** 自前のタイトルバー（ウィンドウの操作の 3 つのボタン）を出す環境か。Android・ブラウザは出さない */
 export function hasWindowControls(): boolean {
   return !isAndroid() && typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 }
@@ -22,10 +20,7 @@ export async function onWindowResized(run: () => void): Promise<() => void> {
   return (await current()).onResized(run);
 }
 
-/**
- * 最後のタブを閉じたとき: デスクトップはこのウィンドウを閉じる（トレイが使えるときはアプリが残る）。
- * Android は、アプリを終える
- */
+/** デスクトップはこのウィンドウを閉じる（トレイが使えるときはアプリが残る）。Android はアプリを終える */
 export async function quitWindow(): Promise<void> {
   if (isAndroid()) {
     await invoke('exit_app');
@@ -38,7 +33,7 @@ export async function exitApp(): Promise<void> {
   await invoke('exit_app');
 }
 
-/** 開発者ツールを開く（デスクトップだけ。リリースのビルドでも開く。3pino/tauri-kit の open_devtools） */
+/** リリースのビルドでも開く */
 export async function openDevtools(): Promise<void> {
   await invoke('open_devtools');
 }

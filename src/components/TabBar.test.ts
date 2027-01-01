@@ -4,7 +4,6 @@ import { flushSync, mount, unmount } from 'svelte';
 import { isExplorerDrag, setExplorerDragItems, setExplorerOsDragItems } from '@3pino/explorer-kit';
 import TabBar from './TabBar.svelte';
 
-// タブの欄: 狭い画面も、広い画面と同じ表示（一覧の切り替えは無い）。最後の 1 つにも × を出す
 const tabs = [
   { id: 1, label: '内部', title: '内部ストレージ' },
   { id: 2, label: 'Download', title: '/storage/emulated/0/Download' },

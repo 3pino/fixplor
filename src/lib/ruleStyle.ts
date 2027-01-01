@@ -2,7 +2,7 @@ import type { Entry, EntryStyle } from '@3pino/explorer-kit';
 import { DIM_OPACITY, hueColor, lookOf, type AppearanceRule } from './rules';
 import { iconOf } from './ruleIcons';
 
-/** 一覧の項目に与える見た目（ルールが当たらなければ null）。ゴミ箱の仮想の項目には与えない */
+/** ゴミ箱の仮想の項目と、ルールが当たらない項目は null */
 export function entryStyleOf(e: Entry, rules: readonly AppearanceRule[]): EntryStyle | null {
   if (rules.length === 0 || e.trash) return null;
   const look = lookOf(e, rules);

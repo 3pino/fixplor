@@ -69,14 +69,11 @@
   import { APP_COMMANDS, COMMANDS, type CommandId } from './lib/hotkeys';
   import { SETTINGS_PLACE, cycleIndex, indexAfterClose, moveItem, newerTabs, parseSavedTabs, serializeTabs, tabLabel, leafName, windowScreen, type SavedTabs, type WindowScreen } from './lib/tabs';
 
-  // 外枠（上のバー・左の場所の一覧）と、エクスプローラーの本体。
-  // 本体は共有の部品（@3pino/explorer-kit）に、置き場所（このデバイス、または追加したネットワークの場所）を渡したもの。
   const host = new HostState();
   // 作業の途中の更新は、確認してから中断する
   updater.confirm = (o) => host.confirm(o);
-  // 画面の枠の起動（app-kit-web の startAppShell）: 画面の高さと拡大の止め、右クリックの既定のメニューを出さない、外部リンク。
-  // 戻る操作: 層（ライトボックス・パネルの戻る）の深さを WebView の履歴に合わせる（Android の戻るボタン、マウスの戻るボタン）。
-  // Alt+← と開発者ツールのキーは、設定で変えられる（hotkeys.ts。土台は扱わない）
+  // 戻る操作（Android・マウスの戻るボタン）は、層（ライトボックス・パネル）の深さを WebView の履歴に合わせて受ける。
+  // Alt+← と開発者ツールのキーは設定で変えられるので（hotkeys.ts）、startAppShell には扱わせない
   startAppShell({
     nav: { depth: () => host.shell.backDepth(0), back: () => host.back() },
     backLayer: (close) => host.shell.addPluginBack(close),
@@ -86,7 +83,6 @@
     devtools: false,
     openExternal: (href) => void openLink(href).catch(() => {}),
   });
-  /** 開いている（または開いたことのある）置き場所。切り替えても、開いていたフォルダ・選択を保つ */
   type Bundle = { id: string; explorer: Explorer; open: (req: { url: string; name: string }) => Promise<void>; local?: LocalFs; dav?: { base: string } };
   const LOCAL = 'local';
   const TABS_KEY = 'fixplor.tabs';
@@ -98,7 +94,6 @@
   let tabSeq = 0;
   /** 起動の復元が済んだか（済むまでは、タブの保存を上書きしない） */
   let tabsReady = $state(false);
-  /** いま見ているタブの、いま見ている置き場所 */
   let current = $state.raw<Bundle | null>(null);
   /** このデバイスの置き場所（タブで共有）。ネットワークの置き場所は置き場所ごとに 1 つ（読んだ ETag を、タブのあいだで共有する） */
   let localFs: LocalFs | null = null;
@@ -165,7 +160,7 @@
   /** Nothing Pinohub knows of stands between this device and the server */
   const pinohubReachable = $derived(pinohub !== null && blockedView(pinohub) === null && causeView(pinohub) === null);
   defineBrandIcons();
-  /** 狭い画面（Android）の、左から出す場所の欄。開いているあいだは、「戻る」でも閉じる（ダイアログも同じく host.addBack で層を登録する） */
+  /** 狭い画面（Android）の、左から出す場所の欄。開いているあいだは、「戻る」でも閉じる */
   let navOpen = $state(false);
   $effect(() => (navOpen ? untrack(() => host.addBack(() => (navOpen = false))) : undefined));
   // 設定の画面には場所の欄が無いので、開いたまま設定へ移ったら閉じる
@@ -225,13 +220,10 @@
   const pins = createPins();
 
   const explorer = $derived(current?.explorer ?? null);
-  /** 一覧のカーソルのある項目（プレビューのビューが見せる） */
   let cursorEntry = $state<Entry | null>(null);
   const activeSettings = $derived(tabs.find((t) => t.id === activeId)?.settings === true);
   const hasSettingsTab = $derived(tabs.some((t) => t.settings === true));
-  /** 「ブックマークから検索」を開いているか */
   let bookmarkSearchOpen = $state(false);
-  /** 「ジャンプ」を開いているか */
   let jumpOpen = $state(false);
   $effect(() => (jumpOpen ? untrack(() => host.addBack(() => (jumpOpen = false))) : undefined));
   const networkJumpEnabled = (p: DavPlace): boolean => p.jumpIndex ?? (p.id === disnansId);
@@ -267,7 +259,6 @@
     return () => clearTimeout(notice);
   });
 
-  /** Opens Pinohub (a PC starts it; not installed: its download page) */
   async function startPinohub(): Promise<void> {
     try {
       await openPinohub();
@@ -369,9 +360,7 @@
       searchedUrls = urls;
     });
   });
-  /** コマンドパレットを開いているか */
   let commandPaletteOpen = $state(false);
-  /** いま表示している FileExplorer の参照（コマンドパレットからの操作委譲に使う） */
   let explorerView = $state<{ runCommand?: (id: ExplorerHotkeyId) => boolean } | undefined>();
   const viewStore = { read: () => settings.dirs, write: (map: unknown) => (settings.dirs = map) };
 
@@ -422,7 +411,7 @@
     else b.explorer.index.invalidate(b.explorer.nav.dir);
   }
 
-  /** タブの中に、置き場所のエクスプローラーを作る（このデバイス・ネットワークの場所。無ければ null） */
+  /** 置き場所が無ければ null */
   function createBundle(tab: Tab, id: string): Bundle | null {
     let b: Bundle;
     if (id.startsWith(SD)) {
@@ -499,7 +488,6 @@
     current = b;
   }
 
-  /** タブを見る */
   function activate(id: number): void {
     const t = tabs.find((x) => x.id === id);
     if (!t) return;
@@ -578,7 +566,7 @@
     activate(tab.id);
   }
 
-  /** タブを、別のウィンドウで開く（タブをウィンドウの外へドラッグして離したとき）。開けたら、このウィンドウのタブは閉じる */
+  /** 別のウィンドウで開けたら、このウィンドウのタブは閉じる */
   async function detachTab(id: number, at: { x: number; y: number }): Promise<void> {
     const t = tabs.find((x) => x.id === id);
     if (!t || tabs.length <= 1) return;
@@ -593,7 +581,7 @@
     closeTab(id);
   }
 
-  /** エクスプローラーからドラッグされた項目のうち、フォルダを、新しいタブで開く（このフォルダの一覧で見つかるものだけ）。at 番目から並べる（見ているタブは変えない） */
+  /** paths のうち、いまの一覧にあるフォルダだけを、at 番目から新しいタブに並べる。focusFirst なら、最初のタブへ移る */
   function openFoldersInTabs(paths: string[], at: number, focusFirst = false): void {
     const ex = explorer;
     const here = current?.id;
@@ -719,7 +707,6 @@
   /** Android: 全ファイルへのアクセスの許可が無い（許可されるまで、一覧の上に案内を出し続ける） */
   let needAllFiles = $state(false);
 
-  /** Android: 全ファイルへのアクセスの許可を確認する。許可されたら、見ている一覧を読み直す */
   async function checkAllFiles(): Promise<void> {
     const granted = await allFilesGranted();
     const was = needAllFiles;
@@ -747,7 +734,6 @@
     if (permissionsRequested && tabs.length > 0) untrack(openSettings);
   });
 
-  /** 「直す」: Shizuku を通して許可を付けて、確認し直す */
   let fixingAllFiles = $state(false);
   async function fixAllFilesNow(): Promise<void> {
     fixingAllFiles = true;
@@ -763,7 +749,6 @@
     }
   }
 
-  // 開発者 CLI の応答を始める（デスクトップのメインのウィンドウのみ）
   onMount(() => {
     let active = true;
     let stop: (() => void) | undefined;
@@ -789,14 +774,12 @@
     const onFocus = () => void checkAllFiles();
     window.addEventListener('focus', onFocus);
     if (isAndroid()) permissionWatch = startPermissionWatch({ items: () => PERMISSIONS, onmissing: () => {}, onopen: showPermissions });
-    // Reads the current version
     void updater.loadVersion();
     let stopLaunchFolders: (() => void) | undefined;
     let stopped = false;
     void (async () => {
       try {
         localFs = await createLocalFs({ showHidden: () => settings.showHidden, openElsewhere: openVolume });
-        // ディスク全体のインデックス（デスクトップだけ）の設定
         if (!isAndroid()) indexFs = localFs;
         places = await localFs.places();
         seedBookmarks();
@@ -841,7 +824,6 @@
           if (!b) continue;
           b.explorer.nav.dir = isSettings ? localFs.start : s.dir;
           if (own && detached?.place === place && detached.dir === s.dir) b.explorer.nav.selectFile = detached.select ?? null;
-          // 戻る・進むの履歴も、前回のものを戻す
           if (!isSettings) {
             b.explorer.nav.history = s.back ?? [];
             b.explorer.nav.future = s.forward ?? [];
@@ -948,9 +930,6 @@
   /** 置き場所が、いま使えるか（外した置き場所・抜いた SD カードのブックマークは、出さない） */
   const placeExists = (place: string): boolean => place === LOCAL || (place.startsWith(SD) ? sdList.some((s) => SD + s.id === place) : saved.get(place) !== undefined);
 
-  // ---- 左の欄: ブックマーク（追加・削除できる）と、ドライブ（このデバイスのドライブ・SD カード・WSL・ネットワークの場所） ----
-
-  /** ブックマークの名前: フォルダの名前。いちばん上は置き場所の名前、ドライブはその名前 */
   function bookmarkName(place: string, dir: string): string {
     if (dir === '') return placeName(place);
     const drive = place === LOCAL ? places.find((p) => (p.kind === 'volume' || p.kind === 'root') && p.path === dir) : undefined;
@@ -962,12 +941,10 @@
     const h = hereOf();
     return h !== null && !bookmarks.find(h.place, h.dir);
   });
-  /** いま見ているフォルダを、ブックマークに足す */
   function addBookmarkHere(): void {
     const h = hereOf();
     if (h) bookmarks.add(h.place, h.dir, bookmarkName(h.place, h.dir));
   }
-  /** いま見ている置き場所の、フォルダ（パス）をブックマークに足す */
   function addBookmarks(paths: string[]): void {
     const place = current?.id;
     if (!place) return;
@@ -991,10 +968,6 @@
       })),
   );
 
-  /**
-   * 「ジャンプ」の候補（開くたびに作る）: 訪れたフォルダをよく使う順に、続けて、まだ訪れていないブックマーク・ドライブ。
-   * いま見ているフォルダは出さない。外した置き場所・抜いた SD カードのフォルダも出さない
-   */
   function placeEntry(key: string, place: string, path: string, file?: true): NavEntry {
     const dir = file ? parentOf(path) : path;
     const select = file ? path : undefined;
@@ -1042,7 +1015,7 @@
         const found = children
           .filter((e) => e.kind === 'dir' && shownName(e.name).toLowerCase().startsWith(complete.prefix))
           .sort((a, b) => a.name.length - b.name.length || a.name.localeCompare(b.name));
-        // 全部返す（出す数は画面が決めて、残りの件数を出す）
+        // ここでは件数で切らない（残りの件数を出せるようにする）
         return found.length ? found.map((e) => entry(e.path)) : hits;
       },
     };
@@ -1133,7 +1106,6 @@
       return { key: e.key, ...t, names: [...new Set([e.label, leafName(t.dir)].filter((n) => n !== ''))], freq: freq.get(`${t.place}\n${t.dir}`) ?? null };
     });
   }
-  /** 「ジャンプ」に出す候補の数の上限 */
   const JUMP_HITS = 100;
   function jumpAvailable(entry: NavEntry): boolean {
     if (!entry.key.startsWith('network-index:')) return true;
@@ -1177,7 +1149,6 @@
     void explorer.dropDragged?.(b.dir, op);
   }
 
-  /** 左の欄のドライブのプロパティ */
   let driveProperties = $state.raw<{ explorer: Explorer; entry: Entry } | null>(null);
   function showDriveProperties(id: string, path: string, name: string): void {
     const tab = activeTab();
@@ -1249,16 +1220,13 @@
       .map((e) => (e.key.startsWith('drive:') && e.title === undefined ? { ...e, title: localFs?.shownPath(e.key.slice('drive:'.length)) || undefined } : e))
       .map((e) => (e.key.startsWith('sd:') ? { ...e, title: sdFsOf.get(SD + e.key.slice('sd:'.length))?.shownPath('') } : e)),
   );
-  /** 「ブックマークから検索」の候補: ブックマークと、ドライブ */
   const bookmarkSearchEntries = $derived<NavEntry[]>([...bookmarkEntries, ...searchDrives]);
 
-  /** 初めて開いたときだけ、このデバイスのよく使うフォルダ（ホーム・ダウンロードなど）をブックマークに入れる */
   function seedBookmarks(): void {
     const initial = places.filter((p) => p.kind !== 'volume' && p.kind !== 'root').map((p) => ({ place: LOCAL, dir: p.path, name: placeLabel(p) }));
     if (initial.length > 0) bookmarks.seed(initial);
   }
 
-  /** What was made for a place */
   function dropCaches(id: string): void {
     networkIndex.forget(id);
     davFsOf.delete(id);
@@ -1330,7 +1298,6 @@
     }
   }
 
-  /** 証明書を確認するダイアログを開く */
   async function openCert(place: DavPlace): Promise<void> {
     certDialog = { place, previous: await pinOf(place) };
   }
@@ -1346,7 +1313,6 @@
     return null;
   }
 
-  /** 開いたら問題が無かったときに、閉じて読み直す */
   function reloadCert(place: DavPlace): void {
     certDialog = null;
     reloadAfterPin(place.id);
@@ -1363,7 +1329,6 @@
     reloadAfterPin(place.id);
   }
 
-  /** 固定が変わった置き場所の案内を消して、読み直す（つながるか、また案内が出る） */
   function reloadAfterPin(id: string): void {
     networkIndex.forget(id);
     const { [id]: _cert, ...rest } = certIssue;
@@ -1474,7 +1439,6 @@
     explorer.nav.reload(true);
   }
 
-  /** 選んでいる項目のうち、フォルダのパス（このフォルダの一覧で見つかるものだけ） */
   function selectedDirs(): string[] {
     const ex = explorer;
     if (!ex || activeSettings) return [];
@@ -1486,7 +1450,6 @@
     });
   }
 
-  /** 選んでいる項目（無ければ、いま開いているフォルダ）のパスを、OS の形でコピーする */
   async function copyPaths(): Promise<void> {
     const ex = explorer;
     const b = current;
@@ -1499,7 +1462,6 @@
     else host.toast('パスをコピーできませんでした', 'error');
   }
 
-  /** すべてのウィンドウを閉じて、アプリを終える */
   async function quitApp(): Promise<void> {
     try {
       await exitApp();
@@ -1508,10 +1470,7 @@
     }
   }
 
-  /**
-   * アプリ側の操作を行う（設定で変えられるホットキーに、割り当てた操作）。行ったら true（ブラウザの既定の動きを止める）。
-   * 一覧の操作（検索・コピー・矢印の移動など）は、共有の部品が受ける
-   */
+  /** 行ったら true。一覧の操作（検索・コピー・矢印の移動など）は、ここではなく explorer-kit が受ける */
   function runCommand(id: CommandId): boolean {
     const at = tabs.findIndex((t) => t.id === activeId);
     const goto = (i: number): boolean => {
@@ -1556,7 +1515,6 @@
         return true;
       case 'bookmark.moveUp':
       case 'bookmark.moveDown': {
-        // フォーカスしているブックマーク。無ければ、いま開いているフォルダのブックマーク
         const focused = document.activeElement instanceof HTMLElement ? document.activeElement.dataset.bookmark : undefined;
         const key = focused ?? bookmarkEntries.find((b) => b.current)?.key;
         const from = bookmarkEntries.findIndex((b) => b.key === key);
@@ -1623,7 +1581,6 @@
         return true;
       }
       default: {
-        // 番号のタブへ・番号のブックマークへ
         const n = /^tab\.goto(\d)$/.exec(id);
         if (n) return goto(Number(n[1]) - 1);
         const b = /^bookmark\.goto(\d)$/.exec(id);
@@ -1635,10 +1592,6 @@
     }
   }
 
-  /**
-   * ホットキー（設定で変えられる。lib/hotkeys.ts）。
-   * 文字を打っている入力欄の中では、修飾キー（Ctrl・Alt）のないホットキーは働かせない。設定でキーを記録している間は、何もしない
-   */
   function onKey(ev: KeyboardEvent): void {
     if (host.shell.lightbox !== null || hotkeys.recording || ev.defaultPrevented) return;
     const typing = ev.target instanceof Element && ev.target.closest('input, textarea, select, [contenteditable="true"]') !== null;
@@ -1651,7 +1604,6 @@
     }
   }
 
-  /** マウスの「戻る」「進む」のボタン（設定で変えられる。既定は、戻る・進む） */
   function onMouseUp(ev: MouseEvent): void {
     if (hotkeys.recording) return;
     for (const c of APP_COMMANDS) {
@@ -1662,15 +1614,13 @@
     }
   }
 
-  // ---- Android の狭い画面: 右へのスワイプで場所の欄を出し、左へのスワイプ（か、外側を押す・戻る）で閉じる ----
+  // Android の狭い画面: 右へのスワイプで場所の欄を出し、左へのスワイプ（か、外側を押す・戻る）で閉じる
   /** スワイプとみなす横の距離（px）。縦より横が大きいときだけ */
   const NAV_SWIPE_PX = 56;
   const NAV_SWIPE_START_PX = 12;
   /** CSS の「場所の欄を、左から出す画面」の幅と同じ */
   const NARROW_QUERY = '(max-width: 767px)';
-  /** Android か（場所の欄の引き出しは、Android だけ） */
   const android = isAndroid();
-  /** 一覧の横のビュー（親フォルダ・プレビュー）を出せる画面か（デスクトップで、設定でない。Android は出さない） */
   const sideViews = $derived(!android && !activeSettings && explorer !== null);
   const windowControls = hasWindowControls();
   let swipe: { x: number; y: number; scrolled: boolean; dir: 'h' | 'v' | null } | null = null;
@@ -1747,10 +1697,8 @@
     />
 
     <div class="body" class:body-headed={!activeSettings}>
-      <!-- 設定の画面では、場所の欄（と、狭い画面の幕）は出さない（設定は、タブの 1 つ。場所を選ぶ必要がない）。
-           デスクトップでは、設定の「ビュー」で場所の欄を「出さない」にできる。Android は、右スワイプで引き出す画面（この欄）を選ぶ -->
+      <!-- 設定のタブは場所を選ぶ必要が無いので、場所の欄（と、狭い画面の幕）は出さない -->
       {#if !activeSettings && (android ? settings.views.swipe === 'places' : viewShown(settings.views, 'places'))}
-      <!-- 狭い画面: 場所の欄が開いているあいだ、残りを暗くする幕。押すと閉じる -->
       <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
       <div class="nav-scrim" class:nav-scrim-open={navOpen} onclick={() => (navOpen = false)}></div>
       <!-- 場所や「バージョン情報」を押したら、狭い画面では場所の欄を閉じる（押しは、各ボタンの処理のあとでここへ届く）。並び替えボタンは閉じない -->
@@ -1769,7 +1717,6 @@
           onmoveinto={moveIntoBookmark}
           onjump={android ? () => (jumpOpen = true) : undefined}
         />
-        <!-- 版と、アプリの更新（新しい版があるときは点）。押すと「設定」のタブ -->
         <button class="about-row" type="button" onclick={needAllFiles ? showPermissions : openSettings}>
           <Settings size={14} />
           <span class="about-name">Fixplor{updater.supported && updater.version ? ` v${updater.version}` : ''}</span>
@@ -1780,7 +1727,7 @@
           {/if}
         </button>
       </nav>
-      <!-- 場所の欄の幅を変えるつまみ（ドラッグ・左右の矢印キー。Home で元の幅）。フォーカスできる separator は、操作できる部品 -->
+      <!-- フォーカスできる separator は、操作できる部品 -->
       <!-- svelte-ignore a11y_no_noninteractive_element_interactions, a11y_no_noninteractive_tabindex -->
       <div
         class="places-resizer"
@@ -1796,7 +1743,6 @@
         onkeydown={resizeKey}
       ></div>
       {/if}
-      <!-- 親フォルダのビュー（デスクトップだけ。場所の欄と一覧のあいだ） -->
       {#if sideViews && explorer && viewShown(settings.views, 'parents')}
         <SidePane label="親フォルダ" storageKey="fixplor.parentsWidth" side="left" min={140} max={480} initial={200}>
           {#key explorer}<ParentView {explorer} entryStyle={(e) => entryStyleOf(e, settings.rules)} />{/key}
@@ -1889,7 +1835,6 @@
         {/key}
         {/if}
       </main>
-      <!-- プレビューのビュー（デスクトップだけ。一覧の右）。カーソルのある項目の中身 -->
       {#if sideViews && explorer && viewShown(settings.views, 'preview')}
         <SidePane label="プレビュー" storageKey="fixplor.previewWidth" side="right" min={200} max={900} initial={320}>
           {#key explorer}<PreviewPane {explorer} entry={cursorEntry} entryStyle={(e) => entryStyleOf(e, settings.rules)} active={host.shell.lightbox === null} />{/key}
@@ -2054,7 +1999,6 @@
       display: none;
     }
     .app-android .places {
-      /* 上のバーの下から、画面の下端まで */
       position: absolute;
       top: var(--head-height);
       bottom: 0;

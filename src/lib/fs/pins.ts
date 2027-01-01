@@ -1,6 +1,6 @@
 import { runner, tauriCall, type Call } from './call';
 
-// ネットワークの置き場所の証明書の固定（自己署名・私的な認証局の https）。固定は Rust が設定フォルダの JSON に保管する。
+// ネットワークの置き場所の証明書の固定（自己署名・私的な認証局の https）。
 // 確認（probe）は、握手だけで止める（要求は送らない）。
 
 export type PinInfo = { base: string; fingerprint: string };

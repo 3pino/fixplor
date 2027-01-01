@@ -7,7 +7,7 @@ import { HostState } from './host.svelte';
 
 // Android の戻るジェスチャーと、フォルダの履歴のつなぎ（App.svelte と FileExplorer.svelte の $effect の写し）。
 // WebView（Chromium）の「履歴の操作への対策」も写す: ユーザーの操作（タップ）の外で pushState すると、
-// その手前の履歴は「戻る」で飛ばされる（実機で、戻るを 2 回すると、まだ戻れるのにアプリが終わった原因）
+// その手前の履歴は「戻る」で飛ばされる（戻るを 2 回すると、まだ戻れるのにアプリが終わる原因になる）
 
 function fakeHistory() {
   const entries: unknown[] = [null];
@@ -91,7 +91,6 @@ function setup() {
     return () => backNav?.stop();
   });
   flushSync();
-  /** Android の戻る */
   const back = async () => {
     f.h.go(-1);
     await flush();
