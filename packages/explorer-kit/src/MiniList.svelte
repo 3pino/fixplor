@@ -1,5 +1,6 @@
 <script lang="ts">
   import AppGlyph from './AppGlyph.svelte';
+  import { tooltip } from '@3pino/ui-kit-web/tooltip';
   import { shownName } from './names';
   import { entryLabel } from './trashFolder';
   import type { Explorer } from './explorer';
@@ -104,7 +105,7 @@
         ondragleave={() => isDir && dragLeave(e.path)}
         ondrop={(ev) => (e.path === current ? ev.stopPropagation() : isDir && drop(ev, e.path))}
       >
-        <button type="button" class="mini-row" class:mini-drop={dropTarget === e.path} class:mini-current={e.path === current} aria-current={e.path === current ? 'true' : undefined} title={shownName(e.label ?? e.name)} onclick={() => onpress(e)}>
+        <button type="button" class="mini-row" class:mini-drop={dropTarget === e.path} class:mini-current={e.path === current} aria-current={e.path === current ? 'true' : undefined} {@attach tooltip(shownName(e.label ?? e.name), { truncatedOnly: (e.label ?? e.name) === entryLabel(e) })} onclick={() => onpress(e)}>
           <span class="mini-icon"><AppGlyph {explorer} entry={e} {look} kind={glyphKind(e)} size={16} /></span>
           <span class="mini-name">{shownName(entryLabel(e))}</span>
         </button>

@@ -7,6 +7,7 @@
   import X from '@lucide/svelte/icons/x';
   import Button from '@3pino/ui-kit-web/Button.svelte';
   import IconButton from '@3pino/ui-kit-web/IconButton.svelte';
+  import { tooltip } from '@3pino/ui-kit-web/tooltip';
   import Modal from '@3pino/ui-kit-web/Modal.svelte';
   import Section from '@3pino/ui-kit-web/Section.svelte';
   import Select from '@3pino/ui-kit-web/Select.svelte';
@@ -158,11 +159,11 @@
         {@const icon = iconOf(r.look.icon)}
         <SettingRow name={summary(r)} class="rule-row">
           {#snippet control()}
-            {#if isMarkedFolder(r)}<span class="rule-folder muted" role="img" aria-label="フォルダ" title="フォルダ"><Icon icon="folder" size={14} /></span>{/if}
+            {#if isMarkedFolder(r)}<span class="rule-folder muted" role="img" aria-label="フォルダ" {@attach tooltip('フォルダ')}><Icon icon="folder" size={14} /></span>{/if}
             <span class="rule-sample" style:color={lookColor(r.look)} style:opacity={r.look.opacity ? DIM_OPACITY : undefined} aria-hidden="true">
               {#if icon && 'iconName' in icon}<Icon icon={icon.iconName} size={16} />{/if}
             </span>
-            <IconButton class="rule-edit" label={`「${rowLabel(r)}」を編集`} title="編集" onclick={() => startEdit(r)}><Pencil size={16} /></IconButton>
+            <IconButton class="rule-edit" label={`「${rowLabel(r)}」を編集`} {@attach tooltip('編集')} onclick={() => startEdit(r)}><Pencil size={16} /></IconButton>
             <Toggle checked={r.enabled} label={`「${rowLabel(r)}」を使う`} onchange={(on) => update(r.id, { enabled: on })} />
           {/snippet}
         </SettingRow>
@@ -206,7 +207,7 @@
             <TextInput class="rule-value" value={c.value} aria-label="値" placeholder={c.field === 'ext' ? '例: md' : c.op === 'regex' ? '例: ^IMG_\\d+' : ''} spellcheck={false} oninput={(ev) => setCondition(i, { value: ev.currentTarget.value })} />
           {/if}
           <label class="rule-not"><input type="checkbox" checked={!!c.not} onchange={(ev) => setCondition(i, { not: ev.currentTarget.checked })} /> でない</label>
-          <IconButton class="rule-cond-remove" label="この条件を削除" title="削除" onclick={() => removeCondition(i)}><X size={14} /></IconButton>
+          <IconButton class="rule-cond-remove" label="この条件を削除" {@attach tooltip('削除')} onclick={() => removeCondition(i)}><X size={14} /></IconButton>
         </div>
       {/each}
       <div class="rules-actions">

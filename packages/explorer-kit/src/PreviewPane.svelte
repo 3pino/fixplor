@@ -8,6 +8,7 @@
   import Music from '@lucide/svelte/icons/music';
   import Play from '@lucide/svelte/icons/play';
   import Loader from '@3pino/ui-kit-web/Loader.svelte';
+  import { tooltip } from '@3pino/ui-kit-web/tooltip';
   import AppGlyph from './AppGlyph.svelte';
   import MiniList from './MiniList.svelte';
   import { loadAudioCover } from './audioCover';
@@ -210,7 +211,7 @@
 <section class="preview" aria-label="プレビュー">
   {#if entry}
     <header class="preview-head">
-      <span class="preview-title" title={shownName(entry.label ?? entry.name)}>{shownName(entryLabel(entry))}</span>
+      <span class="preview-title" {@attach tooltip(shownName(entry.label ?? entry.name), { truncatedOnly: (entry.label ?? entry.name) === entryLabel(entry) })}>{shownName(entryLabel(entry))}</span>
       <span class="preview-meta muted">{entry.kind === 'file' && !listPath ? `${kindLabel(entry, host.isImage)} ${formatSize(entry.size)}` : 'フォルダ'}</span>
     </header>
     <div class="preview-body scroll" bind:this={bodyEl}>

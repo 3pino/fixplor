@@ -7,6 +7,7 @@
   import RefreshCw from '@lucide/svelte/icons/refresh-cw';
   import Button from '@3pino/ui-kit-web/Button.svelte';
   import IconButton from '@3pino/ui-kit-web/IconButton.svelte';
+  import { tooltip } from '@3pino/ui-kit-web/tooltip';
   import Loader from '@3pino/ui-kit-web/Loader.svelte';
   import Section from '@3pino/ui-kit-web/Section.svelte';
   import SettingRow from '@3pino/ui-kit-web/SettingRow.svelte';
@@ -84,13 +85,13 @@
               <CircleAlert size={14} />未インストール
             {/if}
           </span>
-          <IconButton class="dep-link" label={`${d.name}の配布元（GitHub）を開く`} title="GitHub を開く" onclick={() => void open(d.github)}><ExternalLink size={16} /></IconButton>
+          <IconButton class="dep-link" label={`${d.name}の配布元（GitHub）を開く`} {@attach tooltip('GitHub を開く')} onclick={() => void open(d.github)}><ExternalLink size={16} /></IconButton>
         {/snippet}
       </SettingRow>
       {#if cmd}
         <div class="dep-install">
           <code class="selectable dep-command scroll-x">{cmd}</code>
-          <IconButton class="dep-copy {copied === d.id ? 'dep-copy-done' : ''}" label={`${d.name}のインストールコマンドをコピー`} title={copied === d.id ? 'コピーしました' : 'コマンドをコピー'} onclick={() => void copy(d.id, cmd)}>
+          <IconButton class="dep-copy {copied === d.id ? 'dep-copy-done' : ''}" label={`${d.name}のインストールコマンドをコピー`} {@attach tooltip(copied === d.id ? 'コピーしました' : 'コマンドをコピー')} onclick={() => void copy(d.id, cmd)}>
             {#if copied === d.id}<Check size={16} />{:else}<Copy size={16} />{/if}
           </IconButton>
         </div>
@@ -103,7 +104,7 @@
   {#if bulk}
     <div class="dep-install">
       <code class="selectable dep-command dep-bulk-command scroll-x">{bulk}</code>
-      <IconButton class="dep-bulk-copy {copied === '' ? 'dep-copy-done' : ''}" label="一括インストールコマンドをコピー" title={copied === '' ? 'コピーしました' : 'コマンドをコピー'} onclick={() => void copy('', bulk)}>
+      <IconButton class="dep-bulk-copy {copied === '' ? 'dep-copy-done' : ''}" label="一括インストールコマンドをコピー" {@attach tooltip(copied === '' ? 'コピーしました' : 'コマンドをコピー')} onclick={() => void copy('', bulk)}>
         {#if copied === ''}<Check size={16} />{:else}<Copy size={16} />{/if}
       </IconButton>
     </div>

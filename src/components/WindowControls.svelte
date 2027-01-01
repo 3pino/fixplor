@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { tooltip } from '@3pino/ui-kit-web/tooltip';
   import Minus from '@lucide/svelte/icons/minus';
   import Square from '@lucide/svelte/icons/square';
   import Copy from '@lucide/svelte/icons/copy';
@@ -24,11 +25,11 @@
 </script>
 
 <div class="window-controls">
-  <button type="button" aria-label="最小化" title="最小化" onclick={() => void minimizeWindow()}><Minus size={14} /></button>
-  <button type="button" aria-label={maximized ? '元のサイズに戻す' : '最大化'} title={maximized ? '元のサイズに戻す' : '最大化'} onclick={() => void toggleMaximizeWindow()}>
+  <button type="button" aria-label="最小化" {@attach tooltip('最小化')} onclick={() => void minimizeWindow()}><Minus size={14} /></button>
+  <button type="button" aria-label={maximized ? '元のサイズに戻す' : '最大化'} {@attach tooltip(maximized ? '元のサイズに戻す' : '最大化')} onclick={() => void toggleMaximizeWindow()}>
     {#if maximized}<Copy size={12} />{:else}<Square size={12} />{/if}
   </button>
-  <button class="window-close" type="button" aria-label="閉じる" title="閉じる" onclick={() => void quitWindow()}><X size={15} /></button>
+  <button class="window-close" type="button" aria-label="閉じる" {@attach tooltip('閉じる')} onclick={() => void quitWindow()}><X size={15} /></button>
 </div>
 
 <style>

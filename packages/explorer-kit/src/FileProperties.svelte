@@ -5,6 +5,7 @@
   import Loader from '@3pino/ui-kit-web/Loader.svelte';
   import Modal from '@3pino/ui-kit-web/Modal.svelte';
   import Button from '@3pino/ui-kit-web/Button.svelte';
+  import { tooltip } from '@3pino/ui-kit-web/tooltip';
   import { formatFull, formatSize } from './format';
   import { kindLabel } from './listing';
   import { shownName } from './names';
@@ -176,7 +177,7 @@
 
 {#snippet copyable(text: string, what: string)}
   <dt>{what}</dt>
-  <dd><button type="button" class="file-properties-copy" title="押すとコピー" onclick={() => void copy(text, what)}>{shownName(text)}<Copy size={12} /></button></dd>
+  <dd><button type="button" class="file-properties-copy" {@attach tooltip('押すとコピー')} onclick={() => void copy(text, what)}>{shownName(text)}<Copy size={12} /></button></dd>
 {/snippet}
 
 {#snippet row(name: string, value: string | undefined | null)}
@@ -212,7 +213,7 @@
           {formatSize(count.result.size)}
         {:else if count.kind === 'error'}
           <span class="file-properties-size-error">{count.message}</span>
-          <button type="button" class="file-properties-retry" title="再試行" onclick={() => void loadCount(job.signal)}><RefreshCw size={12} /></button>
+          <button type="button" class="file-properties-retry" {@attach tooltip('再試行')} onclick={() => void loadCount(job.signal)}><RefreshCw size={12} /></button>
         {:else}
           <!-- One loader from the start to the end of the count: it does not wait and blink again at the first size -->
           {#if count.now}{formatSize(count.now.size)}{/if}
@@ -259,7 +260,7 @@
             <button type="button" class="file-properties-action" onclick={stopHash}>中止</button>
           {:else}
             {@const value = hash.value}
-            <button type="button" class="file-properties-copy" title="押すとコピー" onclick={() => void copy(value, 'SHA-256')}>{value}<Copy size={12} /></button>
+            <button type="button" class="file-properties-copy" {@attach tooltip('押すとコピー')} onclick={() => void copy(value, 'SHA-256')}>{value}<Copy size={12} /></button>
           {/if}
         </dd>
       {/if}

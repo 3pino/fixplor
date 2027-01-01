@@ -10,6 +10,7 @@
   import FileExplorer from '@3pino/explorer-kit/FileExplorer.svelte';
   import TabBar from './components/TabBar.svelte';
   import IconButton from '@3pino/ui-kit-web/IconButton.svelte';
+  import { tooltip } from '@3pino/ui-kit-web/tooltip';
   import MenuItem from '@3pino/ui-kit-web/MenuItem.svelte';
   import { baseName, createExplorer, explorerTasks, parentOf, shownName, ExplorerBuffer, VIEW_LABELS, VIEW_MODES, type ExplorerHotkeyId, type ForeignPaste, type Entry, type EntryStyle, type Explorer, type FolderSizeCache, type ExplorerApi, type EntryUrls, type Rules } from '@3pino/explorer-kit';
   import Toasts from '@3pino/app-kit-web/shell/Toasts.svelte';
@@ -1801,13 +1802,13 @@
             {/snippet}
             {#snippet headerItem(id)}
               {#if id === 'back'}
-                <IconButton label="戻る" title="戻る" disabled={!host.canBack} onclick={() => host.back()}><ArrowLeft size={16} /></IconButton>
+                <IconButton label="戻る" {@attach tooltip('戻る')} disabled={!host.canBack} onclick={() => host.back()}><ArrowLeft size={16} /></IconButton>
               {:else if id === 'forward'}
-                <IconButton label="進む" title="進む" disabled={explorer.nav.future.length === 0} onclick={() => explorer?.nav.forward()}><ArrowRight size={16} /></IconButton>
+                <IconButton label="進む" {@attach tooltip('進む')} disabled={explorer.nav.future.length === 0} onclick={() => explorer?.nav.forward()}><ArrowRight size={16} /></IconButton>
               {:else if id === 'up'}
-                <IconButton label="上のフォルダへ" title="上のフォルダへ" disabled={explorer.nav.dir === ''} onclick={() => explorer?.nav.up()}><ArrowUp size={16} /></IconButton>
+                <IconButton label="上のフォルダへ" {@attach tooltip('上のフォルダへ')} disabled={explorer.nav.dir === ''} onclick={() => explorer?.nav.up()}><ArrowUp size={16} /></IconButton>
               {:else if id === 'hidden'}
-                <IconButton label="隠しファイルを表示" title="隠しファイルを表示" active={settings.showHidden} aria-pressed={settings.showHidden} onclick={() => toggleHidden()}><Eye size={18} /></IconButton>
+                <IconButton label="隠しファイルを表示" {@attach tooltip('隠しファイルを表示')} active={settings.showHidden} aria-pressed={settings.showHidden} onclick={() => toggleHidden()}><Eye size={18} /></IconButton>
               {/if}
             {/snippet}
             {#snippet entryMenu(e, close)}
