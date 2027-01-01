@@ -90,6 +90,13 @@ impl Watching {
         self.0.lock().unwrap().remove(window);
     }
 
+    /// The window shows nothing: let go of its folders until it asks again
+    pub fn pause(&self, window: &str) {
+        if let Some(window) = self.0.lock().unwrap().get_mut(window) {
+            window.watches.clear();
+        }
+    }
+
     /// SMB のフォルダと、その下の監視をやめて、閉じ終わるまで待つ。開いたままのフォルダがあると、
     /// サーバーがそのフォルダや上のフォルダの移動・削除を断る（または、消したフォルダが残る）
     pub async fn release(&self, place: &str, path: &str) {

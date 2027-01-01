@@ -994,10 +994,13 @@ pub fn run() {
         })
         .on_window_event(|window, event| {
             use tauri::Manager;
-            if matches!(event, tauri::WindowEvent::Destroyed) {
-                if let Some(watching) = window.try_state::<watch::Watching>() {
-                    watching.close(window.label());
-                }
+            let Some(watching) = window.try_state::<watch::Watching>() else { return };
+            match event {
+                tauri::WindowEvent::Destroyed => watching.close(window.label()),
+                // A minimized window shows nothing, yet its webview still reports itself visible. The screen asks
+                // again when the window comes to the front
+                tauri::WindowEvent::Resized(_) if window.is_minimized().unwrap_or(false) => watching.pause(window.label()),
+                _ => {}
             }
         })
         .register_asynchronous_uri_scheme_protocol("fixdav", |ctx, request, responder| {
