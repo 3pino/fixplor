@@ -24,7 +24,7 @@ impl Env {
     fn new() -> Self {
         let tmp = tempfile::tempdir().unwrap();
         let at = |name: &str| tmp.path().join(name);
-        let legacy = Legacy { config: at("config/dev.fixplor.app"), data: at("data/dev.fixplor.app"), cache: at("cache/dev.fixplor.app"), logs: at("data/dev.fixplor.app/logs") };
+        let legacy = Legacy { config: at("config/dev.fixplor.app"), data: at("data/dev.fixplor.app"), cache: at("cache/dev.fixplor.app"), logs: at("data/dev.fixplor.app/logs"), home: tmp.path().to_path_buf() };
         let app = WorksHome::from_root(at("works")).unwrap().app("fixplor").unwrap();
         Self { _tmp: tmp, legacy, app }
     }
@@ -59,6 +59,57 @@ impl Env {
 
     fn old_bytes(&self) -> Vec<Vec<u8>> {
         ["settings.jsonc", "dav-creds.json", "dav-pins.json", ".window-state.json"].iter().map(|n| fs::read(self.old(n)).unwrap()).collect()
+    }
+
+    /// A start of the app which also removes what the versions before left
+    fn launch(&self) -> Prepared {
+        self.launch_with(&|_| None)
+    }
+
+    fn launch_with(&self, env: &dyn Fn(&str) -> Option<OsString>) -> Prepared {
+        let mut run = self.start();
+        run.remove_old(env);
+        run
+    }
+
+    /// What else the versions before leave in their folders
+    fn leave_other_files(&self) {
+        let Legacy { config, data, cache, .. } = &self.legacy;
+        for (folder, name) in [
+            (config, "dav-creds.json.tmp"),
+            (config, "dav-pins.json.tmp"),
+            (data, "dir-index.txt"),
+            (data, "dir-index.txt.tmp"),
+            (cache, "dir-index.txt"),
+            (data, "network-index.json"),
+            (data, "network-index/ab12.walk"),
+            (data, "instance.lock"),
+        ] {
+            let path = folder.join(name);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, "old").unwrap();
+        }
+        // Saved by a run which could not move
+        fs::write(config.join("index-ignore.json"), r#"{"ignore":["node_modules"]}"#).unwrap();
+    }
+
+    /// The files left in the old folders, from the home folder
+    fn left(&self) -> Vec<String> {
+        let mut found = Vec::new();
+        let mut folders = vec![self.legacy.config.clone(), self.legacy.data.clone(), self.legacy.cache.clone()];
+        while let Some(folder) = folders.pop() {
+            for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
+                if entry.file_type().unwrap().is_dir() {
+                    folders.push(entry.path());
+                    continue;
+                }
+                let path = entry.path();
+                let below = path.strip_prefix(&self.legacy.home).unwrap();
+                found.push(below.components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/"));
+            }
+        }
+        found.sort();
+        found
     }
 }
 
@@ -532,4 +583,154 @@ fn the_list_the_old_version_reordered_is_taken_with_its_order() {
     edit_settings(&env.old("settings.jsonc"), "rules", rules);
     env.start();
     assert_eq!(ids(&settings(&now.settings)["rules"]), ["mine", "default-hidden"]);
+}
+
+#[test]
+fn the_start_after_the_move_removes_the_old_files() {
+    let env = Env::with_old_data();
+    env.leave_other_files();
+    let before = env.left();
+    assert_eq!(names(&env.launch().events), ["data-moved"]);
+    assert_eq!(env.left(), before);
+
+    let run = env.launch();
+    assert_eq!(names(&run.events), ["data-old-removed"]);
+    assert_eq!(env.left(), ["data/dev.fixplor.app/instance.lock"]);
+    // The window-state plugin makes this one again at every end of the app
+    assert!(env.legacy.config.is_dir());
+    assert_eq!(env.creds(&run.locations.creds).info("p1").unwrap().unwrap().user, "taro");
+    assert_eq!(fs::read_to_string(&run.locations.settings).unwrap(), OLD_SETTINGS);
+    assert!(Pins::load(Some(run.locations.pins)).info("p1").is_some());
+    assert!(env.launch().events.is_empty());
+}
+
+#[test]
+fn an_old_file_stays_while_ours_cannot_stand_in_for_it() {
+    let env = Env::with_old_data();
+    let now = env.launch().locations;
+    // Broken by hand, gone, and one which no version could read, so it was never taken over
+    fs::write(&now.settings, "{ \"showHidden\": tru").unwrap();
+    fs::remove_file(&now.creds).unwrap();
+    fs::write(env.old("dav-pins.json"), "{ broken").unwrap();
+    env.launch();
+    for name in ["settings.jsonc", "dav-creds.json", "dav-pins.json"] {
+        assert!(env.old(name).exists(), "{name}");
+    }
+    assert!(!env.old(".window-state.json").exists());
+}
+
+#[test]
+fn nothing_is_removed_while_a_variable_replaces_the_unified_folder() {
+    let env = Env::with_old_data();
+    env.launch();
+    let before = env.left();
+    let run = env.launch_with(&|name| (name == "THREEPINO_WORKS_HOME").then(|| "elsewhere".into()));
+    assert!(run.events.is_empty(), "{:?}", run.events);
+    assert_eq!(env.left(), before);
+    assert!(!old::retired(&env.app));
+    env.launch();
+    assert!(!env.old("dav-creds.json").exists());
+}
+
+#[test]
+fn what_an_older_version_changed_is_taken_over_before_the_removal() {
+    let env = Env::with_old_data();
+    let now = env.launch().locations;
+    env.creds(&env.old("dav-creds.json")).set("p3", "ftp://f.example/", "f", Some("p3-pass")).unwrap();
+    // Removed here after the move: not brought back, and no reason to keep the old file
+    env.creds(&now.creds).clear("p1").unwrap();
+    let run = env.launch();
+    assert_eq!(names(&run.events), ["data-taken-over", "data-old-removed"]);
+    assert_eq!(entries(&now.creds).as_object().unwrap().keys().collect::<Vec<_>>(), ["p2", "p3"]);
+    assert!(!env.old("dav-creds.json").exists());
+}
+
+#[test]
+fn a_password_is_taken_over_also_without_a_note_of_what_was_seen() {
+    let env = Env::with_old_data();
+    let now = env.launch().locations;
+    fs::remove_file(env.app.secrets_dir().join("legacy-seen.json")).unwrap();
+    env.creds(&env.old("dav-creds.json")).set("p3", "ftp://f.example/", "f", Some("p3-pass")).unwrap();
+    env.creds(&now.creds).set("p1", "https://nas.example/dav/", "taro", Some("changed-here")).unwrap();
+    env.launch();
+    assert_eq!(entries(&now.creds)["p3"]["password"], "p3-pass");
+    assert_eq!(entries(&now.creds)["p1"]["password"], "changed-here");
+    assert!(!env.old("dav-creds.json").exists());
+}
+
+#[test]
+fn nothing_is_removed_while_the_take_over_fails() {
+    let env = Env::with_old_data();
+    let now = env.launch().locations;
+    edit_settings(&env.old("settings.jsonc"), "haptics", json!(true));
+    fs::write(&now.settings, "{ broken").unwrap();
+    let before = env.left();
+    let run = env.launch();
+    assert_eq!(names(&run.events), ["data-take-over-failed"]);
+    assert_eq!(env.left(), before);
+    assert!(!old::retired(&env.app));
+    // Mended: taken over, then removed
+    fs::write(&now.settings, "{}").unwrap();
+    env.launch();
+    assert_eq!(settings(&now.settings)["haptics"], true);
+    assert!(!env.old("settings.jsonc").exists());
+}
+
+#[test]
+fn nothing_is_taken_over_once_the_removal_has_begun() {
+    let env = Env::with_old_data();
+    env.launch();
+    let now = env.launch().locations;
+    // An older version which runs again finds nothing and starts anew
+    fs::write(env.old("settings.jsonc"), r#"{ "showHidden": false }"#).unwrap();
+    env.creds(&env.old("dav-creds.json")).set("p9", "https://h.example/", "u", Some("p")).unwrap();
+    let text = fs::read_to_string(&now.settings).unwrap();
+    env.launch();
+    assert_eq!(fs::read_to_string(&now.settings).unwrap(), text);
+    assert!(env.creds(&now.creds).info("p9").unwrap().is_none());
+    assert!(!env.old("settings.jsonc").exists() && !env.old("dav-creds.json").exists());
+}
+
+#[test]
+fn nothing_is_removed_while_an_old_file_gives_a_read_error() {
+    let env = Env::with_old_data();
+    env.launch();
+    // A folder in its place
+    fs::remove_file(env.old("dav-pins.json")).unwrap();
+    fs::create_dir(env.old("dav-pins.json")).unwrap();
+    env.launch();
+    assert!(env.old("dav-creds.json").exists());
+    assert!(!old::retired(&env.app));
+}
+
+#[cfg(unix)]
+#[test]
+fn an_old_file_which_is_a_link_stays() {
+    let env = Env::with_old_data();
+    env.launch();
+    // Kept with the user's dotfiles
+    let elsewhere = env.legacy.home.join("dotfiles-creds.json");
+    fs::rename(env.old("dav-creds.json"), &elsewhere).unwrap();
+    std::os::unix::fs::symlink(&elsewhere, env.old("dav-creds.json")).unwrap();
+    env.launch();
+    assert!(env.old("dav-creds.json").symlink_metadata().is_ok() && elsewhere.exists());
+    assert!(!env.old("settings.jsonc").exists());
+}
+
+#[test]
+fn the_old_encrypted_credentials_go_once_ours_can_be_read_on_android() {
+    let launch = |env: &Env| {
+        let mut run = prepare(&env.legacy, Some(env.app.clone()), false);
+        run.remove_old(&|_| None);
+    };
+    for with_ours in [true, false] {
+        let env = if with_ours { Env::with_old_data() } else { Env::new() };
+        let secrets = env.legacy.config.join("files").join("secrets");
+        fs::create_dir_all(&secrets).unwrap();
+        fs::write(secrets.join("0a1b.bin"), "sealed").unwrap();
+        launch(&env);
+        assert!(secrets.exists());
+        launch(&env);
+        assert_eq!(secrets.exists(), !with_ours);
+    }
 }

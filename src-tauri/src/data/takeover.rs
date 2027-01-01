@@ -280,8 +280,9 @@ pub fn remember(app: &AppPaths, files: &[DataFile]) -> io::Result<()> {
     Ok(())
 }
 
-/// Take over what an older version changed. A failure leaves that file for the next start
-pub fn run(app: &AppPaths, files: &[DataFile], events: &mut Vec<(&'static str, u32)>) {
+/// Take over what an older version changed. A failure leaves that file for the next start, and returns `false`
+pub fn run(app: &AppPaths, files: &[DataFile], events: &mut Vec<(&'static str, u32)>) -> bool {
+    let mut all = true;
     for file in files {
         match take_over(app, file) {
             Ok(0) => {}
@@ -289,9 +290,22 @@ pub fn run(app: &AppPaths, files: &[DataFile], events: &mut Vec<(&'static str, u
             Err(e) => {
                 eprintln!("Fixplor: could not take over the old {}: {}", file.id(), e.kind());
                 events.push(("data-take-over-failed", 0));
+                all = false;
             }
         }
     }
+    all
+}
+
+/// Whether the file in the unified folder is there and can be read
+pub fn readable(kind: Kind, new: &Path) -> bool {
+    matches!(read(kind, new, true), Read::Found(_))
+}
+
+/// Whether, once taken over, nothing of the old file is needed any more: it can be read (what cannot be was not
+/// taken over), and so can ours. True also when the old one is gone
+pub fn carried(file: &DataFile) -> bool {
+    !matches!(read(file.kind, &file.old, false), Read::Unreadable) && readable(file.kind, &file.new)
 }
 
 /// Returns the number of changed parts
@@ -308,10 +322,16 @@ fn take_over(app: &AppPaths, file: &DataFile) -> io::Result<u32> {
         Read::Unreadable => return Ok(0),
     };
     let now = record_of(&old);
-    // Never looked at it: only remember it
-    let Some(record) = record else {
-        write_record(app, file, &now)?;
-        return Ok(0);
+    let record = match record {
+        Some(record) => record,
+        // Never looked at it. Of the credentials what we do not have is added: the old file is removed later, and
+        // must not be the only one to hold a password
+        None if file.kind == Kind::Creds => ABSENT,
+        // Of the others: only remember it
+        None => {
+            write_record(app, file, &now)?;
+            return Ok(0);
+        }
     };
     if record == now {
         return Ok(0);

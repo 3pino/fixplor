@@ -4,15 +4,19 @@
 //! `settings.jsonc`, `secrets/dav-creds.json`, `local/` (certificate fingerprints, window state and the
 //! index exclusions), `cache/dir-index.txt`, `cache/network-index.json` and `logs/`.
 //!
-//! The files of the folders that older versions use are copied once and never deleted. When the move
-//! fails, the whole run stays on the old folders and the next start tries again. After going back to an
-//! older version and updating again, what that version changed is taken over item by item (`takeover.rs`).
+//! The files of the folders that older versions use are copied once. When the move fails, the whole run stays
+//! on the old folders and the next start tries again. A later start removes the old files (`cleanup.rs`). Until
+//! then, after going back to an older version and updating again, what that version changed is taken over item
+//! by item (`takeover.rs`).
 
+mod cleanup;
 mod takeover;
 
 use app_paths::fs::FileLock;
 use app_paths::migrate::{self, ActiveSide, ItemOutcome, MigrateItem};
+use app_paths::old::{self, Earlier};
 use app_paths::{AppPaths, WorksHome};
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -25,6 +29,8 @@ pub struct Legacy {
     pub data: PathBuf,
     pub cache: PathBuf,
     pub logs: PathBuf,
+    /// The folder all of them are in: the user's home folder, on Android the app's data folder
+    pub home: PathBuf,
 }
 
 impl Legacy {
@@ -36,6 +42,7 @@ impl Legacy {
             data: dirs::data_dir()?.join(identifier),
             cache: dirs::cache_dir()?.join(identifier),
             logs: dirs::data_local_dir()?.join(identifier).join("logs"),
+            home: dirs::home_dir()?,
         })
     }
 }
@@ -99,6 +106,18 @@ pub struct Prepared {
     pub locations: Locations,
     /// Diagnostic events (name and value) to record once the log folder is known
     pub events: Vec<(&'static str, u32)>,
+    /// `None`: nothing of the old folders is removed in this run
+    cleanup: Option<cleanup::Cleanup>,
+}
+
+impl Prepared {
+    /// Removes what the versions before left in the old folders, when this run may, and adds what happened to
+    /// `events`. For after the instance lock is taken: a second start removes nothing. `env`: the process's variables
+    pub fn remove_old(&mut self, env: &dyn Fn(&str) -> Option<OsString>) {
+        if let Some(cleanup) = self.cleanup.take() {
+            cleanup.run(env, &mut self.events);
+        }
+    }
 }
 
 /// Moves what Fixplor manages into `app/` of the unified folder ([`app_paths::layout::move_into_app`]), when no other
@@ -154,24 +173,34 @@ pub fn prepare_desktop(identifier: &str) -> Option<Prepared> {
 #[cfg(target_os = "android")]
 pub fn prepare_android(data_dir: PathBuf, cache_dir: PathBuf) -> Prepared {
     let app = WorksHome::from_android_files_dir(data_dir.join("files")).and_then(|home| home.app(APP_ID));
-    let legacy = Legacy { config: data_dir.clone(), data: data_dir.clone(), cache: cache_dir, logs: data_dir.join("logs") };
+    let legacy = Legacy { config: data_dir.clone(), data: data_dir.clone(), cache: cache_dir, logs: data_dir.join("logs"), home: data_dir };
     prepare(&legacy, app.ok(), false)
 }
 
 /// Move the data to `app` (or take over what an older version changed) and say where this run reads and writes
 fn prepare(legacy: &Legacy, app: Option<AppPaths>, desktop: bool) -> Prepared {
-    let old = |events| Prepared { locations: Locations::old(legacy), events };
+    let old = |events| Prepared { locations: Locations::old(legacy), events, cleanup: None };
     let Some(app) = app else {
         return old(vec![("data-no-home", 0)]);
     };
     let mut events = Vec::new();
+    // Asked before the move: what this run moves itself is removed by a later one
+    let earlier = takeover::files(legacy, &app, desktop).last().map(|file| Earlier::read(&app, file.id()));
+    let ignore_moved = matches!(migrate::active_side(&app, INDEX_IGNORE_ID), Ok(ActiveSide::New));
     match adopt(legacy, &app, desktop, &mut events) {
-        Ok(()) => {
+        Ok(taken_over) => {
             // Nothing is lost when it fails: the list is read from the settings until a later start moves it
             if let Err(e) = move_index_ignore(&app, &Locations::old(legacy).index_ignore) {
                 eprintln!("Fixplor: could not move the index exclusions: {}", e.kind());
             }
-            Prepared { locations: Locations::unified(&app, legacy, desktop), events }
+            let cleanup = earlier.filter(|_| taken_over).map(|earlier| cleanup::Cleanup {
+                app: app.clone(),
+                legacy: legacy.clone(),
+                desktop,
+                earlier,
+                ignore_moved,
+            });
+            Prepared { locations: Locations::unified(&app, legacy, desktop), events, cleanup }
         }
         Err(e) => {
             eprintln!("Fixplor: the data stays in the old folders: {}", e.kind());
@@ -181,36 +210,41 @@ fn prepare(legacy: &Legacy, app: Option<AppPaths>, desktop: bool) -> Prepared {
     }
 }
 
-fn adopt(legacy: &Legacy, app: &AppPaths, desktop: bool, events: &mut Vec<(&'static str, u32)>) -> std::io::Result<()> {
+/// `Ok(true)`: the data was moved before this run, and what older versions changed since is in the unified folder
+fn adopt(legacy: &Legacy, app: &AppPaths, desktop: bool, events: &mut Vec<(&'static str, u32)>) -> std::io::Result<bool> {
     let files = takeover::files(legacy, app, desktop);
     // Asked before anything else: once the data is in the unified folder, the old folders hold what it was
     // before the update, so the run stays on the unified folder even when what follows fails
     match split(app, &files) {
-        Ok((moved, rest)) if rest.is_empty() => {
-            match lock(app) {
-                Ok(_lock) => {
-                    if let Err(e) = prepare_secrets(app) {
-                        eprintln!("Fixplor: could not prepare the secrets folder: {}", e.kind());
-                    }
-                    takeover::run(app, &moved, events);
+        Ok((moved, rest)) if rest.is_empty() => Ok(match lock(app) {
+            Ok(_lock) => {
+                if let Err(e) = prepare_secrets(app) {
+                    eprintln!("Fixplor: could not prepare the secrets folder: {}", e.kind());
                 }
-                // Nothing is lost: what an older version changed is taken over at a later start
-                Err(e) => {
-                    eprintln!("Fixplor: could not take over the old files: {}", e.kind());
-                    events.push(("data-take-over-failed", 0));
-                }
+                take_over(app, &moved, events)
             }
-            Ok(())
-        }
-        Ok(_) => move_in(legacy, app, &files, events),
+            // Nothing is lost: what an older version changed is taken over at a later start
+            Err(e) => {
+                eprintln!("Fixplor: could not take over the old files: {}", e.kind());
+                events.push(("data-take-over-failed", 0));
+                false
+            }
+        }),
+        Ok(_) => move_in(legacy, app, &files, events).map(|()| false),
         // The record of the move cannot be read: never copy over the unified folder. Use it when it holds data
         Err(e) if app.settings_jsonc().exists() || app.secrets_dir().join(takeover::CREDS_FILE).exists() => {
             eprintln!("Fixplor: the record of the move cannot be read: {}", e.kind());
             events.push(("data-record-unreadable", 0));
-            Ok(())
+            Ok(false)
         }
         Err(e) => Err(e),
     }
+}
+
+/// Takes over what an older version changed in the old files, unless their removal has begun. `false`: to be tried
+/// again
+fn take_over(app: &AppPaths, files: &[takeover::DataFile], events: &mut Vec<(&'static str, u32)>) -> bool {
+    old::retired(app) || takeover::run(app, files, events)
 }
 
 /// Older versions kept the index exclusions in `settings.jsonc`: move them to `local/`, once. The entry in the
@@ -291,7 +325,7 @@ fn move_in(legacy: &Legacy, app: &AppPaths, files: &[takeover::DataFile], events
             events.push(("data-kept-backup", 0));
         }
     }
-    takeover::run(app, &moved, events);
+    take_over(app, &moved, events);
     copy_logs(&legacy.logs, &app.logs_dir());
     events.push(("data-moved", 0));
     Ok(())
