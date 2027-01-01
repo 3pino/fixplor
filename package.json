@@ -1,7 +1,7 @@
 {
   "name": "fixplor",
   "private": true,
-  "version": "0.1.90",
+  "version": "0.1.91-beta.1",
   "type": "module",
   "workspaces": [
     "packages/*"
@@ -12,6 +12,7 @@
     "preview": "vite preview",
     "check": "svelte-check --tsconfig ./tsconfig.json && npm run check --workspaces",
     "test": "vitest run && npm test --workspaces",
+    "test:layout": "vitest run -c vitest.layout.config.ts",
     "tauri": "tauri",
     "tauri:dev": "tauri dev",
     "tauri:build": "tauri build",
@@ -21,11 +22,11 @@
     "check:host": "node plugins/fixplor/scripts/host-check.mjs"
   },
   "dependencies": {
-    "@3pino/app-kit-web": "github:3pino/app-kit-web#v0.30.4",
-    "@3pino/design-system": "github:3pino/design-system#a30e2bbf3dcec7a00c9b651d8b1880cc103e82d3",
+    "@3pino/app-kit-web": "github:3pino/app-kit-web#v0.30.5",
+    "@3pino/design-system": "github:3pino/design-system#v0.12.3",
     "@3pino/explorer-kit": "*",
-    "@3pino/ui-kit-web": "github:3pino/ui-kit-web#4d2979ddbb175f251ea1efb4d14494bac493ec7e",
-    "@3pino/viewer-kit-web": "github:3pino/viewer-kit-web#v0.2.16",
+    "@3pino/ui-kit-web": "github:3pino/ui-kit-web#v0.8.10",
+    "@3pino/viewer-kit-web": "github:3pino/viewer-kit-web#v0.2.17",
     "@lucide/svelte": "^1.53.0",
     "@tauri-apps/api": "^2.13.0",
     "@tauri-apps/plugin-opener": "^2.7.3",
@@ -41,6 +42,7 @@
     "@tsconfig/svelte": "^5.0.8",
     "@types/node": "^26.6.4",
     "jsdom": "^29.1.1",
+    "playwright-core": "^1.66.1",
     "svelte": "^5.57.2",
     "svelte-check": "^4.7.6",
     "typescript": "^6.0.3",

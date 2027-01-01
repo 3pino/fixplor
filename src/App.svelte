@@ -1875,10 +1875,11 @@
     padding-right: env(safe-area-inset-right, 0px);
     box-sizing: border-box;
   }
-  /* 共有の部品の上端のバーは、単独で使うときのために、自分で安全域を取る。ここでは外枠が取っているので、足さない */
-  .app :global(.file-explorer-bar.top-bar),
-  .app :global(.settings-bar.top-bar),
-  .app :global(.diag-page > .top-bar) {
+  /* 共有の部品の見出しの行（design-system の .top-bar・.page-headless）は、外枠の無い画面のために、自分でも上の安全域を足す。ここでは外枠が取っているので打ち消す。
+     画面ごとに指定すると、部品から来る画面が漏れるので、共通のクラスで指定する。一覧の部品は上のバーの余白を自分で指定するので、それより強い指定も要る */
+  .app :global(.top-bar),
+  .app :global(.page-headless),
+  .app :global(.file-explorer > .file-explorer-bar.top-bar) {
     padding-top: var(--space-4);
   }
   .start-error {
