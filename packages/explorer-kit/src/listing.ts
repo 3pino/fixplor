@@ -5,7 +5,9 @@ import type { Entry } from './types';
 export type SortKey = 'name' | 'kind' | 'modified' | 'created' | 'size';
 export type SortOrder = 'asc' | 'desc';
 
-const byName = (a: Entry, b: Entry) => shownName(a.name).localeCompare(shownName(b.name), 'ja', { numeric: true, sensitivity: 'base' });
+// One collator for all: making one at every comparison (`localeCompare` with options) is most of the time of a large sort
+const collator = new Intl.Collator('ja', { numeric: true, sensitivity: 'base' });
+const byName = (a: Entry, b: Entry) => collator.compare(shownName(a.name), shownName(b.name));
 
 /**
  * 並び順: foldersFirst が真（既定）なら、フォルダは向きに関係なく先。同じ種類の中を key で並べる（向きは asc・desc）。偽なら、フォルダもファイルも分けずに key で並べる。
@@ -14,7 +16,10 @@ const byName = (a: Entry, b: Entry) => shownName(a.name).localeCompare(shownName
  */
 export function sortEntries(entries: Iterable<Entry>, key: SortKey = 'name', order: SortOrder = 'asc', kindOf?: (e: Entry) => string, foldersFirst = true): Entry[] {
   const dir = order === 'asc' ? 1 : -1;
-  return [...entries].sort((a, b) => {
+  const list = [...entries];
+  // asked once for each entry, not at every comparison
+  const kinds = key === 'kind' && kindOf ? new Map(list.map((e) => [e, kindOf(e)])) : null;
+  return list.sort((a, b) => {
     // フォルダへのショートカットも、フォルダの位置（ファイルより前）
     const aDir = a.kind === 'dir' || a.iconKind === 'dir';
     const bDir = b.kind === 'dir' || b.iconKind === 'dir';
@@ -22,8 +27,8 @@ export function sortEntries(entries: Iterable<Entry>, key: SortKey = 'name', ord
     if (key === 'name') return byName(a, b) * dir;
     const c =
       key === 'kind'
-        ? kindOf
-          ? kindOf(a).localeCompare(kindOf(b), 'ja', { numeric: true, sensitivity: 'base' })
+        ? kinds
+          ? collator.compare(kinds.get(a)!, kinds.get(b)!)
           : 0
         : key === 'modified'
           ? a.modified - b.modified
