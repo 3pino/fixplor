@@ -34,7 +34,7 @@
   {#if src}
     <img {src} alt="" decoding="async" />
   {:else}
-    <!-- A moment late, so that a page already drawn never shows the icon (see ImageThumb.svelte in explorer-kit) -->
+    <!-- A moment late, so that a page already drawn never shows the icon -->
     <span class="pdf-thumb-icon pdf-thumb-late" onanimationend={(ev) => ev.currentTarget.classList.remove('pdf-thumb-late')}><FileText size={64} /></span>
   {/if}
 </span>

@@ -13,8 +13,6 @@
   import StatusLine from '@3pino/ui-kit-web/StatusLine.svelte';
   import { bulkInstallCommand, checkDependency, DEPENDENCIES, installCommand, openLink, type Dependency, type DependencyStatus, type OsName } from '../lib/dependencies';
 
-  // 設定の「依存」: インストールしておくと便利なコマンドの一覧。
-  // 未インストールのものは、インストールコマンド（この OS 向け）をコピーできる。配布元（GitHub）へのリンクと、一括インストールコマンドもある。
   let { os }: { os: OsName } = $props();
 
   let status = $state<Record<string, DependencyStatus>>({});

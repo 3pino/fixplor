@@ -6,11 +6,11 @@ import { fromOs, isWindowsPath, toOs, wslInText, wslPath, wslRoot, wslText } fro
 
 /** Android: 画面のいちばん上は内部ストレージ（ここの下だけを見せる。SD カードは別の置き場所として開く） */
 export const ANDROID_ROOT = '/storage/emulated/0';
-/** 一覧のフォルダのサイズで、調べる項目の上限（これを超えたら「以上」と出す） */
+/** 巨大なフォルダ（ホーム・ドライブ全体など）で長く掛からないよう、一覧の「サイズ」の列は、調べる項目に上限を置く */
 const FOLDER_SIZE_LIMIT = 50_000;
 /** Android: アプリの中のゴミ箱（内部ストレージの直下。Rust の trash.rs と同じ名前） */
 export const TRASH_DIR = '.fixplor-trash';
-/** デスクトップ: OS のゴミ箱を見せる仮想のフォルダ（いちばん上。中身は Rust の os_trash.rs） */
+/** デスクトップ: OS のゴミ箱を見せる、いちばん上の仮想のフォルダ */
 export const OS_TRASH_DIR = 'ゴミ箱';
 import { runCancellable, runner, tauriCall, toFsError, type Call } from './call';
 import { createSources, PROXY_SCHEME, type Sources } from './sources';
@@ -18,22 +18,20 @@ import { FsError, type FsEntry, type FsPlace, type FsSize } from './types';
 import type { IndexState, JumpAnchor, JumpFound, JumpItem, JumpRequest, JumpResult } from '../jump';
 import type { SearchOutcome } from '@3pino/explorer-kit';
 
-// このデバイスのファイルシステムを、共有の部品（@3pino/explorer-kit）の置き場所（ExplorerApi）として見せる。
-// 実体は Rust（src-tauri/src/fs）。画面のパス（相対・区切り `/`）と OS の絶対パスの対応は mapping.ts。
+// path は画面のパス（相対・区切り `/`）。OS の絶対パスとの対応は mapping.ts。
 
 export { toFsError, type Call };
 
 export type LocalOptions = {
   call?: Call;
-  /** Rust から結果を少しずつ受ける入れ物（試験で差し替える）。既定は Tauri の Channel */
+  /** 既定は Tauri の Channel */
   newChannel?: () => Promise<{ onmessage: (batch: FsEntry[]) => void }>;
-  /** 隠しファイル（. で始まるもの・Windows の隠し属性）を一覧に出すか */
   showHidden?: () => boolean;
   /** Android: 置き場所の根（保存領域）。省くと内部ストレージ。SD カードは /storage/<uuid>（ゴミ箱なし・完全に削除だけ） */
   volume?: string;
   /** Android: パス欄に打ったパスが別の保存領域（`volume` は /storage/…）を指すときに、その置き場所で開く。開けなければ失敗する */
   openElsewhere?: (volume: string, dir: string) => Promise<void>;
-  /** Windows: いちばん上（PC）の一覧に、ドライブの他に出す共有（`\\host\share`。登録した SMB など） */
+  /** Windows: いちばん上（PC）の一覧に、ドライブの他に出す共有（`\\host\share`） */
   networkRoots?: () => string[];
 };
 
@@ -62,7 +60,6 @@ export type LocalFs = {
   api: ExplorerApi;
   urls: EntryUrls;
   rules: Rules;
-  /** 表示の URL → 項目のパス（拡大表示の「保存」で、既定のアプリで開くため） */
   sources: Sources;
   windows: boolean;
   /** Windows の `%APPDATA%` などで始まる入力を解いたパス。その他は null */
@@ -74,29 +71,25 @@ export type LocalFs = {
   /** Android: 差した SD カード（/storage/<uuid>。path は OS のパス・name は表示名）。無ければ空 */
   volumes(): Promise<FsPlace[]>;
   open(path: string): Promise<void>;
-  /**
-   * フォルダへジャンプ: 候補（履歴・ブックマーク・ドライブ）とこのデバイスのフォルダのインデックスを、Rust がまとめて照合・並べ替える（上位 `limit` 件）。
-   * `job` で `cancelJob` から止められる（止めた結果は、画面が捨てる）。見つけたフォルダは画面のパスで返す。Android はインデックスが無い（候補だけ）
-   */
+  /** `job` は `cancelJob` で止めるときの名前。見つけたフォルダは画面のパスで返す。Android はインデックスが無い（候補だけ） */
   jumpSearch(req: JumpRequest, job: string): Promise<JumpResult>;
   rankNameSearch(words: string[], items: JumpItem[], anchors: JumpAnchor[]): Promise<string[]>;
-  /** ジャンプや検索を止める（動いていなければ何もしない） */
+  /** 動いていなければ何もしない */
   cancelJob(job: string): Promise<void>;
-  /** ファイルマネージャーとしての起動で渡されたフォルダを、画面のパスで受け取る */
   takeLaunchDirs(): Promise<string[]>;
   /** このフォルダ（か、その上のフォルダ）のうち、`.git` があるいちばん近いもの（git リポジトリの根）。無ければ null（Android も null） */
   gitRoot(dir: string): Promise<string | null>;
-  /** インデックスに入れないものの既定（Android は空） */
+  /** Android は空 */
   dirIndexDefaults(): Promise<string[]>;
-  /** 利用者が変えた、入れないものの一覧。null なら既定（Android は null） */
+  /** null なら既定（Android は null） */
   dirIndexIgnore(): Promise<string[] | null>;
-  /** 利用者が変えた一覧を、このデバイスに保存する（null: 既定。Android は何もしない） */
+  /** null: 既定。Android は何もしない */
   dirIndexSave(ignore: string[] | null): Promise<void>;
-  /** インデックスに入れないものを決める。rebuild が真なら、すぐ裏で作り直す（Android は何もしない） */
+  /** rebuild が真なら、すぐ裏で作り直す（Android は何もしない） */
   dirIndexConfigure(ignore: string[], rebuild: boolean): Promise<void>;
-  /** インデックスの状態（Android は null） */
+  /** Android は null */
   dirIndexStatus(): Promise<{ building: boolean; count: number } | null>;
-  /** Windows の NTFS 索引サービス（Windows 以外は null） */
+  /** Windows 以外は null */
   ntfsService: NtfsService | null;
   /** Screen path → absolute OS path, for operations and other apps. Empty for the top of Windows (the drive list) */
   osPath(path: string): string;
@@ -218,7 +211,6 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
   const inOsTrash = (path: string): boolean => !android && (path === OS_TRASH_DIR || path.startsWith(OS_TRASH_DIR + '/'));
   /** 画面のパス → OS のパス。OS のゴミ箱の中は null（書き込みを実体へ届かせない。読むときは readPath） */
   const toOsPath = (path: string): string | null => (inOsTrash(path) ? null : android ? (path === '' ? base : `${base}/${path}`) : toOs(path, windows));
-  /** パスとして見せる文字 */
   const shownPath = (path: string): string => (inOsTrash(path) ? path : (windows ? wslText(path) : null) ?? toOsPath(path) ?? '');
   /** OS のパス → 画面のパス。Android で根の外は null */
   const relOf = (abs: string): string | null => {
@@ -227,7 +219,7 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
     return abs.startsWith(base + '/') ? abs.slice(base.length + 1) : null;
   };
 
-  /** Rust の探索の結果を画面の形に直す（見つけたフォルダは OS のパス → 画面のパス。この置き場所の外は捨てる） */
+  /** この置き場所の外のフォルダは捨てる */
   const foundOf = (hits: RawHit[]): JumpFound[] =>
     hits.flatMap((h): JumpFound[] => {
       if (h.path === '') return [{ key: h.key, dir: null, score: h.score }];
@@ -235,7 +227,7 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
       return dir === null ? [] : [{ key: '', dir, ...(h.file ? { file: true } : {}), score: h.score }];
     });
 
-  /** OS のパス（無い場所なら、この操作はできない） */
+  /** OS のパスが無い場所なら投げる */
   const os = (path: string): string => {
     const abs = toOsPath(path);
     if (abs === null) throw new FsError('unsupported', inOsTrash(path) ? 'ゴミ箱の中では、この操作はできません' : 'ドライブを開いてください');
@@ -264,13 +256,11 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
     (await run<FsPlace[]>('fs_places'))
       .map((p) => ({ ...p, path: relOf(p.path) }))
       .filter((p): p is FsPlace => p.path !== null);
-  /** Android: 差した SD カード（/storage/<uuid>。内部ストレージと emulated・self は除く）。それぞれ、ゴミ箱のない置き場所として開く */
   const volumes = async (): Promise<FsPlace[]> => {
     if (!android || options.volume !== undefined) return [];
     return (await run<FsPlace[]>('fs_places')).filter((p) => p.kind === 'volume' && /^\/storage\/[^/]+$/.test(p.path) && !/^\/storage\/(emulated|self)$/.test(p.path));
   };
 
-  /** 1 つの根の下を探す（Rust。見つけたものは batch ごとに届く）。中止されたら、Rust の検索も止める */
   const searchRoot = async (root: string, text: string, dirsOnly: boolean, on: { hits(entries: Entry[]): void; signal: AbortSignal }): Promise<SearchOutcome> => {
     if (on.signal.aborted) throw new FsError('aborted', '中止しました');
     const job = `search-${++searchSeq}`;
@@ -317,7 +307,7 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
   };
 
   type TrashRaw = { id: string; original_path: string; kind: 'file' | 'dir'; size: number; deleted_at: number };
-  // `name` はパスの最後の段（一覧は名前で項目を区別する）。見せる名前は、部品が original_path から出す
+  // 一覧は名前で項目を区別するので、`name` はパスの最後の段にする（見せる名前は original_path から出る）
   const trashEntry = (dir: string, key: string, t: TrashRaw, original: string, text?: string): Entry => ({
     name: key,
     path: `${dir}/${key}`,
@@ -329,14 +319,12 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
   });
   const trashItems = async (): Promise<Entry[]> =>
     (await run<TrashRaw[]>('fs_trash_list', { volume: ANDROID_ROOT })).map((t) => trashEntry(TRASH_DIR, t.id, t, relOf(t.original_path) ?? t.original_path));
-  /** ゴミ箱の中（1 件の中のフォルダ・ファイル）。読む・コピーだけ（書き込みは部品が止める） */
   const trashInside = async (path: string): Promise<Entry[]> => {
     const id = path.split('/')[1] ?? '';
     const all = await run<FsEntry[]>('fs_list', { path: os(path) });
     return (showHidden() ? all : all.filter((e) => !e.hidden)).map((raw) => ({ ...entry(raw), trash: { kind: 'descendant' as const, id } }));
   };
 
-  // ---- デスクトップ: OS のゴミ箱 ----
   const OS_TRASH_ROOT: Entry = { name: OS_TRASH_DIR, path: OS_TRASH_DIR, kind: 'dir', size: 0, modified: 0, mime: null, trash: { kind: 'root' } };
   type OsTrashRaw = TrashRaw & { data: string };
   // A segment of the screen path stands for one item: the name it had, numbered when taken. It is never given to another
@@ -459,7 +447,6 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
       moveStreams: async (path: string) => run<number[] | null>('fs_move_streams', { path: readPath(path) }),
       putZone: (path: string, data: number[]) => run<void>('fs_put_zone', { path: os(path), data }),
     } : {}),
-    /** サブフォルダも探す（Rust が、浅いほうから。上限で止めたら partial に理由）。Windows のいちばん上は、ドライブを 1 つずつ */
     async grep(query, on) {
       if (inOsTrash(query.dir)) throw new FsError('unsupported', 'ゴミ箱の中では、この操作はできません');
       const abs = toOsPath(query.dir);
@@ -492,7 +479,7 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
       for (const root of roots) {
         const out = await searchRoot(root, query.text, query.dirsOnly === true, on);
         partial ??= out.partial;
-        // 件数の上限は、ドライブをまたいで数えない（画面が上限で止める）。時間・数の上限は、残りのドライブも同じ条件で探す
+        // 時間・フォルダ数の上限で止まったドライブがあっても残りは探すが、件数の上限に達したら残りは探さない
         if (out.partial === 'hits') break;
       }
       return { partial };
@@ -514,13 +501,12 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
       }
       const all = await run<FsEntry[]>('fs_list', { path: abs });
       const shown = (showHidden() ? all : all.filter((e) => !e.hidden)).map(entry);
-      // Android のいちばん上に、ゴミ箱の印（仮想のフォルダ。実体は隠しフォルダ）
+      // Android のゴミ箱は仮想のフォルダとして足す（実体は隠しフォルダ）
       if (internal && path === '') shown.push({ name: TRASH_DIR, path: TRASH_DIR, kind: 'dir', size: 0, modified: 0, mime: null, trash: { kind: 'root' } });
-      // デスクトップ（Windows のいちばん上は、上で出す）
       if (!android && path === '') shown.push(OS_TRASH_ROOT);
       return shown;
     },
-    // 置き場所をまたぐ貼り付け用。隠しファイルも含めて並べる（フォルダごと移すとき、隠しファイルを置き去りにしない）
+    // 隠しファイルも含める（フォルダごと移すとき、置き去りにしない）
     async listAll(path) {
       if (inOsTrash(path)) return osTrashList(path, true);
       const abs = toOsPath(path);
@@ -540,7 +526,7 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
     write: (path, body) => writeFile(path, body, false),
     mkdir: async (path) => entry(await run<FsEntry>('fs_mkdir', { path: os(path) })),
     async trash(path) {
-      // 戻すときの印（デスクトップ: OS のゴミ箱の項目の id。Android: アプリの中のゴミ箱の id）。見つけられないときや、戻せない OS は空（元に戻す履歴には積まない）
+      // 戻すときの印。見つけられないときや、戻せない OS は空
       const id = await run<string | null | undefined>('fs_trash', { path: os(path) }).catch(learnNoTrash);
       return { id: id ?? '', original_path: path, kind: 'file', size: 0, deleted_at: Date.now() };
     },
@@ -557,7 +543,6 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
         deleted_at: now,
       }));
     },
-    // ゴミ箱を持たない置き場所（Android の SD カードなど）と WSL では、確認のうえ完全に削除する
     async remove(path) {
       await run<void>('fs_remove', { path: os(path) });
     },
@@ -585,7 +570,6 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
           },
         }
       : {}),
-    // アプリを選択して開く（Android は無い）
     ...(android
       ? {}
       : {
@@ -598,7 +582,6 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
             run: async (path: string, app: string | null) => run<void>('fs_open_with', { path: os(path), app }),
           },
         }),
-    // 項目へのショートカットを同じフォルダに作る（Windows: .lnk、Linux: シンボリックリンク。Android は無い）
     ...(android ? {} : { createShortcut: async (path: string) => entry(await run<FsEntry>('fs_create_shortcut', { path: os(path) })) }),
     // フォルダへのショートカット（Windows の .lnk）のリンク先。フォルダでない・読めないときは null
     linkTarget: async (path) => {
@@ -612,7 +595,7 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
       const abs = toOsPath(path) ?? '';
       return !((windows && (abs.startsWith('\\\\') || !noTrashDrives || noTrashDrives.includes(abs.slice(0, 3).toLowerCase()))) || (!windows && !android && /^\/run\/user\/\d+\/gvfs\//.test(abs)));
     },
-    // 元の場所へ戻す（同名・親の無さは Rust が断る）。Android のアプリの中のゴミ箱と、デスクトップの OS のゴミ箱（Windows・Linux）で戻せる
+    // 同じ名前がある・親フォルダが無いときは、Rust が断る
     restore: async (id) => {
       if (!internal) {
         if (android || id === '') throw new FsError('unsupported', 'OS のゴミ箱から戻してください');
@@ -672,7 +655,6 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
       const args = { path: readPath(path), job, onProgress: channel };
       return await runCancellable(signal, () => run<boolean>('fs_search_cancel', { job }), () => run<string>('fs_hash', args));
     },
-    // 一覧の「サイズ」の列用。巨大なフォルダ（ホーム・ドライブ全体など）で長く掛からないよう、調べる項目に上限を置く
     async folderSize(path) {
       const s = await run<FsSize>('fs_size', { path: readPath(path), limit: FOLDER_SIZE_LIMIT });
       return { size: s.size, partial: s.partial };
@@ -703,7 +685,7 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
       });
       return { promise, abort: () => {} };
     },
-    // 置き場所をまたぐ貼り付けで、ネットワークの置き場所が、中身を画面に通さずに読み書きする（SMB の putNative・getNative）
+    // 中身を画面に通さずに読み書きするための OS のパス（SMB の putNative・getNative）
     nativePath: (path) => (inOsTrash(path) ? trashData(path) : toOsPath(path)),
     async compress(sources, destPath, format, on) {
       const job = `zip-${++searchSeq}`;
@@ -764,7 +746,6 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
 
   const rules: Rules = {
     specialDir: null,
-    // 仮想のゴミ箱のフォルダ。Android はアプリの中のもの（SD カードには無い）、デスクトップは OS のゴミ箱
     trashDir: internal ? TRASH_DIR : android ? null : OS_TRASH_DIR,
     ...(android ? { pathText: (dir: string) => (dir === '' ? base : `${base}/${dir}`) } : {}),
     nameError(_dir, name) {
@@ -835,7 +816,6 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
     shownPath,
     fromOsPath: (abs) => relOf(abs) ?? abs,
     isMissing: (e) => e instanceof FsError && (e.code === 'not_found' || e.code === 'not_dir'),
-    // OS のゴミ箱（デスクトップ。元に戻せる）。Android の SD カードは、隠れたゴミ箱を作らないため、ゴミ箱は無い扱い
     caps: { restore: internal || !android, trash: !android || internal },
   };
 }

@@ -1,9 +1,8 @@
 import { matchesName, SEARCH_MAX_HITS, type Entry, type SearchOutcome, type SearchQuery } from '@3pino/explorer-kit';
 import { FsError } from './types';
 
-// サーバー側の検索が一般には無い置き場所（WebDAV）のための、手元（クライアント側）の検索。
-// フォルダを 1 つずつ読んで（浅いほうから）名前を見る。読む回数が多いほど遅く、サーバーに負担なので、上限をはっきり決める。
-// 上限で止めたときは、黙って打ち切らず、理由（partial）を返す。
+// WebDAV にはサーバー側の検索が一般に無いので、フォルダを 1 つずつ読んで探す。読むほど遅く、サーバーの負担になるので上限を置き、
+// 上限で止めたときは黙って打ち切らずに理由（partial）を返す。
 
 export type BoundedLimits = {
   /** 読むフォルダの数（1 つ読むごとに、サーバーへ 1 回聞く） */

@@ -4,38 +4,30 @@ import { mergeRanked, type IndexState, type JumpAnchor, type JumpFound, type Jum
 import type { LocalFs } from './fs/local';
 import type { NetworkFound, NetworkHit, NetworkSearch } from './networkJumpIndex';
 
-// 「フォルダへジャンプ」の探索（BookmarkSearch の `search`）。打つたびに、前の探索を止めて、新しく始める（古い結果は捨てる・Rust の処理も打ち切る）。
-//   1. 履歴・ブックマーク・ドライブ: すぐ Rust に並べてもらって出す（インデックスを待たない）
-//   2. インデックス: 候補と合わせて Rust が並べた結果が来たら、並びを置き換える（作成中は、読めた分だけ）
-//   3. ネットワークのインデックスも Rust に探してもらって、合流する。
-// 点数の式は Rust にだけある。ここでは Rust が付けた点数を比べて合わせるだけ。
+// 打つたびに前の探索を止めて新しく始める。インデックスを待たずに候補を先に出し、インデックスとネットワークのインデックスの結果は、届いたら足す。
 
 export type JumpDeps = {
   fs: Pick<LocalFs, 'jumpSearch' | 'cancelJob'> | null;
   /** このデバイスの置き場所の id */
   local: string;
   android: boolean;
-  /** 候補 → Rust に渡す項目（置き場所・フォルダ・名前・頻度）。渡した順に 1 対 1 */
+  /** 渡した順に 1 対 1 */
   items(entries: NavEntry[]): JumpItem[];
   anchors(): JumpAnchor[];
-  /** いま見ている場所 */
   here(): { place: string; dir: string } | null;
-  /** インデックスで見つけたこのデバイスの項目 */
   foundEntry(path: string, file?: true): NavEntry;
-  /** 検索するだけ。作成の開始は画面側で管理する */
+  /** 検索だけをする（インデックスの作成は始めない） */
   network?: {
     search(req: Omit<NetworkSearch, 'places'>, job: string): Promise<NetworkFound>;
     entry(hit: NetworkHit): NavEntry;
     building(): boolean;
     subscribe(listen: () => void): () => void;
   };
-  /** 出す数の上限 */
   limit: number;
 };
 
 const idOf = (f: JumpFound): string => (f.dir === null ? f.key : `index:${f.dir}`);
 
-/** インデックスの様子の案内（普通に使えるときは無し） */
 export function indexNote(state: IndexState, android: boolean): string {
   if (state === 'first') return 'インデックス作成中';
   // Android にはインデックスが無いので、案内は出さない
@@ -91,15 +83,13 @@ export function createJumpSearcher(deps: JumpDeps): Searcher {
       publish({ hits, note, done: mainDone && networkDone && !building });
     };
 
-    // 1. 候補だけ（すぐ）
     void start((job) => fs.jumpSearch({ ...base, items, index: false }, job)).then((r) => {
       if (!alive || mainFull) return;
       if (r) main = r.hits;
-      // 語があるときは、インデックスの結果まで待つ印は付けない（候補は先に出す）
+      // 語があるときは、インデックスの結果が来るまで done にしない
       if (!searching) mainDone = true;
       emit();
     });
-    // 2. 候補 + インデックス
     if (searching) {
       void start((job) => fs.jumpSearch({ ...base, items, index: true }, job)).then((r) => {
         if (!alive) return;

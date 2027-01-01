@@ -1,10 +1,7 @@
 import { loadPdfjs } from '@3pino/viewer-kit-web/viewers/pdfjs';
 import type { DocumentInitParameters } from 'pdfjs-dist/types/src/display/api';
 
-/**
- * pdf.js の読み込み設定。
- * 日本語などの CJK フォント（埋め込み無し）を表示するための CMap・標準フォント・システムフォント指定を必ず付ける。
- */
+/** 埋め込みの無い CJK フォント（日本語など）を表示するために、CMap・標準フォント・システムフォントを指定する */
 export function pdfDocOptions(url: string): DocumentInitParameters {
   const base = import.meta.env?.BASE_URL ?? '/';
   const prefix = base.endsWith('/') ? base : `${base}/`;
@@ -20,7 +17,7 @@ export function pdfDocOptions(url: string): DocumentInitParameters {
   };
 }
 
-/** プロパティに出す、ページ数と題名（要る分のみ読む。signal で止める） */
+/** 要る分だけ読む */
 export async function fixplorPdfInfo(url: string, signal: AbortSignal): Promise<{ pages: number; title?: string }> {
   const pdfjs = await loadPdfjs();
   if (signal.aborted) throw new Error('aborted');
@@ -59,7 +56,7 @@ function limited<T>(fn: () => Promise<T>): Promise<T> {
   })();
 }
 
-/** PDF の 1 ページ目を、長い辺が px の画像にする（object URL）。日本語 CMap 対応版 */
+/** 1 ページ目を、長い辺が px の画像にする（object URL） */
 export function fixplorPdfThumb(url: string, key: string, px: number): Promise<string | null> {
   const k = `${key}@${px}`;
   const hit = cache.get(k);

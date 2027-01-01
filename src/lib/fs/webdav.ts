@@ -8,10 +8,9 @@ import { openHref } from './local';
 import { createSources, PROXY_SCHEME, type Sources } from './sources';
 import { FsError, type CertIssue, type DavEntry } from './types';
 
-// ネットワークの置き場所（WebDAV）を、共有の部品（@3pino/explorer-kit）の置き場所（ExplorerApi）として見せる。
-// 実体は Rust（src-tauri/src/webdav）。画面のパスは、接続先からの相対（区切り `/`）で、そのまま Rust へ渡す。
-// 資格情報（Basic 認証）は Rust が保管先（dav-creds.json）から読んで付ける。ここは置き場所の id と接続先を渡すだけ（パスワードは持たない）。
-// 画像・PDF の中身は、Rust の中継（fixdav スキーム）の URL で読む（認証・証明書・CORS を Rust が受け持つ）。
+// 画面のパスは接続先からの相対（区切り `/`）で、そのまま Rust へ渡す。
+// 資格情報は Rust が保管先から読んで付ける（こちらはパスワードを持たない）。
+// 画像・PDF の中身は、認証・証明書・CORS を Rust に任せるため、中継（fixdav スキーム）の URL で読む。
 
 export type DavProgress = { job: string; done: number; total: number };
 
@@ -19,19 +18,18 @@ export type DavOptions = {
   /** 置き場所の id（資格情報の保管の名前） */
   id: string;
   base: string;
-  /** 認証が通らなかった（401）とき、利用者に入れ直してもらうために呼ぶ */
+  /** 認証が通らなかった（401）とき */
   onAuthError?: () => void;
-  /** 一覧や操作で接続が切れたとき、検索用の候補を破棄する */
+  /** 一覧や操作で接続が切れたとき */
   onOffline?: () => void;
-  /** 証明書を確認できない（tls）・前に信頼したものと変わった（cert_changed）・期限が切れている（cert_expired）とき、利用者に確認してもらうために呼ぶ */
+  /** 証明書を確認できない（tls）・前に信頼したものと変わった（cert_changed）・期限が切れている（cert_expired）とき */
   onCertError?: (code: CertIssue) => void;
-  /** 中継のスキームの URL にする（試験で差し替える）。既定は Tauri の convertFileSrc */
+  /** 既定は Tauri の convertFileSrc */
   proxySrc?: (path: string) => string;
   call?: Call;
   showHidden?: () => boolean;
-  /** Rust のコマンドの種類（`dav_*`・`sftp_*`・`ftp_*`・`smbnet_*`）。省くと、接続先の URL（`sftp://` なら sftp、`ftp://`・`ftps://` なら ftp、`smb://` なら smbnet、他は dav）から決める */
+  /** Rust のコマンドの接頭辞。省くと、接続先の URL から決める */
   proto?: 'dav' | 'sftp' | 'ftp' | 'smbnet';
-  /** 進み具合の通知を受ける（試験で差し替える） */
   onProgress?: (handler: (p: DavProgress) => void) => Promise<() => void>;
 };
 
@@ -44,12 +42,11 @@ export type DownloadOpts = {
 export type RemoteDragOpts = {
   dragId?: string;
   dragImage?: unknown;
-  /** 受け取りをやめる */
   signal?: AbortSignal;
   /** ドラッグした全部を合わせた進み具合 */
   onProgress?: (done: number, total: number) => void;
 };
-/** ドラッグする項目。size・modified は、一覧にある値（size はファイルだけ） */
+/** size・modified は一覧にある値（size はファイルだけ） */
 export type RemoteDragItem = { path: string; dir: boolean; size: number | null; modified: number };
 /** done: 受け取り終えた（他のアプリに渡したか、次のドラッグのために残した） */
 export type RemoteDrag = { done: boolean };
@@ -59,7 +56,6 @@ export type DavFs = {
   urls: EntryUrls;
   rules: Rules;
   base: string;
-  /** 表示の URL → 項目のパス（拡大表示の「保存」で、既定のアプリで開くため） */
   sources: Sources;
   /** ファイルを、このデバイスの一時のフォルダへ受け取ってから、既定のアプリで開く */
   open(path: string): Promise<void>;
@@ -70,7 +66,7 @@ export type DavFs = {
    */
   dragRemote(items: RemoteDragItem[], opts?: RemoteDragOpts): Promise<RemoteDrag>;
   isMissing(e: unknown): boolean;
-  /** この置き場所の外（サーバーの API）で消した項目の、読んだ版（ETag）の記録を捨てる */
+  /** この置き場所を通さずに消した項目の、読んだ版（ETag）の記録を捨てる */
   forget(path: string): void;
 };
 
@@ -79,8 +75,8 @@ const tauriProgress: NonNullable<DavOptions['onProgress']> = (handler) => listen
 export { PROXY_SCHEME };
 
 /**
- * 中身を読む URL（中継の `fixdav` スキーム。置き場所の id・接続先・パスの各段を符号化し、全体をもう一度符号化する）。更新日時と大きさを付けるので、中身が変われば別の URL になる（WebView のキャッシュが古くならない）。
- * Rust が受けて、保管してある資格情報を付けて取りに行く（`src-tauri/src/webdav/proxy.rs`）
+ * 中身を読む URL。置き場所の id・接続先・パスの各段を符号化し、全体をもう一度符号化する（読むのは `src-tauri/src/webdav/proxy.rs`）。
+ * version が変われば別の URL になる（WebView のキャッシュが古くならない）
  */
 export function davProxyUrl(place: string, base: string, path: string, version: string, src: (path: string) => string = (p) => convertFileSrc(p, PROXY_SCHEME)): string {
   const enc = encodeURIComponent;
@@ -96,7 +92,6 @@ export function createDavFs(options: DavOptions): DavFs {
   const baseRun = runner(options.call ?? tauriCall);
   const sources = createSources();
   const proxySrc = options.proxySrc ?? ((p: string) => convertFileSrc(p, PROXY_SCHEME));
-  /** Rust を呼ぶ。認証が通らなかったら、利用者への通知のコールバックを呼んでから、そのまま失敗にする */
   const run: Call = async <T,>(cmd: string, args?: Record<string, unknown> | Uint8Array, headers?: Record<string, string>): Promise<T> => {
     try {
       return await baseRun<T>(cmd, args, headers);
@@ -179,20 +174,19 @@ export function createDavFs(options: DavOptions): DavFs {
       moveStreams: (path: string) => run<number[] | null>('smbnet_move_streams', { ...at, path }),
       putZone: (path: string, data: number[]) => run<void>('smbnet_put_zone', { ...at, path, data }),
     } : {}),
-    // サーバー側の検索は一般には無いので、手元で、浅いフォルダから読む（上限つき。search.ts）
+    // サーバー側の検索は一般には無いので、手元で読む（search.ts）
     search: (query, on) => boundedSearch((dir) => api.list(dir), query, on),
     async list(path) {
       const all = await run<DavEntry[]>(`${proto}_list`, { ...at, path });
       return (showHidden() ? all : all.filter((e) => !e.hidden)).map(entry);
     },
-    // 置き場所をまたぐ貼り付け用。隠しファイルも含める
+    // 隠しファイルも含める（フォルダごと移すとき、置き去りにしない）
     listAll: async (path) => (await run<DavEntry[]>(`${proto}_list`, { ...at, path })).map(entry),
     stat: async (path) => entry(await run<DavEntry>(`${proto}_stat`, { ...at, path })),
     async write(path, body) {
       return entry(await put(path, body, newJob('w'), () => false));
     },
     mkdir: async (path) => entry(await run<DavEntry>(`${proto}_mkdir`, { ...at, path })),
-    // ゴミ箱は無い（caps.trash: false）。部品は remove を呼ぶ
     trash: () => Promise.reject(new FsError('unsupported', 'このドライブにはゴミ箱がありません')),
     restore: () => Promise.reject(new FsError('unsupported', 'このドライブにはゴミ箱がありません')),
     purge: () => Promise.reject(new FsError('unsupported', 'このドライブにはゴミ箱がありません')),
@@ -284,13 +278,11 @@ export function createDavFs(options: DavOptions): DavFs {
     };
   }
 
-  /** 中身を読む URL（資格情報は Rust の中継が付ける） */
   const read = (e: Entry): string => sources.note(davProxyUrl(id, base, e.path, `${e.modified}-${e.size}`, proxySrc), e.path);
   const urls: EntryUrls = {
     href: (e) => openHref(e.path),
     readUrl: (e) => read(e),
     thumbUrl: (e) => (e.kind === 'file' && isImageName(e.name, e.mime) ? read(e) : null),
-    // PDF の 1 ページ目（大きすぎるものは作らない）
     pdfSource: (e) => (e.kind === 'file' && isPdfName(e.name, e.mime) && e.size <= PDF_THUMB_MAX_BYTES ? { url: read(e), key: `${id}:${e.path}:${e.modified}:${e.size}` } : null),
     remote: true,
   };
@@ -324,7 +316,7 @@ export function createDavFs(options: DavOptions): DavFs {
     const stop = (): void => void run<boolean>('dav_cancel', { job }).catch(() => false);
     opts.signal?.addEventListener('abort', stop, { once: true });
     try {
-      // ドラッグも受け取りも Rust で行う。受け取りが終わるまで応答は返らない（進み具合は通知で届く）
+      // 受け取りが終わるまで応答は返らないので、進み具合は通知で受ける
       return await run<RemoteDrag>('fs_drag_out_remote', { files: { proto, ...at, items, job }, dragId: opts.dragId, dragImage: opts.dragImage });
     } finally {
       (await listening)?.();

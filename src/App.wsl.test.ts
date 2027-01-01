@@ -3,8 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushSync, mount, unmount } from 'svelte';
 import type { FsEntry } from './lib/fs/types';
 
-// The whole app on a fake Windows device with a WSL distribution. Rust is replaced by a tree in memory,
-// keyed by OS paths written with `/`.
+// The fake file tree is keyed by OS paths written with `/`.
 const fake = vi.hoisted(() => {
   const tree = new Map<string, 'file' | 'dir'>();
   const calls: [string, unknown][] = [];
@@ -99,7 +98,7 @@ const typePath = async (text: string): Promise<void> => {
   await settle();
 };
 const repos = '\\\\wsl.localhost\\Ubuntu\\home\\sanpino\\repos';
-/** A drag event with the parts of DataTransfer the app uses (jsdom has none) */
+/** jsdom has no DataTransfer */
 const drag = (type: string, types: string[] = []): Event => {
   const ev = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: 10, clientY: 10 });
   Object.defineProperty(ev, 'dataTransfer', { value: { types, getData: () => '', setData: () => {}, effectAllowed: '', dropEffect: '' } });
@@ -189,7 +188,6 @@ describe('WSL on Windows', () => {
     expect(card()).toBe(name);
     expect(fake.calls.some(([c]) => c === 'fs_drag_out')).toBe(true);
     await settle();
-    // no rename: not in the menu, and F2 says why
     row('Ubuntu').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
     await settle();
     const items = [...document.querySelectorAll('.file-explorer-context .menu-item')].map((b) => b.textContent?.trim());
@@ -200,7 +198,6 @@ describe('WSL on Windows', () => {
     await settle();
     expect(document.body.textContent).toContain('この項目は名前を変えられません');
     expect(target.querySelector('.file-explorer-rename')).toBeNull();
-    // paste preview
     await press('c');
     target.querySelector('.file-explorer-paste')!.dispatchEvent(new Event('pointerenter'));
     await vi.waitFor(() => expect(document.querySelector('.file-explorer-paste-preview li')?.textContent).toBe(name));

@@ -1,5 +1,4 @@
 // @vitest-environment jsdom
-// 土台（@3pino/app-kit-web）とのつなぎ目: Rust が入れる名前・設定の保存・Alt+←・通知と確認の部品。
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushSync, mount, unmount } from 'svelte';
 import { injectedPlatform, isAndroid, osName } from '@3pino/app-kit-web/core/platform';

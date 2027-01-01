@@ -52,7 +52,6 @@ describe('bookmarks', () => {
     expect(bookmarks.list).toEqual([]);
     bookmarks.seed([{ place: 'local', dir: 'x', name: 'x' }]);
     expect(bookmarks.list).toEqual([]);
-    // 保存に残り、読み直しても同じ
     bookmarks.reload();
     expect(bookmarks.fresh).toBe(false);
     expect(bookmarks.list).toEqual([]);

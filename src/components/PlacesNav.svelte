@@ -4,20 +4,17 @@
     label: string;
     title?: string;
     current: boolean;
-    /** つながらなかった理由（あれば、印を出す） */
+    /** つながらなかった理由 */
     broken?: string | null;
     open: () => void;
     openTab: () => void;
     openTabStay?: () => void;
     openWindow?: () => void;
-    /** プロパティ（ドライブだけ） */
     properties?: () => void;
-    /** ジャンプで見つけたファイル。開く操作では、親で選ぶ。 */
+    /** ファイル。開くと、親フォルダで選ぶ */
     file?: true;
-    /** ブックマークから外す（ブックマークだけ） */
     remove?: () => void;
     edit?: () => void;
-    /** 見た目のルールが決めた、アイコン・色・不透明度（ブックマークだけ。一覧のフォルダと同じ見た目） */
     look?: EntryStyle | null;
   };
 </script>
@@ -56,24 +53,19 @@
   }: {
     bookmarks: NavEntry[];
     drives: NavEntry[];
-    /** OS のゴミ箱の行（デスクトップだけ。欄の末尾に出す） */
     trash?: NavEntry;
-    /** 新しいウィンドウで開けるか（デスクトップだけ） */
     canWindow: boolean;
-    /** 「いま見ているフォルダ」を足せるか（設定を見ているとき・すでにあるときは足せない） */
     canAddBookmark: boolean;
     onaddbookmark: () => void;
     onaddnetwork: () => void;
     ondropdirs: (paths: string[]) => void;
     onmovebookmark: (key: string, toIndex: number) => void;
     onmoveinto: (key: string, op: 'move' | 'copy') => void;
-    /** 「ジャンプ」を開く行（Android。デスクトップはホットキーで開く） */
     onjump?: () => void;
   } = $props();
 
   let menu = $state.raw<{ entry: NavEntry; x: number; y: number } | null>(null);
   let addDropping = $state(false);
-  /** フォルダをドラッグして、左の欄（場所の欄）の上に来ている（「追加」の空きは、このときだけ出す） */
   let dirOverNav = $state(false);
   /**
    * ドラッグ中の位置は dragover だけで決める。WebKitGTK は dragleave の relatedTarget を入れず、dragover も止まっていると 0.5 秒ほどごとにしか来ない。
@@ -94,12 +86,9 @@
   }
   let moveInto = $state<string | null>(null);
 
-  // ---- ブックマークの並べ替え（ドラッグ・メニューの「上へ」「下へ」）。タブと同じく、他の行がずれて空き、落とすと滑って収まる ----
-  /** ドラッグしているブックマークの番号 */
   let dragging = $state<number | null>(null);
   let over = $state<number | null>(null);
   let dragShift = $state(0);
-  /** ドラッグを始めた直後は、元の行を消さない（ブラウザがドラッグの絵を取るまで） */
   let dragHidden = $state(false);
   /** 落とした直後（並びを入れ替えるまで）は、ずれの動き（transition）を止める */
   let settling = $state(false);
@@ -118,7 +107,7 @@
   function slotAt(clientY: number, fallback: number): number {
     const el = listEl;
     const rows = [...(el?.querySelectorAll<HTMLElement>('[data-row-key]') ?? [])];
-    // 高さが測れない（画面が無い環境）ときは、指の下の行
+    // 高さが測れない環境（jsdom）では、指の下の行
     if (!el || rows.length === 0 || rows.every((r) => r.offsetHeight === 0)) return fallback;
     const top = el.getBoundingClientRect().top;
     for (let k = 0; k < rows.length; k++) {
@@ -209,7 +198,7 @@
     dragHidden = false;
   }
 
-  // ---- 並びが変わったときの動き（FLIP: 変わる前の位置から、新しい位置へ滑らせる） ----
+  // FLIP: 並びが変わったら、変わる前の位置から新しい位置へ滑らせる
   const rowTops = (): Map<string, number> => {
     const m = new Map<string, number>();
     listEl?.querySelectorAll<HTMLElement>('[data-row-key]').forEach((el) => m.set(el.dataset.rowKey ?? '', el.getBoundingClientRect().top));
@@ -249,7 +238,6 @@
   }
   /** Android は、長押しがドラッグの開始になってしまうので、ふだんはドラッグしない。並び替えモードのあいだだけポインターでドラッグできる */
   const touchOnly = isAndroid();
-  /** 並び替えモード（Android）。並び替えボタンを押すと入り、他のところを押すと終わる */
   let sortMode = $state(false);
   let touchDrag = $state<{ pointerId: number; index: number; startY: number; dy: number; moved: boolean } | null>(null);
   let suppressSortClick = false;
@@ -306,7 +294,7 @@
     menu = null;
     run();
   }
-  /** 中クリック・Ctrl+クリック: ブラウザのリンクと同じく、新しいタブで開いて、いまのタブに残る */
+  /** 中クリック・Ctrl+クリックは、ブラウザのリンクと同じく、新しいタブで開いていまのタブに残る */
   const openStay = (e: NavEntry): void => (e.openTabStay ?? e.openTab)();
 
   const isDirDrag = (ev: DragEvent): boolean => isExplorerFolderDrag(ev.dataTransfer);
@@ -388,7 +376,6 @@
       }}
       oncontextmenu={(ev) => openMenu(ev, e)}
     >
-      <!-- アイコン: 見た目のルール・ドライブの種別が決めたもの（無ければ folder） -->
       <span class="place-icon" style:color={e.look?.color} style:opacity={e.look?.opacity} aria-hidden="true"><Icon icon={e.look?.icon && 'iconName' in e.look.icon ? e.look.icon.iconName : 'folder'} size={16} /></span><span class="place-label" style:opacity={sortable ? e.look?.opacity : undefined}>{e.label}</span>{#if e.broken}<span class="place-broken" role="img" aria-label="接続できません">!</span>{/if}
     </button>
     {#if e.edit}
@@ -417,7 +404,6 @@
       {@render row(e, true, k)}
     {/each}
   </div>
-  <!-- 末尾の空き: フォルダをドラッグして左の欄の上に持ってきたときだけ出る。ここへ落とすと、ブックマークに足せる -->
   {#if dirOverNav || addDropping}
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <div class="places-add-slot" class:places-add-slot-drop={addDropping} ondragover={addOver} ondragleave={addLeave} ondrop={addDrop}>
@@ -509,7 +495,6 @@
     outline: 1px dashed var(--accent);
     background: var(--accent-soft);
   }
-  /* 末尾の「追加」の空き（フォルダを落として足せることを示す） */
   .places-add-slot {
     display: flex;
     align-items: center;
@@ -548,7 +533,6 @@
     height: 22px;
     padding: 0;
   }
-  /* 並び替えボタンは追加のすぐ左。モード中は色を付ける */
   .places-head :global(.places-sort) {
     margin-left: auto;
     margin-right: var(--space-1);

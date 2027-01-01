@@ -16,9 +16,6 @@
   import { hotkeys } from '../lib/hotkeys.svelte';
   import { jumpQuery, matchesJumpEntry } from '../lib/jump';
 
-  // ブックマークから検索（ブックマークとドライブ）と、フォルダへジャンプ（よく使う順の履歴を含む）の共通の画面: 名前や場所を打って絞り込む。↑↓で選ぶ。Esc で閉じる。
-  // 候補の並びは、渡された順。ジャンプは `search`（非同期。並べるのは Rust）が、結果が出るたびに並びを丸ごと置き換える。
-  // 開き方は、設定のホットキー（開く・新しいタブで開く・新しいタブで開いて移る・新しいウィンドウで開く）のとおり。
   let {
     entries,
     canWindow,
@@ -31,31 +28,26 @@
     typedSearch,
   }: {
     entries: readonly NavEntry[];
-    /** 新しいウィンドウで開けるか（デスクトップだけ） */
     canWindow: boolean;
     onclose: () => void;
-    /** 画面の名前（見出し・読み上げ） */
     title?: string;
     /** Title when toggled to folders-only mode via Tab (only used with `search`). */
     dirsOnlyTitle?: string;
     /** 候補が 1 つも無いときの案内 */
     none?: string;
-    /** 打つたびに呼ばれる探索（絞り込み済みの候補と語を渡す）。無ければ、渡された順に絞り込むだけ */
+    /** 絞り込み済みの候補と語を渡す。無ければ、渡された順に絞り込むだけ */
     search?: Searcher;
-    /** 探索済みでも、置き場所の変更などで使えなくなった候補は出さない */
+    /** 探索の結果から、もう使えない候補（置き場所の変更など）を除く */
     available?: (entry: NavEntry) => boolean;
     /** A recognized path expression takes precedence over the regular search. */
     typedSearch?: (text: string) => TypedSearch | null;
   } = $props();
 
-  /** 一度に出す候補の数の上限（履歴が多いときの表示を軽くする。絞り込めば、この外のものも出る） */
+  /** 表示を軽くする上限。絞り込めば、この外のものも出る */
   const MAX_HITS = 100;
 
   type How = 'here' | 'tab' | 'stay' | 'window';
-  /**
-   * 検索欄で文字を打つのに使うキー（Ctrl・Alt・Meta を含まない、文字・Shift+文字）か。
-   * この種類のホットキーは、ここでは無視する（出さない・動かさない）。Enter・矢印・F キーなどは文字ではないので、使える
-   */
+  /** 文字を打つキーに割り当てたホットキーは、ここでは効かせない（検索欄にその文字を打てるようにする） */
   function isTextKey(text: string): boolean {
     const first = text.split(' ')[0];
     if (/(?:^|\+)(?:Ctrl|Alt|Meta|Mod)\+/.test(first)) return false;
@@ -109,8 +101,7 @@
     };
   });
 
-  // 探索の結果（`search` があるとき）。入力のたびに、前の探索を止めて、新しく始める。古い結果は捨てる。
-  // 結果が来るまでは、前の結果のうち、いまの入力にも合うものだけを出す（前の入力にしか合わない項目は、Enter で開けない）
+  // 結果が来るまでは、前の結果のうちいまの入力にも合うものだけを出す（前の入力にしか合わない項目を Enter で開かないように）
   let shown = $state.raw<NavEntry[]>([]);
   let note = $state('');
   let settled = $state(false);
@@ -141,7 +132,7 @@
   });
   const hits = $derived<NavEntry[]>(typed ? typedHits : search ? shown.filter((e) => matches(e, parsed) && (!available || available(e))) : matched.slice(0, MAX_HITS));
 
-  // 選び方: 先頭のままなら、結果が変わっても先頭に付く。↑↓・マウスで選んだら、結果が変わっても同じ候補（同じキー）を選び続ける（消えたら先頭へ）
+  // 先頭のままなら結果が変わっても先頭に付き、選んだら同じキーの候補を選び続ける（消えたら先頭へ）
   let pinned: string | null = null;
   /** こちらで index を変えた（利用者が選んだのではない）ことを、次の index の変化で見分ける目印 */
   let setByCode = false;
@@ -168,7 +159,7 @@
     });
   });
 
-  // 選んだ候補へのスクロールは SuggestList がする（マウスで選んだ候補は追わない。ここでもすると、ホイールのスクロールとぶつかる）
+  // ここではスクロールしない（SuggestList がする。重ねると、ホイールのスクロールとぶつかる）
 
   function pick(e: NavEntry, how: How = 'here'): void {
     if (typed ? !typedHits.some((hit) => hit.key === e.key) : search && (!matches(e, parsed) || (available && !available(e)))) return;

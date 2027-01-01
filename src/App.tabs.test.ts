@@ -46,7 +46,7 @@ const fake = vi.hoisted(() => {
       }
       case 'fs_search_cancel': return false;
       case 'fs_os_trash_list': return [];
-      // Rust の「フォルダへジャンプ」（照合・並べ替え。本物は src-tauri/src/fs/jump.rs で試す）のごく簡単な偉物: 開いたことがあるものを先に、点数の高い順。インデックスの候補は、後ろ
+      // Rust の「フォルダへジャンプ」（照合・並べ替え。本物は src-tauri/src/fs/jump.rs で試す）のごく簡単な偽物: 開いたことがあるものを先に、点数の高い順。インデックスの候補は、後ろ
       case 'fs_jump_search': {
         const r = (args as unknown as { req: { words: string[]; items: { key: string; freq: number | null }[]; index: boolean; dirsOnly?: boolean; exclude: string[]; limit: number } }).req;
         const hits: { key: string; path: string; file?: boolean; score: number }[] = r.items.map((i) => ({ key: i.key, path: '', score: i.freq === null ? 1000 : 2000 + i.freq }));
@@ -804,8 +804,8 @@ describe('タブ', () => {
 
   it('ホットキーは、設定で変えられる。変えると、前のキーは効かなくなり、新しいキーが効く。保存され、既定に戻せる', async () => {
     await start();
-    await click(target.querySelector('.about-row')!); // 設定のタブ
-    await openHotkeys(); // 「ホットキー」の画面
+    await click(target.querySelector('.about-row')!);
+    await openHotkeys();
     const row = (id: string): HTMLElement => target.querySelector<HTMLElement>(`[data-command="${id}"]`)!;
     // 新しいタブに、Ctrl+Y を足す（記録）
     (row('tab.new').querySelector('button[aria-label="新しいタブのキーを追加"]') as HTMLElement).click();
@@ -1135,7 +1135,6 @@ describe('左の欄: ブックマークとドライブ・戻る／進む', () =>
     expect(here()).toBe('コンピュータ/home/me/docs');
     await key('9', { altKey: true }); // 無い番号は何もしない
     expect(here()).toBe('コンピュータ/home/me/docs');
-    // 検索
     await key('p');
     const input = (): HTMLInputElement => document.querySelector<HTMLInputElement>('[role="dialog"] input')!;
     expect(document.querySelector('[role="dialog"]')!.getAttribute('aria-label')).toBe('ブックマークから検索');
@@ -1206,7 +1205,6 @@ describe('左の欄: ブックマークとドライブ・戻る／進む', () =>
     await key('Tab');
     await settle();
     expect(counts()).toEqual({ home: 3, me: 3, docs: 2, pics: 1 });
-    // 開く
     await key('j');
     const dialog = document.querySelector('[role="dialog"]')!;
     expect(dialog.getAttribute('aria-label')).toBe('フォルダやファイルにジャンプ');

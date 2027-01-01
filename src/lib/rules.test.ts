@@ -109,7 +109,6 @@ describe('見た目を重ねる', () => {
     expect(LUCIDE_NAMES).toContain('folder');
     expect(isLucideName('music')).toBe(true); // 別名
     expect(isLucideName('no-such-icon')).toBe(false);
-    // 一覧の名前も別名も、共通の登録簿（ui-kit-web の Icon が引く）で、実際にアイコンとして引ける
     await loadLucide();
     for (const name of [...LUCIDE_NAMES, ...Object.keys(aliasTable)]) expect(lookupIcon(name), name).toMatchObject({ body: expect.any(String) });
     expect(searchLucide('arrow up').slice(0, 3)).toContain('arrow-up');
@@ -122,11 +121,9 @@ describe('見た目を重ねる', () => {
     expect(lucideAliases('eighth-notes')).toContain('music');
     expect(lucideCanonical('music')).toBe('eighth-notes');
     expect(lucideCanonical('folder')).toBe('folder');
-    // 別名の行き先は、みんな実在する
     for (const [alias, canonical] of Object.entries(aliasTable)) {
       expect(LUCIDE_NAMES, alias).toContain(canonical);
     }
-    // ロゴ（共通の独自アイコン）も、lucide のように、名前で探せる
     expect(searchIcons('fixplor')[0]).toBe('fixplor-logo');
     expect(searchIcons('fix')[0]).toBe('fixplor-logo');
     expect(searchIcons('disnans')[0]).toBe('disnans-logo');
@@ -139,12 +136,10 @@ describe('見た目を重ねる', () => {
     for (const name of ['folder-git', 'gamepad', 'trash']) expect(iconOf(name)).toEqual({ iconName: lucideCanonical(name) });
     expect(iconOf('no-such-icon')).toBeUndefined();
     for (const old of ['logo', 'fixplor', 'fixplor-logo']) expect(iconOf(old)).toEqual({ iconName: 'fixplor-logo' });
-    // 独自アイコンの別名も、本来の名前に直して引く。探すときも、別名で見つかる（見つかるのは本来の名前）
     expect(iconOf('brand-js')).toEqual({ iconName: 'brand-javascript' });
     expect(iconOf('brand-node')).toEqual({ iconName: 'brand-nodejs' });
     expect(searchIcons('brand-ts')).toContain('brand-typescript');
     expect(searchIcons('brand-ts')).not.toContain('brand-ts');
-    // 共通の独自アイコンは、登録簿の独自のアイコンとして引ける
     defineBrandIcons();
     expect(lookupIcon('fixplor-logo')).toMatchObject({ body: expect.stringContaining('<path') });
   });
@@ -152,7 +147,6 @@ describe('見た目を重ねる', () => {
     const d = defaultRules();
     expect(new Set(d.map((r) => r.id)).size).toBe(d.length);
     expect(parseRules(JSON.stringify(d))).toEqual(d);
-    // アイコンは、みんな引ける（lucide の名前か、共通の独自アイコン）
     for (const r of d) if (r.look.icon) expect(iconOf(r.look.icon), r.id).toBeDefined();
     const dirs: [string, RuleLook][] = [
       ['Desktop', { icon: 'monitor', hue: 104 }],
@@ -227,7 +221,6 @@ describe('見た目を重ねる', () => {
       ['a.svg', { icon: 'image' }],
     ];
     for (const [name, look] of files) expect(lookOf(e(name), d), name).toEqual(look);
-    // 設定ファイル（色は指定なし）: 名前が一覧のどれかで終わる（ドットファイルも）
     for (const name of ['.bashrc', '.zshrc', '.zprofile', '.zshenv', '.bash_profile', '.gitconfig', '.clang-format', '.clang-tidy', '.DS_Store', '.luacheckrc', '.luaurc', '.pylintrc', 'web.config', 'config', 'Directory.Build.props', 'Directory.Build.targets', 'Directory.Packages.props', 'a.bat', 'a.cfg', 'a.conf', 'a.ini']) {
       const look = lookOf(e(name), d)!;
       expect(look.icon, name).toBe('settings');
@@ -621,9 +614,7 @@ describe('開発で使うファイルとフォルダ', () => {
     const next = withAddedDefaults([mine[0], ...before()]);
     const found = (list: AppearanceRule[]): AppearanceRule => list.find((r) => r.id === 'default-kotlin')!;
     expect(lookOf(e('a.kt'), next)).toEqual({ icon: 'star', hue: 10 });
-    // 足したルールを、自分のルールの上へ
     expect(lookOf(e('a.kt'), moveRule(next, 'default-kotlin', 0))).toEqual(kotlin);
-    // 自分のルールを、足したルールの下へ
     expect(lookOf(e('a.kt'), moveRule(next, 'mine-kt', next.length - 1))).toEqual(kotlin);
     // 位置が変わらなければ、そのまま
     expect(moveRule(next, 'mine-kt', 0)).toBe(next);

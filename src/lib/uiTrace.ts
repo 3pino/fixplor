@@ -6,7 +6,7 @@ export type UiEvent = 'startup' | 'settings-close' | 'settings-closed' | 'settin
 
 let pending = Promise.resolve();
 
-// 起きた順で記録する。書けるのは、決まった名前と数値のみ（他は src-tauri/src/diagnostics.rs が捨てる）
+// 書けるのは、決まった名前と数値のみ（他は src-tauri/src/diagnostics.rs が捨てる）
 export function uiTrace(event: UiEvent, detail = 0): void {
   if (!isTauri()) return;
   pending = pending.then(() => diagBackend.writeBatch([{ level: 'info', scope: 'ui', message: `${event} ${detail}` }])).catch(() => {});

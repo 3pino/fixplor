@@ -1,11 +1,10 @@
 @import '@3pino/design-system';
-/* 画面の文字は、選んでコピーできなくてよい。入力欄と、読んで写したいもの（.selectable。版・更新の説明など）は選べる */
 @import '@3pino/design-system/no-select.css';
 
-/* アプリの色味（中立色とアクセントの色相） */
+/* 中立色とアクセントの色相 */
 :root {
   --hue: 104;
-  /* 見た目のルールの、色相から作る色の明るさ（デザインシステムのアクセントの明るさに合わせる。ライトは 0.45、ダーク 0.74） */
+  /* 見た目のルールの色の明るさ。デザインシステムのアクセントの明るさに合わせる */
   --rule-l: 0.45;
 }
 @media (prefers-color-scheme: dark) {
@@ -24,7 +23,7 @@ body,
   margin: 0;
 }
 
-/* スクロールバー: どこでも、デザインシステムの .scroll と同じ細い見た目（OS 既定の太いバーを出さない）。
+/* どこでも、デザインシステムの .scroll と同じ細いスクロールバーにする。
    scrollbar-width・scrollbar-color に対応した WebView（WebView2・新しい WebKitGTK）はこちら、古い WebKit は ::-webkit-scrollbar */
 * {
   scrollbar-width: thin;

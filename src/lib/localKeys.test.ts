@@ -1,6 +1,3 @@
-// localStorage の規則を止める（このアプリのソースだけを読む。試験は除く。走査は土台の testing/localKeysScan）。
-// 1. 直接の localStorage / sessionStorage は使わない（土台の @3pino/app-kit-web/core/storage を通す）。
-// 2. 使う fixplor.* のキーは、すべて localKeys.ts に登録してある。
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';

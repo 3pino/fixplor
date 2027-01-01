@@ -20,8 +20,6 @@
     { value: 'off', label: '常にしない' },
   ];
 
-  // 設定の「ネットワークの場所」: 追加した場所（WebDAV・SFTP・FTP・SMB）の一覧。並べ替え（ブックマークビューもこの順）・新しいタブで開く・編集・外す・追加。
-  // 追加・編集・外すは、アプリ本体のダイアログ・確認（onadd・onedit・onremove）を使う。パスワード・秘密鍵は、編集のダイアログで確認する。
   let {
     onadd,
     onedit,
@@ -32,9 +30,9 @@
     onadd: () => void;
     onedit: (place: DavPlace) => void;
     onremove: (place: DavPlace) => void;
-    /** 保存してある場所を、新しいタブで開く */
+    /** 新しいタブで開く */
     onopen?: (place: DavPlace) => void;
-    /** アプリ側で固定する場所（接続先の編集・削除はさせない） */
+    /** true の場所は、接続先の編集・削除をさせない */
     isFixed?: (place: DavPlace) => boolean;
   } = $props();
 </script>

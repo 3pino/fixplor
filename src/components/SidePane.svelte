@@ -2,8 +2,6 @@
   import type { Snippet } from 'svelte';
   import { read, write } from '../lib/settings.svelte';
 
-  // 一覧の横に置くビュー（親フォルダ・プレビュー）の枠。幅は、境目のつまみで変えられる（ドラッグ・左右の矢印キー・Home で元の幅）。
-  // 幅は各デバイスに保存する。side は、この枠が一覧の左か右か（つまみは、一覧に近い側の反対 = 外側ではなく、一覧との境目に付く）
   let {
     label,
     storageKey,

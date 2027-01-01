@@ -9,9 +9,6 @@
   import { formatFingerprint } from '../lib/fs/pins';
   import { checkUrl, type DavPlace } from '../lib/places.svelte';
 
-  // ネットワークの置き場所（WebDAV・SFTP・FTP・SMB）を追加・編集するダイアログ。URL の頭（プロトコル）は選び、名前・認証（ユーザー名・パスワード。SFTP は秘密鍵も）を入れる。
-  // パスワード・秘密鍵は、fixplor 独自の保管先（設定フォルダのファイル。暗号化しない）に保管している。編集するときは、保管してある値を入れて開く。目のボタンで、見える・伏せるを切り替える。
-  // onsave は、保存できなければ理由の文を返す（できたら null）。onremove があるのは、編集するときだけ。
   let {
     place,
     saved = null,
@@ -25,29 +22,25 @@
     onclose,
   }: {
     place?: DavPlace;
-    /** 保管している資格情報。無ければ null（認証なし） */
+    /** null なら認証なし */
     saved?: { user: string; password: string; key: string | null } | null;
-    /** 保管の様子を読めなかったときの理由 */
     savedError?: string;
-    /** 開いたとき、パスワード欄から始める（認証が通らなかったとき） */
     focusPassword?: boolean;
     fixed?: boolean;
-    /** 信頼した証明書（固定）の指紋（16 進 64 桁）。無ければ null */
+    /** 信頼した証明書（固定）の指紋（16 進 64 桁） */
     pin?: string | null;
-    /** 固定を解除する（押したら、ダイアログは閉じる） */
     onunpin?: () => void;
+    /** 保存できなければ理由の文を返す（できたら null） */
     onsave: (name: string, url: string, cred: { user: string; password: string | null; key: string | null } | null, jumpIndex: boolean) => Promise<string | null>;
     onremove?: () => void;
     onclose: () => void;
   } = $props();
 
   const SCHEMES = ['https://', 'http://', 'sftp://', 'ftp://', 'ftps://', 'smb://'];
-  /** 選択肢の補足（頭だけでは何のことか分からないもの） */
   const SCHEME_NOTE: Record<string, string> = { 'https://': 'WebDAV', 'http://': 'WebDAV', 'sftp://': 'SFTP', 'ftp://': 'FTP', 'ftps://': 'FTPS', 'smb://': 'SMB' };
   const SCHEME_OPTIONS = SCHEMES.map((s) => ({ value: s, label: `${s} (${SCHEME_NOTE[s]})` }));
   const SCHEME_AT_START = /^[a-z][a-z0-9+.-]*:\/\//i;
 
-  /** URL を、プロトコルと、そのあとに分ける（知らないプロトコルは分けない） */
   function split(url: string): { scheme: string; rest: string } {
     const found = SCHEMES.find((s) => url.toLowerCase().startsWith(s));
     return found ? { scheme: found, rest: url.slice(found.length) } : { scheme: SCHEMES[0], rest: url };
@@ -219,7 +212,7 @@
     border-radius: var(--radius, 4px);
     padding: var(--space-2);
   }
-  /* 伏せているあいだは、文字を点で隠す */
+  /* textarea には type=password が無いので、CSS で伏せる */
   .place-key-hidden {
     -webkit-text-security: disc;
   }

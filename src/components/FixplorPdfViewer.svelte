@@ -11,7 +11,6 @@
   import type { PDFDocumentProxy, RenderTask } from 'pdfjs-dist/legacy/build/pdf.mjs';
   import { pdfDocOptions } from '../lib/pdfViewer';
 
-  // PDF viewer with CMaps, standard fonts, and system fonts.
   let { src, active, onzoom, errorText }: ViewerProps = $props();
   const defaultErrorText = (): string => 'ファイルを読み込めませんでした';
 

@@ -3,12 +3,12 @@ import { tauriCall, type Call } from './fs/call';
 
 export type FileClipboard = NonNullable<ExplorerHost['clipboard']['files']>;
 
-/** このデバイスのファイルを、OS のクリップボードへ書ける OS（Rust の clipboard/ がある）。Android は、アプリの中のバッファだけ */
+/** Rust の clipboard/ がある OS */
 export function canWriteFiles(os: string): boolean {
   return os === 'windows' || os === 'linux';
 }
 
-/** クリップボードに、貼り付けられる文字・画像があるか（Rust の `clipboard_peek`。中身は読まない）。Windows・Linux 以外と失敗は「不明」 */
+/** 中身は読まない。Windows・Linux 以外と、失敗は「不明」 */
 export async function peekClipboard(os: string, call: Call = tauriCall): Promise<ClipboardPeek> {
   if (!canWriteFiles(os)) return 'unknown';
   try {
@@ -20,9 +20,8 @@ export async function peekClipboard(os: string, call: Call = tauriCall): Promise
 }
 
 /**
- * OS のクリップボードの口（Rust の `clipboard_set_files`・`clipboard_token`）。
- * 画面のパスは、`osPath` で OS の絶対パスにして渡す（Windows のいちばん上（ドライブの一覧）は OS のパスが無いので、書かない）。
- * 失敗は、黙って「書けなかった」にする（そのときは、アプリの中のバッファだけで貼る）
+ * Windows のいちばん上（ドライブの一覧）は OS のパスが無いので、書かない。
+ * 失敗は黙って「書けなかった」にする（アプリの中のバッファで貼れる）
  */
 export function fileClipboard(osPath: (path: string) => string, call: Call = tauriCall): FileClipboard {
   return {

@@ -63,7 +63,6 @@ function readJsonOr<T>(key: string, fallback: T): T {
   }
 }
 
-/** 現在のすべての設定を JSONC ドキュメント形として書き出す */
 export function exportConfigDocument(): SettingsDocument {
   return {
     version: 1,
@@ -84,7 +83,6 @@ export function exportConfigDocument(): SettingsDocument {
   };
 }
 
-/** The file before anything is changed */
 export function defaultConfigDocument(): SettingsDocument {
   return {
     version: 1,
@@ -121,7 +119,6 @@ const SHARED_ITEMS: { path: SettingsField; combine?: 'map' | 'list'; identity?: 
   { path: 'dirs', combine: 'map' },
 ];
 
-/** JSONC ドキュメントの各項目をストレージへ反映し、リアクティブストアを再読み込みする */
 export function applyConfigDocument(doc: unknown): void {
   if (typeof doc !== 'object' || doc === null || Array.isArray(doc)) return;
   const d = doc as Record<string, unknown>;
@@ -266,7 +263,6 @@ async function writeAndShare(): Promise<void> {
   if (await share()) await load();
 }
 
-/** 現在の変更を、すぐに `settings.jsonc` へ書き出す */
 export function saveConfigFileNow(): Promise<void> {
   if (saveTimer) clearTimeout(saveTimer);
   saveTimer = null;
@@ -319,7 +315,7 @@ async function refresh(): Promise<void> {
   if (await share()) await load();
 }
 
-/** Android: take in what the shared copy holds (after all-files access was given) */
+/** Android: take in what the shared copy holds */
 export function refreshConfigFile(): Promise<void> {
   writing = writing.then(refresh);
   return writing;
@@ -373,7 +369,6 @@ export async function initConfigPersistence(next: ConfigHooks = {}): Promise<() 
   };
 }
 
-/** `settings.jsonc` を既定のエディタで開く */
 export async function openConfigFile(): Promise<void> {
   try {
     await saveConfigFileNow();

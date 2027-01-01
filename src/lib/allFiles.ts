@@ -1,10 +1,8 @@
-// Android の「すべてのファイルへのアクセス」。確認は tauri-plugin-fixplor-storage、付けるのは tauri-plugin-shizuku の「直す」。
-// Android 以外では、常に許可されている扱い。
+// Android の「すべてのファイルへのアクセス」。Android 以外では、常に許可されている扱い。
 import { invoke } from '@tauri-apps/api/core';
 import { fixErrorText, shizuku, type NamedSetting } from '@3pino/app-kit-web/android';
 import { isAndroid } from '@3pino/app-kit-web/core/platform';
 
-/** 設定の権限の行と、Pinohub の通知に渡す一覧 */
 export const PERMISSIONS: NamedSetting[] = [{ id: 'all_files', name: 'すべてのファイルへのアクセス' }];
 
 export async function allFilesGranted(): Promise<boolean> {

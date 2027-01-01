@@ -26,7 +26,7 @@ const entry = ({ name, path, kind, size, modified, mime, trash }: Raw): Entry =>
   ...(trash ? { trash: trash.kind === 'item' ? { kind: 'item' as const, entry: trashed(trash.entry) } : trash } : {}),
 });
 
-/** Pinohub Share の置き場所に、ゴミ箱を付ける。`server` はサーバーの `/disnans` の URL */
+/** `server` はサーバーの `/disnans` の URL */
 export function withShareTrash(fs: DavFs, server: string, call: Call = tauriCall): DavFs {
   const run = runner(call);
   const send = <T>(op: Record<string, string>): Promise<T> => run<T>('share_trash', { server, call: op });

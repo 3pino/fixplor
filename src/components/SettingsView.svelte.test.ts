@@ -67,7 +67,6 @@ describe('診断ログ', () => {
       // 隠れた一覧の位置は、ブラウザーが失う
       list.scrollTop = 0;
       const button = (text: string) => [...document.querySelectorAll('button')].find((b) => b.textContent?.trim() === text);
-      // The report is built when asked for
       button('作成')!.click();
       await vi.waitFor(() => {
         flushSync();
@@ -80,7 +79,6 @@ describe('診断ログ', () => {
       await settle();
       expect(document.querySelector('.diag-row')!.closest('[hidden]')).toBeNull();
       expect(document.querySelector('.diag-page')).toBeNull();
-      // 同じ一覧の、開く前の位置に戻る
       expect(document.querySelector('.settings-body')).toBe(list);
       expect(list.scrollTop).toBe(240);
     } finally {

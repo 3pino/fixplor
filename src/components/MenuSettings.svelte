@@ -10,9 +10,6 @@
   import { ENTRY_MENU_ITEMS, entryLayout, HEADER_ITEMS, headerLayout, menuOrder, POPUP_MENU_ITEMS, popupLayout, reorderMenu, setMenuHidden, setShowMode, showModeOf, SPACE_MENU_ITEMS, type MenuItemDef, type MenuLayout, type MenuLayouts, type ShowWhen } from '@3pino/explorer-kit';
   import { settings } from '../lib/settings.svelte';
 
-  // 設定の「メニュー」: 上端の行の部品と、項目の右クリック・空きの右クリックに出す項目を、並べ替え・出す／出さないの切り替えで決める。
-  // 並べ替えは共通の SortableList（行をドラッグ。行にフォーカスして上下キー）。出す条件（選んだ数・書けるか など）は、ここで決めない（出す項目でも、使えないときは出ない）。
-
   type Which = 'header' | 'entry' | 'space' | 'popup';
   const MENUS: { which: Which; title: string; items: readonly MenuItemDef[] }[] = [
     { which: 'header', title: '上端の行', items: HEADER_ITEMS },
@@ -34,7 +31,6 @@
   };
   const move = (which: Which, items: readonly MenuItemDef[], id: string, to: number): void => save(which, reorderMenu(defaultsOf(items), layoutOf(which), id, to));
   const show = (which: Which, id: string, on: boolean): void => save(which, setMenuHidden(layoutOf(which), id, !on));
-  /** 上端の行の部品は、選んでいるかどうかで出し分けられる */
   type Mode = 'hidden' | ShowWhen | 'always';
   const MODES: { value: Mode; label: string }[] = [
     { value: 'hidden', label: '非表示' },
@@ -71,7 +67,6 @@
 {/each}
 
 <style>
-  /* 出し方の 4 つの選択肢。狭い画面では折り返す */
   :global(.menu-settings-mode) {
     flex-wrap: wrap;
     font-size: var(--fs-sm);

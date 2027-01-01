@@ -8,7 +8,7 @@ const CODES: ReadonlySet<string> = new Set<FsErrorCode>([
   'offline', 'tls', 'cert_changed', 'cert_expired', 'auth', 'precondition', 'locked', 'too_large', 'no_space', 'server', 'aborted', 'keychain', 'bad_name',
 ]);
 
-/** Rust から届いた失敗（{ code, message }）を FsError にする（形が違うものは io） */
+/** { code, message } の形でないものは io にする */
 export function toFsError(e: unknown): FsError {
   if (e instanceof FsError) return e;
   if (typeof e === 'object' && e !== null) {

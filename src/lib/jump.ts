@@ -1,9 +1,8 @@
-// 「ジャンプ」の探索の型と、結果の合わせ方。照合・点数・並べ方は Rust（src-tauri/src/fs/jump.rs）にあり、ここには点数の式は無い。
-// 画面は、Rust が付けた (段, 点数) を比べて、いくつかの結果（候補・ローカルとネットワークのインデックス）を 1 つの並びに合わせるだけ。
+// 照合・点数・並べ方は Rust（src-tauri/src/fs/jump.rs）にある。こちらは Rust が付けた点数を比べて合わせるだけ。
 
 import { withWslDollar } from './fs/mapping';
 
-/** 基準点の種類（強さは Rust が決める） */
+/** 強さは Rust が決める */
 export type JumpAnchorKind = 'here' | 'git' | 'bookmark' | 'home' | 'root';
 /** 基準点: 置き場所の中のフォルダ（`/` 区切り・先頭の `/` なし。置き場所の根は空） */
 export type JumpAnchor = { place: string; dir: string; kind: JumpAnchorKind };
@@ -41,13 +40,12 @@ export type JumpFound = { key: string; dir: string | null; file?: true; score: n
 /** `more` は、`limit` を超える候補がある */
 export type JumpResult = { hits: JumpFound[]; more?: boolean; index: { state: IndexState; count: number } };
 
-/** Split a jump query into lowercase words. Path separators are normalized and leading/trailing slashes are trimmed. */
 export function jumpQuery(raw: string): string[] {
   const text = raw.trim().replaceAll('\\', '/');
   return text.replace(/^\/+|\/+$/g, '').trim().toLowerCase().split(/\s+/).filter(Boolean);
 }
 
-/** Whether every word is in the shown name or path. A WSL path is found by `\\wsl.localhost` and by `\\wsl$` */
+/** A WSL path is found by `\\wsl.localhost` and by `\\wsl$` */
 export function matchesJumpEntry(entry: { label: string; title?: string }, words: readonly string[], normalizePath = true): boolean {
   const text = withWslDollar(`${entry.label}\n${normalizePath ? entry.title?.replaceAll('\\', '/') ?? '' : entry.title ?? ''}`.toLowerCase());
   return words.every((word) => text.includes(word));
@@ -56,7 +54,7 @@ export function matchesJumpEntry(entry: { label: string; title?: string }, words
 /** 並びの比べ方（Rust の `jump::order` と同じ: 点数が高いものが先） */
 export const byRank = (a: { score: number }, b: { score: number }): number => b.score - a.score;
 
-/** いくつかの結果を、1 つの並びに合わせる（点数の順。同じなら、先に渡したものが先）。同じ id のものは、先に来る 1 つだけ */
+/** 同じ点数なら先に渡したものが先。同じ id は先に来る 1 つだけ残す */
 export function mergeRanked<T extends { score: number }>(lists: readonly (readonly T[])[], id: (x: T) => string, limit: number): T[] {
   const all = lists.flat().map((x, i) => ({ x, i }));
   all.sort((a, b) => byRank(a.x, b.x) || a.i - b.i);

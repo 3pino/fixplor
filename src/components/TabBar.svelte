@@ -15,14 +15,7 @@
   import { wslRoot } from '../lib/fs/mapping';
   import { menuHaptic } from '../lib/haptics.svelte';
 
-  // タブの欄。タブは「置き場所 + フォルダ」（中身の状態は App が持つ）。ここは見せて、押された・動かされたことを通知するのみ。
-  //  - 押す: 切り替え。× ボタン: 閉じる（最後の 1 つでも出す。閉じたあとの扱いは App）。右クリック: メニュー（複製・左右へ移す・閉じる・他を閉じる）。
-  //  - 並べ替え: タブをドラッグして、他のタブの上へ落とす。動かしている間、他のタブは空きの分だけずれて、落とすと滑って収まる。
-  //  - フォルダをドラッグして、この欄へ落とすと、そのフォルダを新しいタブで開く（ondropfolders）。落とす前に、できる場所に点線のタブ（名前つき）を見せる。
-  //  - タブをウィンドウの外までドラッグして離すと、別のウィンドウで開く（ondetach）。デスクトップだけ。
-  //  - タブが多いときは、欄の中を横にスクロールする（バーは出さず、続きがある側の端に影を出す）。狭い画面も、同じ表示。
-  //    見ているタブは、切り替え・並べ替え・幅の変化のあとも、欄の中に入れる。
-  //  - デスクトップは、タイトルバーも兼ねる（左端にアイコン・右端に最小化・最大化・閉じる。空いているところはウィンドウを動かす）。
+  // タブの中身の状態は持たず、押された・動かされたことを通知するのみ
   let {
     tabs,
     activeId,
@@ -70,7 +63,6 @@
   const only = $derived(tabs.length === 1);
   const indexOf = (id: number): number => tabs.findIndex((t) => t.id === id);
 
-  // ---- 横スクロール（バーは出さない。続きがある側に影） ----
   function measureScroll(): void {
     const el = scroller;
     if (!el) return;
@@ -129,7 +121,7 @@
     });
   });
 
-  // ---- 並びが変わったときの動き（FLIP: 変わる前の位置から、新しい位置へ滑らせる） ----
+  // 並びが変わったときは、変わる前の位置から新しい位置へ滑らせる（FLIP）
   const tabLefts = (): Map<string, number> => {
     const m = new Map<string, number>();
     scroller?.querySelectorAll<HTMLElement>('[data-tab-id]').forEach((el) => m.set(el.dataset.tabId ?? '', el.getBoundingClientRect().left));
@@ -467,7 +459,6 @@
   .tabs-shadow-on {
     opacity: 1;
   }
-  /* 空いているところ（デスクトップは、ウィンドウを動かす・ダブルクリックで最大化） */
   .bar-space {
     flex: 1;
     align-self: stretch;
@@ -501,7 +492,6 @@
   .tab-dragging {
     opacity: 0;
   }
-  /* フォルダを落とすと、ここに新しいタブができる、という見せ方 */
   .tab-ghost {
     border: 1px dashed var(--accent);
     border-bottom: none;
