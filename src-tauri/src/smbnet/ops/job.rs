@@ -5,7 +5,7 @@ use crate::fs::{FsError, FsResult};
 use crate::webdav::commands::{aborted, Stop};
 use crate::webdav::Progress;
 use futures_util::FutureExt;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 
 pub(crate) struct Job {
@@ -15,13 +15,13 @@ pub(crate) struct Job {
     total: AtomicU64,
     /// Items whose creation the server confirmed, each with whether it is a folder. A folder comes before what is in it
     made: Mutex<Vec<(At, bool)>>,
-    /// Something this job made could not be removed
-    stuck: AtomicBool,
+    /// A temporary file this job made and could not remove
+    stuck: Mutex<Option<String>>,
 }
 
 impl Job {
     pub fn new(stop: Stop, progress: Option<Progress>) -> Self {
-        Self { stop, progress, done: AtomicU64::new(0), total: AtomicU64::new(0), made: Mutex::default(), stuck: AtomicBool::new(false) }
+        Self { stop, progress, done: AtomicU64::new(0), total: AtomicU64::new(0), made: Mutex::default(), stuck: Mutex::default() }
     }
 
     pub fn stopped(&self) -> bool {
@@ -60,7 +60,7 @@ impl Job {
     /// Removes a temporary file this job created
     pub async fn discard(&self, conn: &Conn, at: &At) {
         if matches!(delete_one(conn, at, false).await, Err(e) if e.code != "not_found") {
-            self.stuck.store(true, Ordering::Relaxed);
+            self.stuck.lock().unwrap().get_or_insert_with(|| at.path.clone());
         }
     }
 
@@ -68,13 +68,13 @@ impl Job {
     /// folder that holds anything more stays. `tmp` is where it was building, named to the user when something stays
     pub async fn give_up(&self, conn: &Conn, tmp: &At) -> FsError {
         let made = std::mem::take(&mut *self.made.lock().unwrap());
-        let mut stays = self.stuck.load(Ordering::Relaxed);
+        let mut stays = self.stuck.lock().unwrap().take();
         for (at, dir) in made.into_iter().rev() {
             match delete_one(conn, &at, dir).await {
                 Ok(()) => {}
                 Err(e) if e.code == "not_found" => {}
                 Err(e) => {
-                    stays = true;
+                    stays.get_or_insert_with(|| tmp.path.clone());
                     // Every further request would only wait for its time limit
                     if e.code == "offline" {
                         break;
@@ -82,10 +82,9 @@ impl Job {
                 }
             }
         }
-        if stays {
-            FsError::new("partial", format!("中止しました。一時項目が残っている場合があります: {}", tmp.path))
-        } else {
-            aborted()
+        match stays {
+            Some(path) => FsError::new("partial", format!("中止しました。一時項目が残っている場合があります: {path}")),
+            None => aborted(),
         }
     }
 }
