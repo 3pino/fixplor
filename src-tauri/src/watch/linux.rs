@@ -46,7 +46,10 @@ mod tests {
 
     fn watched(dir: &Path) -> (Watch, mpsc::Receiver<()>) {
         let (tx, rx) = mpsc::channel();
-        let watch = watch(dir, Arc::new(move || drop(tx.send(())))).unwrap();
+        let changed = Arc::new(move || {
+            let _ = tx.send(());
+        });
+        let watch = watch(dir, changed).unwrap();
         (watch, rx)
     }
 

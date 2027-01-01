@@ -63,7 +63,9 @@ async fn a_watched_folder_tells_of_changes_until_stopped() {
     ops::mkdir(&c, &dir).await.unwrap();
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
     let stop = tokio_util::sync::CancellationToken::new();
-    let changed = move || drop(tx.send(()));
+    let changed = move || {
+        let _ = tx.send(());
+    };
     let work = async {
         // the watch is asked for before the change
         tokio::time::sleep(Duration::from_millis(500)).await;
