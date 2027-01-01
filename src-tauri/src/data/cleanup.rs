@@ -52,7 +52,7 @@ impl Cleanup {
     /// In the order they go
     fn items(&self, files: &[DataFile]) -> Vec<Item> {
         let Legacy { config, data, cache, logs, .. } = &self.legacy;
-        let carried = |kind| files.iter().any(|f| f.kind == kind && takeover::carried(f));
+        let carried = |kind| files.iter().any(|f| f.kind == kind && takeover::carried(f) && !takeover::lost(&self.app, f));
         let creds = carried(Kind::Creds);
         let pins = carried(Kind::Pins);
         let ignore = self.ignore_moved && crate::settings::index_ignore_readable(&self.app.local_dir().join(INDEX_IGNORE_FILE));
@@ -88,7 +88,8 @@ impl Cleanup {
         if !self.desktop {
             // Up to 0.1.24 the credentials were kept here, encrypted. No version reads them any more
             let secrets = config.join("files").join("secrets");
-            let replaced = takeover::readable(Kind::Creds, &self.app.secrets_dir().join(takeover::CREDS_FILE));
+            let replaced = takeover::readable(Kind::Creds, &self.app.secrets_dir().join(takeover::CREDS_FILE))
+                && !files.iter().any(|f| f.kind == Kind::Creds && takeover::lost(&self.app, f));
             items.push(Item::folder(config, &secrets, replaced));
             items.push(Item::empty_folder(config, secrets));
         }

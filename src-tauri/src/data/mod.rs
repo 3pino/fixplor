@@ -221,7 +221,9 @@ fn adopt(legacy: &Legacy, app: &AppPaths, desktop: bool, events: &mut Vec<(&'sta
                 if let Err(e) = prepare_secrets(app) {
                     eprintln!("Fixplor: could not prepare the secrets folder: {}", e.kind());
                 }
-                take_over(app, &moved, events)
+                // Before the take-over: also when that fails
+                let noted = note_lost(app, &moved);
+                take_over(app, &moved, events) && noted
             }
             // Nothing is lost: what an older version changed is taken over at a later start
             Err(e) => {
@@ -239,6 +241,11 @@ fn adopt(legacy: &Legacy, app: &AppPaths, desktop: bool, events: &mut Vec<(&'sta
         }
         Err(e) => Err(e),
     }
+}
+
+/// [`takeover::note_lost`]. `false`: it could not, so nothing is removed in this run
+fn note_lost(app: &AppPaths, files: &[takeover::DataFile]) -> bool {
+    takeover::note_lost(app, files).map_err(|e| eprintln!("Fixplor: could not note a lost file: {}", e.kind())).is_ok()
 }
 
 /// Takes over what an older version changed in the old files, unless their removal has begun. `false`: to be tried
@@ -325,6 +332,7 @@ fn move_in(legacy: &Legacy, app: &AppPaths, files: &[takeover::DataFile], events
             events.push(("data-kept-backup", 0));
         }
     }
+    note_lost(app, &moved);
     take_over(app, &moved, events);
     copy_logs(&legacy.logs, &app.logs_dir());
     events.push(("data-moved", 0));

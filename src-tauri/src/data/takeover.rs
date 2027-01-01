@@ -246,9 +246,47 @@ fn read_state(path: &Path) -> Map<String, Value> {
     std::fs::read(path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
 }
 
-fn read_record(app: &AppPaths, file: &DataFile) -> Option<Record> {
-    let state = read_state(&record_path(app, file.kind));
-    serde_json::from_value(state.get("legacy")?.get(file.id())?.clone()).ok()
+/// What is noted of an old file. `Broken` is not `Never`: a file seen before must not be taken for a new one
+enum Noted {
+    Never,
+    Broken,
+    Seen(Record),
+}
+
+fn noted(app: &AppPaths, file: &DataFile) -> Noted {
+    let bytes = match std::fs::read(record_path(app, file.kind)) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Noted::Never,
+        Err(_) => return Noted::Broken,
+    };
+    let Ok(state) = serde_json::from_slice::<Map<String, Value>>(&bytes) else { return Noted::Broken };
+    match state.get("legacy") {
+        None => Noted::Never,
+        Some(Value::Object(legacy)) => legacy.get(file.id()).map_or(Noted::Never, |record| serde_json::from_value(record.clone()).map_or(Noted::Broken, Noted::Seen)),
+        Some(_) => Noted::Broken,
+    }
+}
+
+/// The mark that an old file stays for good. A file of its own, so that nothing which breaks can take it back
+fn mark(app: &AppPaths, file: &DataFile) -> PathBuf {
+    app.local_dir().join(format!("keep-old-{}", file.id()))
+}
+
+/// Our settings or credentials were seen missing or broken while the old file is there: what that one holds may be
+/// the only copy, also once ours is made anew. Noted for good. Not when the old file did not exist at the last look
+pub fn note_lost(app: &AppPaths, files: &[DataFile]) -> io::Result<()> {
+    for file in files.iter().filter(|f| matches!(f.kind, Kind::Settings | Kind::Creds)) {
+        let expected = !matches!(noted(app, file), Noted::Seen(Record { present: false, .. }));
+        if expected && !lost(app, file) && file.old.try_exists().unwrap_or(true) && !readable(file.kind, &file.new) {
+            app_paths::fs::atomic_write(&mark(app, file), b"")?;
+        }
+    }
+    Ok(())
+}
+
+/// Whether the old file of `file` stays for good
+pub fn lost(app: &AppPaths, file: &DataFile) -> bool {
+    mark(app, file).try_exists().unwrap_or(true)
 }
 
 fn write_record(app: &AppPaths, file: &DataFile, record: &Record) -> io::Result<()> {
@@ -310,11 +348,11 @@ pub fn carried(file: &DataFile) -> bool {
 
 /// Returns the number of changed parts
 fn take_over(app: &AppPaths, file: &DataFile) -> io::Result<u32> {
-    let record = read_record(app, file);
+    let noted = noted(app, file);
     let old = match read(file.kind, &file.old, false) {
         Read::Found(doc) => doc,
         Read::Missing => {
-            if record.is_none() {
+            if !matches!(noted, Noted::Seen(_)) {
                 write_record(app, file, &ABSENT)?;
             }
             return Ok(0);
@@ -322,13 +360,14 @@ fn take_over(app: &AppPaths, file: &DataFile) -> io::Result<u32> {
         Read::Unreadable => return Ok(0),
     };
     let now = record_of(&old);
-    let record = match record {
-        Some(record) => record,
+    let record = match noted {
+        Noted::Seen(record) => record,
         // Never looked at it. Of the credentials what we do not have is added: the old file is removed later, and
         // must not be the only one to hold a password
-        None if file.kind == Kind::Creds => ABSENT,
-        // Of the others: only remember it
-        None => {
+        Noted::Never if file.kind == Kind::Creds => ABSENT,
+        // Of the others: only remember it. The same when what was seen cannot be read: adding could bring back what
+        // was removed here
+        Noted::Never | Noted::Broken => {
             write_record(app, file, &now)?;
             return Ok(0);
         }
