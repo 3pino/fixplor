@@ -35,6 +35,9 @@ jobs:
       - run: npm run check
       - run: npm test
       - run: npm run build
+      # 上の安全域をどの画面でも 1 回だけ空けるかを、ビルドした画面（dist/）をブラウザで開いて確認する
+      - run: npx playwright-core install --with-deps chromium-headless-shell
+      - run: npm run test:layout
       - run: npm run build:plugin
       - run: npm run check:plugin -- --dist
       - run: npx vitest run plugins/fixplor/src/bundle.test.ts
