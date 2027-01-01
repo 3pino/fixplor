@@ -31,7 +31,8 @@
   import { needsLoad } from './types';
 
   // ネットワークの場所の動画は、選んだだけでは通信しないように、押すまで読み込まない。拡大表示の間（active が偽）も読み込まない。
-  let { explorer, entry, entryStyle, active = true }: { explorer: Explorer; entry: Entry | null; entryStyle?: (e: Entry) => EntryStyle | null; active?: boolean } = $props();
+  /** `onlist` tells which folder's contents the pane shows (null when it shows none) */
+  let { explorer, entry, entryStyle, active = true, onlist }: { explorer: Explorer; entry: Entry | null; entryStyle?: (e: Entry) => EntryStyle | null; active?: boolean; onlist?: (dir: string | null) => void } = $props();
 
   // svelte-ignore state_referenced_locally
   const { api, index, host, urls, view, nav } = explorer;
@@ -177,6 +178,12 @@
     const p = listPath;
     if (p === null) return;
     if (needsLoad(index.state(p))) untrack(() => index.ensure(p));
+  });
+  $effect(() => {
+    const p = listPath;
+    if (!onlist) return;
+    untrack(() => onlist(p));
+    return () => untrack(() => onlist(null));
   });
   const children = $derived.by((): Entry[] => {
     if (listPath === null) return [];

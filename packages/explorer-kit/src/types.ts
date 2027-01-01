@@ -429,6 +429,10 @@ export interface DirIndexLike {
   invalidate(changed: string): void;
   /** すべてのキャッシュを古いものにする。keep のフォルダだけは、一覧を見せたまま読み直す */
   invalidateAll?(keep: readonly string[]): void;
+  /** The folder may have changed outside the app */
+  refresh?(dir: string): void;
+  /** While held (a name is being typed), `refresh` leaves the lists as they are */
+  hold?(on: boolean): void;
 }
 
 /** 項目のアイコン。アイコンの部品か、共通の登録簿（@3pino/ui-kit-web/icons）の名前（lucide・アプリのロゴなど）か、画像の URL */

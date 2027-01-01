@@ -26,14 +26,15 @@ use futures_util::{stream, StreamExt};
 use smbrs::binrw_util::prelude::{FileTime, SizedWideString};
 use smbrs::resource::SetLen;
 use smbrs::{
-    CreateOptions, DirAccessMask, Directory, Error as SmbError, FileAccessMask, FileAttributes, FileCreateArgs, FileDirectoryInformation, FileDispositionInformation, FileRenameInformation, GetLen, ReadAt, Resource,
-    ResourceHandle, SrvCopychunkCopy, SrvCopychunkItem, SrvRequestResumeKeyRequest, Status, WriteAt,
+    CreateOptions, DirAccessMask, Directory, Error as SmbError, FileAccessMask, FileAttributes, FileCreateArgs, FileDirectoryInformation, FileDispositionInformation, FileRenameInformation, GetLen, NotifyFilter, ReadAt,
+    Resource, ResourceHandle, SrvCopychunkCopy, SrvCopychunkItem, SrvRequestResumeKeyRequest, Status, WriteAt,
 };
 use std::path::Path;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::Semaphore;
+use tokio_util::sync::CancellationToken;
 
 /// 1 回に読み書きする大きさ
 const BLOCK: usize = 1024 * 1024;
@@ -282,6 +283,44 @@ async fn read_dir(conn: &Conn, at: &At, index_only: bool) -> FsResult<Vec<(Strin
 pub async fn list(conn: &Conn, rel: &str, index_only: bool) -> FsResult<Vec<DavEntry>> {
     let Some(at) = locate(&conn.root, rel)? else { return list_shares(conn).await };
     Ok(read_dir(conn, &at, index_only).await?.into_iter().map(|(name, dir, size, modified, hidden)| entry(&join_rel(rel, &name), &name, dir, size, modified, hidden)).collect())
+}
+
+/// `changed` for each change in a folder (CHANGE_NOTIFY), until stopped or the server ends the watch.
+/// The list of shares has no changes to tell
+pub async fn watch(conn: &Conn, rel: &str, stop: CancellationToken, changed: &(dyn Fn() + Send + Sync)) -> FsResult<()> {
+    let Some(at) = locate(&conn.root, rel)? else { return Ok(()) };
+    let res = open(conn, &at, &FileCreateArgs::make_open_existing(DirAccessMask::new().with_list_directory(true).with_synchronize(true).into())).await?;
+    let Resource::Directory(dir) = res else {
+        close(&res).await;
+        return Err(FsError::new("not_dir", "フォルダではありません"));
+    };
+    let dir = Arc::new(dir);
+    let filter = NotifyFilter::new().with_file_name(true).with_dir_name(true).with_attributes(true).with_size(true).with_last_write(true).with_creation(true);
+    let result = 'watch: loop {
+        let stream = match Directory::watch_stream(&dir, filter, false) {
+            Ok(stream) => stream,
+            Err(e) => break Err(err(e)),
+        };
+        // 一度に届いた分は、1 回で伝える
+        let mut batches = stream.ready_chunks(256);
+        loop {
+            let batch = tokio::select! {
+                _ = stop.cancelled() => break 'watch Ok(()),
+                batch = batches.next() => batch,
+            };
+            let Some(batch) = batch else { break 'watch Ok(()) };
+            changed();
+            match batch.into_iter().find_map(Result::err) {
+                // 変更が多くてサーバーが並べられなかった。頼み直す
+                Some(SmbError::BufferTooSmall { .. }) => break,
+                Some(e) => break 'watch Err(err(e)),
+                None => {}
+            }
+        }
+    };
+    // 閉じると、サーバーは待っている通知の要求を終える
+    let _ = dir.handle.close().await;
+    result
 }
 
 pub async fn stat(conn: &Conn, rel: &str) -> FsResult<DavEntry> {

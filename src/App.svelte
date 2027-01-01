@@ -52,6 +52,7 @@
   import { placeLabel } from './lib/labels';
   import { entryStyleOf } from './lib/ruleStyle';
   import { viewShown } from './lib/views';
+  import { createFolderWatch, rustWatch, watchItem, type ShownFolder } from './lib/folderWatch';
   import SidePane from './components/SidePane.svelte';
   import ParentView from '@3pino/explorer-kit/ParentView.svelte';
   import PreviewPane from '@3pino/explorer-kit/PreviewPane.svelte';
@@ -1623,6 +1624,34 @@
   const NARROW_QUERY = '(max-width: 767px)';
   const android = isAndroid();
   const sideViews = $derived(!android && !activeSettings && explorer !== null);
+
+  const folderWatch = createFolderWatch(rustWatch((key) => folderWatch.changed(key)));
+  /** The folder whose contents the preview shows */
+  let previewDir = $state<string | null>(null);
+  // The folders on screen: the one open, and the ones the side views list
+  $effect(() => {
+    const b = current;
+    const tab = activeId;
+    const ex = b && !activeSettings ? b.explorer : null;
+    const dirs: string[] = [];
+    if (ex) {
+      dirs.push(ex.nav.dir);
+      if (sideViews && viewShown(settings.views, 'parents') && ex.nav.dir !== '') dirs.push(parentOf(ex.nav.dir));
+      if (sideViews && viewShown(settings.views, 'preview') && previewDir !== null && previewDir !== ex.nav.dir) dirs.push(previewDir);
+    }
+    untrack(() =>
+      folderWatch.show(
+        dirs.map((dir): ShownFolder => {
+          const key = `${tab}\n${b!.id}\n${dir}`;
+          return { key, dir, index: ex!.index, item: watchItem(key, dir, b!) };
+        }),
+      ),
+    );
+  });
+  $effect(() => {
+    const front = inFront;
+    untrack(() => (front ? folderWatch.front() : folderWatch.hidden()));
+  });
   const windowControls = hasWindowControls();
   let swipe: { x: number; y: number; scrolled: boolean; dir: 'h' | 'v' | null } | null = null;
 
@@ -1675,7 +1704,7 @@
   }
 </script>
 
-<svelte:window onkeydown={onKey} onmouseup={onMouseUp} ontouchstart={swipeStart} ontouchmove={swipeMove} ontouchend={swipeEnd} ontouchcancel={swipeEnd} />
+<svelte:window onfocus={() => folderWatch.front()} onkeydown={onKey} onmouseup={onMouseUp} ontouchstart={swipeStart} ontouchmove={swipeMove} ontouchend={swipeEnd} ontouchcancel={swipeEnd} />
 <svelte:document onvisibilitychange={() => (inFront = document.visibilityState !== 'hidden')} />
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
@@ -1838,7 +1867,7 @@
       </main>
       {#if sideViews && explorer && viewShown(settings.views, 'preview')}
         <SidePane label="プレビュー" storageKey="fixplor.previewWidth" side="right" min={200} max={900} initial={320}>
-          {#key explorer}<PreviewPane {explorer} entry={cursorEntry} entryStyle={(e) => entryStyleOf(e, settings.rules)} active={host.shell.lightbox === null} />{/key}
+          {#key explorer}<PreviewPane {explorer} entry={cursorEntry} entryStyle={(e) => entryStyleOf(e, settings.rules)} active={host.shell.lightbox === null} onlist={(dir) => (previewDir = dir)} />{/key}
         </SidePane>
       {/if}
     </div>

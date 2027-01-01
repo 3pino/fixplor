@@ -120,7 +120,8 @@ impl Watches {
         Self { watcher: notify::recommended_watcher(move |event| work.event(event)).ok(), paths: VecDeque::new() }
     }
 
-    fn add(&mut self, path: &Path) {
+    /// `os` false only keeps the folder for the periodic rechecks
+    fn add(&mut self, path: &Path, os: bool) {
         let active = if let Some(i) = self.paths.iter().position(|(p, _)| p == path) {
             self.paths.remove(i).unwrap().1
         } else {
@@ -134,7 +135,7 @@ impl Watches {
             }
             false
         };
-        let active = active || self.watcher.as_mut().is_some_and(|watcher| watcher.watch(path, RecursiveMode::NonRecursive).is_ok());
+        let active = active || (os && self.watcher.as_mut().is_some_and(|watcher| watcher.watch(path, RecursiveMode::NonRecursive).is_ok()));
         // OS で登録できなくても、定期の再検査には残す。
         self.paths.push_back((path.to_path_buf(), active));
     }
@@ -257,8 +258,10 @@ pub(super) fn spawn(index: &Arc<DirIndex>, plan: impl Fn(u32) -> Plan + Send + '
                     continue;
                 }
                 // 登録の直前に起きた変更も拾うため、監視登録してから読む。
+                // Windows refuses to rename or delete a folder while one below it is held open, so only the roots
+                // keep a watch there (the screen watches what it shows and lets go when asked, `watch.rs`)
                 if watch {
-                    watches.add(&dir);
+                    watches.add(&dir, cfg!(not(windows)) || roots.contains(&dir));
                 }
                 let Ok((listed, files)) = super::read_children(&dir, skip, &ignore, true) else { continue };
                 let before = next.len();
@@ -333,7 +336,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let mut watches = Watches::default();
         for i in 0..=WATCH_LIMIT {
-            watches.add(&tmp.path().join(i.to_string()));
+            watches.add(&tmp.path().join(i.to_string()), true);
         }
         let recover = watches.recheck();
         assert_eq!(recover.len(), WATCH_LIMIT);

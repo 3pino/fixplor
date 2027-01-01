@@ -4,6 +4,7 @@
 use super::ops;
 use super::pool::{session, with};
 use crate::fs::{FsError, FsResult};
+use crate::watch::Watching;
 use crate::webdav::commands::{download_dest, reporter, run_job, run_stoppable, settle, stop_signal, until_stopped, working, Conns, Jobs, Puts};
 use crate::webdav::DavEntry;
 use tauri::State;
@@ -119,8 +120,10 @@ pub async fn smbnet_put_open(
 
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
-pub async fn smbnet_move(conns: State<'_, Conns>, jobs: State<'_, Jobs>, place: String, base: String, from: String, to: String, overwrite: Option<bool>, job: Option<String>) -> FsResult<DavEntry> {
+pub async fn smbnet_move(conns: State<'_, Conns>, jobs: State<'_, Jobs>, watching: State<'_, Watching>, place: String, base: String, from: String, to: String, overwrite: Option<bool>, job: Option<String>) -> FsResult<DavEntry> {
     let _work = jobs.start_work(WorkKind::Transfer)?;
+    watching.release(&place, &from).await;
+    watching.release(&place, &to).await;
     run_stoppable(&jobs, job.as_deref(), |stop| {
         with(&conns, &place, &base, move |c| {
             let (from, to, stop) = (from.clone(), to.clone(), stop.clone());
@@ -145,8 +148,9 @@ pub async fn smbnet_copy(conns: State<'_, Conns>, jobs: State<'_, Jobs>, place: 
 
 /// 完全に削除する（元に戻せない）
 #[tauri::command]
-pub async fn smbnet_remove(conns: State<'_, Conns>, jobs: State<'_, Jobs>, place: String, base: String, path: String, expect_kind: Option<crate::fs::Kind>) -> FsResult<()> {
+pub async fn smbnet_remove(conns: State<'_, Conns>, jobs: State<'_, Jobs>, watching: State<'_, Watching>, place: String, base: String, path: String, expect_kind: Option<crate::fs::Kind>) -> FsResult<()> {
     let _work = jobs.start_work(WorkKind::Files)?;
+    watching.release(&place, &path).await;
     with(&conns, &place, &base, |c| {
         let path = path.clone();
         async move {
