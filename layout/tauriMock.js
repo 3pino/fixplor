@@ -23,6 +23,11 @@
     [`${home}/song.mp3`, 'file'],
     [`${home}/movie.mp4`, 'file'],
   ]);
+  // a folder with many files, for the tests of large listings
+  if (options.many) {
+    tree.set(`${home}/many`, 'dir');
+    for (let i = 0; i < options.many; i++) tree.set(`${home}/many/file-${String(i).padStart(5, '0')}.txt`, 'file');
+  }
   const base = (p) => p.slice(p.lastIndexOf('/') + 1);
   const parent = (p) => p.slice(0, p.lastIndexOf('/')) || '/';
   const entry = (path) => ({

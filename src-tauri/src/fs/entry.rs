@@ -60,27 +60,45 @@ pub fn entry_of(path: &Path) -> FsResult<Entry> {
     let symlink = link.file_type().is_symlink();
     let target = if symlink { fs::metadata(path).ok() } else { None };
     let broken = symlink && target.is_none();
-    let meta = target.unwrap_or(link);
+    Ok(describe(path, &target.unwrap_or(link), symlink, broken))
+}
+
+/// `meta` is that of what a link points at, or that of a link which points at nothing
+fn describe(path: &Path, meta: &Metadata, symlink: bool, broken: bool) -> Entry {
     let name = match path.file_name() {
         Some(n) => name::wire(n),
         // ルート（/ や C:\）は名前が無いので、パスをそのまま名前にする
         None => name::wire(path),
     };
     let dir = meta.is_dir();
-    Ok(Entry {
-        hidden: is_hidden(&name, &meta),
+    Entry {
+        hidden: is_hidden(&name, meta),
         name,
         path: name::wire(path),
         kind: if dir { Kind::Dir } else { Kind::File },
         size: if dir { None } else { Some(meta.len()) },
-        modified: modified_ms(&meta),
-        created: created_ms(&meta),
+        modified: modified_ms(meta),
+        created: created_ms(meta),
         readonly: meta.permissions().readonly(),
         symlink,
         broken,
         link_kind: if dir { None } else { shortcut_kind(path) },
-        online_only: is_online_only(&meta),
-    })
+        online_only: is_online_only(meta),
+    }
+}
+
+/// `entry_of` for an item met while its folder is read. On Windows the reading itself tells everything but what a link
+/// points at, while asking by path opens each file: that is most of the time of listing a large folder
+fn entry_of_item(item: &fs::DirEntry) -> FsResult<Entry> {
+    #[cfg(windows)]
+    {
+        if let Ok(meta) = item.metadata() {
+            if !meta.file_type().is_symlink() {
+                return Ok(describe(&item.path(), &meta, false, false));
+            }
+        }
+    }
+    entry_of(&item.path())
 }
 
 /// Whether these Windows file attributes say that reading fetches the content: OFFLINE, RECALL_ON_OPEN and
@@ -191,11 +209,10 @@ pub fn list(dir: &Path) -> FsResult<Vec<Entry>> {
         let item = item.map_err(|e| FsError::io(&e, dir))?;
         // 一覧を読んでいるあいだに消えた項目は出さない。
         // 詳細を読めない項目（Windows の予約名 `nul` のファイルなど）は、1 つのせいで一覧ごと失敗させず、名前だけで出す
-        let path = item.path();
-        match entry_of(&path) {
+        match entry_of_item(&item) {
             Ok(e) => out.push(e),
             Err(e) if e.code == "not_found" => {}
-            Err(_) => out.push(unreadable_entry(&path)),
+            Err(_) => out.push(unreadable_entry(&item.path())),
         }
     }
     Ok(out)
@@ -211,6 +228,39 @@ mod unreadable_tests {
         assert_eq!((e.name.as_str(), e.kind, e.size, e.modified), ("nul", Kind::File, None, None));
         assert!(!e.hidden);
         assert!(unreadable_entry(Path::new("/home/u/.x")).hidden);
+    }
+
+    /// On Windows the listing takes the details from reading the folder, and `entry_of` from the file itself
+    #[test]
+    fn the_listing_says_what_asking_for_each_item_says() {
+        let t = tempfile::tempdir().unwrap();
+        fs::write(t.path().join("a.txt"), "abc").unwrap();
+        fs::create_dir(t.path().join("d")).unwrap();
+        fs::write(t.path().join(".h"), "").unwrap();
+        let only_read = t.path().join("r.bin");
+        fs::write(&only_read, "x").unwrap();
+        let mut permissions = fs::metadata(&only_read).unwrap().permissions();
+        permissions.set_readonly(true);
+        fs::set_permissions(&only_read, permissions.clone()).unwrap();
+        // a link to a folder: a junction needs no privilege on Windows
+        #[cfg(unix)]
+        std::os::unix::fs::symlink("d", t.path().join("l")).unwrap();
+        #[cfg(windows)]
+        assert!(std::process::Command::new("cmd").args(["/C", "mklink", "/J"]).arg(t.path().join("l")).arg(t.path().join("d")).status().unwrap().success());
+
+        let listed = list(t.path()).unwrap();
+        assert_eq!(listed.len(), 5);
+        for e in &listed {
+            assert_eq!(e, &entry_of(Path::new(&e.path)).unwrap());
+        }
+        let link = listed.iter().find(|e| e.name == "l").unwrap();
+        assert_eq!((link.kind, link.symlink), (Kind::Dir, true));
+        assert!(listed.iter().find(|e| e.name == "r.bin").unwrap().readonly);
+
+        // so that the temporary folder can be removed
+        #[allow(clippy::permissions_set_readonly_false)]
+        permissions.set_readonly(false);
+        fs::set_permissions(&only_read, permissions).unwrap();
     }
 
     fn lnk_head(attrs: u32) -> Vec<u8> {

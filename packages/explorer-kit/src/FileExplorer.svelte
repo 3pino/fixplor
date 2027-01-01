@@ -5646,6 +5646,12 @@
   .file-explorer-view-details {
     padding-bottom: calc(2 * var(--space-4) + 1.5em);
   }
+  /* 画面の外の行は中身を描かない（項目の多いフォルダを開く時間の多くが描画のため）。高さは描いた行と同じにして、スクロールの位置が動かないようにする。
+     「…」のメニューと窓は行の外に出るので、項目（li）ではなく行にかける（かけた要素の外は描かれない） */
+  .file-explorer-view-details .file-explorer-item > .file-explorer-row {
+    content-visibility: auto;
+    contain-intrinsic-block-size: auto 1lh;
+  }
   .file-explorer-view-details .file-explorer-name,
   .file-explorer-columns .file-explorer-col-name {
     min-width: 120px;
