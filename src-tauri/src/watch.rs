@@ -74,7 +74,9 @@ impl Handle {
 }
 
 struct Window {
-    channel: Channel<String>,
+    /// The channel of the latest call, which every watch of the window answers through. A channel lives only as long
+    /// as this side holds the one that came with its call: dropping it tells the screen to stop listening
+    channel: Arc<Mutex<Channel<String>>>,
     watches: HashMap<String, (Target, Handle)>,
 }
 
@@ -110,11 +112,8 @@ impl Watching {
 
     fn set(&self, label: &str, items: Vec<Item>, channel: Channel<String>, conns: &Conns) {
         let mut all = self.0.lock().unwrap();
-        let window = all.entry(label.to_string()).or_insert_with(|| Window { channel: channel.clone(), watches: HashMap::new() });
-        // 画面が読み直されると、チャンネルが替わる。メッセージの番号は作ったものごとなので、同じチャンネルは使い続ける
-        if window.channel.id() != channel.id() {
-            *window = Window { channel, watches: HashMap::new() };
-        }
+        let window = all.entry(label.to_string()).or_insert_with(|| Window { channel: Arc::new(Mutex::new(channel.clone())), watches: HashMap::new() });
+        *window.channel.lock().unwrap() = channel;
         window.watches.retain(|key, (target, handle)| handle.alive() && items.iter().any(|i| i.key == *key && i.target == *target));
         for Item { key, target } in items {
             if window.watches.contains_key(&key) {
@@ -122,7 +121,7 @@ impl Watching {
             }
             let (channel, name) = (window.channel.clone(), key.clone());
             let changed: Changed = Arc::new(move || {
-                let _ = channel.send(name.clone());
+                let _ = channel.lock().unwrap().send(name.clone());
             });
             let handle = match &target {
                 Target::Local { path } => crate::fs::abs(path).ok().and_then(|dir| local::watch(&dir, changed)).map(Handle::Local),
@@ -160,6 +159,31 @@ pub fn fs_watch(window: tauri::WebviewWindow, watching: tauri::State<'_, Watchin
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(any(windows, target_os = "linux"))]
+    #[test]
+    fn a_watch_kept_over_calls_answers_through_the_latest_channel() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().to_str().unwrap().to_string();
+        let conns = Conns::new(Arc::new(crate::webdav::secret::MemoryStore::default()));
+        let watching = Watching::default();
+        let ask = || {
+            let (tx, rx) = std::sync::mpsc::channel();
+            let channel = Channel::new(move |_| {
+                let _ = tx.send(());
+                Ok(())
+            });
+            watching.set("main", vec![Item { key: "k".into(), target: Target::Local { path: path.clone() } }], channel, &conns);
+            rx
+        };
+        let first = ask();
+        let second = ask();
+        // the watch is armed by its own thread on Windows
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        std::fs::write(tmp.path().join("a"), "1").unwrap();
+        second.recv_timeout(std::time::Duration::from_secs(5)).unwrap();
+        assert!(first.try_recv().is_err());
+    }
 
     #[test]
     fn a_target_is_read_from_what_the_screen_sends() {

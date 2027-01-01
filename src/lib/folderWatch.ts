@@ -17,17 +17,20 @@ export function watchItem(key: string, dir: string, from: { id: string; local?: 
   return from.dav?.base.startsWith('smb:') ? { key, place: from.id, base: from.dav.base, path: dir } : null;
 }
 
-/** Hands the folders to watch to Rust, in the order asked. One channel for the window: Rust answers every watch through it */
+/** Hands the folders to watch to Rust, in the order asked */
 export function rustWatch(changed: (key: string) => void): (items: WatchItem[]) => void {
-  let opened: Promise<{ call: (items: WatchItem[]) => Promise<unknown> }> | undefined;
+  let core: Promise<typeof import('@tauri-apps/api/core')> | undefined;
   return (items) => {
-    opened ??= import('@tauri-apps/api/core').then(({ Channel, invoke }) => {
-      const onChange = new Channel<string>();
-      onChange.onmessage = changed;
-      return { call: (list) => invoke('fs_watch', { items: list, onChange }) };
-    });
+    core ??= import('@tauri-apps/api/core');
     // Without the watch, folders are still read again as they come into view
-    void opened.then(({ call }) => call(items)).catch(() => {});
+    void core
+      .then(({ Channel, invoke }) => {
+        // A channel for each call: Rust keeps the latest one and closes the one before, which ends it here too
+        const onChange = new Channel<string>();
+        onChange.onmessage = changed;
+        return invoke('fs_watch', { items, onChange });
+      })
+      .catch(() => {});
   };
 }
 

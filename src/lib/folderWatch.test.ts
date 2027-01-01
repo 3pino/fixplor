@@ -1,6 +1,14 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { DirState } from '@3pino/explorer-kit';
-import { createFolderWatch, watchItem, type ShownFolder, type WatchItem } from './folderWatch';
+import { createFolderWatch, rustWatch, watchItem, type ShownFolder, type WatchItem } from './folderWatch';
+
+const invoke = vi.hoisted(() => vi.fn(async (_cmd: string, _args: { items: unknown[]; onChange: { onmessage: (key: string) => void } }) => {}));
+vi.mock('@tauri-apps/api/core', () => ({
+  invoke,
+  Channel: class {
+    onmessage = (_: string): void => {};
+  },
+}));
 
 const shown = (key: string, state: DirState | undefined, item: WatchItem | null = { key, path: `/${key}` }) => {
   const refresh = vi.fn();
@@ -10,6 +18,19 @@ const shown = (key: string, state: DirState | undefined, item: WatchItem | null 
 const ok: DirState = { kind: 'ok', entries: new Map() };
 
 describe('folder watch', () => {
+  it('asks Rust in order, with a channel of its own for each call', async () => {
+    const changed = vi.fn();
+    const send = rustWatch(changed);
+    send([{ key: 'a', path: '/a' }]);
+    send([]);
+    await vi.waitFor(() => expect(invoke).toHaveBeenCalledTimes(2));
+    const [first, second] = invoke.mock.calls.map(([, args]) => args);
+    expect([first.items.length, second.items.length]).toEqual([1, 0]);
+    expect(second.onChange).not.toBe(first.onChange);
+    second.onChange.onmessage('a');
+    expect(changed).toHaveBeenCalledWith('a');
+  });
+
   it('watches what can tell of changes: a real folder of this device, and SMB', () => {
     const local = { osPath: (p: string) => (p === '' ? '' : `C:\\${p}`) };
     expect(watchItem('k', 'a', { id: 'local', local })).toEqual({ key: 'k', path: 'C:\\a' });
