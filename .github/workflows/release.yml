@@ -18,7 +18,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - id: create
-        uses: 3pino/works/.github/actions/release-create@v0.29.8
+        uses: 3pino/works/.github/actions/release-create@v0.29.9
         with:
           app: fixplor
           # ベータ版（タグに - がある）は、アプリの更新の確認に出ないので、入れ方の文を分ける
@@ -45,7 +45,7 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: ./windows/index/build.ps1
-      - uses: 3pino/works/.github/actions/tauri-build@v0.29.8
+      - uses: 3pino/works/.github/actions/tauri-build@v0.29.9
         with:
           job: desktop-release
           app: fixplor
@@ -61,7 +61,7 @@ jobs:
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v7
-      - uses: 3pino/works/.github/actions/tauri-build@v0.29.8
+      - uses: 3pino/works/.github/actions/tauri-build@v0.29.9
         with:
           job: android-release
           app: fixplor
@@ -77,7 +77,7 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-26.04
     steps:
-      - uses: 3pino/works/.github/actions/release-publish@v0.29.8
+      - uses: 3pino/works/.github/actions/release-publish@v0.29.9
         with:
           app: fixplor
           version: ${{ needs.create-release.outputs.version }}
