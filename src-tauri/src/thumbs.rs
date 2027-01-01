@@ -6,12 +6,14 @@
 
 mod cache;
 mod picture;
+mod turns;
 
 pub use cache::Listed;
 
 use crate::webdav::commands::Conns;
 use crate::webdav::proxy::{self, ProxyResponse, PROXY_MAX};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 /// The sides asked for: the sizes of the Freedesktop thumbnail folders
@@ -22,7 +24,9 @@ const LOCAL: &str = "local:";
 pub struct Thumbs {
     cache: Arc<cache::Cache>,
     /// Decoding a large image takes a core and much memory: half of the cores are left to the rest of the app
-    slots: tokio::sync::Semaphore,
+    slots: turns::Turns,
+    /// Whether a window has told which places are added
+    kept: AtomicBool,
 }
 
 async fn blocking<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Option<T> {
@@ -32,13 +36,22 @@ async fn blocking<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) 
 impl Thumbs {
     pub fn new(root: PathBuf) -> Self {
         let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
-        Self { cache: Arc::new(cache::Cache::new(root)), slots: tokio::sync::Semaphore::new(cores.div_ceil(2)) }
+        Self { cache: Arc::new(cache::Cache::new(root)), slots: turns::Turns::new(cores.div_ceil(2)), kept: AtomicBool::new(false) }
+    }
+
+    /// Removes the copies of places no longer added. Once a run: a later window may hold an older list, and would remove
+    /// those of what was added since it read it
+    pub fn keep(&self, mut added: Vec<(String, String)>) {
+        if !self.kept.swap(true, Ordering::Relaxed) {
+            added.push(("local".into(), LOCAL.into()));
+            self.cache.keep(&added);
+        }
     }
 
     /// The folder `dir` was read: remove the copies of what is no longer there as it was. `listing` is asked only when
     /// there are copies of that folder
     pub fn listed(&self, place: &str, base: &str, dir: &str, listing: impl FnOnce() -> Vec<Listed>) {
-        let Some(folder) = self.cache.folder(place, base, dir).filter(|f| f.is_dir()) else { return };
+        let Some(folder) = self.cache.folder(place, base, dir).filter(|f| cache::is_dir(f)) else { return };
         let entries = listing();
         tauri::async_runtime::spawn_blocking(move || cache::prune(&folder, &entries));
     }
@@ -69,34 +82,41 @@ impl Thumbs {
         let Some(folder) = self.cache.folder(&place, &base, &dir) else { return proxy::plain(400, "bad URL") };
         let file = cache::file(&folder, &name, modified, size, side);
         if let Some(data) = read(&file).await {
-            return picture_response(data);
+            return picture_response(data, true);
         }
+        // asked before the source is read: a place forgotten from here on gets no copy
+        let age = self.cache.age(&place);
         // A file of this device is read only once its turn to be decoded has come, so that few are held at a time.
         // A network place is read without waiting: the time goes into the connection, as many at once as are shown
         let mut slot = None;
         if base == LOCAL {
-            slot = self.slots.acquire().await.ok();
+            slot = Some(self.slots.take().await);
             // another request may have made it while this one waited
             if let Some(data) = read(&file).await {
-                return picture_response(data);
+                return picture_response(data, true);
             }
         }
-        let source = match read_source(conns, &base, &rel, uri_path, size).await {
+        let (source, read_modified) = match read_source(conns, &base, &rel, uri_path, size).await {
             Ok(source) => source,
             Err(status) => return proxy::plain(status, "cannot read"),
         };
+        // The copy is named after what the screen was told of, so it is kept only while the source still is that.
+        // Without a time, a later change of the same size would not be seen
+        let current = modified != 0 && source.len() as u64 == size && read_modified.is_none_or(|m| m == modified);
         if slot.is_none() {
-            slot = self.slots.acquire().await.ok();
+            slot = Some(self.slots.take().await);
         }
         let Some(Some(data)) = blocking(move || picture::shrink(&source, side)).await else {
             return proxy::plain(415, "no thumbnail for this file");
         };
         drop(slot);
-        let cache = self.cache.clone();
-        let stored = data.clone();
-        // A copy that cannot be kept is still shown
-        blocking(move || cache.store(&file, &stored)).await;
-        picture_response(data)
+        if current {
+            let cache = self.cache.clone();
+            let stored = data.clone();
+            // A copy that cannot be kept is still shown
+            blocking(move || cache.store(&place, age, &file, &stored)).await;
+        }
+        picture_response(data, current)
     }
 }
 
@@ -105,26 +125,28 @@ async fn read(file: &Path) -> Option<Vec<u8>> {
     blocking(move || std::fs::read(file).ok()).await.flatten()
 }
 
-async fn read_source(conns: &Conns, base: &str, rel: &str, uri_path: &str, size: u64) -> Result<Vec<u8>, u16> {
+/// The content, and for a file of this device its time as it is now
+async fn read_source(conns: &Conns, base: &str, rel: &str, uri_path: &str, size: u64) -> Result<(Vec<u8>, Option<i64>), u16> {
     if size > PROXY_MAX {
         return Err(413);
     }
     if base == LOCAL {
         let path = crate::fs::abs(rel).map_err(|_| 400u16)?;
-        return blocking(move || -> Result<Vec<u8>, u16> {
+        return blocking(move || -> Result<(Vec<u8>, Option<i64>), u16> {
             let entry = crate::fs::entry_of(&path).map_err(|_| 404u16)?;
-            // reading a cloud file would download it
-            if entry.online_only || entry.kind != crate::fs::Kind::File || entry.size.is_some_and(|n| n > PROXY_MAX) {
+            // Reading a cloud file would download it, and reading a pipe or a device may never end
+            if entry.online_only || !std::fs::metadata(&path).is_ok_and(|m| m.is_file()) || entry.size.is_some_and(|n| n > PROXY_MAX) {
                 return Err(415);
             }
-            std::fs::read(&path).map_err(|_| 404)
+            let data = std::fs::read(&path).map_err(|_| 404u16)?;
+            Ok((data, Some(entry.modified.unwrap_or(0))))
         })
         .await
         .unwrap_or(Err(500));
     }
     let response = proxy::serve(conns, "GET", uri_path, None).await;
     match response.status {
-        200 => Ok(response.body),
+        200 => Ok((response.body, None)),
         status => Err(status),
     }
 }
@@ -157,9 +179,11 @@ fn split_name(base: &str, rel: &str) -> Option<(String, String)> {
     (!name.is_empty()).then(|| (dir.to_string(), name.to_string()))
 }
 
-fn picture_response(body: Vec<u8>) -> ProxyResponse {
+/// `current`: whether the WebView may keep it under this URL
+fn picture_response(body: Vec<u8>, current: bool) -> ProxyResponse {
     let kind = if body.starts_with(&[0xFF, 0xD8]) { "image/jpeg" } else { "image/png" };
-    let headers = vec![("Content-Type", kind.to_string()), ("Cache-Control", "private, max-age=3600".into()), ("X-Content-Type-Options", "nosniff".into())];
+    let kept = if current { "private, max-age=3600" } else { "no-store" };
+    let headers = vec![("Content-Type", kind.to_string()), ("Cache-Control", kept.into()), ("X-Content-Type-Options", "nosniff".into())];
     ProxyResponse { status: 200, headers: proxy::cors(headers), body }
 }
 
@@ -168,6 +192,14 @@ fn picture_response(body: Vec<u8>) -> ProxyResponse {
 pub async fn thumbs_forget(thumbs: tauri::State<'_, Arc<Thumbs>>, place: String) -> crate::fs::FsResult<()> {
     let thumbs = thumbs.inner().clone();
     blocking(move || thumbs.forget(&place)).await;
+    Ok(())
+}
+
+/// The places that are added, each with its base, told after the app starts
+#[tauri::command]
+pub async fn thumbs_keep(thumbs: tauri::State<'_, Arc<Thumbs>>, places: Vec<(String, String)>) -> crate::fs::FsResult<()> {
+    let thumbs = thumbs.inner().clone();
+    blocking(move || thumbs.keep(places)).await;
     Ok(())
 }
 
@@ -190,6 +222,44 @@ mod tests {
         assert_eq!(split_name("smb://h/s/", "b.jpg"), Some(("".into(), "b.jpg".into())));
     }
 
+    fn request(source: &Path, modified: i64, size: u64) -> (String, String) {
+        let enc = |s: &str| utf8_percent_encode(s, NON_ALPHANUMERIC).to_string();
+        let uri = format!("/{}", enc(&format!("local/{}/{}", enc(LOCAL), enc(source.to_str().unwrap()))));
+        (uri, format!("v={modified}-{size}&s=256"))
+    }
+
+    #[tokio::test]
+    async fn no_copy_is_kept_of_a_file_that_is_not_what_was_listed() {
+        let tmp = tempfile::tempdir().unwrap();
+        let source = tmp.path().join("a.png");
+        image::RgbImage::new(20, 10).save(&source).unwrap();
+        let thumbs = Thumbs::new(tmp.path().join("cache"));
+        let conns = Conns::new(Arc::new(crate::webdav::secret::MemoryStore::default()));
+        let entry = crate::fs::entry_of(&source).unwrap();
+        let (modified, size) = (entry.modified.unwrap(), entry.size.unwrap());
+        // changed since it was listed, or listed without a time
+        for (modified, size) in [(modified - 1, size), (modified, size + 1), (0, size)] {
+            let (uri, query) = request(&source, modified, size);
+            let shown = thumbs.serve(&conns, "GET", &uri, Some(&query)).await;
+            assert_eq!(shown.status, 200);
+            assert!(shown.headers.iter().any(|(k, v)| *k == "Cache-Control" && v == "no-store"));
+        }
+        assert!(!tmp.path().join("cache").exists());
+    }
+
+    /// A link to a device that never ends, named like an image
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn what_is_not_a_file_is_not_read() {
+        let tmp = tempfile::tempdir().unwrap();
+        let source = tmp.path().join("endless.jpg");
+        std::os::unix::fs::symlink("/dev/zero", &source).unwrap();
+        let thumbs = Thumbs::new(tmp.path().join("cache"));
+        let conns = Conns::new(Arc::new(crate::webdav::secret::MemoryStore::default()));
+        let (uri, query) = request(&source, 1, 0);
+        assert_eq!(thumbs.serve(&conns, "GET", &uri, Some(&query)).await.status, 415);
+    }
+
     #[tokio::test]
     async fn a_copy_of_a_file_of_this_device_is_made_once_and_removed_with_its_source() {
         let tmp = tempfile::tempdir().unwrap();
@@ -201,9 +271,7 @@ mod tests {
         let thumbs = Thumbs::new(tmp.path().join("cache"));
         let conns = Conns::new(Arc::new(crate::webdav::secret::MemoryStore::default()));
         let entry = crate::fs::entry_of(&source).unwrap();
-        let enc = |s: &str| utf8_percent_encode(s, NON_ALPHANUMERIC).to_string();
-        let uri = format!("/{}", enc(&format!("local/{}/{}", enc(LOCAL), enc(source.to_str().unwrap()))));
-        let query = format!("v={}-{}&s=256", entry.modified.unwrap(), entry.size.unwrap());
+        let (uri, query) = request(&source, entry.modified.unwrap(), entry.size.unwrap());
 
         let made = thumbs.serve(&conns, "GET", &uri, Some(&query)).await;
         assert_eq!(made.status, 200);

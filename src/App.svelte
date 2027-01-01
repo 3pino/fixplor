@@ -45,7 +45,7 @@
   import { springLoad } from './lib/springLoad';
   import { createDavFs } from './lib/fs/webdav';
   import { createCreds, type CredSecret } from './lib/fs/creds';
-  import { forgetThumbnails } from './lib/fs/thumb';
+  import { forgetThumbnails, keepThumbnails } from './lib/fs/thumb';
   import { createPins } from './lib/fs/pins';
   import Button from '@3pino/ui-kit-web/Button.svelte';
   import { FsError, type CertIssue, type FsPlace } from './lib/fs/types';
@@ -296,6 +296,7 @@
     // What is open of a place whose server changed is of the old one
     for (const old of before) {
       const next = saved.get(old.id);
+      if (!next || next.url !== old.url) void forgetThumbnails(old.id);
       if (next && (next.url !== old.url || (trashMoved && old.id === disnansId))) rebuild(old.id);
     }
     await readShare();
@@ -771,6 +772,7 @@
     let stopConfig: (() => void) | undefined;
     const config = initConfigPersistence({ onChanged: applyFileChange, onError: () => host.toast('設定ファイルを読み込めないため、変更は保存されません', 'error'), onSharedUnreadable: () => host.toast('設定ファイルを読み込めません', 'error') });
     configRead = config.catch(() => {});
+    void configRead.then(() => keepThumbnails(saved.list));
     void config.then((stop) => (stopped ? stop() : (stopConfig = stop)));
     void checkAllFiles();
     // Shizuku のアプリ（許可の画面）から戻ったとき、許可されたかを確認し直す

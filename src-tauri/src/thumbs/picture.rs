@@ -18,6 +18,7 @@ struct Decoded {
 pub fn shrink(data: &[u8], side: u32) -> Option<Vec<u8>> {
     let format = image::guess_format(data).ok()?;
     let decoded = match format {
+        ImageFormat::Jpeg if holds_too_much(data) => None,
         ImageFormat::Jpeg => jpeg(data, side).or_else(|| any(data)),
         ImageFormat::Png | ImageFormat::Gif | ImageFormat::WebP | ImageFormat::Bmp => any(data),
         _ => None,
@@ -29,6 +30,18 @@ pub fn shrink(data: &[u8], side: u32) -> Option<Vec<u8>> {
     }
     image.apply_orientation(decoded.orientation);
     encode(&image, decoded.profile)
+}
+
+/// A progressive or lossless JPEG is held whole while it is decoded, however small the copy asked for, and neither
+/// decoder checks that against a limit: an allocation that fails ends the app. Also true of one whose header cannot be
+/// read here, as its size is unknown
+fn holds_too_much(data: &[u8]) -> bool {
+    use jpeg_decoder::{CodingProcess, Decoder};
+    let mut decoder = Decoder::new(data);
+    let (Ok(()), Some(info), Some(max)) = (decoder.read_info(), decoder.info(), Limits::default().max_alloc) else { return true };
+    // each sample is held as a 16-bit coefficient
+    let held = u64::from(info.width) * u64::from(info.height) * info.pixel_format.pixel_bytes() as u64 * 2;
+    info.coding_process != CodingProcess::DctSequential && held > max
 }
 
 /// A JPEG is decoded at an eighth, a quarter or half of its size where that is still large enough, which takes a
@@ -151,6 +164,25 @@ mod tests {
         assert_eq!((shown.width(), shown.height()), (64, 128));
         // what was on the left is now on top
         assert!(red(shown[(32, 10)]) && !red(shown[(32, 118)]));
+    }
+
+    /// The start of a JPEG up to where its size is said (`marker`: 0xC0 baseline, 0xC2 progressive)
+    fn header(marker: u8, side: u16) -> Vec<u8> {
+        let mut out = vec![0xFF, 0xD8, 0xFF, marker, 0, 17, 8];
+        out.extend_from_slice(&side.to_be_bytes());
+        out.extend_from_slice(&side.to_be_bytes());
+        out.extend_from_slice(&[3, 1, 0x11, 0, 2, 0x11, 0, 3, 0x11, 0]);
+        out
+    }
+
+    #[test]
+    fn a_jpeg_that_would_be_held_whole_beyond_the_limit_is_not_decoded() {
+        assert!(holds_too_much(&header(0xC2, 65535)));
+        assert!(shrink(&header(0xC2, 65535), 128).is_none());
+        assert!(!holds_too_much(&header(0xC2, 4000)));
+        // read a part at a time
+        assert!(!holds_too_much(&header(0xC0, 65535)));
+        assert!(!holds_too_much(&written(&halves(800, 400), ImageFormat::Jpeg)));
     }
 
     #[test]

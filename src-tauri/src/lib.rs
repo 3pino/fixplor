@@ -1081,6 +1081,7 @@ pub fn run() {
             fs_list,
             watch::fs_watch,
             thumbs::thumbs_forget,
+            thumbs::thumbs_keep,
             fs_stat,
             fs_move_streams,
             fs_put_zone,

@@ -5,9 +5,10 @@
 //! Only what is named like this is ever removed, and links are not followed: nothing outside the cache can be reached.
 
 use sha2::{Digest, Sha256};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Component, Path, PathBuf, Prefix};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{PoisonError, RwLock};
 
 /// One entry of a folder as the screen was told of it
 pub struct Listed {
@@ -41,11 +42,34 @@ pub fn file(folder: &Path, name: &str, modified: i64, size: u64, side: u32) -> P
 
 pub struct Cache {
     root: PathBuf,
+    /// How often each place was forgotten while the app has run. Held while a copy is written, so that none appears
+    /// after its place was forgotten
+    forgotten: RwLock<HashMap<String, u64>>,
 }
 
 impl Cache {
     pub fn new(root: PathBuf) -> Self {
-        Self { root }
+        Self { root, forgotten: RwLock::default() }
+    }
+
+    /// To be asked before the source is read, and given to `store`
+    pub fn age(&self, place: &str) -> u64 {
+        self.forgotten.read().unwrap_or_else(PoisonError::into_inner).get(place).copied().unwrap_or(0)
+    }
+
+    /// Copies of pictures of places that ask for a password are kept too: no other user of the device may read them
+    fn make_root(&self) -> std::io::Result<()> {
+        let mut builder = std::fs::DirBuilder::new();
+        builder.recursive(true);
+        #[cfg(unix)]
+        std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+        builder.create(&self.root)?;
+        // one that was there already, unless it is a link to a folder of the user's
+        #[cfg(unix)]
+        if is_dir(&self.root) {
+            std::fs::set_permissions(&self.root, std::os::unix::fs::PermissionsExt::from_mode(0o700))?;
+        }
+        Ok(())
     }
 
     fn top(&self, place: &str, base: &str) -> PathBuf {
@@ -79,10 +103,15 @@ impl Cache {
         Some(out)
     }
 
-    /// Writes a copy whole or not at all
-    pub fn store(&self, file: &Path, data: &[u8]) -> std::io::Result<()> {
+    /// Writes a copy whole or not at all; none for a place forgotten since `age` was asked
+    pub fn store(&self, place: &str, age: u64, file: &Path, data: &[u8]) -> std::io::Result<()> {
         static COUNT: AtomicU64 = AtomicU64::new(0);
+        let forgotten = self.forgotten.read().unwrap_or_else(PoisonError::into_inner);
+        if forgotten.get(place).copied().unwrap_or(0) != age {
+            return Ok(());
+        }
         let folder = file.parent().ok_or(std::io::ErrorKind::InvalidInput)?;
+        self.make_root()?;
         std::fs::create_dir_all(folder)?;
         let temporary = folder.join(format!("tmp-{}-{}", std::process::id(), COUNT.fetch_add(1, Ordering::Relaxed)));
         let stored = std::fs::write(&temporary, data).and_then(|()| std::fs::rename(&temporary, file));
@@ -93,7 +122,29 @@ impl Cache {
     }
 
     pub fn forget(&self, place: &str) {
+        let mut forgotten = self.forgotten.write().unwrap_or_else(PoisonError::into_inner);
+        *forgotten.entry(place.to_string()).or_default() += 1;
         remove_tree(&self.root.join(part("p", place)));
+    }
+
+    /// Removes the copies of every place and base not among `added`: one taken off, or pointed elsewhere, where the
+    /// app could not say so (the settings file changed while it was closed)
+    pub fn keep(&self, added: &[(String, String)]) {
+        let mut places: HashMap<String, HashSet<String>> = HashMap::new();
+        for (place, base) in added {
+            places.entry(part("p", place)).or_default().insert(part("b", base));
+        }
+        for (name, path) in folders(&self.root, "p-") {
+            let Some(bases) = places.get(&name) else {
+                remove_tree(&path);
+                continue;
+            };
+            for (name, path) in folders(&path, "b-") {
+                if !bases.contains(&name) {
+                    remove_tree(&path);
+                }
+            }
+        }
     }
 
     /// Compares the copies of files of this device with the files, and removes those that no longer match
@@ -102,41 +153,44 @@ impl Cache {
         if !is_dir(&top) {
             return;
         }
+        // A network place (a mapped drive, a mount) can be slow or ask to sign in: it is only looked at when opened
         #[cfg(not(any(windows, target_os = "android")))]
-        sweep(&top, Path::new("/"));
+        sweep(&top, Path::new("/"), &crate::fs::is_remote);
         // Android lets no app list `/`: start where the storage is
         #[cfg(target_os = "android")]
         for storage in crate::fs::places() {
             if let Some(below) = self.folder(place, base, &storage.path).filter(|f| is_dir(f)) {
-                sweep(&below, Path::new(&storage.path));
+                sweep(&below, Path::new(&storage.path), &crate::fs::is_remote);
             }
         }
         #[cfg(windows)]
         for drive in 'A'..='Z' {
             let below = top.join(part("d", &format!("{drive}:")));
             let root = format!("{drive}:\\");
-            if is_dir(&below) && !is_network_drive(&root) {
-                sweep(&below, Path::new(&root));
+            if is_dir(&below) && !crate::fs::is_remote(Path::new(&root)) {
+                sweep(&below, Path::new(&root), &crate::fs::is_remote);
             }
         }
     }
 }
 
-/// A mapped network drive can be slow or ask to sign in: it is only looked at when it is opened
-#[cfg(windows)]
-fn is_network_drive(root: &str) -> bool {
-    use windows::core::HSTRING;
-    use windows::Win32::Storage::FileSystem::GetDriveTypeW;
-    const DRIVE_REMOTE: u32 = 4;
-    // SAFETY: the string lives for the call
-    unsafe { GetDriveTypeW(&HSTRING::from(root)) == DRIVE_REMOTE }
-}
-
-fn is_dir(path: &Path) -> bool {
+/// A folder that is one itself, not a link to one
+pub fn is_dir(path: &Path) -> bool {
     std::fs::symlink_metadata(path).is_ok_and(|m| m.is_dir())
 }
 
-fn sweep(folder: &Path, source: &Path) {
+/// The folders in `folder` whose names start with `kind`
+fn folders(folder: &Path, kind: &str) -> Vec<(String, PathBuf)> {
+    let Ok(items) = std::fs::read_dir(folder) else { return Vec::new() };
+    items
+        .flatten()
+        .filter(|item| item.file_type().is_ok_and(|t| t.is_dir()))
+        .filter_map(|item| Some((item.file_name().into_string().ok()?, item.path())))
+        .filter(|(name, _)| name.starts_with(kind))
+        .collect()
+}
+
+fn sweep(folder: &Path, source: &Path, remote: &dyn Fn(&Path) -> bool) {
     // A folder that cannot be read (a drive taken out, no permission) keeps its copies
     let Ok(entries) = crate::fs::list(source) else { return };
     let listed: Vec<Listed> = entries.iter().map(Listed::from).collect();
@@ -144,7 +198,9 @@ fn sweep(folder: &Path, source: &Path) {
     for entry in entries.iter().filter(|e| e.kind == crate::fs::Kind::Dir) {
         let below = folder.join(part("d", &entry.name));
         if let (true, Ok(path)) = (is_dir(&below), crate::fs::abs(&entry.path)) {
-            sweep(&below, &path);
+            if !remote(&path) {
+                sweep(&below, &path, remote);
+            }
         }
     }
 }
@@ -154,7 +210,8 @@ fn copy_of(file: &str) -> Option<(&str, i64, u64)> {
     let mut parts = file.split('_');
     let (name, modified, size) = (parts.next()?, parts.next()?, parts.next()?);
     parts.next()?.parse::<u32>().ok()?;
-    (name.starts_with("t-") && parts.next().is_none()).then_some((name, modified.parse().ok()?, size.parse().ok()?))
+    let hashed = name.strip_prefix("t-").is_some_and(|hex| hex.len() == 16 && hex.bytes().all(|b| b.is_ascii_hexdigit()));
+    (hashed && parts.next().is_none()).then_some((name, modified.parse().ok()?, size.parse().ok()?))
 }
 
 /// Removes the copies in `folder` that match nothing in `listed`, and the folders of folders that are not there
@@ -200,7 +257,7 @@ mod tests {
 
     fn put(cache: &Cache, dir: &str, name: &str) -> PathBuf {
         let path = file(&cache.folder("p1", SMB, dir).unwrap(), name, 10, 3, 128);
-        cache.store(&path, b"x").unwrap();
+        cache.store("p1", cache.age("p1"), &path, b"x").unwrap();
         path
     }
 
@@ -246,6 +303,48 @@ mod tests {
     }
 
     #[test]
+    fn no_copy_appears_for_a_place_forgotten_while_it_was_made() {
+        let tmp = tempfile::tempdir().unwrap();
+        let cache = Cache::new(tmp.path().join("cache"));
+        let path = file(&cache.folder("p1", SMB, "s").unwrap(), "a.jpg", 10, 3, 128);
+        let age = cache.age("p1");
+        cache.forget("p1");
+        cache.store("p1", age, &path, b"x").unwrap();
+        assert!(!path.exists());
+        // what is asked for afterwards is kept (the place pointed elsewhere, or added again)
+        cache.store("p1", cache.age("p1"), &path, b"x").unwrap();
+        assert!(path.exists());
+    }
+
+    #[test]
+    fn copies_of_places_and_bases_no_longer_added_are_removed() {
+        let tmp = tempfile::tempdir().unwrap();
+        let cache = Cache::new(tmp.path().join("cache"));
+        let [kept, moved, gone] = [("a", SMB), ("a", "smb://old/"), ("b", SMB)].map(|(place, base)| {
+            let path = file(&cache.folder(place, base, "s").unwrap(), "a.jpg", 10, 3, 128);
+            cache.store(place, 0, &path, b"x").unwrap();
+            path
+        });
+        cache.keep(&[("a".into(), SMB.into())]);
+        assert!(kept.exists());
+        assert!(!moved.exists() && !gone.exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_cache_is_readable_by_its_user_only() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("cache");
+        std::fs::create_dir(&root).unwrap();
+        std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o775)).unwrap();
+        for root in [root, tmp.path().join("new/cache")] {
+            put(&Cache::new(root.clone()), "s", "a.jpg");
+            assert_eq!(std::fs::metadata(&root).unwrap().permissions().mode() & 0o777, 0o700);
+        }
+    }
+
+    #[test]
     fn a_path_that_climbs_has_no_folder() {
         let cache = Cache::new(PathBuf::from("c"));
         assert_eq!(cache.folder("p", SMB, "a/../.."), None);
@@ -262,16 +361,23 @@ mod tests {
             std::fs::write(photos.join(f), "123").unwrap();
         }
         let cache = Cache::new(tmp.path().join("cache"));
-        let keep = |dir: &Path, name: &str| {
+        let copy = |dir: &Path, name: &str| {
             let entry = crate::fs::entry_of(&dir.join(name)).unwrap();
             let path = file(&cache.folder("local", super::super::LOCAL, dir.to_str().unwrap()).unwrap(), name, entry.modified.unwrap(), 3, 128);
-            cache.store(&path, b"x").unwrap();
+            cache.store("local", 0, &path, b"x").unwrap();
             path
         };
-        let a = keep(&photos, "a.jpg");
-        let b = keep(&photos.join("trip"), "b.jpg");
+        let a = copy(&photos, "a.jpg");
+        let b = copy(&photos.join("trip"), "b.jpg");
         cache.sweep("local", super::super::LOCAL);
         assert!(a.exists() && b.exists());
+
+        // what lies on a network folder is not looked at, so its copy stays though the file went
+        std::fs::remove_file(photos.join("trip/b.jpg")).unwrap();
+        let folder = cache.folder("local", super::super::LOCAL, photos.to_str().unwrap()).unwrap();
+        sweep(&folder, &photos, &|p| p.ends_with("trip"));
+        assert!(a.exists() && b.exists());
+
         std::fs::remove_dir_all(photos.join("trip")).unwrap();
         cache.sweep("local", super::super::LOCAL);
         assert!(a.exists() && !b.exists());
