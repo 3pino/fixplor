@@ -622,6 +622,33 @@ fn an_old_file_stays_while_ours_cannot_stand_in_for_it() {
 }
 
 #[test]
+fn the_old_files_stay_once_ours_were_seen_missing_or_broken() {
+    let env = Env::with_old_data();
+    let now = env.start().locations;
+    fs::remove_file(&now.creds).unwrap();
+    fs::write(&now.settings, "{ broken").unwrap();
+    env.launch();
+    // Made anew, with only some of it entered again
+    fs::write(&now.settings, "{}").unwrap();
+    env.creds(&now.creds).set("p1", "https://nas.example/dav/", "taro", Some("entered-again")).unwrap();
+    env.launch();
+    env.launch();
+    assert!(env.old("settings.jsonc").exists() && env.old("dav-creds.json").exists());
+    // The rest goes
+    assert!(!env.old("dav-pins.json").exists());
+}
+
+#[test]
+fn a_broken_note_of_what_was_seen_brings_no_removed_password_back() {
+    let env = Env::with_old_data();
+    let now = env.start().locations;
+    env.creds(&now.creds).clear("p1").unwrap();
+    fs::write(env.app.secrets_dir().join("legacy-seen.json"), "{ broken").unwrap();
+    env.launch();
+    assert!(env.creds(&now.creds).info("p1").unwrap().is_none());
+}
+
+#[test]
 fn nothing_is_removed_while_a_variable_replaces_the_unified_folder() {
     let env = Env::with_old_data();
     env.launch();
@@ -671,11 +698,11 @@ fn nothing_is_removed_while_the_take_over_fails() {
     assert_eq!(names(&run.events), ["data-take-over-failed"]);
     assert_eq!(env.left(), before);
     assert!(!old::retired(&env.app));
-    // Mended: taken over, then removed
+    // Mended: taken over. Ours was seen broken, so the old one stays
     fs::write(&now.settings, "{}").unwrap();
     env.launch();
     assert_eq!(settings(&now.settings)["haptics"], true);
-    assert!(!env.old("settings.jsonc").exists());
+    assert!(env.old("settings.jsonc").exists() && !env.old("dav-creds.json").exists());
 }
 
 #[test]
