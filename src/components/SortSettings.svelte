@@ -4,7 +4,6 @@
   import Toggle from '@3pino/ui-kit-web/Toggle.svelte';
   import { settings, SORT_KEYS } from '../lib/settings.svelte';
 
-  // 設定の「フォルダを先に並べる」: 並び替えの項目ごとに、フォルダをファイルより先に並べるか。決めていなければ、名前の順のときだけ先
   const LABEL = { name: '名前', kind: '種類', modified: '更新日時', created: '作成日時', size: 'サイズ' } as const;
 </script>
 

@@ -671,7 +671,6 @@ describe('左の欄で、いま見ている置き場所を押す', () => {
     window.dispatchEvent(new KeyboardEvent('keydown', { key: k, altKey: true, bubbles: true, cancelable: true }));
     await settle();
   };
-  /** Pinohub Share の docs/sub を開いた状態にする */
   const deepInShare = async (): Promise<void> => {
     fake.pinohub.server = server('connected');
     fake.dav.set('docs/sub', { kind: 'dir', etag: 'sub' });
@@ -897,7 +896,6 @@ describe('認証（Basic・認証情報は fixplor 独自の保管先）', () =>
     submit();
     await settle();
     expect(credSets().at(-1)).toMatchObject({ user: 'taro', password: 'old-pass' });
-    // もう一度開いて、パスワードを変える
     button('「実家」を編集').click();
     await settle();
     type('place-password', 'new-pass');
@@ -1109,7 +1107,6 @@ describe('証明書の固定（自己署名・私的 CA の https）', () => {
     submit();
     await settle();
     expect(fake.pins.has(p.place.id)).toBe(false);
-    // 解除ボタン
     fake.pins.set(p.place.id, { base: 'https://other.example/dav/', fingerprint: FP_A });
     button('「自宅」を編集').click();
     await settle();
@@ -1117,7 +1114,6 @@ describe('証明書の固定（自己署名・私的 CA の https）', () => {
     await settle();
     expect(fake.pins.has(p.place.id)).toBe(false);
     expect(document.querySelector('.modal')).toBeNull();
-    // 外す
     fake.pins.set(p.place.id, { base: 'https://other.example/dav/', fingerprint: FP_A });
     button('「自宅」を編集').click();
     await settle();

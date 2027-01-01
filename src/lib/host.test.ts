@@ -63,7 +63,6 @@ describe('ファイルを開く（OS の既定のアプリ）', () => {
     expect(open).toHaveBeenCalledWith('home/a.txt');
     await host.download.file({ url: openHref('bad'), name: 'bad' });
     expect(s.shell.toasts.at(-1)).toMatchObject({ kind: 'error', text: '「bad」を開けませんでした: 権限がありません' });
-    // ほかの URL（部品の外から来たもの）は開かない
     await host.download.file({ url: 'https://example.com/', name: 'x' });
     expect(open).toHaveBeenCalledTimes(2);
   });
@@ -235,7 +234,7 @@ describe('Android file drag', () => {
       await vi.waitFor(() => expect(call).toHaveBeenCalledWith('fs_drag_out_deferred', expect.objectContaining({ items: [expect.objectContaining({ name: 'photos', dir: true })] }), undefined));
       call.mockClear();
 
-      // F1: If begin() returns false (finger already lifted), never invoke fs_drag_out_deferred.
+      // If begin() returns false (finger already lifted), never invoke fs_drag_out_deferred.
       host.dragOut?.([entry], () => false, { dragId: 'net-skip' });
       expect(call).not.toHaveBeenCalled();
       expect(downloadFile).not.toHaveBeenCalled();
@@ -268,7 +267,7 @@ describe('Android file drag', () => {
       await vi.waitFor(() => expect(call).toHaveBeenCalledWith('plugin:fixplor-storage|provide_dnd_file', { token: 'tok-raw', path: '/cache/dnd-out/paper.pdf' }));
       expect(downloadFile).toHaveBeenLastCalledWith(`docs/${name}`, expect.anything());
 
-      // N1: ok: false from provide_dnd_file reports failure instead of done.
+      // ok: false from provide_dnd_file reports failure instead of done.
       call.mockImplementation(async (cmd) => {
         if (cmd === 'plugin:fixplor-storage|provide_dnd_file') return { ok: false };
         return undefined;
@@ -276,7 +275,7 @@ describe('Android file drag', () => {
       emitOpen({ token: 'tok-fail', key: deferredArgs.items[0].key });
       await vi.waitFor(() => expect(state.shell.toasts.some((t) => t.kind === 'error')).toBe(true));
 
-      // N1: dnd-open-cancel with timeout aborts the running download.
+      // dnd-open-cancel with timeout aborts the running download.
       let seenSignal: AbortSignal | undefined;
       downloadFile.mockImplementationOnce(async (_path, opts?: { forDrag?: boolean; signal?: AbortSignal }) => {
         seenSignal = opts?.signal;

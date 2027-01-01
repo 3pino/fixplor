@@ -1,4 +1,4 @@
-# Tests src-tauri/windows/hooks.nsh with a small installer. The service must be installed (test-ci.ps1 calls this).
+# Tests src-tauri/windows/hooks.nsh with a small installer. The service must be installed.
 # Where the real hook would ask, this one writes a file instead.
 $ErrorActionPreference = "Stop"
 $MakeNsis = "${env:ProgramFiles(x86)}\NSIS\makensis.exe"

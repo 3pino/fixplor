@@ -32,7 +32,6 @@ function render(props: { alpha?: boolean; dark?: boolean } = {}) {
     img.dispatchEvent(new Event(type));
     flushSync();
   };
-  /** What is in the tile */
   const shown = () => [...target.children].map((c) => c.tagName.toLowerCase());
   return { img, fire, shown, onload, onerror };
 }

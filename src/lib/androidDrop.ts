@@ -42,7 +42,6 @@ export async function recordShadowMetrics(): Promise<void> {
 }
 
 /**
- * Bridge Android native drag-and-drop events from StoragePlugin into ExplorerHost['osDrop'].
  * Dropped files are staged natively in app cache and copied via nativePath so large files never enter JS memory.
  */
 export function createAndroidOsDrop(): ExplorerHost['osDrop'] {

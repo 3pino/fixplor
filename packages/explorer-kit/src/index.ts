@@ -1,4 +1,3 @@
-// @3pino/explorer-kit: ファイルエクスプローラーの共有の部品。
 // 画面（FileExplorer.svelte など）は、パスを指定して読み込む: import FileExplorer from '@3pino/explorer-kit/FileExplorer.svelte'
 
 export * from './types';

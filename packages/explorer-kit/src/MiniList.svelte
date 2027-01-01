@@ -8,9 +8,7 @@
   import { explorerDragItems, explorerDropEffect, isExplorerDrag } from './ops';
   import { parentOf } from './path';
 
-  // 横のビュー（親フォルダ・プレビュー）の、フォルダの中身の小さな一覧。見た目と、一覧からのドラッグの受け方は、どちらも同じ。
-  //   項目を押すと onpress。current の項目は、選んでいるときと同じ背景にする。
-  //   一覧（メインのビュー）からドラッグしてきた項目を、フォルダの行へ落とすとその中へ、行の無いところへ落とすと dropAll へ移す（Ctrl でコピー）
+  // 一覧からドラッグしてきた項目は、フォルダの行へ落とすとその中へ、行の無いところへ落とすと dropAll へ移す（Ctrl でコピー）
   let {
     explorer,
     entries,
@@ -33,7 +31,6 @@
     onpress: (e: Entry) => void;
   } = $props();
 
-  // ---- 項目の増減アニメーション（一覧と同じ 180ms） ----
   let prevListKey = '';
   let animateList = false;
   $effect.pre(() => {
@@ -56,7 +53,6 @@
   // svelte-ignore state_referenced_locally
   const { host } = explorer;
 
-  /** 落とす先のパス。落とすところでなければ null */
   let dropTarget = $state<string | null>(null);
   function canDrop(ev: DragEvent, dest: string): boolean {
     if (!isExplorerDrag(ev.dataTransfer)) return false;

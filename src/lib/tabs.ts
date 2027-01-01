@@ -1,11 +1,9 @@
-// タブの仕様（画面に依らない）。タブは「置き場所 + フォルダ」。保存・復元・並べ替え・閉じたあとの選び方・名前の付け方。
-
 import { savedDir } from './fs/mapping';
 
-/** 保存する「戻る」「進む」の履歴の長さの上限（古いものから捨てる） */
+/** これを超えた履歴は、古いものから捨てて保存する */
 export const MAX_SAVED_HISTORY = 200;
 
-/** back・forward は、開いていたフォルダの履歴（「戻る」「進む」で行ける先。古い順に、後ろが直近）。無ければ空 */
+/** back・forward は古い順（後ろが直近） */
 export type SavedTab = { place: string; dir: string; back?: string[]; forward?: string[] };
 export type SavedTabs = { tabs: SavedTab[]; active: number };
 
@@ -16,7 +14,7 @@ export function serializeTabs(s: SavedTabs, at?: number): string {
   return JSON.stringify({ v: 1, at, active: s.active, tabs: s.tabs.map((t) => ({ place: t.place, dir: t.dir, back: tail(t.back), forward: tail(t.forward) })) });
 }
 
-/** 更新の前に、ウィンドウごとに保存する画面の状態。`detached` は別のウィンドウ（タブの保存を上書きしない）、`tabs` は `serializeTabs` の文字 */
+/** 更新の前にウィンドウごとに保存する状態。`detached`（別のウィンドウ）はタブの保存を上書きしない */
 export type WindowScreen = { detached: boolean; tabs: string };
 
 export function windowScreen(v: unknown): WindowScreen | null {
@@ -42,16 +40,12 @@ export function newerTabs(stored: string | null, restored: string | null): strin
   return restored !== null && savedAt(restored) >= savedAt(stored) ? restored : stored;
 }
 
-/** 文字だけの並び。それ以外が混ざる・配列でないときは、無いものとして扱う */
 function stringList(v: unknown): string[] | undefined {
   if (!Array.isArray(v) || !v.every((x) => typeof x === 'string')) return undefined;
   return v.length > 0 ? v.slice(-MAX_SAVED_HISTORY) : undefined;
 }
 
-/**
- * 保存した文字から読む。壊れた値・形の違う値は null。
- * exists は、その置き場所がいま在るか（外した置き場所のタブは、捨てる）。
- */
+/** 壊れた値は null。exists が偽の置き場所（外した置き場所）のタブは捨てる */
 export function parseSavedTabs(raw: string | null, exists: (place: string) => boolean): SavedTabs | null {
   if (raw === null) return null;
   let v: unknown;
@@ -86,7 +80,7 @@ export function moveItem<T>(list: readonly T[], from: number, to: number): T[] {
   return out;
 }
 
-/** index のタブを閉じたあとに選ぶタブの位置（閉じたあとの並びでの位置。右隣があれば右、なければ左）。閉じる前の個数が length */
+/** 戻り値は閉じたあとの並びでの位置。length は閉じる前の個数 */
 export function indexAfterClose(index: number, length: number, activeIndex: number): number {
   if (index < activeIndex) return activeIndex - 1;
   if (index > activeIndex) return activeIndex;
@@ -97,7 +91,6 @@ export function cycleIndex(index: number, length: number, step: 1 | -1): number 
   return (index + step + length) % length;
 }
 
-/** フォルダの名前（パスの最後の段）。ネットワーク共有の根（\\ホスト\共有名）は、共有名だけ。無ければ空 */
 export function leafName(dir: string): string {
   return dir.slice(Math.max(dir.lastIndexOf('/'), dir.lastIndexOf('\\')) + 1);
 }

@@ -80,18 +80,16 @@
   import { copyEntry, createEntry, crossCopyEntry, crossMoveEntry, explorerHistory, groupEntry, HistoryBlockedError, HistoryBusyError, HistoryDeclinedError, leftoverText, moveEntry, trashEntry, type HistoryEntry } from './history';
   import type { ArchiveFormat, ClipboardPeek, ColumnWidths, Entry, EntryStyle, ExplorerApi, OpenApp, OsDropEntry, ViewerItem } from './types';
 
-  // エクスプローラーの画面（一覧・アイコン表示・選択・コピー・移動・ゴミ箱・名前の変更・外からの取り込み）。
-  // 置き場所（api）と、本体から借りる機能（host）は explorer で受け取る（explorer.ts）。この部品の一生のあいだ変わらない
-  // （別の置き場所を見せるときは、{#key} で作り直す）。
+  // explorer は、この部品の一生のあいだ変えないこと（別の置き場所を見せるときは、{#key} で作り直す）。
   const props: {
     explorer: Explorer;
-    /** ≡ のメニューに足す項目（本体の操作。引数は項目の ID（`back`・`forward`・`up`・`hidden`）と、押したあとにメニューを閉じる関数） */
+    /** ≡ のメニューに足す項目。引数は項目の ID（`back`・`forward`・`up`・`hidden`）と、メニューを閉じる関数 */
     menu?: Snippet<[string, () => void]>;
-    /** 項目を右クリックしたメニューの終わりに足す項目（1 件だけ選んでいるとき。本体の操作。引数は、選んだ項目と、押したあとにメニューを閉じる関数） */
+    /** 項目の右クリックのメニューの終わりに足す項目（1 件だけ選んでいるとき）。引数は選んだ項目と、メニューを閉じる関数 */
     entryMenu?: Snippet<[Entry, () => void]>;
-    /** 上端の行に足す部品（本体の操作。引数は部品の ID: `back`・`forward`・`up`・`hidden`。並びと出す／出さないは menuLayout.header） */
+    /** 上端の行に足す部品。引数は部品の ID（`back`・`forward`・`up`・`hidden`）。並びと出す・出さないは menuLayout.header */
     headerItem?: Snippet<[string]>;
-    /** 一覧の本文（`.file-explorer-body`）の先頭に差し込む案内（認証・証明書・権限の案内など） */
+    /** 一覧の本文（`.file-explorer-body`）の先頭に差し込む案内 */
     statusBanner?: Snippet;
     /** `statusBanner` が、読み込めない原因を説明して直す操作も出しているとき true。一覧のエラー（読み込めませんでした: …と再読み込み）を重ねて出さない */
     bannerExplainsError?: boolean;
@@ -99,15 +97,14 @@
     cover?: Snippet;
     /** 一覧の操作のホットキー（`search`・`open`・`rename`・`clearSelection`）。省いたものは、既定（EXPLORER_HOTKEYS） */
     keymap?: Keymap;
-    /** 詳細の列の幅（px）。見出しの境目をつまんで変えられる（省いた列は既定） */
+    /** 詳細の列の幅（px）。省いた列は既定 */
     columnWidths?: ColumnWidths;
-    /** 列の幅を変えたとき（保存するのは本体） */
     oncolumnwidths?: (widths: ColumnWidths) => void;
     /** 右クリックのメニューの並びと、出さない項目（項目の右クリック・空きの右クリック）と、上端の行の部品の並びと出さないもの。省くと既定。ID は menuLayout.ts の ENTRY_MENU_ITEMS・SPACE_MENU_ITEMS・HEADER_ITEMS */
     menuLayout?: MenuLayouts;
-    /** 項目ごとの見た目（アイコン・色・不透明度）を決める。条件に合わない項目は null（既定の見た目）。詳細・アイコンの両方で使う */
+    /** 条件に合わない項目は null（既定の見た目） */
     entryStyle?: (e: Entry) => EntryStyle | null;
-    /** カーソル（PC のフォーカスのある項目）が変わったとき。無ければ null（タッチでは、いつも null）。プレビューなどの別のビューが見る */
+    /** カーソル（PC のフォーカスのある項目）が変わったとき。タッチでは、いつも null */
     oncursor?: (e: Entry | null) => void;
     /** Keep the back / forward history when the screen is shown again (the same explorer shown again and again, as tabs do). Without it, the history starts where the screen opens */
     keepHistory?: boolean;
@@ -125,7 +122,6 @@
   const explorer = pick();
   const { api, urls, rules, host, nav: fileExplorer, index: dirIndex, buffer: explorerBuffer, selection: explorerSelection, view: explorerView, search } = explorer;
   const trashDir = rules.trashDir ?? null;
-  // Android は、選んでいるかどうかで出し分ける既定（headerLayout）
   const touchDefaults = host.platform.osName() === 'android';
   const headerIds = $derived(headerShown(HEADER_IDS, headerLayout(props.menuLayout?.header, touchDefaults), explorerSelection.showing));
   const scopeSource = explorer.scope;
@@ -133,9 +129,6 @@
   const PdfThumb = host.PdfThumb;
   const LONG_PRESS_MS = 400;
 
-  // 置き場所の中身を見るパネル（閲覧だけ。書き込み・削除はしない）。
-  // フォルダは中へ、画像は拡大表示、他のファイルはリンクで開く・保存する（明示的に押したときだけ）。
-  // 一覧は dirIndex のキャッシュ。files.changed で捨てられたら、ここで読み直す。
   const listing = $derived(fileExplorer.state);
   const crumbs = $derived(breadcrumbs(fileExplorer.dir).map((c) => ({ ...c, name: shownName(crumbName(c.path, c.name)) })));
   /** How the place writes a path, when it has its own way (Windows WSL) */
@@ -144,7 +137,6 @@
   const writtenPath = (path: string): string | null => shownPath(path) ?? api.fullPath?.(path) ?? null;
   /** パンくずのいちばん上。実際のパスがある置き場所（Android）は、置き場所の名前でなくそのパス */
   const rootCrumb = api.fullPath ? shownName(api.fullPath('')) : labels.root;
-  /** A folder's or item's name in hints, drag cards, the paste preview and messages */
   const dropName = (dir: string, root: string): string => dropNameIn(dir, root, shownPath);
   function crumbName(path: string, seg: string): string {
     // The first segment can be a whole `\\host\share`
@@ -155,9 +147,8 @@
     return x ? entryLabel(x) : seg;
   }
 
-  // ---- パンくずの ▸（その中のフォルダの一覧）。押したところの下に出す ----
   let crumbMenu = $state<{ path: string; x: number; y: number } | null>(null);
-  /** ゴミ箱の中（の道）か。ゴミ箱の中のフォルダは、一覧にできない（元の名前で並ばない） */
+  /** ゴミ箱の中のフォルダは、一覧にできない（元の名前で並ばない） */
   const inTrash = (path: string): boolean => trashDir !== null && (path === trashDir || path.startsWith(trashDir + '/'));
   function openCrumbMenu(ev: MouseEvent, path: string): void {
     ev.stopPropagation();
@@ -169,7 +160,7 @@
     dirIndex.ensure(path);
     crumbMenu = { path, x: box.left, y: box.bottom + 4 };
   }
-  /** 今のパスで、path の次の階層（一覧の中で ✓ を付ける）。今のパスの外なら null */
+  /** 今のパスで、path の次の階層。今のパスの外なら null */
   function crumbNext(path: string): string | null {
     const dir = fileExplorer.dir;
     const rest = path === '' ? dir : dir.startsWith(path + '/') ? dir.slice(path.length + 1) : '';
@@ -179,7 +170,6 @@
     void fileExplorer.dir;
     untrack(() => (crumbMenu = null));
   });
-  // パンくずが幅に収まらないときは、左（上の階層）から隠れる。隠れているときは、左の端を薄くして示す
   let crumbsEl: HTMLElement | undefined = $state();
   let crumbsClipped = $state(false);
   $effect(() => {
@@ -231,7 +221,7 @@
     if (!props.cover && needsLoad(dirIndex.state(dir))) untrack(() => dirIndex.ensure(dir));
   });
 
-  /** PC の Tauri（Windows・Linux）。選択の操作は常に効き、0 件でも終わらない（Android・ブラウザは、選択モードに入ってから選ぶ） */
+  /** PC は選択の操作が常に効き、0 件でも終わらない（Android・ブラウザは、選択モードに入ってから選ぶ） */
   function isDesktopPc(): boolean {
     if (!host.platform.isTauri()) return false;
     const os = host.platform.osName();
@@ -239,7 +229,6 @@
   }
   explorerSelection.desktop = isDesktopPc();
 
-  // ---- 階層移動の左右スライド（子へ潜るときは左へ避け、親へ上がるときは右へ避ける） ----
   watchDirSlide({
     dir: () => fileExplorer.dir,
     host: () => bodyEl,
@@ -262,7 +251,6 @@
     }, 200);
   }
 
-  // ---- タスクがすべて完了したら 1 秒だけ緑のチェックを出す ----
   let tasksJustDone = $state(false);
   let tasksDoneTimer: ReturnType<typeof setTimeout> | undefined;
   let prevRunningTasks = explorerTasks.runningCount;
@@ -284,7 +272,6 @@
   });
   onDestroy(() => clearTimeout(tasksDoneTimer));
   const tasksIcon = $derived<'running' | 'done' | 'idle'>(explorerTasks.runningCount > 0 ? 'running' : tasksJustDone ? 'done' : 'idle');
-  // アイコンの切り替え全体の時間。消える 3 割、現れる 7 割（動きを減らす設定では即座に切り替える）
   const TASKS_ICON_MS = 250;
   const reduceMotion = typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
   const tasksIconOutMs = Math.round(TASKS_ICON_MS * 0.3);
@@ -295,7 +282,6 @@
     return fade(node, params);
   }
 
-  // ---- The reload button shows the loader in place of its icon for one turn at least after a press, and while the folder is read ----
   /** Longer than one turn of the loader (0.9s), so that the turn's own event is what ends it */
   const RELOAD_TURN_FALLBACK_MS = 1000;
   const isDirLoading = $derived(!props.cover && (listing === undefined || listing.kind === 'loading' || (listing.kind === 'ok' && listing.stale === true)));
@@ -344,7 +330,7 @@
     }
   });
 
-  // 選択モードと名前の書き換えは、フォルダを変えたら外す（別のフォルダの項目を選んだままにしない）
+  // 別のフォルダの項目を選んだままにしない
   $effect(() => {
     void fileExplorer.dir;
     untrack(() => {
@@ -357,12 +343,11 @@
       cursorPath = null;
       renamingPath = null;
       clearTimeout(renameTimer);
-      // 横にスクロールしていたところは、フォルダを移ったら左端へ戻す
       if (bodyEl) bodyEl.scrollLeft = 0;
     });
   });
 
-  // M7: Keep collapsed rows collapsed until the directory listing reload finishes.
+  // Keep collapsed rows collapsed until the directory listing reload finishes.
   $effect(() => {
     const l = listing;
     if (l?.kind === 'ok' && !l.stale && pendingCollapses.length > 0) {
@@ -370,8 +355,7 @@
     }
   });
 
-  // 戻る・上の階層へ上がったとき、いたフォルダを、一覧で選んで（フォーカスして）見えるようにする
-  // （どのフォルダか分からなくならないように。下の階層から上がったときだけ）
+  // 上の階層へ上がったときは、いたフォルダを選んで見えるようにする（どのフォルダか分からなくならないように）
   let lastDir = fileExplorer.dir;
   let revealPath: string | null = null;
   /** フォルダを移った直後で、まだ、選ぶ項目を決めていない（一覧が読み終わったら、選ぶ） */
@@ -390,16 +374,14 @@
       if (from === dir) return;
       revealNeeded = true;
       const rest = dir === '' ? from : from.startsWith(dir + '/') ? from.slice(dir.length + 1) : null;
-      // 上がったときは、いたフォルダ。それ以外（下へ入る・戻る・進む）は、そのフォルダで最後に選んだ項目
       if (rest) revealPath = childPath(dir, rest.split('/')[0]);
       else revealPath = explorer.lastSelected.get(dir) ?? null;
-      // 親フォルダのビューが押した項目（このフォルダ直下のもの）があれば、それを最優先
       const asked = explorer.revealRequest;
       explorer.revealRequest = null;
       if (asked !== null && parentOf(asked) === dir) revealPath = asked;
     });
   });
-  // フォルダごとに、最後に選んだ項目を一時記憶する（空にしたときは、前のものを残す）
+  // 選択を空にしたときは、前に選んだ項目を残す
   $effect(() => {
     const last = explorerSelection.paths().at(-1);
     if (last === undefined || !explorerSelection.desktop) return;
@@ -414,7 +396,6 @@
       revealPath = null;
       return;
     }
-    // 戻る・上がるなら、いた（最後に選んだ）項目。それが無ければ（PC は）最初の項目
     const wanted = revealPath !== null && [...l.entries.values()].some((e) => e.path === revealPath) ? revealPath : null;
     const path = wanted ?? (explorerSelection.desktop ? untrack(() => shownEntries[0]?.path ?? null) : null);
     untrack(() => {
@@ -444,7 +425,6 @@
     });
   });
 
-  /** 項目を見える位置へ。PC と、明示して指定されたファイルは選ぶ。 */
   function revealItem(path: string, selectFile = false): void {
     const el = [...(bodyEl?.querySelectorAll<HTMLElement>('.file-explorer-item') ?? [])].find((x) => x.dataset.path === path);
     if (!el) return;
@@ -457,9 +437,7 @@
     el.querySelector<HTMLElement>('.file-explorer-row')?.focus({ preventScroll: true });
   }
 
-  // 選んでいる間の「戻る」（Android の戻る・Alt+←）は、選択を解除する（フォルダやパネルは戻らない）。
-  // PC の 0 件（操作だけ続いている）では登録しない（戻るを奪わない）
-  // 戻った・上へ上がったときに、いたフォルダをこちらで選んだだけのとき（revealedPath）は、「戻る」を奪わない（ここで止めると、さらに戻れない）
+  // 選んでいる間の「戻る」は、選択を解除する。ただし、いたフォルダをこちらで選んだだけのとき（revealedPath）は奪わない（ここで止めると、さらに戻れない）
   $effect(() => {
     if (!explorerSelection.showing) return;
     if (revealedPath !== null && explorerSelection.count === 1 && explorerSelection.has(revealedPath)) return;
@@ -529,19 +507,14 @@
   const rankedEntries = $derived(ranked && ranked.input === rankInput ? ranked.entries : null);
   const shownEntries = $derived((!search.showingResults ? rankedEntries : null) ?? filteredEntries);
   const nameSearchHits = $derived((search.showingResults ? rankedEntries : null) ?? search.hits);
-  /**
-   * 画面に出ていて選べる項目（矢印で移るもの・操作の対象にできるもの）。名前の検索の結果を出している間は結果、
-   * 内容の検索の結果は選べないので無し、それ以外は一覧（絞り込んだ後のもの）
-   */
+  /** 画面に出ていて選べる項目（矢印での移動と、操作の対象）。内容の検索の結果は選べない */
   const navPaths = $derived.by((): string[] => {
     if (props.cover) return [];
     if (!search.showingResults) return shownEntries.map((e) => e.path);
     return search.mode === 'name' ? nameSearchHits.map((e) => e.path) : [];
   });
 
-  // ---- 項目の増減の動き（削除・貼り付け・隠しファイルの切り替えなど） ----
-  // 同じフォルダの読めた一覧が変わったときだけ動かす（フォルダを移ったとき・読み込んだとき・絞り込みを打っているときは動かさない）。
-  // 減る項目は、薄くなってから間を詰める。増える項目は、間を空けてから現れる
+  // 項目の増減は、同じフォルダの一覧が変わったときだけ動かす（フォルダの移動・読み込み・絞り込みの入力では動かさない）
   let listKey = '';
   let animateList = false;
   /** 一覧が変わるたびに（DOM を書き換える前に）、動かすかを決める。kindText の宣言のあとで始める */
@@ -568,7 +541,6 @@
     };
   }
 
-  // ---- フォルダのサイズ（詳細の「サイズ」の列）。置き場所が folderSize を持つときだけ、フォルダを 1 つずつ順に数える ----
   // A counted size is cached and not counted again while the folder's modification time is the same (it shows at once when the screen is shown again).
   // 更新日時は、直下の追加・削除でしか変わらない（深いところの変化は見えない）ので、再読み込み（F5）では、一時記憶した値を捨てて数え直す。
   type FolderSize = { size: number; partial: boolean } | 'loading' | 'error';
@@ -623,11 +595,10 @@
       sizeGen++;
     };
   });
-  // ---- 詳細の列の幅（見出しの右の境目をつまんで変える。どの列も変えられ、右に余りがあってもよい。名前の列は、変えるまで残りの幅を使う） ----
   const COL_MIN_PX = 48;
   const COL_MAX_PX = 1000;
   type ColumnKey = keyof ColumnWidths;
-  // 初めの幅だけを受け取る（あとはここで持ち、変えたら oncolumnwidths で通知する）
+  // props は初めの幅だけ使う（あとの変更は追わない）
   let colWidths = $state<ColumnWidths>(untrack(() => ({ ...props.columnWidths })));
   const colStyle = $derived(
     (Object.entries(colWidths) as [ColumnKey, number | undefined][])
@@ -662,7 +633,7 @@
     props.oncolumnwidths?.({ ...rest });
   }
 
-  /** null: the folder is still being counted (the cell shows the loader) */
+  /** null: the folder is still being counted */
   function sizeCell(e: Entry): string | null {
     if (e.kind === 'file') return formatSize(e.size);
     const s = e.trash ? undefined : folderSizes.get(e.path);
@@ -671,9 +642,6 @@
     return `${s.partial ? '≥ ' : ''}${formatSize(s.size)}`;
   }
 
-
-
-  // 操作のメニュー（≡）とタスク一覧。項目を選んだら閉じてから動く
   let menuOpen = $state(false);
   let sortMenuOpen = $state(false);
   let tasksOpen = $state(false);
@@ -693,13 +661,11 @@
 
   const previewKindOf = (e: Entry): string | null => (host.previewKind ?? host.viewerKind)(e.name, e.mime);
   /**
-   * 拡大表示で開く種類。種類が決まらない拡張子（.ahk など）も、バイナリと分かっていなければ、文字として開いてみる
-   * （中身を読んで文字かを決めるのは、ビューアー。文字でなければ、そう表示する）。拡大表示の前後の一覧には入れない。
-   * プレビューの欄がすでに読んでバイナリと分かっているファイルは、開かない（Space は、これまでどおり選ぶ）
+   * 種類が決まらない拡張子（.ahk など）も、バイナリと分かっていなければ文字として開いてみる（文字かを決めるのはビューアー）。
+   * 拡大表示の前後の一覧には入れない。バイナリと分かっているファイルは開かない（Space は選ぶ）
    */
   const openKindOf = (e: Entry): string | null => previewKindOf(e) ?? (host.previewKind && isTextCandidate(e.name, e.mime) && !isKnownBinary(e) ? 'text' : null);
 
-  /** 画像・PDF・テキスト・音声・動画などの拡大表示。前後の項目は、このフォルダで拡大表示できるものを今の並び順で渡す */
   function openViewer(e: Entry, pool?: readonly Entry[]): void {
     const why = api.refusal?.(e.path);
     if (why) {
@@ -722,8 +688,6 @@
     host.openViewer(item(e), viewable);
   }
 
-  // ---- 検索（名前の絞り込み・サブフォルダも探す）。バーの虫めがね・Ctrl+F で開く ----
-
   let searchInput: HTMLInputElement | undefined = $state();
   function openSearch(): void {
     search.open = true;
@@ -737,7 +701,6 @@
     if (search.open) searchInput?.select();
     else openSearch();
   }
-  // ---- パス欄（押すと、書き換えられる。Ctrl+L でも） ----
   let pathEditing = $state(false);
   let pathText = $state('');
   let pathInput: HTMLInputElement | undefined = $state();
@@ -750,7 +713,6 @@
       pathInput?.select();
     });
   }
-  /** 打ったパスへ移る。開けないパス（無い・フォルダでない）なら、理由を出して、書き換えを続ける */
   async function commitPath(): Promise<void> {
     if (pathBusy) return;
     // Another storage (Android): the host switches the place
@@ -812,7 +774,7 @@
     untrack(() => (pathEditing = false));
   });
 
-  /** Esc: 選んでいる項目があれば、選択を解除する（入力中・名前の書き換え中・ダイアログやメニューが開いているときは、そちらの Esc） */
+  /** 入力中・名前の書き換え中・ダイアログやメニューが開いているときは、そちらの Esc を優先する */
   function escapeKey(ev: KeyboardEvent): void {
     if (ev.defaultPrevented || !matchesHotkey(ev, keysOf('clearSelection'))) return;
     if (explorerSelection.count === 0 || renamingPath !== null) return;
@@ -873,7 +835,6 @@
     if (paths.every((p) => shown.has(p))) return;
     untrack(() => explorerSelection.replace(paths.filter((p) => shown.has(p))));
   });
-  /** 項目の中の、押せる行（一覧の行と、検索結果の行） */
   const ROW_SELECTOR = '.file-explorer-row, .file-explorer-hit-row';
   /** 矢印で、項目を移る。動かしたら true（端で動かないときも、一覧の中なら true にして、画面のスクロールを止める） */
   function moveCursor(dir: 'up' | 'down' | 'left' | 'right', extend: boolean): boolean {
@@ -881,7 +842,6 @@
     const items = [...(bodyEl?.querySelectorAll<HTMLElement>('.file-explorer-item') ?? [])].filter((el) => el.dataset.path !== undefined && live.has(el.dataset.path));
     if (items.length === 0) return false;
     const grid = dirView.view === 'grid';
-    // 詳細の左右は、使わない
     if (!grid && (dir === 'left' || dir === 'right')) return false;
     const focused = document.activeElement instanceof Element ? document.activeElement.closest<HTMLElement>('.file-explorer-item') : null;
     const last = cursorPath ?? explorerSelection.paths().at(-1) ?? null;
@@ -893,7 +853,6 @@
       const cols = gridColumns(items);
       const step = dir === 'up' ? -cols : dir === 'down' ? cols : dir === 'left' ? -1 : 1;
       to = from + step;
-      // 検索中に一覧の先頭から上へ: 入力欄へ戻る
       if (to < 0 && search.open && searchInput) {
         searchInput.focus();
         return true;
@@ -912,7 +871,7 @@
     return true;
   }
 
-  /** 項目を見える位置へスクロールする。詳細の見出し（上端に残る）に隠れないようにする */
+  /** 詳細の見出し（上端に残る）に隠れないようにスクロールする */
   function scrollIntoViewBelowHeader(el: HTMLElement): void {
     scrollVertically(bodyEl, el, 'nearest');
     const head = bodyEl?.querySelector<HTMLElement>('.file-explorer-columns');
@@ -978,13 +937,9 @@
     }
   }
 
-  // ---- Recording what was done, for undo ----
-
   const thisPlace = (): PlaceRef => ({ api, trash: explorer.caps.trash });
-  /** Names a folder of this place in a confirmation */
   const whereText = (dir: string): string => shownName(shownPath(dir) || api.nativePath?.(dir) || (dir === '' ? labels.root : `${labels.root}/${dir}`));
 
-  /** Records an item that was just created in this place */
   async function recordCreated(path: string, kind: 'file' | 'dir', again = true): Promise<void> {
     const place = thisPlace();
     const release = explorerHistory.hold();
@@ -1052,7 +1007,6 @@
     return true;
   }
 
-  /** 外（コマンドパレット等）から一覧の操作を実行する */
   export function runCommand(id: ExplorerHotkeyId): boolean {
     return runExplorerCommand(id);
   }
@@ -1095,13 +1049,11 @@
       closeSearch();
       return;
     }
-    // Enter・↓: 入力欄を離れて、結果（絞り込んだ一覧）の先頭へ。そこからは、いつもの一覧と同じく、矢印で移って Enter で開く
     if ((ev.key === 'Enter' || ev.key === 'ArrowDown') && !ev.isComposing && !ev.shiftKey && !ev.ctrlKey && !ev.altKey && !ev.metaKey) {
       ev.preventDefault();
       if (!selectEdge('first')) searchInput?.blur();
     }
   }
-  // フォルダを変えたら、サブフォルダの検索は、新しいフォルダで探し直す（名前の絞り込みは、そのまま）
   $effect(() => {
     const dir = fileExplorer.dir;
     untrack(() => {
@@ -1150,7 +1102,6 @@
       ev.stopPropagation();
     }
   }
-  /** 選んでいる検索の結果（1 件のとき）。コピー・切り取り・削除のキーは、これが対象 */
   function selectedHit(): Entry | null {
     if (!search.showingResults || explorerSelection.count !== 1) return null;
     return nameSearchHits.find((e) => explorerSelection.has(e.path)) ?? null;
@@ -1190,14 +1141,11 @@
     else explorerSelection.selectAll([e.path]);
   }
 
-  // ---- 書き込み（アップロード・新しいフォルダ）。どの人も変えられる。変わったことは files.changed で全員に届く ----
-
   type UploadRow = { key: number; name: string; ratio: number; error: string | null; abort: (() => void) | null };
   let uploads = $state<UploadRow[]>([]);
   let uploadSeq = 0;
   let fileInput: HTMLInputElement | undefined = $state();
 
-  /** 新しいファイル・フォルダを作れるか（特別なフォルダ（Rules.specialDir）の中は、ファイルだけ作れる） */
   const canCreate = $derived(writeBlockReason(vdir) === null);
 
   function dropUpload(key: number): void {
@@ -1227,7 +1175,7 @@
     }
   }
 
-  /** 範囲の外になっていたら投げる（書込の直前と応答のあとに置く。呼ぶ側の失敗として扱われる） */
+  /** 書き込みの直前と応答のあとに呼ぶ */
   function assertScope(scope: Scope): void {
     if (!scope.alive()) throw new ServerChangedError();
   }
@@ -1273,7 +1221,7 @@
   /** 送る 1 回分（複数件）の宛先。一覧は最初に 1 回だけ取る。成功したものはその一覧に追加して、後続の同名の確認に使う */
   type Batch = { dir: string; scope: Scope; entries: Map<string, Entry> };
 
-  /** 宛先の一覧を用意する（未読なら取り直す）。範囲は今の置き場所。取れない・置き場所が変わったら null */
+  /** 取れない・置き場所が変わったら null */
   async function beginBatch(dir: string): Promise<Batch | null> {
     const why = writeBlock(dir);
     if (why) {
@@ -1345,7 +1293,6 @@
       dropUpload(row.key);
       return null;
     }
-    // 確認を待つあいだに置き場所が変わっていたら、送らない
     if (!scope.alive()) {
       dropUpload(row.key);
       host.toast(SERVER_CHANGED, 'error');
@@ -1403,7 +1350,7 @@
     }
   }
 
-  /** 他の置き場所の項目を、このフォルダへ運ぶ（中身を読んで送る。同名は運ばない） */
+  /** 同名は運ばない */
   async function pasteForeign(f: ForeignPaste, dir: string): Promise<void> {
     if (pasting) return;
     const why = writeBlock(dir);
@@ -1468,7 +1415,6 @@
     else if (stays.length > 0) explorerHistory.pushBarrier(label, stays.join('。'));
   }
 
-  /** Records a paste from another place: finished items, cut items whose source stayed, and what could not be cleaned up */
   function recordCross(f: ForeignPaste, dest: CrossSource, r: CrossResult, applied: readonly CrossApplied[]): void {
     const ctx = { from: f.source, to: dest, errorText: (e: unknown) => host.errorText(e), where: whereText };
     const parts: HistoryEntry[] = [];
@@ -1483,7 +1429,7 @@
     pushParts(`${f.op === 'move' ? '移動' : 'ペースト'}: ${f.items.length} 件`, parts, stays);
   }
 
-  // ---- OS のクリップボードとの同期 ----
+  // OS のクリップボードとの同期
   // コピー・切り取りは、項目を OS のクリップボードにもファイルとして書く（置き場所ができるとき）。
   // 貼り付けは、クリップボードにこちらが書いた印がまだあればバッファを、
   // 他でコピーし直していれば（ファイル・画像・文字）そちらを、開いているフォルダへ送る（文字は .txt のファイルにする）。
@@ -1497,7 +1443,6 @@
     return img ? `i:${img.type}:${img.size}` : '';
   }
 
-  /** バッファが、貼るときの元になるか（OS と結び付いていないなら常に。結び付いているなら、クリップボードがコピーしたときのままのときだけ） */
   async function bufferIsPasteSource(): Promise<boolean> {
     if (foreignPaste) return true;
     if (explorerBuffer.empty) return false;
@@ -1508,14 +1453,13 @@
     return true;
   }
 
-  /** クリップボードに何があるか（貼り付けを押せるか） */
   let clip = $state<ClipboardPeek>({ text: false, image: false });
   async function refreshClip(): Promise<void> {
     clip = await host.clipboard.peek();
   }
   const canPaste = $derived(!explorerBuffer.empty || foreignPaste !== null || clip === 'unknown' || clip.text || clip.image);
 
-  // 貼り付けのボタンに少しのあいだ乗せると、貼る予定の内容を一覧で見せる（項目の名前・画像・文字の先頭）。貼り付けと同じ順で、何を貼るか決める
+  // 貼る予定の内容は、貼り付けと同じ順で決めること
   type PastePreview = { kind: 'items'; op: TransferOp; names: string[]; total: number } | { kind: 'image'; url: string } | { kind: 'text'; text: string; more: boolean } | { kind: 'empty' };
   let pastePreview = $state<PastePreview | null>(null);
   let pastePreviewTimer: ReturnType<typeof setTimeout> | undefined;
@@ -1559,7 +1503,7 @@
   }
 
   onMount(() => {
-    // 戻るの履歴は、パネルを開いたところから数える
+    // 戻るの履歴は、この画面を開いたところから数える
     if (!props.keepHistory) fileExplorer.forgetHistory();
     // 置き場所が変わったら、進行中の選択項目への操作の印を外す（古い操作の終わりは、新しい操作の印に触らない）
     const unsubServer = scopeSource.onChange(() => {
@@ -1587,7 +1531,7 @@
     let unlistenOwnDropFn: (() => void) | undefined;
     let unlistenDragEndFn: (() => void) | undefined;
     const onViewportReset = (ev?: Event) => {
-      // L1: Do not tear down an active PC drag card on transient blur/resize events.
+      // Do not tear down an active PC drag card on transient blur/resize events.
       if ((ev?.type === 'blur' || ev?.type === 'resize') && (dragItems !== null || pcOsDrag !== null)) {
         stopDragAutoScroll();
         return;
@@ -1627,7 +1571,6 @@
     if (host.platform.isLinuxDesktop() || androidOs) {
       host.osDrop.listenNative((ev) => {
         if (ev.type === 'enter' || ev.type === 'over') {
-          // position=null は fail closed（ハイライトしない）
           if (!ev.position) {
             externalDragOver = false;
             if (androidOs) {
@@ -1701,7 +1644,7 @@
           dropHint.hide();
         }
       }).then((u) => {
-        if (destroyed) u(); // destroy 後に登録完了 → 即 unlisten
+        if (destroyed) u();
         else unlistenHover = u;
       }).catch((e) => {
         if (!destroyed) host.toast(`ドロップを使えません: ${host.errorText(e)}`, 'error');
@@ -1843,24 +1786,23 @@
         const releaseDrop = async () => {
           await host.osDrop.release(id).catch((e) => { host.toast(`ドロップできませんでした: ${host.errorText(e)}`, 'error'); });
         };
-        // position=null は fail closed（どこへの drop か分からない → 受けない）
         const pos = ev.position;
         if (!pos) {
           // Android has a single view, so unused drop sessions must be released immediately.
           if (androidOs) await releaseDrop();
           return;
         }
-        // 最前面の要素がこの .file-explorer に属するか確認。前面のダイアログ等も拒否
+        // 前面にダイアログ等があれば受けない
         const target = document.elementFromPoint(pos.x, pos.y);
         if (!target?.closest('.file-explorer')) {
           if (androidOs) await releaseDrop();
           return;
         }
-        // await 前に destDir・serverUrl をキャプチャ
+        // 待っている間にフォルダや置き場所が変わるので、先に取っておく
         const dirEl = target.closest<HTMLElement>('[data-drop-dir]');
         const destDir = dirEl?.dataset.dropDir ?? fileExplorer.dir;
         const serverUrl = scopeSource.key();
-        // L10: Fail fast before staging into cache when native-path drops cannot be written here.
+        // Fail fast before staging into cache when native-path drops cannot be written here.
         if (androidOs && host.osDrop.nativePaths && !api.copyLocalFile && !api.putNative) {
           host.toast('この場所にはドロップできません', 'error');
           await releaseDrop();
@@ -1892,7 +1834,7 @@
           closePrep();
           if (!cancelled) host.toast(`ドロップできませんでした: ${host.errorText(err)}`, 'error');
         } finally {
-          // release は必ず呼ぶ（他 view のIDは触らない: このハンドラで受けたIDのみ）
+          // ここで受けた ID だけを解放する（他の view の ID は触らない）
           if (!cancelled) await releaseDrop();
         }
       }).then((u) => {
@@ -2005,7 +1947,6 @@
 
   /** hit があれば、その検索の結果のメニュー。item が真なら、選んでいる項目のメニュー（マウスの右クリック）。どちらでもなければ、空きスペースのメニュー */
   let ctx = $state.raw<{ x: number; y: number; item?: boolean; hit?: Entry } | null>(null);
-  /** プロパティで見ている項目（複数を選んだら、その全部） */
   let propsEntries = $state.raw<Entry[] | null>(null);
   let ctxTimer: ReturnType<typeof setTimeout> | undefined;
   let ctxFrom: { x: number; y: number } | null = null;
@@ -2071,8 +2012,6 @@
     if (!ctx && !props.cover) openCtx(ev.clientX, ev.clientY);
   }
 
-  // ---- 複数選択の操作（コピー・切り取り・削除・移動）。まとめて 1 回の確認（削除・上書き） ----
-
   /** 一覧で選んでいる項目。画面に出ているもののみで、検索の結果を出している間は無し（結果の操作は selectedHit） */
   const selectedEntries = $derived.by((): Entry[] => {
     if (listing?.kind !== 'ok' || search.showingResults) return [];
@@ -2084,15 +2023,14 @@
   const selectedItems = $derived(selectedEntries.map(transferItemOf));
   const allWhole = $derived(allWholeTrash(selectedEntries));
 
-  /** 選んだ項目に、コピーできないもの（ゴミ箱のフォルダ）があれば、その理由 */
   const copyBlocked = $derived(copyBlockedReason(selectedItems));
 
-  /** 選んだ項目に、切り取りできないもの（特別なフォルダ・ゴミ箱のフォルダや中身など）があれば、その理由。ゴミ箱の直下の項目は切り取れる（貼り付けで元の場所だけ）。 */
+  /** ゴミ箱の直下の項目は切り取れる（元の場所へだけ貼れる） */
   const cutBlocked = $derived(cutBlockedReason(rules, selectedItems));
   /** 選んだ項目を削除できない理由。ゴミ箱のフォルダ・中身は消せない。ゴミ箱の項目は完全削除（ふつうの項目と混ぜない） */
   const deleteBlocked = $derived(deleteBlockedReason(rules, selectedEntries, selectedItems));
 
-  /** 選んだ項目をコピー・切り取りする（できたことは、貼り付けが押せるようになることで分かるので通知は出さない） */
+  /** 通知は出さない（貼り付けが押せるようになることで分かる） */
   function copySelected(): void {
     const hit = selectedHit();
     if (hit) {
@@ -2101,7 +2039,6 @@
       return;
     }
     const items = selectedItems;
-    // 特別なフォルダそのものと、ゴミ箱のフォルダは動かせないので除く（フォルダのコピーは可）
     const allowed = items.filter((i) => i.path !== rules.specialDir && i.trash?.where !== 'root');
     if (allowed.length < items.length) host.toast(ruleTexts(rules).cutSkipped);
     if (allowed.length === 0) return;
@@ -2200,7 +2137,7 @@
     }
   }
 
-  /** 元へ戻す（確認は不要。同じ名前があれば、その項目だけ戻せない） */
+  /** 同じ名前があれば、その項目だけ戻せない */
   function restoreSelected(): Promise<void> {
     return exclusive(async () => {
       const targets = wholeTargets();
@@ -2210,7 +2147,6 @@
     });
   }
 
-  /** 完全に削除する（名前を出して確認。取り消せない。ゴミ箱の項目だけ）。確認から終わりまで 1 つの操作 */
   function purgeSelected(hit: Entry | null = null): Promise<void> {
     return exclusive(async () => {
       const targets = wholeTargets(hit ? [hit] : undefined);
@@ -2252,10 +2188,8 @@
     if (items.length === 0 || (hit ? deleteBlockedReason(rules, [hit], items) : deleteBlocked)) return;
     // 範囲（置き場所）は、選んで押したときのもの。確認を待つあいだに変わったら、何も移さない
     const scope = beginScope();
-    // ゴミ箱の無い置き場所は、完全な削除（元に戻せないので、その文で確認する）
-    // （ゴミ箱へ移せない項目（WSL の中など）を含むときも、完全な削除として、確認する）
+    // 置き場所にゴミ箱が無い・ゴミ箱へ移せない項目（WSL の中など）を含むときは、完全な削除
     const permanent = !explorer.caps.trash || forever || (api.trashable !== undefined && items.some((i) => !api.trashable!(i.path)));
-    // ゴミ箱へ移すだけなら、確認は出さない（終わりの通知に、取り消せるなら「取り消す」が付く）。完全な削除は、確認してから
     if (permanent && !(await host.confirm(permanentDeleteConfirm(items)))) return;
     if (!scope.alive()) {
       host.toast(SERVER_CHANGED, 'error');
@@ -2286,7 +2220,7 @@
         });
       }
     } else if (permanent && items.length > 1 && api.removeMany && explorer.caps.trash) {
-      // 完全削除（caps.trash が真で Shift+Delete / trashable が偽のとき api.removeMany を使う。caps.trash=false のときは api.remove を優先する既存互換）
+      // caps.trash が false のときは、互換のために api.remove を使う
       try {
         const res = await api.removeMany(items.map((i) => i.path));
         for (let idx = 0; idx < items.length; idx++) {
@@ -2304,7 +2238,6 @@
     } else {
       for (let idx = 0; idx < items.length; idx++) {
         const i = items[idx];
-        // 次の項目を移す前に、置き場所が変わっていないか確認する（変わったら残りは移さない）
         if (!scope.alive() || explorerTasks.closing) break;
         try {
           if (permanent) {
@@ -2339,11 +2272,9 @@
     if (succeeded.length > 0) {
       // ゴミ箱に移した項目をバッファからも除去（cut済み→trash→pasteでnot_foundにならないよう）
       if (!changed) explorerBuffer.remove(succeeded.map((s) => s.path));
-      // 成功したIDの不変スナップショット（この一括操作だけが対象、過去/他ユーザーの削除はundoしない）
-      // 戻す印（id）を持つものだけ（OS のゴミ箱で、印を見つけられなかったものは、戻せない）
+      // この一括操作で消したものだけを戻せるようにする。id が空（OS のゴミ箱の中の項目が分からなかった）ものは戻せない
       const restorable = permanent ? [] : succeeded.filter((s) => s.id !== '');
       const ids = restorable.map((s) => s.id);
-      // 元に戻す（Ctrl+Z）の履歴。ゴミ箱から戻せる置き場所だけ
       const label = `${permanent ? '完全に削除' : 'ゴミ箱へ移動'}: ${succeeded.length === 1 ? shownBase(succeeded[0].path) : `${succeeded.length} 件`}`;
       const entry = explorer.caps.restore && restorable.length > 0 ? trashEntry(api, restorable, (p) => dirIndex.invalidate(p)) : null;
       const lost = succeeded.length - (entry ? restorable.length : 0);
@@ -2352,7 +2283,6 @@
       const pushed = explorerHistory.peek('undo');
       // 取り消しは、削除した置き場所へだけ送る（restoreBatch が確認する）
       const trashServerUrl = scope.url;
-      // 「取り消す」は、この部品から元へ戻せる置き場所だけ
       const undo = explorer.caps.restore && ids.length === succeeded.length && !permanent
         ? { label: '取り消す', run: () => void restoreBatch(ids, trashServerUrl).then(() => pushed && explorerHistory.drop(pushed)).catch((e) => host.toast(host.errorText(e), 'error')) }
         : undefined;
@@ -2362,12 +2292,7 @@
     if (failed.length > 0) host.toast(`${failed.length} 件を${permanent ? '完全に削除できませんでした' : 'ゴミ箱に移せませんでした'}: ${failed[0]}`, 'error');
   }
 
-  /**
-   * ゴミ箱の取り消し（削除直後のトーストから呼ぶ）。
-   * - このセッションで成功した ID だけを対象にする（スナップショット）
-   * - 戻す直前と応答のあとに、削除した置き場所のままかを確認する。変わったら、以後は戻さず投げる
-   * - 失敗した項目の ID は undo の対象に入れていないため、失敗は維持される
-   */
+  /** 削除した置き場所のままかを、戻す直前と応答のあとに確認する。変わっていたら、以後は戻さずに投げる */
   async function restoreBatch(ids: string[], serverUrl: string): Promise<void> {
     const scope: Scope = { url: serverUrl, alive: () => scopeSource.key() === serverUrl };
     const task = explorerTasks.start(`取り消し: ${ids.length}件を元に戻す`, ids.length);
@@ -2410,8 +2335,6 @@
     }
   }
 
-  // ---- 行の操作: 長押しで選択モードに入る。選択モードの中では、行を押すと開かずに選び直す ----
-
   let pressTimer: ReturnType<typeof setTimeout> | undefined;
   // 画面を閉じたあとに、長押し・名前の書き換え・メニューのタイマーが動いて、選択を変えないようにする
   onDestroy(() => {
@@ -2439,7 +2362,6 @@
   function pressStart(ev: PointerEvent, e: Entry): void {
     const path = e.path;
     if (ev.pointerType === 'mouse' && ev.button !== 0) return;
-    // 項目の「…」の上の長押しは、選択に入れない
     if (ev.target instanceof Element && ev.target.closest('.explorer-entry-actions, .file-explorer-rename')) return;
     longPressed = false;
     // タッチ・ペンでは、項目を HTML5 のドラッグにしない（長押しからのなぞりを、範囲の選択に使うため。長押しで、ブラウザがドラッグを始めてしまうのを避ける）
@@ -2469,15 +2391,11 @@
       }
       const before = explorerSelection.paths();
       explorerSelection.start(path);
-      // タッチ・ペンは、そのまま指をなぞると範囲を選ぶ（長押しのまま、ドラッグでの選択を始める）
       if (pressLog) touchDrag = { anchor: path, base: before, x: ev.clientX, y: ev.clientY };
       logPress('選択モードに入った');
     }, LONG_PRESS_MS);
   }
 
-  // ---- ドラッグでの複数選択 ----
-  //  - マウス: 空きスペース、または選んでいない項目から、四角く囲む（Ctrl・Shift を押していれば、いまの選択に追加する）。選んでいる項目は、ドラッグで移す
-  //  - タッチ: 長押しで選んだ項目から、指をなぞった範囲まで
   /** 直前の押しがタッチ・ペンか（そのあいだ、項目はドラッグ（HTML5）にしない） */
   let touchPointer = $state(false);
   let touchDrag = $state.raw<{ anchor: string; base: string[]; x: number; y: number } | null>(null);
@@ -2655,7 +2573,6 @@
       if (count > 1) {
         touchSeq++;
         if (activeTouchDown) {
-          // A 2nd finger arrived during an active press: cancel unstarted press / drag.
           activeTouchDown = false;
           pressEnd('2nd finger');
           if (androidDragActive && !androidDragOsStarted) {
@@ -2758,7 +2675,6 @@
     const path = e.path;
     const touch = pressLog !== null;
     if (!touch && explorerSelection.desktop) {
-      // PC のマウスの右クリック: 項目のメニュー。選んでいない項目なら、その項目だけを選んでから出す
       ev.preventDefault();
       clearTimeout(renameTimer);
       if (!explorerSelection.has(path)) explorerSelection.replace([path]);
@@ -2803,7 +2719,6 @@
   /** 名前の文字を押してから、書き換えに入るまでの待ち時間（ダブルクリックで開くのと見分ける。この間に 2 回目を押すと、開く） */
   let renameTimer: ReturnType<typeof setTimeout> | undefined;
 
-  /** 行を押したとき（選択モードの中では選び直す。長押しの直後は何もしない。名前の文字を押したら書き換える） */
   function rowClick(ev: MouseEvent, e: Entry, open: () => void): void {
     if (ev.detail > 0 && dragOutClickPath === e.path) {
       dragOutClickPath = null;
@@ -2834,10 +2749,9 @@
         renameTimer = setTimeout(() => startRename(e), DOUBLE_CLICK_MS);
         return;
       }
-      // PC: Shift を押しながらなら、起点から押した項目までの範囲を選ぶ（Ctrl も押していれば、いまの選択に追加する。起点は変えない）。起点が無いときは、一覧の先頭から
       if (explorerSelection.desktop && ev.shiftKey) {
         const paths = shownEntries.map((x) => x.path);
-        // 起点がこの一覧に無い（フォルダを移った・消えた）ときも、選んでいる最後の項目、無ければ一覧の先頭から
+        // 起点が一覧に無いのは、フォルダを移った・消えたとき
         const from = [rangeAnchor, explorerSelection.paths().at(-1), paths[0]].map((p) => (p == null ? -1 : paths.indexOf(p))).find((i) => i >= 0) ?? -1;
         const to = paths.indexOf(e.path);
         if (from >= 0 && to >= 0) {
@@ -2847,7 +2761,6 @@
           return;
         }
       }
-      // PC: Ctrl を押しながらなら、選択に追加する・外す。押さないなら、その項目だけを選ぶ（選んでいる唯一の項目を押したときは、外す）
       rangeAnchor = e.path;
       const only = explorerSelection.count === 1 && explorerSelection.has(e.path);
       if (explorerSelection.desktop && !(ev.ctrlKey || ev.shiftKey) && !only) explorerSelection.replace([e.path]);
@@ -2861,10 +2774,9 @@
     open();
   }
 
-  /** 開く（PC の Enter・ダブルクリック）。フォルダは中へ、PC のファイルは既定のアプリへ */
   function activateEntry(e: Entry): void {
     const action = entryAction(e, host.viewerKind);
-    // フォルダへのショートカット（.lnk）: リンク先のフォルダへ入る。解けないときは、ふつうのファイルとして開く
+    // ショートカットのリンク先が解けないときは、ふつうのファイルとして開く
     if (action !== 'enter' && (e.iconKind === 'dir' || e.shortcut) && api.linkTarget) {
       const fallback = (): void => openFile(e);
       void api.linkTarget(e.path).then(
@@ -2874,7 +2786,6 @@
       return;
     }
     if (action === 'enter') fileExplorer.open(e.path);
-    // 書庫（zip・7z）は、Enter / 開くでスマート解凍する
     else if (!e.trash && isArchiveName(e.name) && api.extract) void extractArchive(e);
     else openFile(e);
   }
@@ -2911,7 +2822,6 @@
     } catch {
       // 読めないときは、別のアプリに任せる
     }
-    // 読んでいる間に、別のファイルを押した・フォルダを移ったときは、何もしない
     if (ctl.signal.aborted || fileExplorer.dir !== dir) return;
     if (text) openViewer(e, pool);
     else downloadEntry(e);
@@ -2921,14 +2831,12 @@
     void host.download.file({ url: urls.href(e), name: e.name });
   }
 
-  /** プレビュー（拡大表示）。画像・PDF・テキスト・音声・動画など、拡大表示できるファイルだけ。できたら true */
   function previewEntry(e: Entry, pool?: readonly Entry[]): boolean {
     if (e.kind !== 'file' || e.trash || openKindOf(e) === null) return false;
     openViewer(e, pool);
     return true;
   }
 
-  // ---- 圧縮・スマート解凍（zip / 7z） ----
   let compressOpen = $state(false);
   let compressName = $state('');
   let compressExt = $state<ArchiveFormat>('zip');
@@ -3061,7 +2969,6 @@
     }
   }
 
-  /** メニューをキーで選ばせる: 開いたときに最初の項目へフォーカス。↑↓で項目を移り、Home・End で端へ（Enter は、ボタンの押す動き） */
   function menuKeys(node: HTMLElement): { destroy(): void } {
     const items = (): HTMLElement[] => [...node.querySelectorAll<HTMLElement>('.menu-item:not([disabled])')];
     const before = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -3085,17 +2992,15 @@
       destroy: () => {
         node.removeEventListener('keydown', onKey);
         node.removeEventListener('mousemove', onMouse);
-        // 閉じたとき、メニューの中にあったフォーカスは、開く前の要素へ戻す
         const a = document.activeElement;
         if (before?.isConnected && (a === null || a === document.body || node.contains(a))) before.focus({ preventScroll: true });
       },
     };
   }
 
-  // ---- アプリを選択して開く（置き場所が openWith を持つときだけ） ----
   let openWithMenu = $state<{ x: number; y: number; path: string; apps: OpenApp[] } | null>(null);
 
-  /** 選べるアプリの一覧を、at の近くに出す。OS が選ぶ画面を出す環境は、その画面を出す */
+  /** list が null の環境は、OS が選ぶ画面を出す */
   async function openWithEntry(e: Entry, at: { x: number; y: number }): Promise<void> {
     const w = api.openWith;
     if (!w || e.kind !== 'file' || e.trash) return;
@@ -3117,10 +3022,6 @@
     }
   }
 
-  /**
-   * 行のキー操作。PC は Enter で開く（Space は押すと選ぶ＝ボタンの既定の押し）。F2 で名前を書き換える。
-   * タッチの選択モードの中では、名前の書き換えはしない
-   */
   function rowKey(ev: KeyboardEvent, e: Entry): void {
     if (explorerSelection.desktop && matchesHotkey(ev, keysOf('open'))) {
       ev.preventDefault();
@@ -3147,14 +3048,11 @@
     }
   }
 
-  // ---- 名前の変更: 名前の文字を押すと、その場で入力欄に置き換わる。Enter・外を押すと確定、Esc で取り消し ----
-
   let renamingPath = $state<string | null>(null);
   let renameTo = $state('');
   let renameError = $state<string | null>(null);
   let renameBusy = $state(false);
 
-  /** 名前を変えられない理由（ゴミ箱の中の項目・表示名を持つ項目・特別なフォルダ・書けない場所）。変えられるなら null */
   function renameBlock(e: Entry): string | null {
     const place = trashPlace(e);
     if (place !== 'normal') return 'ゴミ箱の中の項目は名前を変えられません';
@@ -3198,7 +3096,6 @@
     if (path !== null) pendingFocus = { path, select: false };
   }
 
-  /** Renames and records it for undo. Gives back the new path */
   async function renameItem(path: string, to: string): Promise<string> {
     const target = renameTarget(path, to);
     await api.move(path, target);
@@ -3253,7 +3150,6 @@
     }
   }
 
-  /** 入力欄を出したら、拡張子の前までを選ぶ（すぐ打ち替えられるように） */
   /**
    * 上端の行を必ず 1 行にする。部品は折り返す並べ方にしておき、次の行へ回った部品を隠す（data-clipped。隠したぶんは、どこにも出さない）。
    * 幅や部品が変わるたびに、いったん全部出して測り直す
@@ -3307,7 +3203,6 @@
     return listing?.kind === 'ok' ? `${listing.entries.size} 件` : '';
   });
 
-  /** 空きスペース（項目の外）を押したら、選択を解除する。項目・バー・メニュー・パンくずは解除しない */
   function onbodyclick(ev: MouseEvent): void {
     if (bandJustEnded) return;
     if (!explorerSelection.showing || ctx) return;
@@ -3321,8 +3216,6 @@
   let mkdirError = $state<string | null>(null);
   let mkdirBusy = $state(false);
 
-  // ---- 内部 DnD（項目をフォルダ・パンくず・空きスペースへドラッグ＆ドロップ） ----
-  // Shared DragAnimator renders the card + grab/into/back animations on both Android and PC.
   const dragAnim = new DragAnimator();
   let lastListRowMetrics: DragCardMetrics | null = null;
   /** アイコン表示で、種類のアイコンの大きさ（テンプレートの glyph に渡す値。サムネイルの項目にも、カードではこの大きさを使う） */
@@ -3447,7 +3340,6 @@
     const s = src.trim().toLowerCase();
     return s.startsWith('http://') || s.startsWith('https://') || s.startsWith('asset://') || s.startsWith('data:image/') || s.startsWith('blob:') || s.startsWith('/');
   };
-  // L8: Copy thumbnail / image icon <img> as well as <svg> icons into the drag card.
   const cardIconHtml = (firstEl: HTMLElement | undefined): string => {
     const icon = firstEl?.querySelector('.file-explorer-icon, .file-explorer-thumb');
     if (icon) {
@@ -3479,7 +3371,6 @@
     }
   }
   function autoScrollDelta(x: number, y: number, r: DOMRect): number {
-    // M4: Only scroll while cursor is strictly inside the list box (both x and y).
     if (x < r.left || x > r.right || y < r.top || y > r.bottom) return 0;
     const edge = 44;
     if (y < r.top + edge) return -Math.min(MAX_AUTO_SCROLL_STEP, Math.max(2, Math.round((r.top + edge - y) * 0.25)));
@@ -3646,7 +3537,7 @@
       });
       androidDragId = dragId;
       const resetOnFail = () => {
-        // M6: Restore row visuals immediately when startDragAndDrop fails or is rejected.
+        // Restore row visuals immediately when startDragAndDrop fails or is rejected.
         // Guard by dragId so a delayed failure from an older drag never resets a newer drag.
         if (androidDragId === dragId) clearAndroidDragState();
         if (ownDropTakenDragId === dragId) ownDropTakenDragId = null;
@@ -3685,7 +3576,7 @@
       let started = false;
       // Windows は、アプリの中のフォルダ・タブ・ブックマークへも落とせるように、この OS のドラッグの項目を覚えておく
       const items = moved.map(transferItemOf);
-      // N1: Delay visual grab & pcOsDrag until host.dragOut actually starts the OS drag
+      // Delay visual grab & pcOsDrag until host.dragOut actually starts the OS drag
       // (after any network download completes and begin() confirms the button is still held).
       const startVisual = (): boolean => {
         if (begin && !begin()) return false;
@@ -3701,7 +3592,7 @@
           labelHtml: cardLabelHtml(movedCards),
           many: moved.length > 1,
           metrics: cardMetrics,
-          // N2: Only hide WebView's card if an OS drag bitmap was actually built.
+          // Only hide WebView's card if an OS drag bitmap was actually built.
           nativeCard: !!dragImage,
         });
         pcOsDrag = { dragId, lastPos: { ...pos }, inWindow: true, dropHandled: false, token: dragToken };
@@ -3760,7 +3651,6 @@
       }
       renamingPath = null;
     }
-    // タッチのなぞり（範囲の選択）の間は、項目のドラッグにしない
     if (touchDrag) { ev.preventDefault(); return; }
     if (dragOutPress || (dragOutOnPointer && dragOutClickPath === e.path) ||
       (host.dragOut && ev.target instanceof Element && ev.target.closest('.file-explorer-drag-out'))) {
@@ -3787,7 +3677,7 @@
     const cardMetrics = measureExplorerCardMetrics(sourceEls[0]);
     const iconHtml = cardIconHtml(sourceEls[0]);
     const labelHtml = cardLabelHtml(items.map((i) => ({ name: dropName(i.path, labels.root), kind: i.kind })));
-    // M1: Pass an attached offscreen DOM card to setDragImage so both Chromium and WebKitGTK
+    // Pass an attached offscreen DOM card to setDragImage so both Chromium and WebKitGTK
     // keep the single card visible inside and outside the window without breaking dragstart.
     let useNativeCard = false;
     if (typeof ev.dataTransfer.setDragImage === 'function') {
@@ -3834,7 +3724,6 @@
     return !!ev.dataTransfer?.types.includes(EXPLORER_DRAG_TYPE) || (ownOsDragId !== '' && isExplorerDrag(ev.dataTransfer));
   }
 
-  /** フォルダ項目の上（内部 DnD と外部 OS ファイルの両方を受ける） */
   function folderDragOver(ev: DragEvent, folderPath: string): void {
     const internal = isInternalDrag(ev);
     const external = isExternalFileDrag(ev);
@@ -3948,12 +3837,12 @@
     };
   });
 
-  /** True when dropping `item` into `destDir` would be a no-op (already in that folder, or a folder dropped into itself or its descendant). */
-  /** 自分が始めたドラッグの元が、いま見ている置き場所か（別のタブでも、同じ置き場所なら移動にする） */
+  /** 別のタブでも、同じ置き場所なら移動にする */
   function isOwnPlace(own: { api: unknown; scopeKey: string; place?: object }): boolean {
     return (own.api === api || own.place === explorerBuffer) && own.scopeKey === scopeSource.key();
   }
 
+  /** True when dropping `item` into `destDir` would be a no-op */
   function isNoopDrop(item: TransferItem, destDir: string): boolean {
     if (parentOf(item.path) === destDir) return true;
     return !item.trash && item.kind === 'dir' && (destDir === item.path || destDir.startsWith(item.path + '/'));
@@ -3968,10 +3857,7 @@
     await transferInScope(op, moving, destDir, selectLanded, animateRows, dragToken);
   }
 
-  /**
-   * 移動・コピーを 1 回で行う（貼り付け・ドラッグ）。宛先の一覧は未読なら取り直す。
-   * 上書きの確認や応答を待つあいだに置き場所が変わったら、新しい置き場所へは何も送らない（残りは移さず、そのことを表示する）。
-   */
+  /** 上書きの確認や応答を待つあいだに置き場所が変わったら、新しい置き場所へは何も送らない */
   async function transferInScope(op: TransferOp, items: TransferItem[], destDir: string, selectLanded = false, animateRows = false, dragToken: number | null = null): Promise<void> {
     const why = writeBlock(destDir);
     if (why) {
@@ -4177,11 +4063,7 @@
     return told;
   }
 
-  /**
-   * 宛先フォルダの一覧を取得して返す共通ヘルパー。
-   * キャッシュがあればそのまま、なければ api.list で明示取得。
-   * 失敗時はトーストでエラーを通知して null を返す（書込なし保証）。
-   */
+  /** 失敗はトーストで表示して null（null のときは書き込まないこと） */
   async function fetchDestEntries(destDir: string): Promise<ReadonlyMap<string, Entry> | null> {
     const cached = dirIndex.state(destDir);
     if (cached?.kind === 'ok') return cached.entries;
@@ -4194,7 +4076,7 @@
     }
   }
 
-  // ---- 外部 OS ファイルのドロップ（アップロード）。内部 DnD と分けてカウンタで入退場を管理 ----
+  // 外部 OS ファイルのドロップは、内部 DnD と分けて、入退場をカウンタで数える
   let externalDragOver = $state(false);
   let externalDragDepth = 0;
 
@@ -4265,7 +4147,7 @@
     if (!fetchedEntries) return; // エラーは fetchDestEntries がトースト通知済み
     const destEntries = fetchedEntries;
 
-    // L10: Check native-file support before asking overwrite confirmations.
+    // Check native-file support before asking overwrite confirmations.
     const hasNative = entries.some((e) => !e.dir && !!e.nativePath);
     if (hasNative && !api.copyLocalFile && !api.putNative) {
       host.toast('この場所にはドロップできません', 'error');
@@ -4464,7 +4346,6 @@
     mkdirOpen = true;
   }
 
-  /** 項目へのショートカットを、同じフォルダに作る（元に戻せる置き場所は、元に戻すとゴミ箱へ入れる） */
   async function makeShortcut(e: Entry): Promise<void> {
     try {
       const made = await api.createShortcut!(e.path);
@@ -4487,7 +4368,7 @@
       mkdirError = blocked;
       return;
     }
-    // 特別なフォルダの中のフォルダは、ここでは断らない（置き場所の側が断る。disnans の WebDAV は 403 を返す）。失敗は、下で理由を出す
+    // 特別なフォルダの中のフォルダは、ここでは断らない（置き場所の側が断り、失敗の理由を出す）
     const bad = rules.nameError(dir, name);
     if (bad) {
       mkdirError = bad;
@@ -4555,8 +4436,6 @@
   ondragenter={explorerDragEnter}
   ondragleave={explorerDragLeave}
 >
-  <!-- 上端: 部品（戻る・進む・上へ・パス・選んだ項目の操作・検索など。並びと出す／出さないは、利用者が決める）と、右端の ≡。
-       パス欄は、残りの幅を使う。必ず 1 行。狭いときはパス欄を最小幅まで縮め、それでも入らない部品は、右から順に隠す（fitBar） -->
   <PanelBar class="file-explorer-bar">
     <span hidden use:fitBar></span>
     {#each headerIds as id (id)}
@@ -4573,7 +4452,6 @@
         aria-expanded={tasksOpen}
         onclick={() => (tasksOpen = !tasksOpen)}
       >
-        <!-- アイコンが変わるときはフェードスルー: 全体の 3 割で消え、残りの 7 割で現れる（両方を同じマスに重ね、現れる側は消え終わってから始める） -->
         <span class="file-explorer-tasks-icons">
           {#key tasksIcon}
             <span class="file-explorer-tasks-state" in:tasksFade={{ delay: tasksIconOutMs, duration: tasksIconInMs }} out:tasksFade={{ duration: tasksIconOutMs }}>
@@ -4640,7 +4518,6 @@
       <IconButton label="メニュー" title="メニュー" active={menuOpen} onclick={() => (menuOpen = !menuOpen)}><MenuIcon size={18} /></IconButton>
       {#if menuOpen}
         <Menu class="file-explorer-popup-menu file-explorer-menu" label="{labels.root}の操作" onclose={() => (menuOpen = false)}>
-          <!-- 表示・並び替えは、開いているフォルダの設定（各デバイスに保存。決めていない下のフォルダも従う） -->
           {#each popupIds as id (id)}
             {#if id === 'back' || id === 'forward' || id === 'up' || id === 'hidden'}
               {@render props.menu?.(id, () => (menuOpen = false))}
@@ -4737,8 +4614,6 @@
     </ul>
   {/if}
 
-  <!-- 項目の外側（空きスペース）を押すと、選択を解除する（項目・バー・メニュー・パンくずは解除しない）。長押し・右クリックでメニュー -->
-  <!-- 詳細は、狭い画面では横にはみ出させてスワイプで見る（「…」は右端に固定して常に見せる） -->
   <div
     bind:this={bodyEl}
     class="scroll file-explorer-body"
@@ -4816,7 +4691,6 @@
         <ul class="file-explorer-list file-explorer-hits" aria-label="検索結果">
           {#each nameSearchHits as e (e.path)}
             {@const look = props.entryStyle?.(e) ?? null}
-            <!-- いつもの一覧と同じ見た目（色・アイコン・拡張子）と操作（矢印で移る・Enter で開く・右クリック）にする -->
             <li
               class="file-explorer-hit file-explorer-item"
               data-path={e.path}
@@ -4854,13 +4728,11 @@
       {#if dirView.view === 'details'}
         <div class="file-explorer-columns" role="row">
           {#snippet head(key: SortKey, label: string)}
-            <!-- 見出しを押すと、その列で並べ替える（今の並びの列には、向きの矢印） -->
             <button type="button" class="file-explorer-col-sort" class:file-explorer-col-sorted={dirView.sortKey === key} title="{label}で並べ替え" onclick={() => sortBy(key)}>
               <span class="file-explorer-col-label">{label}</span>{#if dirView.sortKey === key}{#if dirView.sortOrder === 'asc'}<ArrowUpIcon size={12} aria-label="昇順" />{:else}<ArrowDownIcon size={12} aria-label="降順" />{/if}{/if}
             </button>
           {/snippet}
           {#snippet grip(key: ColumnKey)}
-            <!-- 列の右の境目（つまんで動かすと、幅が変わる。ダブルクリックで既定の幅） -->
             <span class="file-explorer-col-grip" role="presentation" onpointerdown={(ev) => startColResize(ev, key)} onpointermove={moveColResize} onpointerup={endColResize} onpointercancel={endColResize} ondblclick={() => resetColWidth(key)}></span>
           {/snippet}
           <span class="file-explorer-col-name">{@render head('name', '名前')}{@render grip('name')}</span>
@@ -4941,7 +4813,6 @@
                   {/if}
                 </span>
               {:else}
-                <!-- 名前の文字を押すと書き換える（文字の外の行は、押すと開く） -->
                 {@const read = shownName(e.name)}
                 <span class="file-explorer-name"><span class="file-explorer-name-text" class:file-explorer-drag-out={dragOut && dragOutOnPointer}>{#if e.shortcut}{read.replace(/\.lnk$/i, '')}{:else if e.kind === 'file' && splitExt(read)[1]}<span class="file-explorer-name-stem">{splitExt(read)[0]}</span><span class="file-explorer-name-ext">{splitExt(read)[1]}</span>{:else}{read}{/if}</span></span>
               {/if}
@@ -4976,7 +4847,6 @@
                 </span>
                 {@render name()}
               {:else}
-                <!-- 詳細（選んでいるかは、行の背景の色で分かる。チェックの印は出さない） -->
                 <span class="file-explorer-icon" class:file-explorer-drag-out={dragOut} draggable={dragOut && !dragOutOnPointer ? true : undefined} title={dragOut ? '他のアプリへドラッグ' : undefined}>
                   {@render glyph(look, iconAction, 18, e)}
                 </span>
@@ -5037,13 +4907,11 @@
       </ul>
     {/if}
   </div>
-  <!-- 下端: 件数（選んでいるときは「N 件選択中」）。選んだ項目の操作は、上端の行 -->
   <footer class="file-explorer-footer">
     <span class="file-explorer-selection-count" role="status" aria-live="polite">{countLabel}</span>
   </footer>
 </div>
 
-<!-- What the list shows while the search has no hit -->
 {#snippet noHits()}
   {#if search.running}
     <Loader center label="検索中" />
@@ -5052,7 +4920,6 @@
   {/if}
 {/snippet}
 
-<!-- 上端の行の部品 1 つ（ID は menuLayout.ts の HEADER_ITEMS）。選んだ項目の操作は、選ぶまで押せない（貼り付けは選ばなくても押せる） -->
 {#snippet headerPart(id: string)}
   {#if id === 'back' || id === 'forward' || id === 'up' || id === 'hidden'}
     {@render props.headerItem?.(id)}
@@ -5063,8 +4930,6 @@
       {#if reloadSpinning}<Loader size={16} label="" />{:else}<RotateCw size={16} />{/if}
     </IconButton>
   {:else if id === 'path'}
-    <!-- パス欄。パンくずのボタンは、押すとその場所へ（ドロップ先でもある）。▸ を押すと、その中のフォルダの一覧。
-         ボタンでないところ（右の空き）を押すか Ctrl+L で、パスの文字を書き換えられる -->
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
     <div class="file-explorer-path" class:file-explorer-path-editing={pathEditing} onclick={pathFieldClick}>
       {#if pathEditing}
@@ -5086,7 +4951,6 @@
             {@render crumbItem(c.path, c.name)}
           {/each}
         </nav>
-        <!-- 押しても何もないところ（押すと、パスの書き換えに入る）。狭くても、最低限は残す -->
         <span class="file-explorer-path-gap" aria-hidden="true"></span>
       {/if}
     </div>
@@ -5099,7 +4963,6 @@
   {:else if id === 'cut'}
     <IconButton label="切り取り" title={cutBlocked ?? '切り取り'} disabled={noneSelected || cutBlocked !== null} onclick={cutSelected}><Scissors size={18} /></IconButton>
   {:else if id === 'paste'}
-    <!-- 貼り付けは選ばなくても押せる（アプリ内でコピーしたもの、または OS のクリップボードの中身） -->
     <span class="file-explorer-paste" role="presentation" onpointerenter={showPastePreview} onpointerleave={hidePastePreview} onfocusin={showPastePreview} onfocusout={hidePastePreview}>
       <IconButton label="貼り付け" title={canPaste ? undefined : '貼り付け'} disabled={!canPaste || pasting} onclick={() => { hidePastePreview(); void pasteAny(); }}><ClipboardPaste size={18} /></IconButton>
       {#if pastePreview}
@@ -5133,7 +4996,6 @@
   {:else if id === 'search'}
     <IconButton label="検索" title="検索" active={search.open} aria-pressed={search.open} onclick={() => (search.open ? closeSearch() : openSearch())}><SearchIcon size={18} /></IconButton>
   {:else if id === 'sort'}
-    <!-- 並び替え（≡ の中の「並び替え」と同じ。開いているフォルダの設定） -->
     <span class="file-explorer-popup">
       <IconButton label="並び替え" title="並び替え" active={sortMenuOpen} aria-haspopup="menu" aria-expanded={sortMenuOpen} onclick={() => (sortMenuOpen = !sortMenuOpen)}><ArrowUpDown size={18} /></IconButton>
       {#if sortMenuOpen}
@@ -5149,7 +5011,6 @@
   {/if}
 {/snippet}
 
-<!-- 並び替えの項目（≡ のメニューと、上端の行の「並び替え」ボタンの両方で使う。選んだあと、close でメニューを閉じる） -->
 {#snippet sortItems(close: () => void)}
   {#each sortKeys as k (k)}
     <MenuItem onclick={() => { close(); explorerView.setSort(fileExplorer.dir, k, dirView.sortOrder); }}>{KEY_LABEL[k]}{#if dirView.sortKey === k}<Check size={14} />{/if}</MenuItem>
@@ -5158,7 +5019,6 @@
   <MenuItem onclick={() => { close(); explorerView.setSort(fileExplorer.dir, dirView.sortKey, 'desc'); }}>降順{#if dirView.sortOrder === 'desc'}<Check size={14} />{/if}</MenuItem>
 {/snippet}
 
-<!-- パンくず 1 つ（名前のボタンと、その中のフォルダの一覧を開く ▸） -->
 {#snippet crumbItem(path: string, name: string)}
   <button type="button" class="file-explorer-crumb" class:file-explorer-crumb-current={path === fileExplorer.dir} data-drop-dir={path} class:file-explorer-crumb-drag-over={dragTarget === '__crumb__' + path}
     onclick={() => fileExplorer.open(path)}
@@ -5172,12 +5032,10 @@
   {/if}
 {/snippet}
 
-<!-- 項目のアイコン（本体が決めた見た目があればそれ。無ければ、種類のアイコン） -->
 {#snippet glyph(look: EntryStyle | null, kind: string, size: number, entry?: Entry)}
   {#if entry}<AppGlyph {explorer} {entry} {look} {kind} {size} />{:else}<EntryGlyph {look} {kind} {size} />{/if}
 {/snippet}
 
-<!-- 検索結果の名前（一覧と同じく、色を付け、長いときは本体だけを省略して拡張子を残す） -->
 {#snippet hitName(e: Entry)}
   {@const read = shownName(e.name)}
   {#if e.shortcut}<span class="file-explorer-name-stem">{read.replace(/\.lnk$/i, '')}</span>{:else if e.kind === 'file' && splitExt(read)[1]}<span class="file-explorer-name-stem">{splitExt(read)[0]}</span><span class="file-explorer-name-ext">{splitExt(read)[1]}</span>{:else}<span class="file-explorer-name-stem">{read}</span>{/if}
@@ -5187,11 +5045,9 @@
   <div class="file-explorer-band" style:left="{bandBox.left}px" style:top="{bandBox.top}px" style:width="{bandBox.width}px" style:height="{bandBox.height}px"></div>
 {/if}
 
-<!-- 長押し・右クリックのメニュー（押したところに出す）。項目の上のマウスの右クリックは項目のメニュー、空きスペースはフォルダのメニュー -->
 {#if ctx}
   <div class="file-explorer-context" use:menuKeys style:left="{ctx.x}px" style:top="{ctx.y}px">
     {#if ctx.hit}
-      <!-- 検索の結果: 一覧の項目と同じ操作（そのうち、結果のままできるもの） -->
       {@const e = ctx.hit}
       {@const item = transferItemOf(e)}
       <Menu class="file-explorer-context-menu file-explorer-menu" label="検索結果の操作" onclose={() => (ctx = null)}>
@@ -5299,7 +5155,6 @@
   </div>
 {/if}
 
-<!-- 「アプリを選択して開く」で選べるアプリの一覧 -->
 {#if openWithMenu}
   {@const m = openWithMenu}
   <div class="file-explorer-context" use:menuKeys style:left="{m.x}px" style:top="{m.y}px">
@@ -5311,7 +5166,6 @@
   </div>
 {/if}
 
-<!-- パンくずの ▸ を押したときの、その中のフォルダの一覧（選ぶと、そのフォルダへ移る。今のパスにあるものには ✓） -->
 {#if crumbMenu}
   {@const st = dirIndex.state(crumbMenu.path)}
   {@const here = crumbNext(crumbMenu.path)}
@@ -5383,7 +5237,6 @@
     overflow: hidden;
     background: var(--bg);
   }
-  /* パンくず: 上端の下の行。場所を示すだけ。小さく、背景を変えて区別する */
   .file-explorer-search {
     flex: none;
     display: flex;
@@ -5442,7 +5295,6 @@
     white-space: nowrap;
     color: var(--entry-color, inherit);
   }
-  /* カーソル（フォーカスのある結果）の枠は、一覧と同じ */
   .file-explorer-hit-row:focus-visible,
   .file-explorer-item-cursor > .file-explorer-hit-row {
     outline: 1px solid var(--accent);
@@ -5455,18 +5307,16 @@
     white-space: nowrap;
     font-size: var(--fs-sm, 0.85em);
   }
-  /* 貼り付けが終わるまで（0.5 秒を超えたら）、どこに乗せても「待つ」カーソル */
   .file-explorer-wait,
   .file-explorer-wait :global(*) {
     cursor: wait !important;
   }
-  /* 上端の行: 余白を詰める（左 8px・上 6px（Android はステータスバーの分を足す）・部品の間はあけない） */
   .file-explorer > :global(.file-explorer-bar.panel-bar) {
     gap: 0;
     padding-top: calc(env(safe-area-inset-top) + 6px);
     padding-left: 8px;
   }
-  /* 部品が並びきらないときは、折り返す（パス欄は、残りの幅を使い、最小幅は残す）。折り返した部品は fitBar が隠す（必ず 1 行） */
+  /* 折り返した部品は fitBar が隠す */
   .file-explorer > :global(.file-explorer-bar .panel-bar-main) {
     gap: 0;
     flex-wrap: wrap;
@@ -5474,7 +5324,6 @@
   .file-explorer > :global(.file-explorer-bar .panel-bar-main > [data-clipped]) {
     display: none !important;
   }
-  /* パス欄: 入力欄のような見た目（押すと書き換えられる）。パンくずは、はみ出したら横にスクロールする */
   .file-explorer-path {
     flex: 1 1 9em;
     min-width: 9em;
@@ -5520,7 +5369,6 @@
   .file-explorer-crumbs-clipped {
     mask-image: linear-gradient(to right, transparent 0, #000 1.5em);
   }
-  /* 押しても何もないところ（パスの書き換えに入る）。右に、最低限これだけは残す */
   .file-explorer-path-gap {
     flex: 1 0 1.5em;
     align-self: stretch;
@@ -5543,7 +5391,6 @@
     background: var(--surface-3, var(--surface));
     color: var(--text);
   }
-  /* パンくずの ▸ の一覧は、多ければ縦にスクロールする */
   .file-explorer-context > :global(.file-explorer-crumb-menu) {
     max-height: min(60vh, 24em);
   }
@@ -5571,7 +5418,6 @@
     color: var(--text);
     font-weight: var(--fw-semibold);
   }
-  /* 画面の文字は、選んでコピーできなくてよい（入力欄の中は選べる） */
   .file-explorer {
     user-select: none;
     -webkit-user-select: none;
@@ -5613,7 +5459,7 @@
     border: 1px solid var(--accent);
     background: color-mix(in oklch, var(--accent) 18%, transparent);
   }
-  /* 詳細: 狭い画面では、列を縮めずに横へはみ出させ、スワイプで見る（右の余白は無くし、右端に固定した「…」の外に列が覗かないようにする） */
+  /* 右の余白は無くす（右端に固定した「…」の外に列が覗かないように） */
   .file-explorer-body-details {
     padding-right: 0;
   }
@@ -5673,7 +5519,6 @@
     gap: var(--space-2);
     min-width: 0;
   }
-  /* 切り取りの途中（貼り付けるまで残る）。消えたわけではないので薄くする */
   .file-explorer-item-cut {
     opacity: 0.5;
   }
@@ -5682,8 +5527,6 @@
     color: var(--text-muted);
     white-space: nowrap;
   }
-  /* 選んだ項目は、行全体（「…」を含む）を明るい水色にする。「…」は詳細では右端に固定して下が透けないよう、色は不透明 */
-  /* 貼り付けのボタンに乗せたときの、貼る内容の一覧 */
   .file-explorer-paste {
     position: relative;
     display: inline-flex;
@@ -5761,7 +5604,7 @@
     position: relative;
     display: inline-flex;
   }
-  /* 空きスペースのメニュー: 押したところを基準にする（大きさ 0 の箱。メニューは下か、入らなければ上に出す） */
+  /* 大きさ 0 の箱を押したところに置き、メニューの基準にする */
   .file-explorer-context {
     position: fixed;
     width: 0;
@@ -5788,7 +5631,7 @@
     top: calc(100% + 6px);
     right: 0;
     min-width: 12em;
-    /* 項目の文字を折り返さない（本体が足す項目の名前が長くても） */
+    /* 項目の名前が長くても折り返さない */
     width: max-content;
     max-width: 90vw;
   }
@@ -5809,7 +5652,6 @@
   .file-explorer-view-details {
     min-width: 540px;
   }
-  /* 名前の列の幅を決めたとき: 全体の幅は、列の幅の合計（広い画面では、右に余りが出る。狭ければ横にスクロール） */
   .file-explorer-name-fixed .file-explorer-columns,
   .file-explorer-name-fixed .file-explorer-view-details {
     width: max-content;
@@ -5834,7 +5676,6 @@
     width: calc(var(--col-name) + 18px + var(--space-3));
     min-width: 0;
   }
-  /* 「…」は、横にスワイプしても右端に残す */
   .file-explorer-view-details .file-explorer-item > :global(.explorer-entry-actions) {
     position: sticky;
     right: 0;
@@ -5845,7 +5686,6 @@
     flex: none;
     width: calc(var(--space-5) + var(--space-2) + 34px - var(--space-3));
   }
-  /* 見出しは、縦にスクロールしても上端に残す（横は行と一緒に動く）。文字は選べない */
   .file-explorer-columns {
     position: sticky;
     top: calc(-1 * var(--space-4));
@@ -5867,7 +5707,6 @@
     flex: 1;
     min-width: 0;
   }
-  /* 列の文字は折り返さない。幅が足りなければ、はみ出た分は隠れる */
   .file-explorer-view-details .file-explorer-col-kind,
   .file-explorer-view-details .file-explorer-col-size,
   .file-explorer-view-details .file-explorer-col-date,
@@ -5911,7 +5750,6 @@
   .file-explorer-columns .file-explorer-col-date {
     width: var(--col-modified, 8em);
   }
-  /* 作成日時の列は、決めていなければ、更新日時の列と同じ幅 */
   .file-explorer-view-details .file-explorer-col-created,
   .file-explorer-columns .file-explorer-col-created {
     width: var(--col-created, var(--col-modified, 8em));
@@ -6007,7 +5845,7 @@
     color: var(--entry-color, var(--text-muted));
     overflow: hidden;
   }
-  /* SVG・透過 PNG などは市松模様を敷く（白要素が多い画像は灰色＋黒）。画像は ImageThumb.svelte の <img> */
+  /* <img> は ImageThumb.svelte のもの */
   .file-explorer-thumb-alpha,
   .file-explorer-thumb :global(img.file-explorer-img-alpha) {
     background-color: #fff;
@@ -6040,14 +5878,12 @@
     text-decoration: none;
     font-size: var(--fs-base);
   }
-  /* カーソル（フォーカスのある項目）の枠。選んだ項目の塗りとは別で、PC は、押した項目・矢印で移った項目にいつも付く（フォーカスは 1 つ） */
   .file-explorer-row:focus-visible,
   .file-explorer-item-cursor > .file-explorer-row {
     outline: 1px solid var(--accent);
     outline-offset: -1px;
   }
   .file-explorer-drag-out { cursor: grab; }
-  /* アイコン（詳細）。選択モードの印と同じ箱（18px）に入れ、置き換えても位置がずれないようにする */
   .file-explorer-icon {
     flex: none;
     display: flex;
@@ -6069,7 +5905,6 @@
     cursor: text;
     color: var(--entry-color, inherit);
   }
-  /* 収まらないときは、名前の本体だけを「…」で省略して、拡張子は残す（verylongfil….txt） */
   .file-explorer-name-stem {
     flex: 0 1 auto;
     min-width: 0;

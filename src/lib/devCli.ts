@@ -1,10 +1,6 @@
 import { hasWindowControls } from './windowControls';
 
-/**
- * Starts the web side of the developer CLI (`3pino-works dev fixplor …`), in the desktop main window only.
- * Windows opened with "open in new window" (`win-…`) are left out (tauri-plugin-dev serves `main` only).
- * There is no mobile layout, so `dev mobile` answers that it is not supported.
- */
+/** The web side of the developer CLI (`3pino-works dev fixplor …`). Only in the `main` window: tauri-plugin-dev serves no other */
 export async function startDevCli(): Promise<() => void> {
   if (!hasWindowControls()) return () => {};
   const { getCurrentWindow } = await import('@tauri-apps/api/window');

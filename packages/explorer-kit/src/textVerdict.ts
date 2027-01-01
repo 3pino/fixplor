@@ -1,5 +1,4 @@
-// What the preview pane found out about a file by reading its head: text or binary. A file with an unknown extension (.ahk, .dat)
-// is a candidate for the text viewer; once the pane has read it and found binary, the list stops offering it.
+// A file with an unknown extension (.ahk, .dat) is a candidate for the text viewer until its head is read and found binary
 
 import type { Entry } from './types';
 
@@ -19,5 +18,5 @@ export function noteVerdict(e: Pick<Entry, 'path' | 'modified' | 'size'>, verdic
   }
 }
 
-/** Whether the pane has found the file to be binary (false when it has not read it yet) */
+/** False also when the file has not been read yet */
 export const isKnownBinary = (e: Pick<Entry, 'path' | 'modified' | 'size'>): boolean => verdicts.get(verdictKey(e)) === 'binary';

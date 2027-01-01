@@ -1,8 +1,4 @@
-// 項目の移動・コピー（切り取り・コピー・貼り付け・ドラッグ）の仕様。見た目は持たない。
-// 置き場所のルールに合わせて先に判定する。最後の判定は置き場所。置き場所ごとの違いは Rules で受け取る。
-// - 特別なフォルダ（Rules.specialDir）の中と外の間は移動できない（コピーは可）。中の移動は名前の変更だけ（ファイルのみ）
-// - フォルダを自分の中へは移動・コピーできない
-// - 同名があれば上書き（必ず確認する）。同名のフォルダがあれば止める（sharedOps の共通規則）
+// ここの判定は先回りで、最後の判定は置き場所がする
 
 import type { Entry, ExplorerApi, Rules } from './types';
 import { shownName } from './names';
@@ -136,16 +132,13 @@ export type TransferInput = {
   destDir: string;
   destEntries: ReadonlyMap<string, Entry> | null;
   rules: Rules;
-  /** 失敗を、利用者向けの文にする */
   errorText: (e: unknown) => string;
-  /** 上書きの確認。false なら、その項目は何もしない */
+  /** false なら、その項目は何もしない */
   confirm: (c: ReturnType<typeof overwriteConfirm>) => Promise<boolean>;
   api: Pick<ExplorerApi, 'move' | 'moveMany' | 'copy' | 'copyMany'>;
-  /** 変わったパスを通知する（一覧のキャッシュを捨てる） */
   invalidate: (path: string) => void;
   /** 並列実行の上限（省略時は 1。batch API `moveMany`/`copyMany` がある場合はそちらを優先） */
   concurrency?: number;
-  /** 1 件進んだとき */
   onProgress?: (done: number, total: number, name: string) => void;
   /** Cancels: items not started yet are left alone. A running item is stopped when the place supports it, otherwise it finishes */
   signal?: AbortSignal;
@@ -153,7 +146,7 @@ export type TransferInput = {
 
 const TRANSFER_CONCURRENCY = 4;
 
-/** 項目を移動・コピーする。上書きは 1 件ずつ確認する。一括 API があればまとめ、なければ並列（最大 4）で送る。失敗しても残りは続ける */
+/** 上書きは 1 件ずつ確認する。失敗しても残りは続ける */
 export async function runTransfer(input: TransferInput): Promise<TransferResult> {
   const result: TransferResult = { done: [], applied: [], failed: [], skipped: [], declined: [] };
   const plans = planTransfer(input.rules, input.op, input.items, input.destDir, input.destEntries);
@@ -263,7 +256,7 @@ export async function runTransfer(input: TransferInput): Promise<TransferResult>
   return result;
 }
 
-/** 結果の一言（トースト用）。失敗がなければ null */
+/** 失敗がなければ null */
 export function transferFailure(result: TransferResult): string | null {
   if (result.failed.length === 0) return null;
   return result.failed.map(({ item, message }) => `「${shownName(item.name ?? baseName(item.path))}」: ${message}`).join('。');

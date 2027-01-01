@@ -1,8 +1,6 @@
 import { addKey, effectiveKeys as bookEffective, findConflicts as bookConflicts, overrideOf as bookOverrideOf, parseOverrides as bookParse, removeKey, type Overrides as BookOverrides } from '@3pino/app-kit-web/core/hotkeyBook';
 import { EXPLORER_HOTKEYS, type ExplorerHotkeyId, type Keymap } from '@3pino/explorer-kit';
 
-// このアプリのホットキー（操作ごとの既定と、利用者が変えた分の扱い）。画面に依らない。
-// 一覧の操作（検索・開く・名前の変更・選択解除）は、共有の部品が受ける（Keymap で渡す）。それ以外は、App.svelte が受ける。
 // 変えた分は、既定と違う操作だけを保存する（既定が変わったとき、変えていない操作は追従する）。
 
 export type AppCommandId =
@@ -59,7 +57,6 @@ export type Command = {
   name: string;
   group: string;
   defaults: readonly string[];
-  /** デスクトップだけ（Android の設定には出さない） */
   desktopOnly?: true;
 };
 
@@ -135,19 +132,18 @@ export const COMMANDS: readonly Command[] = [
   { id: 'viewDetails', name: '詳細表示', group: '表示', defaults: EXPLORER_HOTKEYS.viewDetails },
 ];
 
-/** アプリ側（App.svelte）が受ける操作。それ以外は、共有の部品（一覧）が受ける */
+/** 一覧の操作（EXPLORER_HOTKEYS）は explorer-kit が受けるので、除いたもの */
 export const APP_COMMANDS: readonly Command[] = COMMANDS.filter((c) => !(c.id in EXPLORER_HOTKEYS));
 
-// 上書き・重なりの扱いは、土台（`@3pino/app-kit-web/core/hotkeyBook`）にある。ここは、このアプリの操作の一覧（COMMANDS）を渡すだけ。
 export { addKey, removeKey };
 export type Overrides = BookOverrides<CommandId>;
 
-/** 保存した文字から読む。壊れた値・知らない操作・読めないキーは捨てる（読めるものだけを残す） */
+/** 壊れた値・知らない操作・読めないキーは捨てる */
 export const parseOverrides = (raw: string | null): Overrides => bookParse(raw, COMMANDS);
 
 export const defaultsOf = (id: CommandId): readonly string[] => COMMANDS.find((c) => c.id === id)!.defaults;
 
-/** いま効いているホットキー（変えていなければ既定。全部外した操作は、空） */
+/** 全部外した操作は、空 */
 export const effectiveKeys = (id: CommandId, over: Overrides): readonly string[] => bookEffective(COMMANDS, id, over);
 
 /** 一覧が既定と同じなら、保存しない（null） */

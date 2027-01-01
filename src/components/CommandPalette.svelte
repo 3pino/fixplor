@@ -38,8 +38,6 @@
     if (index >= hits.length) index = 0;
   });
 
-  // 選んだ候補へのスクロールは SuggestList がする（マウスで選んだ候補は追わない）
-
   function pick(a: PaletteAction): void {
     onclose();
     queueMicrotask(() => a.run());

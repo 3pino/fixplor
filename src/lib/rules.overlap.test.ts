@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { type AppearanceRule, type RuleTarget, defaultRules, matchesRule } from './rules';
 
-// 初めのルールの重なりの試験: 全部の初めのルールの条件から、当たる名前の例を作り、2 つ以上のルールが当たるものを調べる。
-// 同じ拡張子・同じ名前を 2 つのルールに持たせると、設定の一覧で重なって見え、下のルールは効かない。
+// 同じ拡張子・同じ名前を 2 つの初めのルールに持たせると、設定の一覧で重なって見え、下のルールは効かない。
 
 /** 正規表現に合う名前の例（初めのルールで使う書き方だけを読む）。選びは全部、文字の組は 1 字ずつ。`^`・`$` が無い側には x を足す */
 function examplesOf(source: string): string[] {
@@ -74,7 +73,6 @@ const CATCH_ALL = new Set(['default-file', 'default-folder', 'default-hidden', '
 const target = (name: string, kind: 'file' | 'dir', path = `x/${name}`): RuleTarget => ({ name, kind, path });
 const isDirRule = (r: AppearanceRule): boolean => r.conditions.some((c) => c.field === 'kind' && c.value === 'dir');
 
-/** 1 つのルールの条件から作る、当たる名前の例 */
 function samplesOf(rule: AppearanceRule): RuleTarget[] {
   const c = rule.conditions.find((x) => (x.field === 'basename' || x.field === 'stem' || x.field === 'ext') && !x.not);
   if (!c) return [];

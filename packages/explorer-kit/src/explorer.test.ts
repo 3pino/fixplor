@@ -2,8 +2,6 @@ import { describe, expect, it } from 'vitest';
 import { createExplorer, ExplorerBuffer, type ExplorerOptions } from './index';
 import { PLAIN_RULES, dir, fakeApi, fakeHost, fakeUrls, file } from './test-support/fakes';
 
-// createExplorer の組み立て（共有できるもの・置き場所が変わったときの片付け）
-
 function make(over: Partial<ExplorerOptions> = {}) {
   return createExplorer({
     api: fakeApi([dir('docs'), file('a.txt')]),

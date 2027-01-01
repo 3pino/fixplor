@@ -1,7 +1,7 @@
 #include "protocol.hpp"
 #include <iostream>
 
-// A small client for test-ci.ps1. Prints one line of JSON.
+// Prints one line of JSON.
 using namespace fx;
 
 namespace {

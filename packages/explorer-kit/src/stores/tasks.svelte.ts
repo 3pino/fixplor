@@ -1,5 +1,3 @@
-/** 進行中・完了したファイル操作タスク（削除・コピー・移動・圧縮・解凍など）の進捗管理 */
-
 import { shownName } from '../names';
 
 export type TaskStatus = 'running' | 'done' | 'error';

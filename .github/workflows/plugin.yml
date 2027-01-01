@@ -1,9 +1,6 @@
 name: Plugin
 
-# Disnans のプラグイン（plugins/fixplor）の成果物を作る。
-# plugin-fixplor-vX.Y.Z のタグを打つと、成果物（manifest.json・main.js・styles.css・icon.svg・SHA256SUMS）を、そのタグの GitHub のリリースに載せる。
-# 手で動かしたとき（workflow_dispatch）は、作って検査するだけ（成果物として残す）。
-# アプリ本体のリリース（v*）とは別のタグ・別のリリース。
+# 配り方は plugins/fixplor/README.md。
 on:
   workflow_dispatch:
   push:
@@ -17,7 +14,6 @@ jobs:
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v7
-      # タグと manifest.json の版が、そろっていること
       - name: 版がそろっているか確かめる
         if: startsWith(github.ref, 'refs/tags/plugin-fixplor-v')
         run: |
@@ -33,14 +29,12 @@ jobs:
           cache: npm
       # 版を公開するので、古い固定があれば失敗にする（CI の普段の push と PR では警告のみ）
       - if: startsWith(github.ref, 'refs/tags/')
-        run: npx --yes -p github:3pino/works#v0.29.8 check-pins
+        run: npx --yes -p github:3pino/works#v0.29.9 check-pins
       - run: npm ci
       - run: npm run check
       - run: npm test
       - run: npm run build:plugin
-      # 本体の中身へ手を伸ばしていないこと・成果物が 1 つで完結していること
       - run: npm run check:plugin -- --dist
-      # 作った main.js そのものを、本体の偽物の上で動かす（無ければ失敗）
       - run: npx vitest run plugins/fixplor/src/bundle.test.ts
         env:
           REQUIRE_PLUGIN_BUNDLE: '1'

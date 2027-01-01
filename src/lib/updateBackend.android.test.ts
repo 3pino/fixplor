@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-// 仕組みそのもの（API・上限のときの切り替え・進み）の試験は、土台（app-kit-web の githubBackend.test.ts）にある。ここは、このアプリの値のつなぎだけ。
 const android = vi.hoisted(() => ({ value: true }));
 vi.mock('@3pino/app-kit-web/core/platform', () => ({ isAndroid: () => android.value }));
 

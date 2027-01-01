@@ -1,6 +1,4 @@
-// プロパティの「詳細」: ファイルの中身の、要る部分のみを読んで、項目名と値にする。
-// 対象は画像（寸法・撮影の情報）・音声と動画（長さ・コーデック・曲名など）・実行ファイル（版・会社名）。PDF は本体の機能（host.pdfInfo）。
-// 読めない・壊れているときは、分かったものまでを返すか、例外にする（呼ぶ側は、項目を出さない）。
+// 読めない・壊れているときは、分かったものまでを返すか、例外にする。
 // どの繰り返しも必ず先へ進み、回数と読む量に上限を持つ（細工されたファイルで止まらないように）。
 
 import type { Reader } from '@3pino/viewer-kit-web/viewers/urlReader';
@@ -17,7 +15,7 @@ const KINDS: Record<string, Kind> = {
   exe: 'pe', dll: 'pe', pdf: 'pdf',
 };
 
-/** 詳細を読める種類（拡張子で決める）。読めないものは null */
+/** 詳細を読めないものは null */
 export function detailKind(name: string): Kind | null {
   const ext = name.slice(name.lastIndexOf('.') + 1).toLowerCase();
   return Object.hasOwn(KINDS, ext) ? KINDS[ext] : null;
@@ -35,15 +33,12 @@ export async function readDetails(name: string, r: Reader): Promise<Detail[]> {
   try {
     await parsers[kind](r, add);
   } catch (e) {
-    // 途中で壊れていたら、そこまでに分かったものを出す
     if (out.length === 0) throw e;
   }
   return out;
 }
 
 type Add = (label: string, value: string | number | null | undefined) => void;
-
-// ---- 共通 ----
 
 const view = (b: Uint8Array): DataView => new DataView(b.buffer, b.byteOffset, b.byteLength);
 const ascii = (b: Uint8Array, at: number, len: number): string => String.fromCharCode(...b.subarray(at, at + len));
@@ -61,7 +56,7 @@ function guess(b: Uint8Array): string {
     try {
       return new TextDecoder(encoding, { fatal: true }).decode(b);
     } catch {
-      // 次を試す
+      // 次の文字コードを試す
     }
   }
   return decode(b, 'latin1');
@@ -88,11 +83,9 @@ const dims = (add: Add, w: number, h: number): void => {
   if (w > 0 && h > 0) add('寸法', `${w} × ${h}`);
 };
 
-// ---- 画像 ----
-
 type Exif = { date?: string; make?: string; model?: string; gps: boolean; rotated: boolean; width?: number; height?: number };
 
-/** TIFF の形（EXIF の中身）。必要な欄のみ読む */
+/** EXIF の中身は TIFF の形 */
 async function exif(read: (at: number, len: number) => Promise<Uint8Array>): Promise<Exif | null> {
   const head = await read(0, 8);
   const order = ascii(head, 0, 2);
@@ -222,8 +215,6 @@ async function jpeg(r: Reader, add: Add): Promise<void> {
   else add('位置情報', 'なし');
 }
 
-// ---- 音声 ----
-
 const synchsafe = (b: Uint8Array, at: number): number => ((b[at] & 0x7f) << 21) | ((b[at + 1] & 0x7f) << 14) | ((b[at + 2] & 0x7f) << 7) | (b[at + 3] & 0x7f);
 
 function id3Text(b: Uint8Array): string {
@@ -237,7 +228,7 @@ const ID3_FRAMES: Record<string, string> = {
   TT2: '曲名', TP1: 'アーティスト', TAL: 'アルバム', TYE: '年',
 };
 
-/** ID3v2 の文字の欄を読み、タグの終わりを返す（画像などの大きい欄は読み飛ばす） */
+/** タグの終わりを返す（画像などの大きい欄は読み飛ばす） */
 async function id3(r: Reader, add: Add): Promise<number> {
   const h = await r.read(0, 10);
   if (ascii(h, 0, 3) !== 'ID3') return 0;
@@ -394,8 +385,6 @@ async function ogg(r: Reader, add: Add): Promise<void> {
   }
 }
 
-// ---- MP4・MOV ----
-
 type Box = { type: string; data: Uint8Array };
 
 function boxes(b: Uint8Array): Box[] {
@@ -471,8 +460,6 @@ async function mp4(r: Reader, add: Add): Promise<void> {
   }
 }
 
-// ---- MKV・WebM（EBML） ----
-
 /** 可変長の整数。keep は、ID のように先頭の印を残すもの。長さ不明は -1 */
 function vint(b: Uint8Array, at: number, keep: boolean): { value: number; len: number } | null {
   const first = b[at];
@@ -533,8 +520,6 @@ async function mkv(r: Reader, add: Add): Promise<void> {
     } else if (t.type === 2) add('音声コーデック', codec);
   }
 }
-
-// ---- Windows の実行ファイル（版の情報） ----
 
 async function pe(r: Reader, add: Add): Promise<void> {
   const mz = await r.read(0, 64);

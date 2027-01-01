@@ -8,7 +8,6 @@ const raw = (path: string, over: Partial<FsEntry> = {}): FsEntry => ({
   name: path.split(/[\\/]/).pop()!, path, kind: 'file', size: 3, modified: 5, hidden: false, readonly: false, symlink: false, ...over,
 });
 
-/** Rust の代わり。呼ばれたコマンドを記録し、cmd ごとの答えを返す */
 function fake(answers: Record<string, unknown>, start = '/home/me') {
   const calls: unknown[][] = [];
   const call: Call = async (cmd, args, headers) => {
@@ -185,7 +184,7 @@ describe('このデバイスの置き場所（POSIX）', () => {
     expect(calls[1]).toEqual(['fs_trash', { path: '/a/x' }]);
     expect((await fs.api.restore(t.id)).path).toBe('a/x');
     expect(calls.find((c) => c[0] === 'fs_os_trash_restore')?.[1]).toEqual({ id: '/home/me/.local/share/Trash/info/x.trashinfo' });
-    // 印を見つけられなかったときは、id が空で、戻せない
+    // fs_trash がゴミ箱の中の項目を返せない（null）ときは、戻せない
     const none = fake({ fs_trash: null });
     const fs2 = await createLocalFs({ call: none.call });
     expect((await fs2.api.trash('a/y')).id).toBe('');
@@ -467,7 +466,7 @@ describe('既定のアプリで開くための URL', () => {
 });
 
 describe('検索（Rust の fs_search。結果は少しずつ届く）', () => {
-  /** Rust の代わり: fs_search は、渡された入れ物（onHits）へ batch を流してから答える。止められたら記録する */
+  /** fs_search は、onHits へ batch を流してから答える */
   function searcher(batches: FsEntry[][], outcome = { partial: null as string | null }, start = '/home/me') {
     const calls: [string, Record<string, unknown>][] = [];
     const channel: { onmessage: (b: FsEntry[]) => void } = { onmessage: () => {} };

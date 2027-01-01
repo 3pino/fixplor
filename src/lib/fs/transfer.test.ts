@@ -2,9 +2,6 @@ import { describe, expect, it, vi } from 'vitest';
 import { createLocalFs, type Call } from './local';
 import { createDavFs } from './webdav';
 
-// What pasting, undo and cancel rely on: a stop reaches Rust with the right job, new files never replace
-// existing ones, and places that delete for good are known as such.
-
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(), convertFileSrc: (p: string) => `asset://${p}` }));
 
 type Args = Record<string, unknown>;

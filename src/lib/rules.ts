@@ -1,12 +1,10 @@
 import type { Entry } from '@3pino/explorer-kit';
 import { wslText } from './fs/mapping';
 
-// 見た目のルール: 条件に合うファイル・フォルダに、アイコン・色・不透明度を与える（設定の「見た目のルール」）。画面に依らない。
 // 条件は、すべてに合うとき（AND）に、そのルールが当たる。ルールは上のものほど優先（見た目の項目ごとに、最初に当たったルールの値を使う）。
 
 export type RuleField = 'kind' | 'link' | 'hidden' | 'basename' | 'stem' | 'ext' | 'path';
 
-/** 見た目のルールを当てる項目（一覧の項目のうち、条件で比べるもの） */
 export type RuleTarget = Pick<Entry, 'name' | 'path' | 'kind'> & Partial<Pick<Entry, 'symlink' | 'broken' | 'shortcut' | 'iconKind' | 'hidden'>>;
 export type RuleOp = 'is' | 'contains' | 'startsWith' | 'endsWith' | 'regex';
 
@@ -17,16 +15,15 @@ export type RuleCondition = {
   not?: boolean;
 };
 
-/** 隠しファイルなど「薄くする」指定が true のときの不透明度 */
+/** `opacity` が true の項目の不透明度 */
 export const DIM_OPACITY = 0.55;
 
 export type RuleLook = {
-  /** アイコンの名前（ruleIcons.ts の一覧。`logo` はアプリのロゴ） */
+  /** ruleIcons.ts の一覧の名前 */
   icon?: string;
   /** 色相（0〜360）。アプリの色と同じ明るさ・濃さで、この色相の色にする */
   hue?: number;
   color?: string;
-  /** true のとき項目を薄く表示する */
   opacity?: boolean;
 };
 
@@ -48,7 +45,7 @@ export const HIDDEN_LABEL = { true: 'はい', false: 'いいえ' } as const;
 /** 値を選ぶ条件（比べ方は「と等しい」だけ）の、選べる値 */
 export const CHOICES: Partial<Record<RuleField, Record<string, string>>> = { kind: KIND_LABEL, link: LINK_LABEL, hidden: HIDDEN_LABEL };
 
-/** 項目から、条件で比べる値を取り出す（拡張子は、ドットなし。ドットで始まるだけの名前（.env）は、拡張子なし） */
+/** 拡張子はドットなし。ドットで始まるだけの名前（.env）は、拡張子なし */
 export function fieldValue(e: RuleTarget, field: RuleField): string {
   switch (field) {
     case 'kind':
@@ -106,12 +103,12 @@ export function matchesCondition(e: RuleTarget, c: RuleCondition): boolean {
   return c.not ? !hit : hit;
 }
 
-/** ルールが、項目に当たるか（使っていない・条件が空のルールは、当たらない） */
+/** 使っていないルールと、条件が空のルールは当たらない */
 export function matchesRule(e: RuleTarget, rule: AppearanceRule): boolean {
   return rule.enabled && rule.conditions.length > 0 && rule.conditions.every((c) => matchesCondition(e, c));
 }
 
-/** 項目に当たるルールの見た目を、上から重ねる（見た目の項目ごとに、最初に決まったものを使う）。譲る相手が当たっているルールは飛ばす。何も当たらなければ null */
+/** 見た目の項目ごとに、上のルールから最初に決まったものを使う。譲る相手が当たっているルールは飛ばす */
 export function lookOf(e: RuleTarget, rules: readonly AppearanceRule[]): RuleLook | null {
   const hits = rules.filter((r) => matchesRule(e, r));
   let out: RuleLook | null = null;
@@ -129,10 +126,10 @@ export function lookOf(e: RuleTarget, rules: readonly AppearanceRule[]): RuleLoo
   return out;
 }
 
-/** 色相から作る色。明るさは、アプリの色（app.css の --rule-l）に合わせる */
+/** 明るさは、アプリの色（app.css の --rule-l）に合わせる */
 export const hueColor = (hue: number): string => `oklch(var(--rule-l, 0.6) 0.13 ${Math.round(hue)})`;
 
-// ---- 保存した値を読む（壊れた項目は捨てる） ----
+// 保存した値は、壊れた項目を捨てて読む
 
 const FIELDS: readonly RuleField[] = ['kind', 'link', 'hidden', 'basename', 'stem', 'ext', 'path'];
 const OPS: readonly RuleOp[] = ['is', 'contains', 'startsWith', 'endsWith', 'regex'];
@@ -174,11 +171,7 @@ export function parseRules(raw: string | null): AppearanceRule[] {
 const FILE_ONLY: RuleCondition = { field: 'kind', op: 'is', value: 'file' };
 const isFileOnly = (c: RuleCondition): boolean => c.field === FILE_ONLY.field && c.op === FILE_ONLY.op && c.value === FILE_ONLY.value && !c.not;
 
-/**
- * 初めから入っているルール（「デフォルトに戻す」でこの状態になる）。上のものほど優先:
- * よくあるフォルダ・切れたシンボリックリンク → 製品（同じ製品のファイルとフォルダは隣り合わせ）と 3pino Works のアプリ → フォルダへのシンボリックリンク → 隠しファイルを薄く → よくある名前のフォルダ（src・docs など） → フォルダ全般（folder、色相 104） → 一般のファイルの種類 → 画像・PDF・その他のファイル（表示はこの設定に任せる）。
- * 見た目の項目ごとに最初に当たったものを使うので、Desktop は「monitor で、色相 104」になる
- */
+/** 見た目の項目ごとに最初に当たったものを使うので、Desktop は「monitor で、色相 104」になる */
 export function defaultRules(): AppearanceRule[] {
   const g = ruleGroups();
   const products = g.files.flatMap((f) => [f, ...g.dirs.filter((d) => d.id === `${f.id}-dir`)]);
@@ -233,7 +226,7 @@ const NAMED_FOLDERS: [name: string, icon: string, hue: number, folders: string[]
 /** 名前のフォルダの「git」は、`.` が前に付く名前にも当たるが、`.git` は「.git」のルールのもの */
 const NOT_DOT_GIT: RuleCondition = { field: 'basename', op: 'is', value: '.git', not: true };
 
-/** 初めのルールを、まとまりごとに。並べる順は defaultRules */
+/** 並べる順は defaultRules */
 function ruleGroups() {
   const dir = (stem: string): RuleCondition[] => [
     { field: 'kind', op: 'is', value: 'dir' },
@@ -244,16 +237,13 @@ function ruleGroups() {
     { field: 'stem', op: 'regex', value: `^(${stems.join('|')})$` },
   ];
   const named = (name: string, stem: string, icon: string, also: string[] = []): AppearanceRule => ({ id: `default-${stem}`, name, enabled: true, conditions: also.length === 0 ? dir(stem) : dirAny([stem, ...also]), look: { icon } });
-  /** 名前（拡張子を含む）が、一覧のどれかで終わる（`.bashrc`・`foo.yml`。ドットは文字のドットとして扱う） */
+  /** 名前全体か、`.` で区切った末尾が、一覧のどれか（`.bashrc`・`foo.yml`） */
   const endsWith = (list: string[]): RuleCondition[] => [{ field: 'basename', op: 'regex', value: `(^|\\.)(${list.map((s) => s.replace(/\./g, '\\.')).join('|')})$` }];
   const ext = (list: string[]): RuleCondition[] => [{ field: 'ext', op: 'regex', value: `^(${list.join('|')})$` }];
   const exactly = (list: string[]): RuleCondition[] => [{ field: 'basename', op: 'regex', value: `^(${list.map((s) => s.replace(/\./g, '\\.')).join('|')})$` }];
-  /** 名前（拡張子を含む）が、正規表現に合う */
   const matching = (value: string): RuleCondition[] => [{ field: 'basename', op: 'regex', value }];
-  /** 名前が、一覧のどれかのフォルダ */
   const folders = (list: string[]): RuleCondition[] => [{ field: 'kind', op: 'is', value: 'dir' }, ...exactly(list)];
   const kind = (id: string, name: string, conditions: RuleCondition[], look: RuleLook): AppearanceRule => ({ id: `default-${id}`, name, enabled: true, conditions, look });
-  /** 製品のフォルダ（id は `default-<製品>-dir`） */
   const tool = (product: string, name: string, hue: number, conditions: RuleCondition[]): AppearanceRule => kind(`${product}-dir`, name, conditions, { icon: `brand-${product}`, hue });
   const places = [
     named('Desktop', 'desktop', 'monitor'),
@@ -332,7 +322,6 @@ function ruleGroups() {
     tool('gtk', 'GTK', 135, folders(['gtk-2.0', 'gtk-3.0', 'gtk-4.0'])),
     tool('vagrant', 'Vagrant', 261, folders(['.vagrant', '.vagrant.d'])),
   ];
-  // 3pino Works のアプリ名（先頭一致）のフォルダに、それぞれのロゴと色を与える
   const apps = [
     kind('app-disnans', 'Disnans', [{ field: 'kind', op: 'is', value: 'dir' }, { field: 'stem', op: 'startsWith', value: 'disnans' }], { icon: 'disnans-logo', hue: 248 }),
     kind('app-fixplor', 'Fixplor', [{ field: 'kind', op: 'is', value: 'dir' }, { field: 'stem', op: 'startsWith', value: 'fixplor' }], { icon: 'fixplor-logo', hue: 104 }),
@@ -353,7 +342,7 @@ function ruleGroups() {
     const rule = kind(`folder-${name}`, name, conditions, { icon, hue });
     return name === 'ci' ? [rule, workflows] : [rule];
   });
-  // フォルダ全般（色相 104 は、アプリの色）
+  // 色相 104 は、アプリの色
   const folder = kind('folder', 'フォルダ', [{ field: 'kind', op: 'is', value: 'dir' }], { icon: 'folder', hue: 104 });
   // 製品のファイル。上のものほど優先で、名前で決まるもの（AI の指示・Playwright）を、拡張子で決まるものより前におく。CLAUDE.md は、AI の指示より前
   const files = [
@@ -735,7 +724,7 @@ function noLongerGivesWay({ givesWayTo, ...rule }: AppearanceRule, id?: string):
   return rest.length > 0 ? { ...rule, givesWayTo: rest } : rule;
 }
 
-/** ダイアログで保存したルール。条件か見た目を変えたルールは、並びの順のとおりに当てる */
+/** 条件か見た目を変えたルールは、他に譲らず、並びの順のとおりに当てる */
 export function editedRule(before: AppearanceRule, after: AppearanceRule): AppearanceRule {
   return shapeOf(before) === shapeOf(after) ? after : noLongerGivesWay(after);
 }

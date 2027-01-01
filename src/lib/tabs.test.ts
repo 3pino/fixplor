@@ -81,11 +81,10 @@ describe('並べ替え・選び方・名前', () => {
   });
 
   it('indexAfterClose: 見ているタブを閉じたら右隣（なければ左）。手前を閉じたら 1 つ詰める。後ろを閉じたら同じ', () => {
-    // 4 つのうち
-    expect(indexAfterClose(1, 4, 1)).toBe(1); // 真ん中を閉じる → 右隣（閉じたあとの 1）
-    expect(indexAfterClose(3, 4, 3)).toBe(2); // 右端を閉じる → 左
-    expect(indexAfterClose(0, 4, 2)).toBe(1); // 手前を閉じる → 見ているタブは 1 つ左へ
-    expect(indexAfterClose(3, 4, 1)).toBe(1); // 後ろを閉じる → そのまま
+    expect(indexAfterClose(1, 4, 1)).toBe(1);
+    expect(indexAfterClose(3, 4, 3)).toBe(2);
+    expect(indexAfterClose(0, 4, 2)).toBe(1);
+    expect(indexAfterClose(3, 4, 1)).toBe(1);
     expect(indexAfterClose(0, 2, 0)).toBe(0);
   });
 
@@ -100,7 +99,6 @@ describe('並べ替え・選び方・名前', () => {
     expect(tabLabel('自宅', '')).toBe('自宅');
     expect(tabLabel('自宅', 'docs')).toBe('docs');
     expect(tabLabel('コンピュータ', '/home/me/写真')).toBe('写真');
-    // ネットワーク共有の根は、共有名だけ
     expect(tabLabel('PC', '\\\\100.1.2.3\\share01')).toBe('share01');
     expect(tabLabel('PC', '\\\\100.1.2.3\\share01/docs')).toBe('docs');
     expect(tabLabel('PC', '/')).toBe('PC');

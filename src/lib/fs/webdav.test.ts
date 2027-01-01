@@ -20,7 +20,6 @@ const raw = (name: string, over: Partial<DavEntry> = {}): DavEntry => ({
 
 type Rec = { cmd: string; args: unknown; headers?: Record<string, string> };
 
-/** Rust の代わり。呼ばれた順に記録し、reply で返事を決める */
 function fake(reply: (cmd: string, args: unknown, headers?: Record<string, string>) => unknown = () => undefined) {
   const calls: Rec[] = [];
   const call: Call = async <T>(cmd: string, args?: Record<string, unknown> | Uint8Array, headers?: Record<string, string>) => {

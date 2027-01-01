@@ -127,7 +127,6 @@ describe('パス欄の文字（pathToText・textToPath）', () => {
     expect(listing.textToPath(' C:\\\\Users//me/ ')).toBe('C:/Users/me');
     expect(listing.textToPath('///wsl.localhost\\Ubuntu//home\\sanpino/', true)).toBe('\\\\wsl.localhost\\Ubuntu/home/sanpino');
     expect(listing.textToPath('//home//me')).toBe('home/me');
-    // 往復
     for (const d of ['', 'home/me', 'C:/Users', '\\\\nas\\share/a']) expect(listing.textToPath(listing.pathToText(d))).toBe(d);
   });
   it('resolveTypedPath: ~ はホームから、. や .. は今いるフォルダから。それ以外は、いちばん上から', () => {
@@ -148,7 +147,7 @@ describe('パス欄の文字（pathToText・textToPath）', () => {
     expect(r('..\\..', '\\\\nas\\share/a')).toBe('\\\\nas');
     expect(r('/home/me/../you', 'a/b')).toBe('home/you');
     expect(r('home/me', 'a/b')).toBe('home/me');
-    expect(r('.hidden', 'a/b')).toBe('.hidden'); // .hidden は、.. や . ではない
+    expect(r('.hidden', 'a/b')).toBe('.hidden');
   });
 });
 

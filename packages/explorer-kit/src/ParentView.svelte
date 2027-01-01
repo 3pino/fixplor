@@ -11,13 +11,9 @@
   import type { Entry, EntryStyle } from './types';
   import { needsLoad } from './types';
 
-  // 親フォルダのビュー: いま開いているフォルダの「親フォルダ」の中身を、全部並べる（通常の一覧と同じ並び順）。
-  // いま開いているフォルダは、選んでいるときと同じ背景にする。
-  // 項目を押す（Enter）と、一覧（メインのビュー）がこの親フォルダを開いて、その項目を選んでフォーカスする。開くのは、一覧でする。
-  // 一覧からドラッグしてきた項目は、フォルダの行へ落とすとその中へ、行の無いところへ落とすと親フォルダへ移す（MiniList）
   let { explorer, entryStyle }: { explorer: Explorer; entryStyle?: (e: Entry) => EntryStyle | null } = $props();
 
-  // 一覧の部品と同じく、この部品の一生のあいだ、explorer は変わらない（別の置き場所は {#key} で作り直す）
+  // explorer は、この部品の一生のあいだ変えないこと（別の置き場所は {#key} で作り直す）
   // svelte-ignore state_referenced_locally
   const { nav, index, host, view } = explorer;
   const dir = $derived(nav.dir);
@@ -51,10 +47,7 @@
     keepPending: () => !atTop,
   });
 
-  /**
-   * 一覧にこの項目を見せる: 親フォルダを開き、その項目を選んでカーソル（フォーカス）を置く。
-   * 親フォルダは、いま開いているフォルダとは必ず違う（上へ上がることになる）
-   */
+  /** 親フォルダは、いま開いているフォルダとは必ず違う */
   function press(e: Entry): void {
     explorer.revealRequest = e.path;
     nav.open(parent);

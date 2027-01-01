@@ -70,7 +70,7 @@ describe('探索（フォルダへジャンプ）', () => {
   const shown = (): string[] => [...document.querySelectorAll('.bookmark-search-name')].map((e) => e.textContent ?? '');
   const selected = (): string => document.querySelector('[aria-selected="true"] .bookmark-search-name')?.textContent ?? '';
 
-  /** 探索の假物: 呼ばれた回を記録し、答えはあとから手で出す */
+  /** 探索の偽物: 呼ばれた回を記録し、答えはあとから手で出す */
   function mountSearch(extra: Record<string, unknown> = {}) {
     const runs: Run[] = [];
     const search: Searcher = ({ words }, publish) => {
@@ -212,13 +212,11 @@ describe('探索（フォルダへジャンプ）', () => {
     await press('Enter');
     expect(open).not.toHaveBeenCalled();
 
-    // Modified Tab does not toggle mode
     const ctrlTab = new KeyboardEvent('keydown', { key: 'Tab', ctrlKey: true, bubbles: true, cancelable: true });
     input().dispatchEvent(ctrlTab);
     await settle();
     expect(dialog().getAttribute('aria-label')).toBe('フォルダにジャンプ');
 
-    // Tab switches back to folders and files
     await press('Tab');
     expect(dialog().getAttribute('aria-label')).toBe('フォルダやファイルにジャンプ');
     expect(runs.at(-1)?.dirsOnly).toBe(false);

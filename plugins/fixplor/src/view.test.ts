@@ -6,9 +6,6 @@ import { SAVE_DELAY_MS } from './store.svelte';
 import { HostError, fakeDisnans, fakeFiles, type FakeDisnans } from './test-support/fakeHost';
 import type { HostPluginBase } from './sdk';
 
-// プラグインが、本体の偽物（メモリの共有フォルダ・ui）の上で、パネルの中に画面を出して動くこと。
-// 画面と細かい流れは共有の部品（explorer-kit）の試験にある。ここは、本体の口との継ぎ目（api・urls・host・scope・保存・片付け）を確かめる。
-
 const tick = async (n = 6): Promise<void> => {
   for (let i = 0; i < n; i++) {
     await new Promise((r) => setTimeout(r, 0));

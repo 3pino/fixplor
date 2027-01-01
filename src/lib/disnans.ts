@@ -22,7 +22,6 @@ export const SHARE_CRED_KEY = 'fixplor.sharecred';
 
 type Record = { id: string; server: string };
 
-/** 保存してある Pinohub Share の場所の id（無ければ null） */
 export function readDisnansId(store: { read(key: string): string | null }): string | null {
   return parse(store.read(DISNANS_KEY))?.id ?? null;
 }
@@ -32,13 +31,13 @@ export function readShareServer(store: { read(key: string): string | null }): st
   return parse(store.read(DISNANS_KEY))?.server ?? null;
 }
 
-/** pinohub のサーバーから、disnans のサーバーの URL（`<サーバー>/disnans`）。pinohub が無い・サーバーが未設定なら null */
+/** `<サーバー>/disnans`。Pinohub が無い・サーバーが未設定なら null */
 export function disnansUrlOf(server: Pick<PinohubServer, 'installed' | 'url'> | null | undefined): string | null {
   const url = server?.installed ? server.url.trim().replace(/\/+$/, '') : '';
   return url ? `${url}/disnans` : null;
 }
 
-/** サーバーの URL から、共有フォルダの URL（`smb://<ホスト>/pinohub-share/`）を作る。ホストが読めなければ null */
+/** `smb://<ホスト>/pinohub-share/`。ホストが読めなければ null */
 export function shareUrlOf(server: string | null | undefined): string | null {
   const root = smbUrlOf(server);
   return root ? `${root}pinohub-share/` : null;

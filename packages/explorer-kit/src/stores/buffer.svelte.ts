@@ -1,8 +1,6 @@
 import type { TransferItem, TransferOp } from '../transfer';
 
 /**
- * エクスプローラーの、アプリ内の切り取り・コピーのバッファ（文字・画像の貼り付けには使わない）。OS のクリップボードには、ファイルとしても書く（置き場所ができるとき。`clipToken`）。
- * 書けない置き場所（WebDAV・Android など）は、コピーした時点のクリップボードの中身を控える（`clipSnapshot`）。
  * 中身はパスだけ（実体は置き場所にある）。切り取りは貼り付けたら外す。コピーは何度でも貼り付けられる。
  */
 export class ExplorerBuffer {
@@ -53,7 +51,6 @@ export class ExplorerBuffer {
     this.clipSnapshot = null;
   }
 
-  /** 切り取りの途中か（一覧で薄く出すため） */
   isCut(path: string): boolean {
     return this.mode === 'move' && this.items.some((i) => i.path === path);
   }

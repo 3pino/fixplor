@@ -5,7 +5,7 @@ export const SPRING_MS = 700;
 
 /**
  * Android: the web view gets no HTML drag events during the app's own drag. Holding items over a tab or place
- * (`[data-spring]`) presses it, so that they can be dropped in its list. Returns the function that stops this.
+ * (`[data-spring]`) presses it, so that they can be dropped in its list.
  */
 export function springLoad(
   osDrop: Pick<ExplorerHost['osDrop'], 'listenNative'>,

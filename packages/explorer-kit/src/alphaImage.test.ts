@@ -13,9 +13,7 @@ describe('SVG', () => {
 
 describe('透過市松模様の色判定', () => {
   it('白いピクセルが多い透過画像は dark、濃い色が多い透過画像は light を返す', () => {
-    // 2px 白不透明 + 2px 完全透明 -> dark
     expect(classifyAlphaPixels([255, 255, 255, 255, 250, 250, 250, 255, 0, 0, 0, 0, 0, 0, 0, 0])).toBe('dark');
-    // 2px 黒不透明 + 2px 完全透明 -> light
     expect(classifyAlphaPixels([10, 10, 10, 255, 20, 20, 20, 255, 0, 0, 0, 0, 0, 0, 0, 0])).toBe('light');
   });
 });

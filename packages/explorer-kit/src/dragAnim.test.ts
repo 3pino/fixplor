@@ -272,7 +272,7 @@ describe('DragAnimator', () => {
     expect(handle!.element.querySelector('.ghost-card')?.classList.contains('ghost-many')).toBe(true);
     expect(handle!.offsetX).toBeLessThan(0);
     expect(handle!.offsetY).toBeLessThan(0);
-    // L3: Near the bottom of the viewport, prepareDragImage must NOT flip above the cursor.
+    // Near the bottom of the viewport, prepareDragImage must NOT flip above the cursor.
     const bottomHandle = animator.prepareDragImage({
       iconHtml: '<svg></svg>',
       labelHtml: 'bottom.txt',
@@ -376,7 +376,6 @@ describe('DragAnimator', () => {
       calls.length = 0;
       const done = animator.dropBack({ x: 150, y: 120 });
       const back = calls.find((c) => c.el === row)!;
-      // 写し（flyer）を出さず、薄い表示も先にやめる
       expect(back.flyers).toBe(0);
       expect(back.dimmed).toBe(false);
       expect(back.frames).toHaveLength(1);
@@ -402,7 +401,6 @@ describe('DragAnimator', () => {
       for (const [viewport, width] of [[360, 288], [412, 330], [800, 360]]) {
         Object.defineProperty(window, 'innerWidth', { configurable: true, value: viewport });
         expect(computeCardLayout(tokens, { textSize: 14, iconSize: 18 }, 'touch').width).toBe(width);
-        // アイコン表示の大きいアイコンは、大きさを保ったまま、幅は変えない
         const grid = computeCardLayout(tokens, { textSize: 14, iconSize: 64 }, 'touch');
         expect(grid).toMatchObject({ width, iconSize: 64 });
         expect(grid.height).toBeGreaterThanOrEqual(64 + 16);

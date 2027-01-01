@@ -42,10 +42,6 @@
   import ArrowDownUp from '@lucide/svelte/icons/arrow-down-up';
   import type { ComponentProps } from 'svelte';
 
-  // 設定（タブの 1 つ）: 「操作」の「ホットキー」（押すと、操作ごとにキーを変えられる画面が開く）と、バージョン（いまの版と、アプリの更新の確認・入れ替え）。
-  // 見た目は disnans の設定に合わせる（節 Section・行 SettingRow・スクロールの .scroll・サブページの戻る）。
-  // 更新は、取得して入れ替えたあと、アプリを起動し直す。updater は土台の Updater（試験では偽物）。開いたときに版を読む。
-  // It checks for updates only when the button is pressed; notify shows 「最新です」 only when that check finds none.
   let {
     updater,
     addBack,
@@ -62,15 +58,14 @@
     onpermissionsshown?: () => void;
     /** 権限を確認した（Android） */
     onpermissionschange?: () => void;
-    /** 設定の操作結果の通知 */
     notify?: (text: string, kind?: 'info' | 'error', action?: { label: string; run: () => void }) => void;
-    /** 「インデックス」の設定（このデバイスのドライブ全体のインデックス。デスクトップだけ）。無ければ、この項目は出さない */
+    /** 無ければ、「インデックス」の項目は出さない */
     index?: ComponentProps<typeof IndexSettings>;
-    /** 「ネットワークの場所」の設定（追加・直す・外すはアプリ本体のダイアログ）。無ければ、この項目は出さない */
+    /** 無ければ、「ネットワークの場所」の項目は出さない */
     network?: ComponentProps<typeof NetworkSettings>;
-    /** いま設定のタブを見ているか（他のタブを見ているあいだも、この画面は作ったまま。そのあいだは「戻る」を受けない） */
+    /** false のあいだは「戻る」を受けない */
     active?: boolean;
-    /** 「戻る」の操作（Alt+←・マウスの戻る・Android の戻る）を受ける層を足す（外す関数を返す）。ホットキーの画面のあいだ、設定のいちばん上へ戻る */
+    /** 「戻る」を受ける層を足す（返す関数で外す） */
     addBack?: (run: () => void) => () => void;
     updater: Updater;
   } = $props();
@@ -79,7 +74,7 @@
   type SubPage = (typeof SUB_PAGES)[number];
   let sub = $state<SubPage | null>(null);
   let checks = $state<ReturnType<typeof SettingChecks>>();
-  // 通知や場所の欄の印から: いちばん上の画面で、権限の行を開く
+  // 権限の行はいちばん上の画面にあるので、サブページを閉じる
   $effect(() => {
     if (permissionsRequested) untrack(() => (sub = null));
   });
@@ -108,7 +103,6 @@
   });
   // 動かすのは、見出しの下の中身。見出しを自分で持つ画面では、その中身
   watchSubSlide(() => sub, (s) => (s ? 1 : 0), { host: () => viewEl, targets: () => viewEl?.querySelector<HTMLElement>('.settings-content, .page-inner') });
-  /** 外部のコマンドの「依存」は、デスクトップだけ（Android・ブラウザでは、出さない） */
   const depOs = isDesktopWindowsOrLinuxTauri() ? desktopOs(osName()) : null;
   /** Android は、ビューを「出す・出さない」ではなく、右スワイプで引き出す画面を選ぶ */
   const android = isAndroid();

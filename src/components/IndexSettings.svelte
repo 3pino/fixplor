@@ -11,15 +11,11 @@
   import type { LocalFs, NtfsService, NtfsServiceStatus } from '../lib/fs/local';
   import { cleanIgnore } from '../lib/indexIgnore';
 
-  // 設定の「インデックス」: 「ジャンプ」の、ディスク全体のインデックスに入れないもの（1 行に 1 つ）と、インデックスの状態。
-  // 保存すると、インデックスをすぐ裏で作り直す。「初期値に戻す」は、書き換えを破棄して、既定の一覧にする（保存は、押すまでしない）。
-  // Windows では、NTFS 索引サービス（任意）の様子と操作も出す。
   let { fs }: { fs: Pick<LocalFs, 'dirIndexStatus' | 'dirIndexDefaults' | 'dirIndexIgnore' | 'dirIndexSave' | 'dirIndexConfigure' | 'ntfsService'> } = $props();
 
   let defaults = $state.raw<string[]>([]);
   /** 利用者が変えた一覧。null なら、既定のまま */
   let custom = $state.raw<string[] | null>(null);
-  /** 編集中の文字（保存済みの一覧、無ければ既定） */
   let text = $state('');
   let status = $state.raw<{ building: boolean; count: number } | null>(null);
   let ntfs = $state.raw<NtfsServiceStatus | null>(null);
@@ -47,7 +43,6 @@
     } catch {
       ntfs = null;
     }
-    // 作っているあいだは、様子を見に来る
     clearTimeout(timer);
     if (gone) return;
     if (status?.building || ntfs?.state === 'starting' || ntfs?.building.length) timer = setTimeout(() => void refresh(), 2000);
@@ -89,7 +84,7 @@
     };
   });
 
-  /** 保存して、インデックスを作り直す（既定と同じなら、保存は「既定」に戻す） */
+  /** 既定と同じ一覧は、「既定」（null）として保存する */
   async function apply(): Promise<void> {
     const list = edited;
     const next = list.join('\n') === defaults.join('\n') ? null : list;
@@ -100,7 +95,6 @@
     await refresh();
   }
 
-  /** 作り直すだけ（一覧は変えない） */
   async function rebuild(): Promise<void> {
     await fs.dirIndexConfigure(saved, true);
     await refresh();
@@ -114,7 +108,7 @@
     if (s.state === 'stopped' || s.state === 'incompatible' || s.state === 'unavailable') return 'warn';
     return s.state === 'active' && !s.updateAvailable && s.building.length === 0 ? 'ok' : 'accent';
   };
-  /** 状態の短い名詞。空なら出さない（動いていて、受け持つドライブが無い） */
+  /** 空なら出さない（動いていて、受け持つドライブが無い） */
   const serviceLabel = (s: NtfsServiceStatus): string => {
     switch (s.state) {
       case 'notInstalled':
@@ -131,7 +125,6 @@
         return s.building.length > 0 ? '作成中' : s.drives.length > 0 ? '使用中' : '';
     }
   };
-  /** The service is starting or building its index (the states the line reads as in progress) */
   const serviceBusy = (s: NtfsServiceStatus): boolean => s.state === 'starting' || (s.state === 'active' && s.building.length > 0);
   /** 全部をサービスが受け持ち、こちらにはまだ何も無い */
   const unused = $derived((ntfs?.drives.length ?? 0) + (ntfs?.building.length ?? 0) > 0 && status?.count === 0 && !status.building);

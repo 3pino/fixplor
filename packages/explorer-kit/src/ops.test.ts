@@ -19,10 +19,8 @@ describe('置き場所ごとの決まり（Rules）', () => {
     const sjis = raw([0x83, 0x65, 0x83, 0x58, 0x83, 0x67]);
     const euc = raw([0xa5, 0xc6, 0xa5, 0xb9, 0xa5, 0xc8]);
     const of = (...names: string[]) => new Map(names.map((n) => [n, file(n)]));
-    // 打った名前・送る名前は、読める形で同じなら、その項目
     expect(sameNameEntry(PLAIN_RULES, of(sjis), '', 'テスト.txt')?.name).toBe(sjis);
     expect(planUpload(PLAIN_RULES, '', 'テスト.txt', { kind: 'ok', entries: of(sjis) })).toEqual({ kind: 'overwrite', path: sjis });
-    // 逆向き（読める形が同じ項目を貼る）
     expect(sameNameEntry(PLAIN_RULES, of('テスト.txt'), '', sjis)?.name).toBe('テスト.txt');
     expect(sameNameEntry(PLAIN_RULES, of(sjis, 'テスト.txt'), '', 'テスト.txt')?.name).toBe('テスト.txt');
     expect(sameNameEntry(PLAIN_RULES, of(sjis, euc), '', euc)?.name).toBe(euc);

@@ -1,7 +1,6 @@
 import ALIASES from './lucideAliases.json';
 import NAMES from './lucideNames.json';
 
-// lucide のアイコンの名前の一覧と、絞り込み。アイコンそのものは、共通の登録簿（@3pino/ui-kit-web/icons の Icon）が、名前から読み込む。
 // 一覧（lucideNames.json）と別名（lucideAliases.json）は、`node scripts/gen-lucide-aliases.mjs` で作る。
 
 export const LUCIDE_NAMES: readonly string[] = NAMES;

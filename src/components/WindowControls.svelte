@@ -36,7 +36,7 @@
     display: flex;
     align-self: stretch;
     flex: none;
-    /* タブの欄の右の余白を打ち消して、ウィンドウの右端に付ける */
+    /* 親の右の余白を打ち消して、ウィンドウの右端に付ける */
     margin-right: calc(-1 * var(--space-3));
   }
   button {

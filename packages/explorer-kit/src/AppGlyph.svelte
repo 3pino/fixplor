@@ -6,9 +6,7 @@
   import type { Explorer } from './explorer';
   import type { Entry, EntryStyle } from './types';
 
-  // 項目のアイコン 1 つ。本体が「アプリのアイコン」を出すと言い、置き場所が読めて、ファイルにアイコンがあれば、そのアイコン。
-  // それ以外と、読み終えるまでは、いつものアイコン（EntryGlyph）。読むのは、画面の近くにある間だけ。
-  // `size` は、アプリのアイコンの大きさ。`fallbackSize` は、いつものアイコンの大きさ（省くと同じ）
+  // アプリのアイコンは、読み終えるまでいつものアイコン（EntryGlyph）を出す。読むのは、画面の近くにある間だけ。
   let {
     explorer,
     entry,
@@ -25,7 +23,7 @@
   let loaded = $state<{ key: string; url: string | null } | null>(null);
   const url = $derived(key === null ? null : loaded?.key === key ? loaded.url : (cachedAppIcon(api, key) ?? null));
 
-  /** 読む前の行に置く、見えない目印（親の要素が、画面の近くに来たかを見る） */
+  /** 見えない目印。親の要素が画面の近くに来たかを見る */
   let mark = $state<HTMLElement>();
   $effect(() => {
     const wanted = key;

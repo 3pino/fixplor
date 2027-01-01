@@ -21,11 +21,6 @@
   import Icon from '@3pino/ui-kit-web/Icon.svelte';
   import { iconOf } from '../lib/ruleIcons';
 
-  // 設定の「見た目のルール」: 条件に合うファイル・フォルダに、一覧のアイコン・色・不透明度を与える。
-  // 条件は、すべてに合うとき（AND）に当たる。ルールは上のものほど優先（見た目の項目ごとに、最初に当たったものを使う）。
-  // 並べ替え・使う／使わないは共通の SortableList で、すぐ保存される。ルールの中身は、「編集」を押すとダイアログで、
-  // コピーを編集する（「保存」で反映。「キャンセル」・Esc・外を押すと、捨てる）。
-
   let { addBack }: { addBack?: (run: () => void) => () => void } = $props();
 
   const rules = $derived(settings.rules);
@@ -33,7 +28,6 @@
   let isNew = $state(false);
   let confirmReset = $state(false);
 
-  /** ダイアログの「戻る」の層を足す。返す関数で外す */
   function dialogLayer(add: (run: () => void) => () => void, close: () => void): () => void {
     let off: (() => void) | undefined;
     let cancelled = false;
@@ -50,7 +44,7 @@
   $effect(() => (confirmReset && addBack ? untrack(() => dialogLayer(addBack, () => (confirmReset = false))) : undefined));
   $effect(() => (draft && addBack ? untrack(() => dialogLayer(addBack, () => (draft = null))) : undefined));
 
-  /** 色の決め方（色の設定を切っているときも、選択は一時記憶しておく） */
+  // 色の設定を切っているあいだも、選んだ決め方を覚えておく
   let colorKind = $state<'hue' | 'color'>('hue');
 
   const DEFAULT_HUE = 0;
@@ -67,7 +61,6 @@
     const next = moveRule(rules, id, to);
     if (next !== rules) save(next);
   }
-  /** ルールを、初めからのもの（defaultRules）に戻す。自分で足したルールは消える */
   function resetRules(): void {
     confirmReset = false;
     draft = null;
@@ -138,12 +131,11 @@
   }
   const lookColor = (l: RuleLook): string | undefined => l.color ?? (l.hue !== undefined ? hueColor(l.hue) : undefined);
 
-  /** 2 つ以上のルールにある名前（同じ製品の、フォルダとファイルのルール） */
   const sharedNames = $derived.by(() => {
     const seen = new Set<string>();
     return new Set(rules.map(summary).filter((name) => seen.size === seen.add(name).size));
   });
-  /** 同じ名前のルールがある、フォルダのルール。一覧で見分けられるように、印を付ける */
+  // 同じ製品のフォルダとファイルのルールは名前が同じなので、一覧で見分けられるようにフォルダのほうへ印を付ける
   const isMarkedFolder = (r: AppearanceRule): boolean => sharedNames.has(summary(r)) && r.conditions.some((c) => c.field === 'kind' && c.value === 'dir' && !c.not);
   const rowLabel = (r: AppearanceRule): string => (isMarkedFolder(r) ? `${summary(r)}（フォルダ）` : summary(r));
   const previewIcon = $derived(iconOf(draft?.look.icon));

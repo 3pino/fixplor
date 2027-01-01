@@ -3,10 +3,6 @@ import { inheritedDirView, isViewChosen, markDetailsBelowGrid, parseDirViewMap, 
 import type { SortKey, SortOrder } from '../listing';
 import type { ViewStore } from '../types';
 
-// The view and sort order of the list, set per folder. The host decides where they are stored (ViewStore).
-// A folder with nothing of its own follows the nearest folder above it.
-// A host with a default view setting passes defaultView: a folder then follows it unless a view was chosen there
-// or above (dirs.ts), and sorting never chooses a view. Without it, the stored view is the folder's view.
 // When the stored value and the default view are reactive, of() read while rendering follows them.
 
 export type { ViewMode, DirView };
@@ -20,7 +16,7 @@ export class ExplorerView {
     private readonly defaultView?: () => ViewMode,
   ) {}
 
-  /** 保存されている表示（読むたびに検証する。同じ値なら作り直さない） */
+  /** 読むたびに検証する。同じ値なら作り直さない */
   private get map(): DirViewMap {
     const raw = this.store.read();
     if (raw !== this.memoRaw) {
@@ -31,7 +27,6 @@ export class ExplorerView {
     return this.memo;
   }
 
-  /** How this folder is listed (what it has not set comes from a folder above, else from the defaults) */
   of(dir: string): DirView {
     return inheritedDirView(this.map, dir, parentOf, this.defaultView?.());
   }
@@ -48,13 +43,12 @@ export class ExplorerView {
     this.put(dir, { ...kept, sortKey, sortOrder });
   }
 
-  /** 保存を消す（テスト用） */
+  /** テスト用 */
   reset(): void {
     this.store.write({});
   }
 
   private put(dir: string, v: SavedDirView): void {
-    // 変えたものを最後に置き、多すぎたら古いものから捨てる（dirs.ts）
     this.store.write(withDirView(this.map, dir, v));
   }
 }

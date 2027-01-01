@@ -1,5 +1,4 @@
-// このデバイスのファイルシステム（Rust の src-tauri/src/fs）とやりとりする値。パスは OS の絶対パス。
-// 画面（共有の部品 @3pino/explorer-kit）が見る形へは local.ts が直す。
+// Rust（src-tauri/src/fs）とやりとりする値。パスは OS の絶対パス。
 
 export type FsKind = 'file' | 'dir';
 
@@ -16,15 +15,15 @@ export type FsEntry = {
   hidden: boolean;
   readonly: boolean;
   symlink: boolean;
-  /** シンボリックリンクの先が無い（切れているときだけ） */
+  /** シンボリックリンクの先が無い */
   broken?: boolean;
-  /** Windows のショートカット（.lnk）の、リンク先の種類（ショートカットだけ） */
+  /** Windows のショートカット（.lnk）のリンク先の種類 */
   linkKind?: FsKind;
   /** A Windows cloud file whose content is not on this device: reading it downloads it (only when true) */
   onlineOnly?: boolean;
 };
 
-/** ネットワークの置き場所の一覧の 1 行（Rust の DavEntry）。path は、接続先からの相対（区切り `/`） */
+/** path は接続先からの相対（区切り `/`） */
 export type DavEntry = {
   name: string;
   path: string;
@@ -42,14 +41,14 @@ export type FsSize = { size: number; files: number; dirs: number; partial: boole
 export type FsPlace = {
   kind: 'home' | 'desktop' | 'documents' | 'downloads' | 'pictures' | 'music' | 'videos' | 'root' | 'volume';
   path: string;
-  /** volume の表示名。他は空（画面が kind から名前を決める） */
+  /** volume の表示名。他の kind では空 */
   name: string;
 };
 
-/** 失敗の種類（画面の分岐に使う。Rust の FsError.code と同じ） */
 /** 接続を止めた、証明書（SFTP はホスト鍵）の失敗 */
 export type CertIssue = 'tls' | 'cert_changed' | 'cert_expired';
 
+/** Rust の FsError.code と同じ */
 export type FsErrorCode =
   | 'invalid'
   | 'not_found'

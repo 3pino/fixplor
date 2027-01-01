@@ -1,5 +1,4 @@
-// 右クリックのメニューの並びと表示（利用者が決める）。見た目は持たない。
-// 項目は、ID で呼ぶ。出す条件（選んだ数・書けるか・貼れるか など）は、部品が決める。ここで決めるのは、順番と「出さない」だけ。
+// 出す条件（選んだ数・書けるか・貼れるか など）は、部品が決める。ここで決めるのは、順番と「出さない」だけ。
 
 /** 出すとき（上端の行）。normal: 選んでいないときだけ / selected: 選んでいるときだけ。決めていなければ、いつも */
 export type ShowWhen = 'normal' | 'selected';
@@ -16,7 +15,7 @@ export type MenuLayouts = { entry?: MenuLayout; space?: MenuLayout; header?: Men
 
 export type MenuItemDef = { id: string; label: string };
 
-/** 項目の右クリックのメニューにある項目（既定の順）。`app` は、本体が足す項目（entryMenu）のまとまり */
+/** `app` は entryMenu の項目のまとまり */
 export const ENTRY_MENU_ITEMS: readonly MenuItemDef[] = [
   { id: 'copy', label: 'コピー' },
   { id: 'cut', label: '切り取り' },
@@ -34,12 +33,11 @@ export const ENTRY_MENU_ITEMS: readonly MenuItemDef[] = [
   { id: 'app', label: 'ブックマークなど' },
 ];
 
-/** 既定の項目右クリックメニューでは `compressZip` / `compress7z` は出さず、`compress`（「圧縮…」）のみ出す */
 export const ENTRY_DEFAULT_HIDDEN: readonly string[] = ['compressZip', 'compress7z'];
 
 export const entryLayout = (layout?: MenuLayout): MenuLayout => layout ?? { order: [], hidden: [...ENTRY_DEFAULT_HIDDEN] };
 
-/** 右端の ≡ のメニューにある項目（既定の順）。上端の行とほぼ同じ。戻る・進む・上へ・隠しファイルは、本体が足す（`menu`） */
+/** `back`・`forward`・`up`・`hidden` の中身は `menu` が足す */
 export const POPUP_MENU_ITEMS: readonly MenuItemDef[] = [
   { id: 'hidden', label: '隠しファイルの表示' },
   { id: 'newFile', label: '新しいファイル' },
@@ -68,10 +66,7 @@ export const SPACE_MENU_ITEMS: readonly MenuItemDef[] = [
   { id: 'paste', label: '貼り付け' },
 ];
 
-/**
- * 上端の行にある部品（既定の順）。戻る・進む・上へ・隠しファイルは、本体が足す（`headerItem`）。
- * パスは、残りの幅を使う。右端の ≡（メニュー）は、いつも出す
- */
+/** `back`・`forward`・`up`・`hidden` の中身は `headerItem` が足す */
 export const HEADER_ITEMS: readonly MenuItemDef[] = [
   { id: 'back', label: '戻る' },
   { id: 'forward', label: '進む' },
@@ -92,7 +87,6 @@ export const HEADER_ITEMS: readonly MenuItemDef[] = [
 
 export const HEADER_DEFAULT_HIDDEN: readonly string[] = ['hidden', 'newFile', 'newFolder'];
 
-/** タッチの画面（Android）の既定: 移動とパスは選んでいないときだけ、選んだ項目の操作は選んでいるときだけ */
 export const HEADER_TOUCH_WHEN: Readonly<Record<string, ShowWhen>> = {
   back: 'normal',
   forward: 'normal',
@@ -107,17 +101,14 @@ export const HEADER_TOUCH_WHEN: Readonly<Record<string, ShowWhen>> = {
   delete: 'selected',
 };
 
-/** 上端の行の並び。決めていなければ既定（touch は、タッチの画面の既定） */
 export const headerLayout = (layout?: MenuLayout, touch = false): MenuLayout =>
   layout ?? { order: [], hidden: [...HEADER_DEFAULT_HIDDEN], ...(touch ? { when: { ...HEADER_TOUCH_WHEN } } : {}) };
 
-/** いま出す項目（並んだ順）。selecting は、選んでいるとき */
 export function headerShown(defaults: readonly string[], layout: MenuLayout, selecting: boolean): string[] {
   const when = layout.when ?? {};
   return applyMenuLayout(defaults, layout).filter((id) => when[id] === undefined || (when[id] === 'selected') === selecting);
 }
 
-/** 項目 1 つの出し方を変える（hidden: 出さない / normal: 選んでいないとき / selected: 選んでいるとき / always: いつも） */
 export function setShowMode(layout: MenuLayout | undefined, id: string, mode: 'hidden' | ShowWhen | 'always'): MenuLayout {
   const { order, hidden } = setMenuHidden(layout, id, mode === 'hidden');
   const { [id]: _gone, ...rest } = layout?.when ?? {};
@@ -125,7 +116,6 @@ export function setShowMode(layout: MenuLayout | undefined, id: string, mode: 'h
   return { order, hidden, ...(Object.keys(when).length > 0 ? { when } : {}) };
 }
 
-/** 項目 1 つの出し方 */
 export function showModeOf(layout: MenuLayout | undefined, id: string): 'hidden' | ShowWhen | 'always' {
   if (layout?.hidden?.includes(id)) return 'hidden';
   return layout?.when?.[id] ?? 'always';
@@ -158,7 +148,7 @@ export function setMenuHidden(layout: MenuLayout | undefined, id: string, hidden
 
 const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
 
-/** 保存した文字から読む（壊れていれば空） */
+/** 壊れていれば空 */
 export function parseMenuLayouts(raw: string | null): MenuLayouts {
   if (raw === null) return {};
   try {

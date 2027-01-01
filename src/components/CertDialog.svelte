@@ -7,9 +7,7 @@
   import { expiryText, formatFingerprint, type Probe } from '../lib/fs/pins';
   import type { DavPlace } from '../lib/places.svelte';
 
-  // ネットワークの場所の証明書を確認して、信頼するか決めるダイアログ。開くと、すぐ確認する（握手だけ。要求もパスワードも送らない）。
-  // 見せるのは、証明書のフィンガープリント（SHA-256）。サーバーの管理者に問い合わせた値と同じときだけ、信頼してもらう。
-  // previous があるのは、前に信頼した証明書と変わったとき（前の値を並べて、警告する）。
+  // 開くとすぐに証明書を確認する（握手だけ。要求もパスワードも送らない）。
   let {
     place,
     previous = null,
@@ -19,11 +17,10 @@
     onclose,
   }: {
     place: DavPlace;
-    /** 前に信頼したフィンガープリント（16 進 64 桁）。無ければ null */
+    /** 前に信頼したフィンガープリント（16 進 64 桁） */
     previous?: string | null;
     probe: (base: string) => Promise<Probe>;
     ontrust: (fingerprint: string) => Promise<string | null>;
-    /** 問題が無かったときに、読み直す */
     onreload: () => void;
     onclose: () => void;
   } = $props();

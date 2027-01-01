@@ -1,8 +1,7 @@
 import { shownName } from '../names';
 
 /**
- * ドラッグ中、ドロップ先の近くに出す一言（「Desktop にコピー」など）。ドロップ先ごとに、over のたびに出し、leave・落としたとき・ドラッグが終わったときに消す。
- * 画面に出すのは `DropHint.svelte`（アプリ全体で 1 つ）
+ * ドロップ先は、over のたびに出し、leave・落としたとき・ドラッグが終わったときに消すこと
  */
 class DropHintState {
   /** 決まった一言（show）。移動・コピーの一言（showMove）のときは空 */
@@ -22,7 +21,6 @@ class DropHintState {
     return this.name !== null ? this.label(this.name, this.ctrl ? 'copy' : 'move') : this.fixed;
   }
 
-  /** ドロップ先の名前（空なら、いちばん上の名前）と、操作（コピー・移動・追加）から、一言を作る */
   label(name: string, op: 'copy' | 'move' | 'add'): string {
     return op === 'copy' ? `${name} にコピー` : op === 'move' ? `${name} へ移動` : `${name} に追加`;
   }
@@ -49,7 +47,6 @@ class DropHintState {
     this.touch = touch;
   }
 
-  /** Ctrl の押し・離し（DropHint.svelte が、ウィンドウのキーの出来事を渡す） */
   key(ev: KeyboardEvent): void {
     if (ev.key !== 'Control' || this.name === null) return;
     this.ctrl = ev.type === 'keydown';
@@ -71,9 +68,6 @@ class DropHintState {
 
 export const dropHint = new DropHintState();
 
-/**
- * Compute touch drop-hint position centered above the finger and clamped inside the viewport.
- */
 export function clampTouchHintPos(
   x: number,
   y: number,
