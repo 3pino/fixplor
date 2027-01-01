@@ -84,6 +84,8 @@ impl Env {
             (data, "network-index.json"),
             (data, "network-index/ab12.walk"),
             (data, "instance.lock"),
+            // On Windows a folder of a setting can be the one the program is installed in
+            (data, "fixplor.exe"),
         ] {
             let path = folder.join(name);
             fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -595,7 +597,7 @@ fn the_start_after_the_move_removes_the_old_files() {
 
     let run = env.launch();
     assert_eq!(names(&run.events), ["data-old-removed"]);
-    assert_eq!(env.left(), ["data/dev.fixplor.app/instance.lock"]);
+    assert_eq!(env.left(), ["data/dev.fixplor.app/fixplor.exe", "data/dev.fixplor.app/instance.lock"]);
     // The window-state plugin makes this one again at every end of the app
     assert!(env.legacy.config.is_dir());
     assert_eq!(env.creds(&run.locations.creds).info("p1").unwrap().unwrap().user, "taro");
@@ -715,6 +717,63 @@ fn an_old_file_which_is_a_link_stays() {
     env.launch();
     assert!(env.old("dav-creds.json").symlink_metadata().is_ok() && elsewhere.exists());
     assert!(!env.old("settings.jsonc").exists());
+}
+
+/// A link to a folder: a symlink, on Windows a junction (which needs no privilege)
+fn link_dir(target: &Path, link: &Path) {
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(target, link).unwrap();
+    #[cfg(windows)]
+    assert!(std::process::Command::new("cmd").args(["/C", "mklink", "/J"]).arg(link).arg(target).output().unwrap().status.success());
+}
+
+#[test]
+fn nothing_goes_from_an_old_folder_which_is_a_link() {
+    let env = Env::with_old_data();
+    env.launch();
+    // Kept with the user's dotfiles
+    let elsewhere = env.legacy.home.join("dotfiles");
+    fs::rename(&env.legacy.config, &elsewhere).unwrap();
+    link_dir(&elsewhere, &env.legacy.config);
+    env.launch();
+    for name in ["settings.jsonc", "dav-creds.json", "dav-pins.json", ".window-state.json"] {
+        assert!(elsewhere.join(name).is_file(), "{name}");
+    }
+    // The data folder is no link
+    assert!(!env.legacy.logs.exists());
+}
+
+#[test]
+fn what_cannot_be_removed_goes_at_a_later_start() {
+    let env = Env::with_old_data();
+    env.leave_other_files();
+    env.launch();
+    let held = env.legacy.cache.join("dir-index.txt");
+    #[cfg(unix)]
+    let keep = |on: bool| {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = if on { 0o500 } else { 0o700 };
+        fs::set_permissions(&env.legacy.cache, fs::Permissions::from_mode(mode)).unwrap();
+    };
+    #[cfg(unix)]
+    keep(true);
+    #[cfg(windows)]
+    let open = {
+        use std::os::windows::fs::OpenOptionsExt;
+        // Others may read it, not remove it
+        fs::OpenOptions::new().read(true).share_mode(1).open(&held).unwrap()
+    };
+    let run = env.launch();
+    assert_eq!(names(&run.events), ["data-old-removed", "data-old-failed"]);
+    assert!(held.is_file());
+    assert!(!env.old("dav-creds.json").exists());
+
+    #[cfg(unix)]
+    keep(false);
+    #[cfg(windows)]
+    drop(open);
+    assert_eq!(names(&env.launch().events), ["data-old-removed"]);
+    assert!(!held.exists());
 }
 
 #[test]
