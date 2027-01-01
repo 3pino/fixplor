@@ -81,10 +81,13 @@ fn under(root: &At, rel: &str) -> At {
 // Relative name -> directory flag, length and last write time.
 type Tree = BTreeMap<String, (bool, u64, i64)>;
 
-async fn scan(conn: &Conn, root: &At) -> FsResult<Tree> {
+async fn scan(conn: &Conn, root: &At, job: Option<&Job>) -> FsResult<Tree> {
     let mut tree = Tree::new();
     let mut todo = vec![String::new()];
     while let Some(rel) = todo.pop() {
+        if let Some(job) = job {
+            job.check()?;
+        }
         let at = under(root, &rel);
         reject_link(conn, &at).await?;
         let r = open(conn, &at, &read_attrs()).await?;
@@ -106,7 +109,7 @@ async fn scan(conn: &Conn, root: &At) -> FsResult<Tree> {
     Ok(tree)
 }
 
-async fn compare(conn: &Conn, a: &At, b: &At, size: u64) -> FsResult<()> {
+async fn compare(conn: &Conn, a: &At, b: &At, size: u64, job: &Job) -> FsResult<()> {
     let x = open(conn, a, &read_data()).await?;
     let result = async {
         let y = open(conn, b, &read_data()).await?;
@@ -116,6 +119,7 @@ async fn compare(conn: &Conn, a: &At, b: &At, size: u64) -> FsResult<()> {
             let (mut left, mut right) = (vec![0; len], vec![0; len]);
             let mut pos = 0;
             while pos < size {
+                job.check()?;
                 let n = (size - pos).min(BLOCK as u64) as usize;
                 futures_util::try_join!(read_exact_at(l, &mut left[..n], pos), read_exact_at(r, &mut right[..n], pos))?;
                 if left[..n] != right[..n] { return Err(changed()); }
@@ -146,9 +150,10 @@ async fn independent(conn: &Conn, from: &At, dest: &At) -> FsResult<()> {
     Ok(())
 }
 
-pub(super) async fn across(conn: &Conn, from: &At, to: &At, overwrite: bool, stop: Stop) -> FsResult<()> {
+pub(super) async fn across(conn: &Conn, from: &At, to: &At, overwrite: bool, job: &Job) -> FsResult<()> {
     independent(conn, from, to).await?;
-    let before = scan(conn, from).await?;
+    let before = scan(conn, from, Some(job)).await?;
+    job.expects(before.values().filter(|item| !item.0).map(|item| item.1).sum());
     let dir = before[""].0;
     if overwrite && exists(conn, to).await? && (dir || is_dir(conn, to).await?) {
         return Err(FsError::new("exists", "フォルダは上書きできません"));
@@ -157,34 +162,37 @@ pub(super) async fn across(conn: &Conn, from: &At, to: &At, overwrite: bool, sto
     let prepare = async {
         // Walk the original manifest, not a growing tree under an aliased mount.
         for (rel, &(folder, _, _)) in &before {
+            job.check()?;
             let (src, dst) = (under(from, rel), under(&tmp, rel));
             let zone = streams(conn, &src).await?;
-            if folder { make_dir(conn, &dst).await?; } else { copy_file(conn, &src, &dst).await?; }
+            if folder { make_dir(conn, &dst).await?; } else { copy_file(conn, &src, conn, &dst, job).await?; }
+            job.made(dst.clone(), folder);
             if let Some(data) = zone { let _ = write_zone(conn, &dst, &data).await; }
         }
-        let made = scan(conn, &tmp).await?;
+        let made = scan(conn, &tmp, Some(job)).await?;
         if before.len() != made.len() { return Err(changed()); }
         for (rel, &(folder, size, _)) in &before {
             if made.get(rel).map(|m| (m.0, m.1)) != Some((folder, size)) { return Err(changed()); }
-            if !folder { compare(conn, &under(from, rel), &under(&tmp, rel), size).await?; }
+            if !folder { compare(conn, &under(from, rel), &under(&tmp, rel), size, job).await?; }
         }
-        if before != scan(conn, from).await? || made != scan(conn, &tmp).await? { return Err(changed()); }
+        if before != scan(conn, from, Some(job)).await? || made != scan(conn, &tmp, Some(job)).await? { return Err(changed()); }
         Ok(made)
     };
-    let made = match select(stop, Box::pin(prepare)).await {
-        Either::Left(_) => Err(aborted()),
-        Either::Right((r, _)) => r,
-    }.map_err(|mut e| {
-        e.message.push_str(&format!("（一時項目が残っている場合があります: {}）", tmp.path));
-        e
-    })?;
+    let made = match prepare.await {
+        Ok(made) => made,
+        Err(_) if job.stopped() => return Err(job.give_up(conn, &tmp).await),
+        Err(mut e) => {
+            e.message.push_str(&format!("（一時項目が残っている場合があります: {}）", tmp.path));
+            return Err(e);
+        }
+    };
     rename_known(conn, &tmp, to, overwrite && !dir, dir).await?;
     let finish = async {
         for rel in before.keys() { streams(conn, &under(from, rel)).await?; }
-        let mut published = scan(conn, to).await?;
+        let mut published = scan(conn, to, None).await?;
         // Some servers change the root directory timestamp on rename.
         if dir { published.get_mut("").ok_or_else(changed)?.2 = made[""].2; }
-        if made != published || before != scan(conn, from).await? { return Err(changed()); }
+        if made != published || before != scan(conn, from, None).await? { return Err(changed()); }
         for (rel, &(folder, ..)) in before.iter().rev() {
             let at = under(from, rel);
             check_parents(conn, &at).await?;

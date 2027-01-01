@@ -215,6 +215,48 @@ describe('置き場所をまたぐ貼り付け', () => {
     expect(other.sent.get('c.txt')).toBe('src:c.txt');
   });
 
+  /** Two places whose files are read by one another's server */
+  function servers() {
+    const from = source({ '': [file('a.txt'), dir('d')], d: [file('d/b.txt')] });
+    const to = dest();
+    Object.assign(from.api, { carriesBytes: true });
+    Object.assign(to.api, { carriesBytes: true });
+    from.api.serverRef = vi.fn((p: string) => ({ path: p }));
+    from.api.stat = vi.fn(async (p: string) => (p === 'd' ? dir(p) : { ...file(p), size: 100 }));
+    from.api.size = vi.fn(async () => ({ size: 200, files: 2, dirs: 0 }));
+    to.api.putFrom = vi.fn(async (p: string, ref: { path: string }, _signal?: AbortSignal, onBytes?: (done: number, total: number) => void) => {
+      await (to.api as ExplorerApi).upload(p, new File([`src:${ref.path}`], p)).promise;
+      onBytes?.(100, 100);
+      return file(p);
+    });
+    return { from, to };
+  }
+
+  it('サーバーの場所どうしは、中身を読まずに putFrom で運び、運んだ大きさと全体を伝える', async () => {
+    const { from, to } = servers();
+    const readSpy = vi.fn(read);
+    const told: [number, number | null][] = [];
+    const items = [{ path: 'a.txt', kind: 'file' as const }, { path: 'd', kind: 'dir' as const }];
+    const r = await crossTransfer({ op: 'copy', items, destDir: 'to', from, to, errorText: String, read: readSpy, onBytes: (done, total) => told.push([done, total]) });
+    expect(r.done).toEqual(['a.txt', 'd']);
+    expect(to.api.putFrom).toHaveBeenCalledTimes(2);
+    expect(readSpy).not.toHaveBeenCalled();
+    expect(told.at(-1)).toEqual([200, 300]);
+  });
+
+  it('切り取りは、元のフォルダを数え終えてから消す（開いているフォルダは消せない）', async () => {
+    const { from, to } = servers();
+    let counted!: () => void;
+    from.api.size = vi.fn(() => new Promise<{ size: number; files: number; dirs: number }>((resolve) => (counted = () => resolve({ size: 100, files: 1, dirs: 0 }))));
+    const pending = crossTransfer({ op: 'move', items: [{ path: 'd', kind: 'dir' }], destDir: 'to', from, to, errorText: String, read, onBytes: () => {} });
+    await vi.waitFor(() => expect(to.api.putFrom).toHaveBeenCalled());
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(from.api.trash).not.toHaveBeenCalled();
+    counted();
+    await pending;
+    expect(from.api.trash).toHaveBeenCalled();
+  });
+
   it('同時に運ぶのは concurrency 件まで。結果は渡した項目の順', async () => {
     const names = Array.from({ length: 10 }, (_, i) => `f${i}.txt`);
     const from = source({ '': names.map(file) });

@@ -4,18 +4,54 @@
 
 use super::ops::{self, Range};
 use super::pool::{connect_for_test, Conn};
-use crate::webdav::commands::never;
+use crate::webdav::commands::{never, stop_signal, Jobs};
+use crate::webdav::Progress;
 use bytes::Bytes;
 use std::sync::atomic::Ordering;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 const MIB: usize = 1024 * 1024;
 
-fn conn() -> Option<Conn> {
-    let base = std::env::var("FIXPLOR_SMB_TEST").ok().filter(|s| !s.is_empty())?;
+fn base() -> Option<String> {
+    std::env::var("FIXPLOR_SMB_TEST").ok().filter(|s| !s.is_empty())
+}
+
+fn conn_at(base: &str) -> Conn {
     let user = std::env::var("FIXPLOR_SMB_USER").unwrap_or_default();
     let pass = std::env::var("FIXPLOR_SMB_PASS").unwrap_or_default();
-    Some(connect_for_test(&base, &user, &pass).expect("接続先を読めません"))
+    connect_for_test(base, &user, &pass).expect("接続先を読めません")
+}
+
+fn conn() -> Option<Conn> {
+    Some(conn_at(&base()?))
+}
+
+/// What a job told of itself: the bytes carried and to carry, at each report
+type Told = Arc<Mutex<Vec<(u64, u64)>>>;
+
+/// A progress that records, and cancels the job `id` of `jobs` once `at` of the total is carried
+fn cancel_at(jobs: &Arc<Jobs>, id: &'static str, at: f64) -> (Told, Progress) {
+    let (told, jobs) = (Told::default(), jobs.clone());
+    let record = told.clone();
+    let progress: Progress = Arc::new(move |done, total| {
+        record.lock().unwrap().push((done, total));
+        if done as f64 >= total as f64 * at {
+            jobs.cancel(id);
+        }
+    });
+    (told, progress)
+}
+
+fn recorded() -> (Told, Progress) {
+    // Never reached: nothing is cancelled
+    cancel_at(&Arc::default(), "", f64::INFINITY)
+}
+
+async fn names(c: &Conn, dir: &str) -> Vec<String> {
+    let mut names: Vec<String> = ops::list(c, dir, false).await.unwrap().into_iter().map(|e| e.name).collect();
+    names.sort();
+    names
 }
 
 /// 試験ごとのフォルダの名前（並べて動かしてもぶつからない）
@@ -92,9 +128,13 @@ async fn 大きいファイルを_同じ共有の中で_サーバーの中だけ
     // 1 回の要求の上限（16 MiB）を超える大きさ
     let data = pattern(20 * MIB + 5, 1);
     put(&c, &format!("{dir}/a.bin"), &data).await;
-    ops::copy(&c, &format!("{dir}/a.bin"), &format!("{dir}/b.bin"), false, never()).await.unwrap();
+    let (told, progress) = recorded();
+    ops::copy(&c, &format!("{dir}/a.bin"), &format!("{dir}/b.bin"), false, never(), Some(progress)).await.unwrap();
     assert!(read_all(&c, &format!("{dir}/b.bin"), data.len()).await == data);
     assert!(!c.srv_copy_off_same.load(Ordering::Relaxed), "server-side copy が使われていません");
+    // One report for each request of the server-side copy
+    let size = data.len() as u64;
+    assert_eq!(*told.lock().unwrap(), [(16 * MIB as u64, size), (size, size)]);
     no_parts(&c, &dir).await;
     ops::remove(&c, &dir).await.unwrap();
 }
@@ -107,8 +147,11 @@ async fn サーバーの中のコピーが使えないときは_読んで書く(
     ops::mkdir(&c, &dir).await.unwrap();
     let data = pattern(9 * MIB + 3, 2);
     put(&c, &format!("{dir}/a.bin"), &data).await;
-    ops::copy(&c, &format!("{dir}/a.bin"), &format!("{dir}/b.bin"), false, never()).await.unwrap();
+    let (told, progress) = recorded();
+    ops::copy(&c, &format!("{dir}/a.bin"), &format!("{dir}/b.bin"), false, never(), Some(progress)).await.unwrap();
     assert!(read_all(&c, &format!("{dir}/b.bin"), data.len()).await == data);
+    let size = data.len() as u64;
+    assert_eq!(told.lock().unwrap().last(), Some(&(size, size)));
     no_parts(&c, &dir).await;
     ops::remove(&c, &dir).await.unwrap();
 }
@@ -120,7 +163,7 @@ async fn 名前は_補助平面の文字も_そのまま往復する() {
     let dir = format!("fixplor/{}", unique("𠮷野家😀"));
     ops::mkdir(&c, &dir).await.unwrap();
     put(&c, &format!("{dir}/😀.txt"), b"name").await;
-    ops::mv(&c, &format!("{dir}/😀.txt"), &format!("{dir}/𠮷.txt"), false, never()).await.unwrap();
+    ops::mv(&c, &format!("{dir}/😀.txt"), &format!("{dir}/𠮷.txt"), false, never(), None).await.unwrap();
     let names: Vec<String> = ops::list(&c, &dir, false).await.unwrap().into_iter().map(|e| e.name).collect();
     assert_eq!(names, ["𠮷.txt"]);
     assert_eq!(read_all(&c, &format!("{dir}/𠮷.txt"), 4).await, b"name");
@@ -135,7 +178,7 @@ async fn 共有をまたいでコピーする() {
     ops::mkdir(&c, &src).await.unwrap();
     let data = pattern(3 * MIB + 1, 3);
     put(&c, &format!("{src}/a.bin"), &data).await;
-    ops::copy(&c, &src, &dst, false, never()).await.unwrap();
+    ops::copy(&c, &src, &dst, false, never(), None).await.unwrap();
     assert!(read_all(&c, &format!("{dst}/a.bin"), data.len()).await == data);
     ops::remove(&c, &src).await.unwrap();
     ops::remove(&c, &dst).await.unwrap();
@@ -159,10 +202,16 @@ async fn フォルダを中身ごとコピーする() {
     for (name, data) in &files {
         put(&c, &format!("{src}/{name}"), data).await;
     }
-    ops::copy(&c, &src, &format!("{dir}/dst"), false, never()).await.unwrap();
+    let (told, progress) = recorded();
+    ops::copy(&c, &src, &format!("{dir}/dst"), false, never(), Some(progress)).await.unwrap();
     for (name, data) in &files {
         assert!(&read_all(&c, &format!("{dir}/dst/{name}"), data.len()).await == data, "{name} が違います");
     }
+    // The total counts the whole tree from the start
+    let size: u64 = files.iter().map(|(_, data)| data.len() as u64).sum();
+    let told = told.lock().unwrap().clone();
+    assert!(told.iter().all(|&(_, total)| total == size), "{told:?}");
+    assert_eq!(told.iter().map(|&(done, _)| done).max(), Some(size));
     let copied = ops::list(&c, &format!("{dir}/dst"), false).await.unwrap().len();
     assert_eq!(copied, 13);
     no_parts(&c, &format!("{dir}/dst")).await;
@@ -236,37 +285,140 @@ async fn cancelling_put_local_leaves_nothing_on_the_server() {
     ops::remove(&c, &dir).await.unwrap();
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn cancelling_a_folder_copy_preserves_the_source_and_never_publishes_a_partial_copy() {
-    use crate::webdav::commands::{run_stoppable, Jobs};
+/// 12 files in a folder and one below it, 1 MiB each
+async fn tree(c: &Conn, src: &str) {
+    ops::mkdir(c, src).await.unwrap();
+    ops::mkdir(c, &format!("{src}/sub")).await.unwrap();
+    for i in 0..12 {
+        let sub = if i < 2 { "sub/" } else { "" };
+        put(c, &format!("{src}/{sub}{i}.bin"), &pattern(MIB, i)).await;
+    }
+}
 
+#[tokio::test(flavor = "multi_thread")]
+async fn cancelling_a_folder_copy_removes_all_it_made() {
     let Some(c) = conn() else { return };
     let dir = format!("fixplor/{}", unique("cancel-copy"));
     ops::mkdir(&c, &dir).await.unwrap();
-    ops::mkdir(&c, &format!("{dir}/src")).await.unwrap();
-    for i in 0..12 {
-        put(&c, &format!("{dir}/src/{i}.bin"), &pattern(4 * MIB, i)).await;
+    tree(&c, &format!("{dir}/src")).await;
+    let jobs = Arc::new(Jobs::default());
+    // Half way: some files are whole in the unfinished folder, others are not started
+    let (_, progress) = cancel_at(&jobs, "cp", 0.5);
+    let e = ops::copy(&c, &format!("{dir}/src"), &format!("{dir}/dst"), false, stop_signal(&jobs, Some("cp")), Some(progress)).await.unwrap_err();
+    assert_eq!(e.code, "aborted", "{}", e.message);
+    assert_eq!(names(&c, &dir).await, ["src"]);
+    assert_eq!(ops::size(&c, &format!("{dir}/src")).await.unwrap(), (12 * MIB as u64, 12, 1, false));
+    ops::remove(&c, &dir).await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn cancelling_the_copy_of_one_file_leaves_nothing() {
+    let Some(c) = conn() else { return };
+    let dir = format!("fixplor/{}", unique("cancel-file"));
+    ops::mkdir(&c, &dir).await.unwrap();
+    // Larger than one request of the server-side copy, and than what is asked for at once when reading and writing
+    put(&c, &format!("{dir}/a.bin"), &pattern(33 * MIB, 9)).await;
+    for by_client in [false, true] {
+        c.srv_copy_off_same.store(by_client, Ordering::Relaxed);
+        let jobs = Arc::new(Jobs::default());
+        let (told, progress) = cancel_at(&jobs, "cp", 0.0);
+        let e = ops::copy(&c, &format!("{dir}/a.bin"), &format!("{dir}/b.bin"), false, stop_signal(&jobs, Some("cp")), Some(progress)).await.unwrap_err();
+        assert_eq!(e.code, "aborted", "{}", e.message);
+        assert!(told.lock().unwrap().iter().all(|&(done, total)| done < total));
+        assert_eq!(names(&c, &dir).await, ["a.bin"]);
     }
-    let jobs = Jobs::default();
-    let (from, to) = (format!("{dir}/src"), format!("{dir}/dst"));
-    let copy = run_stoppable(&jobs, Some("cp"), |stop| ops::copy(&c, &from, &to, false, stop));
-    let cancel = async {
-        tokio::time::sleep(std::time::Duration::from_millis(15)).await;
-        jobs.cancel("cp");
-    };
-    let (r, ()) = futures_util::join!(copy, cancel);
-    let names: Vec<String> = ops::list(&c, &dir, false).await.unwrap().into_iter().map(|e| e.name).collect();
-    // The server may be faster than the cancel. Either way nothing half-done is visible
-    match r {
-        Ok(_) => assert_eq!(ops::size(&c, &to).await.unwrap(), ops::size(&c, &from).await.unwrap()),
-        Err(e) => {
-            assert_eq!(e.code, "aborted");
-            assert!(names.iter().all(|n| n == "src" || n.starts_with(".fixplor-")));
+    ops::remove(&c, &dir).await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn cancelling_a_move_between_shares_keeps_the_source_and_leaves_nothing() {
+    let Some(c) = conn() else { return };
+    let name = unique("cancel-mv");
+    let (from, to) = (format!("fixplor/{name}"), format!("fixplor2/{name}"));
+    ops::mkdir(&c, &from).await.unwrap();
+    ops::mkdir(&c, &to).await.unwrap();
+    tree(&c, &format!("{from}/src")).await;
+    let jobs = Arc::new(Jobs::default());
+    let (_, progress) = cancel_at(&jobs, "mv", 0.5);
+    let e = ops::mv(&c, &format!("{from}/src"), &format!("{to}/dst"), false, stop_signal(&jobs, Some("mv")), Some(progress)).await.unwrap_err();
+    assert_eq!(e.code, "aborted", "{}", e.message);
+    assert!(names(&c, &to).await.is_empty());
+    assert_eq!(ops::size(&c, &format!("{from}/src")).await.unwrap(), (12 * MIB as u64, 12, 1, false));
+    ops::remove(&c, &from).await.unwrap();
+    ops::remove(&c, &to).await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_of_another_place_of_the_same_server_is_copied_inside_it() {
+    let Some(c) = conn() else { return };
+    // A second place, registered at another share
+    let other = conn_at(&format!("{}fixplor2", base().unwrap()));
+    let dir = format!("fixplor/{}", unique("places"));
+    let name = unique("places");
+    ops::mkdir(&c, &dir).await.unwrap();
+    let data = pattern(20 * MIB + 5, 10);
+    put(&c, &format!("{dir}/a.bin"), &data).await;
+
+    let (told, progress) = recorded();
+    let entry = ops::copy_between(&c, &format!("{dir}/a.bin"), &other, &name, never(), Some(progress)).await.unwrap();
+    assert_eq!(entry.size, Some(data.len() as u64));
+    assert!(read_all(&other, &name, data.len()).await == data);
+    assert!(!other.srv_copy_off_cross.load(Ordering::Relaxed), "server-side copy が使われていません");
+    let size = data.len() as u64;
+    assert_eq!(told.lock().unwrap().last(), Some(&(size, size)));
+    // A taken name is not replaced
+    let again = ops::copy_between(&c, &format!("{dir}/a.bin"), &other, &name, never(), None).await.unwrap_err();
+    assert_eq!(again.code, "exists");
+    ops::remove(&other, &name).await.unwrap();
+    ops::remove(&c, &dir).await.unwrap();
+}
+
+/// `len` bytes of the pattern from `start` on
+fn pattern_from(start: usize, len: usize) -> Vec<u8> {
+    (start..start + len).map(|i| ((i as u64 * 31 + 11) % 251) as u8).collect()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_large_file_goes_from_one_server_to_another_as_it_is_read() {
+    let Some(c) = conn() else { return };
+    // Another host name is another server as far as the places tell
+    let other = conn_at(&base().unwrap().replacen("127.0.0.1", "localhost", 1));
+    assert!(!c.same_login(&other), "the test needs an address with 127.0.0.1");
+    let from = format!("fixplor/{}", unique("big"));
+    // A folder of its own, to see all that a cancelled copy leaves
+    let dir = format!("fixplor2/{}", unique("big"));
+    ops::mkdir(&other, &dir).await.unwrap();
+    let to = format!("{dir}/big.bin");
+    // More than the 256 MiB that the screen can take in one piece
+    let (size, step) = (257 * MIB + 3, 4 * MIB);
+    let (tx, rx) = tokio::sync::mpsc::channel::<Bytes>(2);
+    let send = async move {
+        for start in (0..size).step_by(step) {
+            if tx.send(Bytes::from(pattern_from(start, step.min(size - start)))).await.is_err() {
+                return;
+            }
         }
+    };
+    let (_, sent) = futures_util::join!(send, ops::put_stream(&c, &from, size as u64, None, rx, None));
+    sent.unwrap();
+
+    let jobs = Arc::new(Jobs::default());
+    let (_, progress) = cancel_at(&jobs, "put", 0.1);
+    let e = ops::copy_between(&c, &from, &other, &to, stop_signal(&jobs, Some("put")), Some(progress)).await.unwrap_err();
+    assert_eq!(e.code, "aborted", "{}", e.message);
+    assert!(names(&other, &dir).await.is_empty());
+
+    let (told, progress) = recorded();
+    ops::copy_between(&c, &from, &other, &to, never(), Some(progress)).await.unwrap();
+    assert_eq!(told.lock().unwrap().iter().map(|&(done, _)| done).max(), Some(size as u64));
+    assert_eq!(ops::stat(&other, &to).await.unwrap().size, Some(size as u64));
+    for start in (0..size).step_by(step) {
+        let end = (start + step).min(size);
+        let got = ops::read_range(&other, &to, Range { start: start as u64, end: end as u64 - 1 }).await.unwrap();
+        assert!(got == pattern_from(start, end - start), "{start} あたりが違います");
     }
-    assert_eq!(ops::size(&c, &from).await.unwrap(), (48 * MIB as u64, 12, 0, false));
-    // Cleanup only: a request sent before the cancel can still land, leaving the folder `not_empty`
-    let _ = ops::remove(&c, &dir).await;
+    ops::remove(&c, &from).await.unwrap();
+    ops::remove(&other, &dir).await.unwrap();
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -280,13 +432,13 @@ async fn a_move_between_shares_and_back_verifies_the_tree() {
     put(&c, &format!("{from}/sub/a.bin"), &data).await;
     // Taken names are not replaced, and the source stays
     ops::mkdir(&c, &to).await.unwrap();
-    assert_eq!(ops::mv(&c, &from, &to, false, never()).await.unwrap_err().code, "exists");
+    assert_eq!(ops::mv(&c, &from, &to, false, never(), None).await.unwrap_err().code, "exists");
     ops::remove(&c, &to).await.unwrap();
 
-    ops::mv(&c, &from, &to, false, never()).await.unwrap();
+    ops::mv(&c, &from, &to, false, never(), None).await.unwrap();
     assert_eq!(ops::stat(&c, &from).await.unwrap_err().code, "not_found");
     assert!(read_all(&c, &format!("{to}/sub/a.bin"), data.len()).await == data);
-    ops::mv(&c, &to, &from, false, never()).await.unwrap();
+    ops::mv(&c, &to, &from, false, never(), None).await.unwrap();
     assert!(read_all(&c, &format!("{from}/sub/a.bin"), data.len()).await == data);
     assert_eq!(ops::stat(&c, &to).await.unwrap_err().code, "not_found");
     ops::remove(&c, &from).await.unwrap();
@@ -300,7 +452,7 @@ async fn two_names_for_the_same_share_never_authorize_overwriting_the_source() {
     let alias = format!("fixplor_alias/{name}");
     put(&c, &from, b"keep").await;
     assert_eq!(read_all(&c, &alias, 4).await, b"keep");
-    assert_eq!(ops::mv(&c, &from, &alias, true, never()).await.unwrap_err().code, "same_path");
+    assert_eq!(ops::mv(&c, &from, &alias, true, never(), None).await.unwrap_err().code, "same_path");
     assert_eq!(read_all(&c, &from, 4).await, b"keep");
     ops::remove(&c, &from).await.unwrap();
 }

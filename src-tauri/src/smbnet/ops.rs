@@ -9,6 +9,8 @@
 //! 書き込みは、同じフォルダの一時の名前（固有名を排他的に作成）へ書いてから付け替える。
 //! 移動は、同じ共有の中だけ。共有をまたぐ移動は、コピーして消す。
 //!
+//! コピーと共有をまたぐ移動は、中止を区切りごとに確認する。途中の要求は待つので、作ったものが分かり、それだけを消せる
+//!
 //! 速さのために:
 //!  - SMB の中のコピーは、まずサーバーの中で済ませる（`FSCTL_SRV_COPYCHUNK`。中身がネットワークを通らない）。使えなければ、読んで書く
 //!  - 読み書きは、`BLOCK` ずつ、同時に `DEPTH` 個まで要求を出す（往復の時間で頭打ちにしない）
@@ -19,10 +21,10 @@ use crate::fs::{FsError, FsResult, Kind};
 use crate::webdav::url::segments;
 use crate::webdav::commands::{aborted, until_stopped, Stop};
 use crate::webdav::{DavEntry, Progress, SIZE_DIR_LIMIT};
-use futures_util::future::{select, Either};
 use bytes::Bytes;
 use futures_util::future::BoxFuture;
-use futures_util::{stream, StreamExt};
+use futures_util::stream::{self, FuturesUnordered};
+use futures_util::StreamExt;
 use smbrs::binrw_util::prelude::{FileTime, SizedWideString};
 use smbrs::resource::SetLen;
 use smbrs::{
@@ -405,17 +407,24 @@ async fn reject_link(conn: &Conn, at: &At) -> FsResult<()> {
     Ok(())
 }
 
-/// Before a folder is deleted or copied: it has no links. Otherwise nothing is started, as it would stop halfway
-fn check_links<'a>(conn: &'a Conn, at: At) -> BoxFuture<'a, FsResult<()>> {
+/// Before a folder is deleted or copied: it has no links. Otherwise nothing is started, as it would stop halfway.
+/// Returns the size of the files in it
+fn check_links<'a>(conn: &'a Conn, at: At, job: Option<&'a Job>) -> BoxFuture<'a, FsResult<u64>> {
     Box::pin(async move {
-        for (name, dir, ..) in read_dir(conn, &at, false).await? {
+        let mut total = 0;
+        for (name, dir, size, ..) in read_dir(conn, &at, false).await? {
+            if let Some(job) = job {
+                job.check()?;
+            }
             if dir {
                 let child = at.child(&name);
                 reject_link(conn, &child).await?;
-                check_links(conn, child).await?;
+                total += check_links(conn, child, job).await?;
+            } else {
+                total += size;
             }
         }
-        Ok(())
+        Ok(total)
     })
 }
 
@@ -450,7 +459,7 @@ pub async fn remove(conn: &Conn, rel: &str) -> FsResult<()> {
     check_parents(conn, &at).await?;
     reject_link(conn, &at).await?;
     if is_dir(conn, &at).await? {
-        check_links(conn, at.clone()).await?;
+        check_links(conn, at.clone(), None).await?;
     }
     remove_path(conn, at).await
 }
@@ -704,12 +713,16 @@ async fn send_file(file: tokio::fs::File, size: u64, src: &Path, tx: tokio::sync
     }
 }
 
-/// サーバーの中でコピーする（`FSCTL_SRV_COPYCHUNK`。中身はネットワークを通らない）。サーバーの上限に収まるよう、`SRV_COPY_CHUNKS` 個ずつ要求する
-async fn srv_copy(from: &smbrs::File, to: &smbrs::File, total: u64) -> smbrs::Result<()> {
+/// サーバーの中でコピーする（`FSCTL_SRV_COPYCHUNK`。中身はネットワークを通らない）。サーバーの上限に収まるよう、`SRV_COPY_CHUNKS` 個ずつ要求する。
+/// 全部を運ぶ前に中止されたら `false`。`sent` には、進み具合に数えた大きさが残る
+async fn srv_copy(from: &smbrs::File, to: &smbrs::File, total: u64, job: &Job, sent: &mut u64) -> smbrs::Result<bool> {
     to.set_len(total).await?;
     let key = from.fsctl(SrvRequestResumeKeyRequest(())).await?.resume_key;
     let mut pos = 0u64;
     while pos < total {
+        if job.stopped() {
+            return Ok(false);
+        }
         let chunks: Vec<SrvCopychunkItem> = (0..SRV_COPY_CHUNKS as u64)
             .map(|i| pos + i * BLOCK as u64)
             .take_while(|&s| s < total)
@@ -720,31 +733,43 @@ async fn srv_copy(from: &smbrs::File, to: &smbrs::File, total: u64) -> smbrs::Re
         if wrote == 0 {
             return Err(SmbError::InvalidState("server-side copy: コピーが進みません".to_string()));
         }
+        job.carried(wrote);
+        *sent += wrote;
         pos += wrote;
     }
-    Ok(())
+    Ok(true)
 }
 
-/// 読んで書いてコピーする（server-side copy が使えないとき。`BLOCK` ずつ、同時に `DEPTH` 個まで）
-async fn copy_by_client(from: &smbrs::File, to: &smbrs::File, total: u64) -> FsResult<()> {
-    let blocks = stream::iter((0..total).step_by(BLOCK))
-        .map(move |pos| async move {
-            let len = (total - pos).min(BLOCK as u64) as usize;
-            let mut buf = vec![0u8; len];
-            let n = read_up_to(from, &mut buf, pos).await?;
-            write_all(to, &buf[..n], pos).await
-        })
-        .buffer_unordered(DEPTH);
-    let mut blocks = std::pin::pin!(blocks);
-    while let Some(r) = blocks.next().await {
-        r?;
+/// 1 つ分を読んで、同じ位置へ書く（運んだ大きさを返す）
+async fn copy_block(from: &smbrs::File, to: &smbrs::File, pos: u64, total: u64) -> FsResult<u64> {
+    let mut buf = vec![0u8; (total - pos).min(BLOCK as u64) as usize];
+    let n = read_up_to(from, &mut buf, pos).await?;
+    write_all(to, &buf[..n], pos).await?;
+    Ok(n as u64)
+}
+
+/// 読んで書いてコピーする（server-side copy が使えないとき。`BLOCK` ずつ、同時に `DEPTH` 個まで）。`from` と `to` は、別の接続でもよい
+async fn copy_by_client(from: &smbrs::File, to: &smbrs::File, total: u64, job: &Job) -> FsResult<()> {
+    let mut running = FuturesUnordered::new();
+    let mut next = 0u64;
+    loop {
+        // Nothing new is asked for once the job is to stop. What was asked is waited for, so the handles can be closed
+        while running.len() < DEPTH && next < total && !job.stopped() {
+            running.push(copy_block(from, to, next, total));
+            next += BLOCK as u64;
+        }
+        match running.next().await {
+            Some(n) => job.carried(n?),
+            None if next >= total => return Ok(()),
+            None => return Err(aborted()),
+        }
     }
-    Ok(())
 }
 
-/// 1 つのファイルを、一時の名前へ書き写してから付け替える
-async fn copy_file(conn: &Conn, src: &At, dst: &At) -> FsResult<()> {
-    let r = open(conn, src, &read_data()).await?;
+/// 1 つのファイルを、一時の名前へ書き写してから付け替える。`src` は `source`、`dst` は `conn` で開く。
+/// 2 つが同じ接続なら、まずサーバーの中でコピーする
+async fn copy_file(source: &Conn, src: &At, conn: &Conn, dst: &At, job: &Job) -> FsResult<()> {
+    let r = open(source, src, &read_data()).await?;
     let Resource::File(from) = r else {
         close(&r).await;
         return Err(FsError::new("is_dir", "ファイルではありません"));
@@ -769,10 +794,13 @@ async fn copy_file(conn: &Conn, src: &At, dst: &At) -> FsResult<()> {
     };
     let copied: FsResult<()> = async {
         let total = from.get_len().await.map_err(err)?;
+        job.expects(total);
         let off = if src.same_share(dst) { &conn.srv_copy_off_same } else { &conn.srv_copy_off_cross };
-        if total > 0 && to.access().file_read_data() && !off.load(Ordering::Relaxed) {
-            match srv_copy(&from, &to, total).await {
-                Ok(()) => return Ok(()),
+        if std::ptr::eq(source, conn) && total > 0 && to.access().file_read_data() && !off.load(Ordering::Relaxed) {
+            let mut sent = 0;
+            match srv_copy(&from, &to, total, job, &mut sent).await {
+                Ok(true) => return Ok(()),
+                Ok(false) => return Err(aborted()),
                 Err(e) => {
                     let e = err(e);
                     if e.code == "offline" {
@@ -782,37 +810,45 @@ async fn copy_file(conn: &Conn, src: &At, dst: &At) -> FsResult<()> {
                     off.store(true, Ordering::Relaxed);
                     // 失敗の文には共有のパスが入ることがあるので、種類のみ
                     eprintln!("[smb] server-side copy が使えないので、読んで書きます: {}", e.code);
+                    job.retract(sent);
                     to.set_len(0).await.map_err(err)?;
                 }
             }
         }
-        copy_by_client(&from, &to, total).await
+        copy_by_client(&from, &to, total, job).await
     }
     .await;
     let _ = from.handle().close().await;
     let _ = to.handle().close().await;
-    if let Err(e) = copied {
-        let _ = delete_one(conn, &tmp, false).await;
-        return Err(e);
+    let put = match copied {
+        Ok(()) => rename_known(conn, &tmp, dst, false, false).await,
+        Err(e) => Err(e),
+    };
+    // The source is whole, so nothing is lost with the temporary file
+    if put.is_err() {
+        job.discard(conn, &tmp).await;
     }
-    rename_known(conn, &tmp, dst, false, false).await
+    put
 }
 
 /// コピーする（フォルダは中身ごと）。ファイルは、`gate` の数まで同時に運ぶ。
 /// 失敗しても、始めた他のコピーは最後まで待つ（途中で止めると、一時のファイルが残る）。最初の失敗を返す
-fn copy_path<'a>(conn: &'a Conn, src: At, dst: At, dir: bool, gate: &'a Semaphore) -> BoxFuture<'a, FsResult<()>> {
+fn copy_path<'a>(conn: &'a Conn, src: At, dst: At, dir: bool, gate: &'a Semaphore, job: &'a Job) -> BoxFuture<'a, FsResult<()>> {
     Box::pin(async move {
-        let permit = gate.acquire().await.map_err(|_| FsError::new("aborted", "中止しました"))?;
+        let permit = gate.acquire().await.map_err(|_| aborted())?;
+        job.check()?;
         reject_link(conn, &src).await?;
         if !dir {
-            let r = copy_file(conn, &src, &dst).await;
+            copy_file(conn, &src, conn, &dst, job).await?;
+            job.made(dst, false);
             drop(permit);
-            return r;
+            return Ok(());
         }
         make_dir(conn, &dst).await?;
+        job.made(dst.clone(), true);
         let children = read_dir(conn, &src, false).await?;
         drop(permit);
-        let results = futures_util::future::join_all(children.into_iter().map(|(name, child_dir, ..)| copy_path(conn, src.child(&name), dst.child(&name), child_dir, gate))).await;
+        let results = futures_util::future::join_all(children.into_iter().map(|(name, child_dir, ..)| copy_path(conn, src.child(&name), dst.child(&name), child_dir, gate, job))).await;
         results.into_iter().collect::<FsResult<Vec<()>>>().map(|_| ())
     })
 }
@@ -831,20 +867,19 @@ fn staging_at(dest: &At) -> At {
     At { share: dest.share.clone(), path }
 }
 
-/// Copies to a staging name, then renames. A failed or cancelled copy leaves nothing at the destination.
-/// `overwrite` replaces what is at `to` only after the copy is complete
-async fn copy_into_place(conn: &Conn, from: &At, to: &At, dir: bool, overwrite: bool, stop: Stop) -> FsResult<()> {
+/// Copies to a staging name, then renames. A failed or cancelled copy leaves nothing at the destination, and a
+/// cancelled one removes what it made at the staging name. `overwrite` replaces what is at `to` only after the copy is complete
+async fn copy_into_place(conn: &Conn, from: &At, to: &At, dir: bool, overwrite: bool, job: &Job) -> FsResult<()> {
     let tmp = staging_at(to);
     let gate = Semaphore::new(FILES_AT_ONCE);
-    let copied = match select(stop, copy_path(conn, from.clone(), tmp.clone(), dir, &gate)).await {
-        Either::Left(_) => Err(aborted()),
-        Either::Right((r, _)) => r,
-    };
-    // A lost reply or cancelled CREATE is not proof of ownership. Never recursively clean a path.
-    copied.map_err(|mut e| {
+    if let Err(mut e) = copy_path(conn, from.clone(), tmp.clone(), dir, &gate, job).await {
+        if job.stopped() {
+            return Err(job.give_up(conn, &tmp).await);
+        }
+        // A lost reply is not proof of ownership. Never recursively clean a path.
         e.message.push_str(&format!("（一時項目が残っている場合があります: {}）", tmp.path));
-        e
-    })?;
+        return Err(e);
+    }
     rename_known(conn, &tmp, to, overwrite && !dir, dir).await.map_err(|mut e| {
         e.message.push_str(&format!("（一時項目が残っている場合があります: {}）", tmp.path));
         e
@@ -883,10 +918,12 @@ fn need_path(root: &[String], rel: &str) -> FsResult<At> {
     Ok(at)
 }
 
+mod job;
+use job::Job;
 mod moves;
 pub(crate) use moves::{move_streams, put_zone};
 
-pub async fn mv(conn: &Conn, from: &str, to: &str, overwrite: bool, stop: Stop) -> FsResult<DavEntry> {
+pub async fn mv(conn: &Conn, from: &str, to: &str, overwrite: bool, stop: Stop, progress: Option<Progress>) -> FsResult<DavEntry> {
     if from.is_empty() || to.is_empty() {
         return Err(FsError::new("invalid", "いちばん上は動かせません"));
     }
@@ -897,24 +934,43 @@ pub async fn mv(conn: &Conn, from: &str, to: &str, overwrite: bool, stop: Stop) 
     if f.same_share(&t) {
         rename(conn, &f, &t, overwrite).await?;
     } else {
-        moves::across(conn, &f, &t, overwrite, stop).await?;
+        moves::across(conn, &f, &t, overwrite, &Job::new(stop, progress)).await?;
     }
     stat_done(conn, to).await
 }
 
-pub async fn copy(conn: &Conn, from: &str, to: &str, overwrite: bool, stop: Stop) -> FsResult<DavEntry> {
+pub async fn copy(conn: &Conn, from: &str, to: &str, overwrite: bool, stop: Stop, progress: Option<Progress>) -> FsResult<DavEntry> {
     if from.is_empty() || to.is_empty() {
         return Err(FsError::new("invalid", "いちばん上はコピーできません"));
     }
     let (f, t) = (need_path(&conn.root, from)?, need_path(&conn.root, to)?);
     check_transfer(conn, &f, &t, overwrite, false).await?;
     let dir = is_dir(conn, &f).await?;
+    let job = Job::new(stop, progress);
     if dir {
         reject_link(conn, &f).await?;
-        check_links(conn, f.clone()).await?;
+        job.expects(check_links(conn, f.clone(), Some(&job)).await?);
     }
-    copy_into_place(conn, &f, &t, dir, overwrite, stop).await?;
+    copy_into_place(conn, &f, &t, dir, overwrite, &job).await?;
     stat_done(conn, to).await
+}
+
+/// Copies one file of another place to `to_rel`, which must not exist. The bytes pass neither the screen nor a local
+/// file. Two places of one account on one server are served by one connection, which can copy inside the server
+pub async fn copy_between(source: &Conn, from_rel: &str, conn: &Conn, to_rel: &str, stop: Stop, progress: Option<Progress>) -> FsResult<DavEntry> {
+    let (f, t) = (need_path(&source.root, from_rel)?, need_path(&conn.root, to_rel)?);
+    let reader = if conn.same_login(source) { conn } else { source };
+    check_parents(reader, &f).await?;
+    check_parents(conn, &t).await?;
+    reject_link(reader, &f).await?;
+    if exists(conn, &t).await? {
+        return Err(FsError::new("exists", "宛先に同じ名前があります"));
+    }
+    let job = Job::new(stop, progress);
+    if let Err(e) = copy_file(reader, &f, conn, &t, &job).await {
+        return Err(if job.stopped() { job.give_up(conn, &t).await } else { e });
+    }
+    stat_done(conn, to_rel).await
 }
 
 /// ファイルの大きさ（フォルダは `not_found`）

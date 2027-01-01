@@ -69,6 +69,7 @@
   import { baseName, parentOf, stagingName } from './path';
   import { childPath, DOUBLE_CLICK_MS, EXPLORER_DRAG_DIR_TYPE, EXPLORER_DRAG_TYPE, explorerDropEffect, inSpecialDir, isExplorerDrag, setExplorerDragItems, setExplorerOsDragItems, overwriteConfirm, permanentDeleteConfirm, planUpload, readingAs, renameAllowed, renameTarget, ruleTexts, sameNameEntry } from './ops';
   import { runTransfer, transferFailure, type TransferItem, type TransferOp, type TransferResult } from './transfer';
+  import { ByteTally } from './bytes';
   import { crossTransfer, renameStaged, type CrossApplied, type CrossResult, type CrossSource, type ForeignPaste } from './crossPlace';
   import { errorCodeOf, findEntry, folderReadingAs, inspectFailed, namesText, readTree, type PlaceRef, type TreeSnapshot } from './placeOps';
   import { displayEntry, entryLabel, trashItemOf, trashPlace, virtualDir, writeBlockReason } from './trashFolder';
@@ -1186,9 +1187,9 @@
   /** 移動・コピーの API。範囲のあいだだけ呼べる（呼ぶ前と、応答のあとに確認する） */
   function scopedTransfer(scope: Scope): Pick<ExplorerApi, 'move' | 'moveMany' | 'copy' | 'copyMany'> {
     return {
-      move: async (from, to, overwrite, signal) => {
+      move: async (from, to, overwrite, ...rest) => {
         assertScope(scope);
-        const r = await api.move(from, to, overwrite, signal);
+        const r = await api.move(from, to, overwrite, ...rest);
         assertScope(scope);
         return r;
       },
@@ -1202,9 +1203,9 @@
             },
           }
         : {}),
-      copy: async (from, to, overwrite, signal) => {
+      copy: async (from, to, overwrite, ...rest) => {
         assertScope(scope);
-        const r = await api.copy(from, to, overwrite, signal);
+        const r = await api.copy(from, to, overwrite, ...rest);
         assertScope(scope);
         return r;
       },
@@ -1379,6 +1380,7 @@
         to: dest,
         errorText,
         onItem: (done, total, name) => task.progress(done, total, name),
+        onBytes: (done, total) => task.bytes(done, total),
         onApplied: (list) => {
           applied = list;
         },
@@ -1715,6 +1717,7 @@
               to: dest,
               errorText: (e) => host.errorText(e),
               onItem: (done, total, name) => task.progress(done, total, name),
+              onBytes: (done, total) => task.bytes(done, total),
               signal: ctl.signal,
             });
             if (r.done.length > 0) explorerHistory.pushBarrier(`コピー: ${r.done.length} 件`);
@@ -3911,6 +3914,7 @@
         if (scope.alive()) dirIndex.invalidate(p);
       },
       onProgress: (done, total, name) => task.progress(done, total, name),
+      ...(api.carriesBytes ? { bytes: { tell: (done: number, total: number | null) => task.bytes(done, total), sizes: api } } : {}),
       signal: ctl.signal,
     });
     if (animateRows) {
@@ -4203,6 +4207,8 @@
     const task = todo.length > 0 ? explorerTasks.start(`${dropName(destDir, labels.root)} へ ${todo.length}項目をアップロード`, todo.length, () => uploadCtl.abort()) : null;
     // 逐次処理（OsDropEntry は親先の順に並んでいる）
     let doneCount = 0;
+    // The sizes of the files outside are not known, so only the bytes carried are shown
+    const tally = api.carriesBytes ? new ByteTally((done, total) => task?.bytes(done, total)) : null;
     const landedRootPaths: string[] = [];
     // Taken in from outside: nothing to go back to, so the next undo must not reach for something older.
     explorerHistory.pushBarrier(`取り込み: ${todo.length} 件`);
@@ -4261,7 +4267,20 @@
                 onProgress: (ratio) => task?.progress(doneCount + ratio, todo.length, e.rel),
               });
             } else if (api.putNative && !overwritten.has(e.rel)) {
-              await api.putNative(path, e.nativePath, uploadCtl.signal);
+              const carried = tally?.call();
+              await api.putNative(
+                path,
+                e.nativePath,
+                uploadCtl.signal,
+                ...(carried
+                  ? [
+                      (done: number, total: number) => {
+                        carried(done, total);
+                        if (total > 0) task?.progress(doneCount + done / total, todo.length, e.rel);
+                      },
+                    ]
+                  : []),
+              );
             } else {
               throw new Error('この場所では、この方法でコピーできません');
             }
@@ -4502,11 +4521,13 @@
                     {#if t.status === 'error' && t.error}
                       <div class="file-explorer-task-err">{t.error}</div>
                     {:else if t.total > 0}
+                      {@const ratio = t.bytes?.total ? t.bytes.done / t.bytes.total : t.done / t.total}
                       <div class="file-explorer-task-meta muted">
-                        <span>{t.done} / {t.total}</span>
+                        <span class="file-explorer-task-amount">{t.done} / {t.total}</span>
+                        {#if t.bytes}<span class="file-explorer-task-amount file-explorer-task-bytes">{formatSize(t.bytes.done)}{t.bytes.total === null ? '' : ` / ${formatSize(t.bytes.total)}`}</span>{/if}
                         {#if t.detail}<span class="file-explorer-task-detail">{t.detail}</span>{/if}
                       </div>
-                      <div class="file-explorer-task-bar"><span style:width="{Math.min(100, Math.round((t.done / t.total) * 100))}%"></span></div>
+                      <div class="file-explorer-task-bar"><span style:width="{Math.min(100, Math.round(ratio * 100))}%"></span></div>
                     {:else if t.status === 'done'}
                       <div class="file-explorer-task-meta muted">完了</div>
                     {/if}
@@ -6070,6 +6091,10 @@
     display: flex;
     gap: var(--space-2);
     font-size: var(--fs-xs);
+  }
+  .file-explorer-task-amount {
+    flex: none;
+    white-space: nowrap;
   }
   .file-explorer-task-detail {
     overflow: hidden;

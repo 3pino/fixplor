@@ -78,6 +78,12 @@ export type EntryProps = {
 
 export type UploadHandle = { promise: Promise<unknown>; abort: () => void };
 
+/** The bytes carried so far by one call, and how many it has to carry */
+export type ByteProgress = (done: number, total: number) => void;
+
+/** What a place needs to read a file of another place by itself. Made by `serverRef`, read by `putFrom` */
+export type ServerRef = Readonly<Record<string, string>>;
+
 /**
  * パスは、いちばん上からの相対（`docs/a.txt`）。
  * 同名の扱い: write は黙って上書きする（確認するのは呼び出しの前）。move・copy は overwrite が真のときだけ、ファイルを置き換える。
@@ -183,13 +189,17 @@ export interface ExplorerApi {
   folderSize?(path: string): Promise<{ size: number; partial: boolean }>;
   /**
    * Moves an item. `signal` is optional support for cancelling: reject with code `aborted`, keep the source whole and leave nothing at `to`.
-   * A place that ignores it finishes the running item. Code `partial` means the copy is complete but the source could not be removed.
+   * A place that ignores it finishes the running item. Code `partial` means the copy is complete but the source could not be removed
+   * (or, for a cancelled one, that something of the unfinished copy could not be removed).
+   * A place with `carriesBytes` tells `onBytes` how far it is, unless nothing has to be carried (a rename)
    */
-  move(from: string, to: string, overwrite?: boolean, signal?: AbortSignal): Promise<Entry>;
+  move(from: string, to: string, overwrite?: boolean, signal?: AbortSignal, onBytes?: ByteProgress): Promise<Entry>;
   /** 複数の移動をまとめて行う（任意）。`code` is the error code of a failed item (same names as `move`) */
   moveMany?(pairs: readonly { from: string; to: string; overwrite?: boolean }[], signal?: AbortSignal): Promise<{ entry?: Entry; error?: string; code?: string }[]>;
-  /** Copies an item. `signal` works as in `move` */
-  copy(from: string, to: string, overwrite?: boolean, signal?: AbortSignal): Promise<Entry>;
+  /** Copies an item. `signal` and `onBytes` work as in `move` */
+  copy(from: string, to: string, overwrite?: boolean, signal?: AbortSignal, onBytes?: ByteProgress): Promise<Entry>;
+  /** `copy`, `move`, `putNative`, `getNative` and `putFrom` call their `onBytes` with the bytes they carry */
+  carriesBytes?: boolean;
   /** Copies a local OS file (outside this place's root, e.g. Android DnD cache) to `path`. */
   copyLocalFile?(
     fromAbs: string,
@@ -210,9 +220,13 @@ export interface ExplorerApi {
    */
   refusal?(path: string): string | null;
   /** このデバイスの OS のパス（相手の nativePath の戻り値）にあるファイルを、path に新しく書く（任意。同名があれば失敗） */
-  putNative?(path: string, native: string, signal?: AbortSignal): Promise<Entry>;
+  putNative?(path: string, native: string, signal?: AbortSignal, onBytes?: ByteProgress): Promise<Entry>;
   /** path のファイルを、このデバイスの OS のパス（相手の nativePath の戻り値）へ新しく受け取る（任意。同名があれば失敗） */
-  getNative?(path: string, native: string, signal?: AbortSignal): Promise<void>;
+  getNative?(path: string, native: string, signal?: AbortSignal, onBytes?: ByteProgress): Promise<void>;
+  /** This file, for a place that can read it itself (`putFrom`). Null when it cannot be read that way */
+  serverRef?(path: string): ServerRef | null;
+  /** Copies a file of another place (its `serverRef`) to `path`, which must not exist, without passing the screen */
+  putFrom?(path: string, source: ServerRef, signal?: AbortSignal, onBytes?: ByteProgress): Promise<Entry>;
   /**
    * フォルダの中（サブフォルダも）から、名前に文字を含む項目を探す（任意。持たない置き場所は、サブフォルダの検索を出さない）。
    * 見つけたものは hits で少しずつ渡す（パスは、いちばん上からの相対。Entry は一覧と同じ形）。signal が中止されたら、速やかに止めて reject する。

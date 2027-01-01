@@ -19,6 +19,7 @@ pub struct Conn {
     /// 接続先（正規の形）。置き場所の接続先が変わったら、使い回さない
     base: String,
     pub host: String,
+    port: u16,
     /// 接続先が指す場所（段ごと。`[共有名, フォルダ…]`。共有名が無ければ空）
     pub root: Vec<String>,
     pub client: Client,
@@ -41,6 +42,11 @@ const GUEST: &str = "Guest";
 impl Conn {
     fn auth_kind(&self) -> &'static str {
         if self.guest { "guest" } else { "user" }
+    }
+
+    /// Whether both are one account on one server. The server can then copy between them for one connection
+    pub fn same_login(&self, other: &Conn) -> bool {
+        self.host.eq_ignore_ascii_case(&other.host) && self.port == other.port && self.guest == other.guest && self.user.eq_ignore_ascii_case(&other.user)
     }
 
     /// 共有へつなぐ（つないでいれば何もしない）
@@ -172,6 +178,7 @@ fn new_conn(mut cfg: ClientConfig, base: String, host: String, root: Vec<String>
     Conn {
         base,
         host,
+        port: cfg.connection.port.unwrap_or(SMB_PORT),
         root,
         client: Client::new(cfg),
         user,
@@ -183,6 +190,9 @@ fn new_conn(mut cfg: ClientConfig, base: String, host: String, root: Vec<String>
         srv_copy_off_cross: AtomicBool::new(false),
     }
 }
+
+/// 接続先にポートが無いときのポート
+const SMB_PORT: u16 = 445;
 
 /// サーバーに求めるクレジットの数（同時に出せる要求の量。1 MiB の読み書きで 16）
 const CREDITS: u16 = 512;

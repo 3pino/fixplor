@@ -2,12 +2,13 @@
 //! 書き込みの続き（`dav_put_chunk`・`dav_put_finish`）と中止（`dav_cancel`）は、WebDAV のコマンドが受ける（job の名前で見つける）。
 
 use super::ops;
-use super::pool::{session, with};
+use super::pool::{session, should_forget, with};
 use crate::fs::{FsError, FsResult};
 use crate::thumbs::Thumbs;
 use crate::watch::Watching;
-use crate::webdav::commands::{download_dest, reporter, run_job, run_stoppable, settle, stop_signal, until_stopped, working, Conns, Jobs, Puts};
+use crate::webdav::commands::{download_dest, reporter, run_job, run_stoppable, settle, stop_signal, until_stopped, working, Conns, Jobs, Puts, Stop};
 use crate::webdav::DavEntry;
+use std::future::Future;
 use tauri::State;
 use tauri_plugin_update_restart::WorkKind;
 
@@ -120,16 +121,27 @@ pub async fn smbnet_put_open(
     Ok(())
 }
 
+/// A copy or move that stops and removes what it made by itself. Unlike `run_stoppable`, removing has no time limit of
+/// its own (a large folder takes long; every request to the server has its limit)
+async fn run_transfer<T, Fut: Future<Output = FsResult<T>>>(jobs: &Jobs, job: Option<&str>, work: impl FnOnce(Stop) -> Fut) -> FsResult<T> {
+    let r = work(stop_signal(jobs, job)).await;
+    if let Some(id) = job {
+        jobs.done(id);
+    }
+    r
+}
+
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
-pub async fn smbnet_move(conns: State<'_, Conns>, jobs: State<'_, Jobs>, watching: State<'_, Watching>, place: String, base: String, from: String, to: String, overwrite: Option<bool>, job: Option<String>) -> FsResult<DavEntry> {
+pub async fn smbnet_move(app: tauri::AppHandle, conns: State<'_, Conns>, jobs: State<'_, Jobs>, watching: State<'_, Watching>, place: String, base: String, from: String, to: String, overwrite: Option<bool>, job: Option<String>) -> FsResult<DavEntry> {
     let _work = jobs.start_work(WorkKind::Transfer)?;
     watching.release(&place, &from).await;
     watching.release(&place, &to).await;
-    run_stoppable(&jobs, job.as_deref(), |stop| {
+    let progress = reporter(app, job.clone());
+    run_transfer(&jobs, job.as_deref(), |stop| {
         with(&conns, &place, &base, move |c| {
-            let (from, to, stop) = (from.clone(), to.clone(), stop.clone());
-            async move { ops::mv(&c, &from, &to, overwrite.unwrap_or(false), stop).await }
+            let (from, to, stop, progress) = (from.clone(), to.clone(), stop.clone(), progress.clone());
+            async move { ops::mv(&c, &from, &to, overwrite.unwrap_or(false), stop, progress).await }
         })
     })
     .await
@@ -137,12 +149,48 @@ pub async fn smbnet_move(conns: State<'_, Conns>, jobs: State<'_, Jobs>, watchin
 
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
-pub async fn smbnet_copy(conns: State<'_, Conns>, jobs: State<'_, Jobs>, place: String, base: String, from: String, to: String, overwrite: Option<bool>, job: Option<String>) -> FsResult<DavEntry> {
+pub async fn smbnet_copy(app: tauri::AppHandle, conns: State<'_, Conns>, jobs: State<'_, Jobs>, place: String, base: String, from: String, to: String, overwrite: Option<bool>, job: Option<String>) -> FsResult<DavEntry> {
     let _work = jobs.start_work(WorkKind::Transfer)?;
-    run_stoppable(&jobs, job.as_deref(), |stop| {
+    let progress = reporter(app, job.clone());
+    run_transfer(&jobs, job.as_deref(), |stop| {
         with(&conns, &place, &base, move |c| {
-            let (from, to, stop) = (from.clone(), to.clone(), stop.clone());
-            async move { ops::copy(&c, &from, &to, overwrite.unwrap_or(false), stop).await }
+            let (from, to, stop, progress) = (from.clone(), to.clone(), stop.clone(), progress.clone());
+            async move { ops::copy(&c, &from, &to, overwrite.unwrap_or(false), stop, progress).await }
+        })
+    })
+    .await
+}
+
+/// Copies a file of another place (`from_*`) to `path`, which must not exist
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn smbnet_put_from(
+    app: tauri::AppHandle,
+    conns: State<'_, Conns>,
+    jobs: State<'_, Jobs>,
+    place: String,
+    base: String,
+    path: String,
+    from_place: String,
+    from_base: String,
+    from_path: String,
+    job: Option<String>,
+) -> FsResult<DavEntry> {
+    let _work = jobs.start_work(WorkKind::Transfer)?;
+    let progress = reporter(app, job.clone());
+    let (conns, from_place, from_base) = (&*conns, &from_place, &from_base);
+    run_transfer(&jobs, job.as_deref(), |stop| {
+        with(conns, &place, &base, move |c| {
+            let (from_path, path, stop, progress) = (from_path.clone(), path.clone(), stop.clone(), progress.clone());
+            async move {
+                let source = session(conns, from_place, from_base).await?;
+                let res = ops::copy_between(&source, &from_path, &c, &path, stop, progress).await;
+                // Which of the two connections broke is not told. `with` drops the other one
+                if res.as_ref().is_err_and(should_forget) {
+                    conns.smbnet.forget(from_place, &source);
+                }
+                res
+            }
         })
     })
     .await
