@@ -3047,6 +3047,13 @@
   let renameTo = $state('');
   let renameError = $state<string | null>(null);
   let renameBusy = $state(false);
+  const typingName = $derived(renamingPath !== null);
+  // A list changed under the field can move its row, which ends the typing and saves half a name
+  $effect(() => {
+    if (!typingName) return;
+    dirIndex.hold?.(true);
+    return () => untrack(() => dirIndex.hold?.(false));
+  });
 
   function renameBlock(e: Entry): string | null {
     const place = trashPlace(e);

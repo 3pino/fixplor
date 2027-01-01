@@ -18,6 +18,7 @@ pub mod settings;
 pub mod sftp;
 pub mod smbnet;
 mod video_sound;
+pub mod watch;
 pub mod webdav;
 pub mod work;
 
@@ -958,6 +959,7 @@ pub fn run() {
             #[cfg(target_os = "linux")]
             app.manage(media_relay::Relay::default());
             app.manage(Searches::default());
+            app.manage(watch::Watching::default());
             // フォルダのインデックス。まだ無ければ、以前の場所のものを読む。起動したらすぐ、保存が古ければ裏で作り直す
             let index = std::sync::Arc::new(fs::dirindex::DirIndex::load_from(
                 locations.as_ref().map(|l| l.index.clone()),
@@ -989,6 +991,14 @@ pub fn run() {
             #[cfg(any(windows, target_os = "linux"))]
             desktop::setup(app);
             Ok(())
+        })
+        .on_window_event(|window, event| {
+            use tauri::Manager;
+            if matches!(event, tauri::WindowEvent::Destroyed) {
+                if let Some(watching) = window.try_state::<watch::Watching>() {
+                    watching.close(window.label());
+                }
+            }
         })
         .register_asynchronous_uri_scheme_protocol("fixdav", |ctx, request, responder| {
             use tauri::Manager;
@@ -1042,6 +1052,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             tauri_kit::commands::open_devtools,
             fs_list,
+            watch::fs_watch,
             fs_stat,
             fs_move_streams,
             fs_put_zone,

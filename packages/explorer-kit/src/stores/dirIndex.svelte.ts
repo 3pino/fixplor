@@ -10,6 +10,18 @@ export function affects(dir: string, changed: string): boolean {
   return dir.startsWith(changed + '/');
 }
 
+function sameEntries(a: ReadonlyMap<string, Entry>, b: ReadonlyMap<string, Entry>): boolean {
+  if (a.size !== b.size) return false;
+  for (const [name, entry] of b) {
+    const old = a.get(name);
+    if (old === undefined || JSON.stringify(old) !== JSON.stringify(entry)) return false;
+  }
+  return true;
+}
+
+/** first: nothing is shown yet. stale: the app changed something. refresh: the folder may have changed elsewhere */
+type LoadMode = 'first' | 'stale' | 'refresh';
+
 export type DirIndexOptions = {
   list(dir: string): Promise<Entry[]>;
   /** 失敗が「そのフォルダが無い」か。省くと、どの失敗も error */
@@ -26,6 +38,12 @@ export class DirIndex implements DirIndexLike {
   private gen = new Map<string, number>();
   /** 見せたまま読み直しているフォルダ */
   private refreshing = new Set<string>();
+  /** Folders asked to be read again while that was not possible */
+  private later = new Set<string>();
+  /** When the last read of a folder ended, and how long it took */
+  private reads = new Map<string, { took: number; end: number }>();
+  private waits = new Map<string, ReturnType<typeof setTimeout>>();
+  private held = false;
 
   constructor(private readonly options: DirIndexOptions) {}
 
@@ -37,33 +55,81 @@ export class DirIndex implements DirIndexLike {
   ensure(dir: string): void {
     const st = this.dirs.get(dir);
     if (st?.kind === 'ok' && st.stale) {
-      if (!this.refreshing.has(dir)) this.load(dir, true);
+      if (!this.refreshing.has(dir)) this.load(dir, 'stale');
       return;
     }
     // 読めなかったものは RETRY_MS のあと読み直す（一時的な失敗が、再読み込みまで続かないように）
     if (st !== undefined && !(st.kind === 'error' && Date.now() - st.at >= RETRY_MS)) return;
-    this.load(dir);
+    this.load(dir, 'first');
   }
 
-  /** 読む。silent のときは、いまの一覧を見せたまま読み直す（読み終えると入れ替える。「読み込み中」に戻さない） */
-  private load(dir: string, silent = false): void {
+  /**
+   * The folder may have changed outside the app: reads it again behind the shown list. Requests during a read are
+   * answered by one more read after it, which waits as long as the last one took, so a folder that keeps changing
+   * is read at most half of the time
+   */
+  refresh(dir: string): void {
+    const st = this.dirs.get(dir);
+    if (st === undefined || this.waits.has(dir)) return;
+    if (this.held || st.kind === 'loading' || this.refreshing.has(dir)) {
+      this.later.add(dir);
+      return;
+    }
+    const last = this.reads.get(dir);
+    const wait = last ? last.end + last.took - Date.now() : 0;
+    if (wait > 0) {
+      this.waits.set(dir, setTimeout(() => {
+        this.waits.delete(dir);
+        this.refresh(dir);
+      }, wait));
+      return;
+    }
+    this.load(dir, 'refresh');
+  }
+
+  /** While held (a name is being typed in a list), `refresh` leaves the lists as they are */
+  hold(on: boolean): void {
+    this.held = on;
+    if (on) return;
+    for (const dir of [...this.later]) {
+      this.later.delete(dir);
+      this.refresh(dir);
+    }
+  }
+
+  /** 読む。first でないときは、いまの一覧を見せたまま読み直す（読み終えると入れ替える。「読み込み中」に戻さない） */
+  private load(dir: string, mode: LoadMode): void {
     const g = this.gen.get(dir) ?? 0;
-    if (silent) this.refreshing.add(dir);
-    else this.dirs.set(dir, { kind: 'loading' });
+    const started = Date.now();
+    if (mode === 'first') this.dirs.set(dir, { kind: 'loading' });
+    else this.refreshing.add(dir);
+    const done = (apply: () => void): void => {
+      if ((this.gen.get(dir) ?? 0) !== g) return;
+      this.refreshing.delete(dir);
+      const end = Date.now();
+      this.reads.set(dir, { took: end - started, end });
+      // A name started being typed during the read: the list stays until it is done
+      if (mode === 'refresh' && this.held) {
+        this.later.add(dir);
+        return;
+      }
+      apply();
+      if (this.later.delete(dir)) this.refresh(dir);
+    };
     this.options.list(dir).then(
-      (list) => {
-        if ((this.gen.get(dir) ?? 0) !== g) return;
-        this.refreshing.delete(dir);
+      (list) => done(() => {
         const entries = new Map(list.map((e) => [e.name, e]));
+        const old = this.dirs.get(dir);
+        if (mode === 'refresh' && old?.kind === 'ok' && !old.stale && sameEntries(old.entries, entries)) return;
         this.dirs.set(dir, { kind: 'ok', entries });
         this.loaded(dir, entries);
-      },
-      (e: unknown) => {
-        if ((this.gen.get(dir) ?? 0) !== g) return;
-        this.refreshing.delete(dir);
+      }),
+      (e: unknown) => done(() => {
         const missing = this.options.isMissing?.(e) ?? false;
+        // Nobody asked for this read: a place that does not answer keeps showing what it had
+        if (mode === 'refresh' && !missing && this.dirs.get(dir)?.kind === 'ok') return;
         this.dirs.set(dir, missing ? { kind: 'missing' } : { kind: 'error', message: e instanceof Error ? e.message : String(e), at: Date.now() });
-      },
+      }),
     );
   }
 
@@ -75,6 +141,10 @@ export class DirIndex implements DirIndexLike {
     for (const dir of this.dirs.keys()) this.gen.set(dir, (this.gen.get(dir) ?? 0) + 1);
     this.dirs.clear();
     this.refreshing.clear();
+    this.later.clear();
+    this.reads.clear();
+    for (const timer of this.waits.values()) clearTimeout(timer);
+    this.waits.clear();
   }
 
   /**

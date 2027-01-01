@@ -7,6 +7,7 @@ use super::pool::{connect_for_test, Conn};
 use crate::webdav::commands::never;
 use bytes::Bytes;
 use std::sync::atomic::Ordering;
+use std::time::Duration;
 
 const MIB: usize = 1024 * 1024;
 
@@ -53,6 +54,32 @@ async fn read_all(c: &Conn, rel: &str, len: usize) -> Vec<u8> {
 async fn no_parts(c: &Conn, dir: &str) {
     let names: Vec<String> = ops::list(c, dir, false).await.unwrap().into_iter().map(|e| e.name).collect();
     assert!(names.iter().all(|n| !n.contains("fixplor-part")), "書きかけが残っています: {names:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_watched_folder_tells_of_changes_until_stopped() {
+    let (Some(c), Some(other)) = (conn(), conn()) else { return };
+    let dir = format!("fixplor/{}", unique("watch"));
+    ops::mkdir(&c, &dir).await.unwrap();
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let stop = tokio_util::sync::CancellationToken::new();
+    let changed = move || drop(tx.send(()));
+    let work = async {
+        // the watch is asked for before the change
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        for change in ["a.txt", "b.txt"] {
+            put(&other, &format!("{dir}/{change}"), b"1").await;
+            tokio::time::timeout(Duration::from_secs(10), rx.recv()).await.expect("the change is not told");
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            while rx.try_recv().is_ok() {}
+        }
+        stop.cancel();
+    };
+    let (ended, ()) = futures_util::join!(ops::watch(&c, &dir, stop.clone(), &changed), work);
+    ended.unwrap();
+    // nothing holds the folder open any more
+    ops::remove(&other, &dir).await.unwrap();
+    assert_eq!(ops::stat(&other, &dir).await.unwrap_err().code, "not_found");
 }
 
 #[tokio::test(flavor = "multi_thread")]

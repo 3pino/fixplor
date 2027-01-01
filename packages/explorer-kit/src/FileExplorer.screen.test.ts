@@ -911,6 +911,23 @@ describe('名前の変更（名前を押すと、その場で入力欄になる�
     input.dispatchEvent(new Event('input', { bubbles: true }));
   }
 
+  it('a change made elsewhere waits while a name is being typed, and shows after it', async () => {
+    const el = await render();
+    nameOf(el, 'docs').click();
+    flushSync();
+    const input = el.querySelector<HTMLTextAreaElement>('.file-explorer-rename')!;
+    type(input, 'pape');
+    h.current = [...listing, entry('new.txt')];
+    dirIndex.refresh('');
+    await new Promise((r) => setTimeout(r, 0));
+    flushSync();
+    expect(nameOf(el, 'new.txt')).toBeUndefined();
+    expect(input.value).toBe('pape');
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await vi.waitFor(() => expect(nameOf(el, 'new.txt')).toBeDefined());
+    expect(h.move).not.toHaveBeenCalled();
+  });
+
   it('名前を押すと入力欄に置き換わり（全画面のダイアログは出さない）、Enter で変える', async () => {
     const el = await render();
     nameOf(el, 'docs').click();

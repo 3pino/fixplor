@@ -9,6 +9,8 @@ const fake = vi.hoisted(() => {
   const calls: [string, unknown][] = [];
   /** openRequest は、権限の通知から開いたか */
   const android = { granted: true, openRequest: false, sd: false };
+  /** What was last asked to be watched */
+  const watching = { items: [] as { key: string; path: string }[], tell: (_key: string): void => {} };
   const parent = (p: string): string => p.slice(0, p.lastIndexOf('/')) || '/';
   const entry = (path: string): FsEntry => ({
     name: path.slice(path.lastIndexOf('/') + 1), path, kind: tree.get(path)!, size: tree.get(path) === 'dir' ? null : 4, modified: 1_700_000_000_000,
@@ -38,6 +40,12 @@ const fake = vi.hoisted(() => {
         return { partial: null };
       }
       case 'fs_search_cancel': return true;
+      case 'fs_watch': {
+        const { items, onChange } = args as unknown as { items: { key: string; path: string }[]; onChange: { onmessage: (key: string) => void } };
+        watching.items = items;
+        watching.tell = (key) => onChange.onmessage(key);
+        return null;
+      }
       case 'plugin:fixplor-storage|check': return { granted: android.granted };
       case 'plugin:shizuku|check':
       case 'plugin:shizuku|watch': return { state: 'not_installed', manager: null, items: [{ id: 'all_files', ok: android.granted, error: null }] };
@@ -49,7 +57,7 @@ const fake = vi.hoisted(() => {
       default: throw { code: 'unsupported', message: cmd };
     }
   };
-  return { tree, calls, invoke, android };
+  return { tree, calls, invoke, android, watching };
 });
 vi.mock('@tauri-apps/api/core', () => ({ Channel: class { onmessage: (b: unknown) => void = () => {}; }, invoke: fake.invoke, convertFileSrc: (p: string, proto = 'asset') => `${proto}://localhost/${encodeURIComponent(p)}` }));
 
@@ -101,6 +109,24 @@ const row = (name: string): HTMLElement => {
 };
 
 describe('Fixplor の画面（このデバイスのファイル）', () => {
+  it('watches the folders on screen and shows a change that is told; a folder that comes into view again is read again', async () => {
+    app = mount(App, { target });
+    await settle();
+    await vi.waitFor(() => expect(fake.watching.items.map((i) => i.path)).toEqual(['/home/me']));
+    fake.tree.set('/home/me/new.txt', 'file');
+    fake.watching.tell(fake.watching.items[0].key);
+    await settle();
+    expect(names()).toContain('new.txt');
+    row('docs').querySelector<HTMLElement>('.file-explorer-row')!.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    await settle();
+    await vi.waitFor(() => expect(fake.watching.items.map((i) => i.path)).toEqual(['/home/me/docs']));
+    // not watched while away from it
+    fake.tree.set('/home/me/later.txt', 'file');
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', altKey: true, bubbles: true, cancelable: true }));
+    await settle();
+    expect(names()).toContain('later.txt');
+  });
+
   it('ホームを開いて並べる。隠しファイルは出さない。パスは、いちばん上からのフォルダの名前', async () => {
     app = mount(App, { target });
     await settle();
@@ -574,10 +600,12 @@ describe('Android の権限の不足', () => {
     fake.android.granted = true;
     window.dispatchEvent(new Event('focus'));
     await settle();
-    expect(listed()).toEqual(['/storage/emulated/0/c']);
+    // the open one is also read again because the app came back to the front
+    expect([...new Set(listed())]).toEqual(['/storage/emulated/0/c']);
+    fake.calls.length = 0;
     tabs()[0].click();
     await settle();
-    expect(listed()).toEqual(['/storage/emulated/0/c', '/storage/emulated/0/a']);
+    expect(listed()).toEqual(['/storage/emulated/0/a']);
   });
 });
 

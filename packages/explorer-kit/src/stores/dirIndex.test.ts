@@ -47,6 +47,88 @@ describe('一覧の手元の写し', () => {
     expect(index.state('docs')).toBeUndefined();
   });
 
+  it('refresh reads again behind the shown list, and keeps it when nothing changed or the place does not answer', async () => {
+    let files = ['docs/a.txt'];
+    let failure: string | null = null;
+    const list = vi.fn(async () => {
+      if (failure) throw new Error(failure);
+      return files.map((p) => file(p));
+    });
+    const index = new DirIndex({ list, isMissing: (e) => e instanceof Error && e.message === 'not_found' });
+    index.refresh('docs');
+    expect(list).not.toHaveBeenCalled();
+    index.ensure('docs');
+    await tick();
+    const first = index.state('docs');
+    index.refresh('docs');
+    expect(index.state('docs')).toBe(first);
+    await tick();
+    expect(index.state('docs')).toBe(first);
+    files = ['docs/a.txt', 'docs/b.txt'];
+    index.refresh('docs');
+    await tick();
+    const second = index.state('docs');
+    expect(second?.kind === 'ok' && [...second.entries.keys()]).toEqual(['a.txt', 'b.txt']);
+    failure = 'offline';
+    index.refresh('docs');
+    await tick();
+    expect(index.state('docs')).toBe(second);
+    failure = 'not_found';
+    index.refresh('docs');
+    await tick();
+    expect(index.state('docs')).toEqual({ kind: 'missing' });
+    failure = null;
+    index.refresh('docs');
+    await tick();
+    expect(index.state('docs')?.kind).toBe('ok');
+  });
+
+  it('refresh during a read is answered by one more read, after a rest as long as that read took', async () => {
+    vi.useFakeTimers();
+    try {
+      const releases: (() => void)[] = [];
+      const index = new DirIndex({ list: () => new Promise((r) => releases.push(() => r([]))) });
+      index.ensure('d');
+      index.refresh('d');
+      index.refresh('d');
+      await vi.advanceTimersByTimeAsync(300);
+      releases[0]();
+      await vi.advanceTimersByTimeAsync(0);
+      // 300 ms of reading, then 300 ms of rest
+      await vi.advanceTimersByTimeAsync(299);
+      expect(releases).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(releases).toHaveLength(2);
+      releases[1]();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(releases).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('while held, the lists stay as they are; the reads asked for run afterwards', async () => {
+    let size = 1;
+    const list = vi.fn(async () => [file('d/a.txt', size)]);
+    const index = new DirIndex({ list });
+    index.ensure('d');
+    await tick();
+    const before = index.state('d');
+    size = 2;
+    // a read that began before the hold does not change the list either
+    index.refresh('d');
+    index.hold(true);
+    index.refresh('d');
+    await tick();
+    expect(index.state('d')).toBe(before);
+    expect(list).toHaveBeenCalledTimes(2);
+    index.hold(false);
+    await vi.waitFor(() => {
+      const st = index.state('d');
+      expect(st?.kind === 'ok' && st.entries.get('a.txt')?.size).toBe(2);
+    });
+  });
+
   it('失敗は、無い（missing）とそれ以外（error）に分ける。clear ですべて捨てる', async () => {
     const index = new DirIndex({
       list: async (d) => {
