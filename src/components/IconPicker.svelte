@@ -1,6 +1,7 @@
 <script lang="ts">
   import TextInput from '@3pino/ui-kit-web/TextInput.svelte';
   import Icon from '@3pino/ui-kit-web/Icon.svelte';
+  import { tooltip } from '@3pino/ui-kit-web/tooltip';
   import { DEFAULT_ICON, iconName, searchIcons } from '../lib/ruleIcons';
 
   let { value, onpick }: { value: string | undefined; onpick: (name: string | undefined) => void } = $props();
@@ -38,7 +39,7 @@
     <TextInput class="icon-picker-search" type="search" bind:value={query} placeholder="名前で絞り込み" aria-label="アイコンを絞り込む" autocomplete="off" spellcheck={false} />
     <div class="icon-picker-grid scroll" role="listbox" aria-label="アイコン">
       {#each shown as name (name)}
-        <button type="button" class="icon-picker-item" class:icon-picker-item-on={name === value} role="option" aria-selected={name === value} aria-label={name} title={name} onclick={() => pick(name)}>
+        <button type="button" class="icon-picker-item" class:icon-picker-item-on={name === value} role="option" aria-selected={name === value} aria-label={name} {@attach tooltip(name)} onclick={() => pick(name)}>
           <Icon icon={name} size={20} />
         </button>
       {:else}

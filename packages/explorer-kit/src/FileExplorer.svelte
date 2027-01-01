@@ -22,6 +22,7 @@
   import LinkIcon from '@lucide/svelte/icons/link';
   import AppWindow from '@lucide/svelte/icons/app-window';
   import IconButton from '@3pino/ui-kit-web/IconButton.svelte';
+  import { hideTooltip, tooltip } from '@3pino/ui-kit-web/tooltip';
   import { vibrate } from '@3pino/ui-kit-web/haptics';
   import AppGlyph from './AppGlyph.svelte';
   import EntryGlyph from './EntryGlyph.svelte';
@@ -1462,9 +1463,7 @@
   // 貼る予定の内容は、貼り付けと同じ順で決めること
   type PastePreview = { kind: 'items'; op: TransferOp; names: string[]; total: number } | { kind: 'image'; url: string } | { kind: 'text'; text: string; more: boolean } | { kind: 'empty' };
   let pastePreview = $state<PastePreview | null>(null);
-  let pastePreviewTimer: ReturnType<typeof setTimeout> | undefined;
   let pastePreviewSeq = 0;
-  const PREVIEW_DELAY_MS = 400;
   const PREVIEW_NAMES = 8;
   const PREVIEW_TEXT = 400;
   function bufferPreview(): PastePreview {
@@ -1481,22 +1480,19 @@
     if (!explorerBuffer.empty) return bufferPreview();
     return { kind: 'empty' };
   }
+  // 貼り付けのボタンのツールチップが開いたときに読み、閉じたときに捨てる
   function showPastePreview(): void {
-    clearTimeout(pastePreviewTimer);
     if (!canPaste || pasting) return;
     const seq = ++pastePreviewSeq;
-    pastePreviewTimer = setTimeout(() => {
-      void loadPastePreview().then((p) => {
-        if (seq !== pastePreviewSeq) {
-          if (p.kind === 'image') URL.revokeObjectURL(p.url);
-          return;
-        }
-        pastePreview = p;
-      });
-    }, PREVIEW_DELAY_MS);
+    void loadPastePreview().then((p) => {
+      if (seq !== pastePreviewSeq) {
+        if (p.kind === 'image') URL.revokeObjectURL(p.url);
+        return;
+      }
+      pastePreview = p;
+    });
   }
   function hidePastePreview(): void {
-    clearTimeout(pastePreviewTimer);
     pastePreviewSeq++;
     if (pastePreview?.kind === 'image') URL.revokeObjectURL(pastePreview.url);
     pastePreview = null;
@@ -2342,7 +2338,6 @@
     clearTimeout(pressTimer);
     clearTimeout(renameTimer);
     clearTimeout(ctxTimer);
-    clearTimeout(pastePreviewTimer);
     clearInterval(scrollTimer);
     contentRead?.abort();
   });
@@ -4446,7 +4441,7 @@
       <IconButton
         class="file-explorer-tasks-btn"
         label="タスク"
-        title="タスク"
+        {@attach tooltip('タスク')}
         active={tasksOpen}
         aria-haspopup="dialog"
         aria-expanded={tasksOpen}
@@ -4515,7 +4510,7 @@
       {/if}
     </span>
     <span class="file-explorer-popup">
-      <IconButton label="メニュー" title="メニュー" active={menuOpen} onclick={() => (menuOpen = !menuOpen)}><MenuIcon size={18} /></IconButton>
+      <IconButton label="メニュー" {@attach tooltip('メニュー')} active={menuOpen} onclick={() => (menuOpen = !menuOpen)}><MenuIcon size={18} /></IconButton>
       {#if menuOpen}
         <Menu class="file-explorer-popup-menu file-explorer-menu" label="{labels.root}の操作" onclose={() => (menuOpen = false)}>
           {#each popupIds as id (id)}
@@ -4592,9 +4587,9 @@
       <span class="file-explorer-search-status muted" role="status" aria-live="polite">{searchStatus}</span>
       {#if search.running && search.showingResults && !search.error}
         <Loader size={12} label="検索中" />
-        <IconButton label="検索を停止" title="検索を停止" onclick={() => search.stop()}><CircleStop size={14} /></IconButton>
+        <IconButton label="検索を停止" {@attach tooltip('検索を停止')} onclick={() => search.stop()}><CircleStop size={14} /></IconButton>
       {/if}
-      <IconButton label="検索を閉じる" title="検索を閉じる" onclick={closeSearch}><X size={14} /></IconButton>
+      <IconButton label="検索を閉じる" {@attach tooltip('検索を閉じる')} onclick={closeSearch}><X size={14} /></IconButton>
     </div>
   {/if}
 
@@ -4665,7 +4660,7 @@
                     <span class="file-explorer-hit-name">{@render hitName(hit.entry)}</span>
                     <span class="file-explorer-hit-place muted">{hitPlace(hit.entry)}</span>
                   </button>
-                  <IconButton label="{shownName(hit.entry.name)} のある場所を開く" title="場所を開く" onclick={() => void revealHit(hit.entry)}><FolderSearch size={16} /></IconButton>
+                  <IconButton label="{shownName(hit.entry.name)} のある場所を開く" {@attach tooltip('場所を開く')} onclick={() => void revealHit(hit.entry)}><FolderSearch size={16} /></IconButton>
                 </div>
                 <ul class="file-explorer-grep-lines">
                   {#each hit.matches as m, idx (`${m.line}-${idx}`)}
@@ -4705,7 +4700,7 @@
                 <span class="file-explorer-hit-name">{@render hitName(e)}</span>
                 <span class="file-explorer-hit-place muted">{hitPlace(e)}</span>
               </button>
-              <IconButton label="{shownName(e.name)} のある場所を開く" title="場所を開く" onclick={() => void revealHit(e)}><FolderSearch size={16} /></IconButton>
+              <IconButton label="{shownName(e.name)} のある場所を開く" {@attach tooltip('場所を開く')} onclick={() => void revealHit(e)}><FolderSearch size={16} /></IconButton>
             </li>
           {/each}
         </ul>
@@ -4728,7 +4723,7 @@
       {#if dirView.view === 'details'}
         <div class="file-explorer-columns" role="row">
           {#snippet head(key: SortKey, label: string)}
-            <button type="button" class="file-explorer-col-sort" class:file-explorer-col-sorted={dirView.sortKey === key} title="{label}で並べ替え" onclick={() => sortBy(key)}>
+            <button type="button" class="file-explorer-col-sort" class:file-explorer-col-sorted={dirView.sortKey === key} {@attach tooltip(`${label}で並べ替え`)} onclick={() => sortBy(key)}>
               <span class="file-explorer-col-label">{label}</span>{#if dirView.sortKey === key}{#if dirView.sortOrder === 'asc'}<ArrowUpIcon size={12} aria-label="昇順" />{:else}<ArrowDownIcon size={12} aria-label="降順" />{/if}{/if}
             </button>
           {/snippet}
@@ -4824,7 +4819,7 @@
                 {@const darkAlpha = !!(thumb && (isSvg || isAlphaImg) && (thumbTones.get(thumb) ?? cachedAlphaTone(thumb)) === 'dark')}
                 <!-- SVG の市松模様は枠全体に敷く。読み込んだもの（thumbTones に入る）だけに敷き、読み込む前のアイコンの後ろには敷かない -->
                 <span class="file-explorer-thumb" class:file-explorer-thumb-alpha={isSvg && thumbTones.has(thumb!)} class:file-explorer-alpha-dark={isSvg && darkAlpha}
-                  class:file-explorer-drag-out={dragOut} draggable={dragOut && !dragOutOnPointer ? true : undefined} title={dragOut ? '他のアプリへドラッグ' : undefined}>
+                  class:file-explorer-drag-out={dragOut} draggable={dragOut && !dragOutOnPointer ? true : undefined} data-tooltip={dragOut ? '他のアプリへドラッグ' : undefined}>
                   {#if thumb}
                     <ImageThumb
                       src={thumb}
@@ -4847,7 +4842,7 @@
                 </span>
                 {@render name()}
               {:else}
-                <span class="file-explorer-icon" class:file-explorer-drag-out={dragOut} draggable={dragOut && !dragOutOnPointer ? true : undefined} title={dragOut ? '他のアプリへドラッグ' : undefined}>
+                <span class="file-explorer-icon" class:file-explorer-drag-out={dragOut} draggable={dragOut && !dragOutOnPointer ? true : undefined} data-tooltip={dragOut ? '他のアプリへドラッグ' : undefined}>
                   {@render glyph(look, iconAction, 18, e)}
                 </span>
                 {@render name()}
@@ -4920,13 +4915,36 @@
   {/if}
 {/snippet}
 
+{#snippet pasteContents()}
+  <div class="file-explorer-paste-preview">
+    {#if pastePreview?.kind === 'items'}
+      <p class="file-explorer-paste-head">{pastePreview.op === 'move' ? '移動' : 'コピー'}: {pastePreview.total} 件</p>
+      <ul>
+        <!-- Keyed by position: two items can read the same -->
+        {#each pastePreview.names as n, i (i)}<li>{n}</li>{/each}
+        {#if pastePreview.total > pastePreview.names.length}<li class="muted">他 {pastePreview.total - pastePreview.names.length} 件</li>{/if}
+      </ul>
+    {:else if pastePreview?.kind === 'image'}
+      <p class="file-explorer-paste-head">画像</p>
+      <img src={pastePreview.url} alt="貼り付ける画像" />
+    {:else if pastePreview?.kind === 'text'}
+      <p class="file-explorer-paste-head">テキスト</p>
+      <pre>{pastePreview.text}{pastePreview.more ? '…' : ''}</pre>
+    {:else if pastePreview}
+      <p class="muted">クリップボードを読み取れませんでした。</p>
+    {:else}
+      <span class="file-explorer-paste-pending"></span>
+    {/if}
+  </div>
+{/snippet}
+
 {#snippet headerPart(id: string)}
   {#if id === 'back' || id === 'forward' || id === 'up' || id === 'hidden'}
     {@render props.headerItem?.(id)}
   {:else if id === 'reload'}
     <!-- The loader takes the icon's place. Not IconButton's busy, which would disable it: it also turns while a folder is
          read, and a press then reads it again. animationiteration bubbles up from the loader's turning icon -->
-    <IconButton class="file-explorer-reload" label="再読み込み" title="再読み込み" aria-busy={reloadSpinning || undefined} onclick={triggerReload} onanimationiteration={onReloadTurn}>
+    <IconButton class="file-explorer-reload" label="再読み込み" {@attach tooltip('再読み込み')} aria-busy={reloadSpinning || undefined} onclick={triggerReload} onanimationiteration={onReloadTurn}>
       {#if reloadSpinning}<Loader size={16} label="" />{:else}<RotateCw size={16} />{/if}
     </IconButton>
   {:else if id === 'path'}
@@ -4956,48 +4974,26 @@
     </div>
   {:else if id === 'selectAll'}
     {#if listing?.kind === 'ok' && explorerSelection.showing && !search.showingResults}
-      <IconButton label="すべて選択" title="すべて選択" onclick={selectAllListed}><SquareCheck size={18} /></IconButton>
+      <IconButton label="すべて選択" {@attach tooltip('すべて選択')} onclick={selectAllListed}><SquareCheck size={18} /></IconButton>
     {/if}
   {:else if id === 'copy'}
-    <IconButton label="コピー" title={copyBlocked ?? 'コピー'} disabled={noneSelected || copyBlocked !== null} onclick={copySelected}><Copy size={18} /></IconButton>
+    <IconButton label="コピー" {@attach tooltip(copyBlocked ?? 'コピー')} disabled={noneSelected || copyBlocked !== null} onclick={copySelected}><Copy size={18} /></IconButton>
   {:else if id === 'cut'}
-    <IconButton label="切り取り" title={cutBlocked ?? '切り取り'} disabled={noneSelected || cutBlocked !== null} onclick={cutSelected}><Scissors size={18} /></IconButton>
+    <IconButton label="切り取り" {@attach tooltip(cutBlocked ?? '切り取り')} disabled={noneSelected || cutBlocked !== null} onclick={cutSelected}><Scissors size={18} /></IconButton>
   {:else if id === 'paste'}
-    <span class="file-explorer-paste" role="presentation" onpointerenter={showPastePreview} onpointerleave={hidePastePreview} onfocusin={showPastePreview} onfocusout={hidePastePreview}>
-      <IconButton label="貼り付け" title={canPaste ? undefined : '貼り付け'} disabled={!canPaste || pasting} onclick={() => { hidePastePreview(); void pasteAny(); }}><ClipboardPaste size={18} /></IconButton>
-      {#if pastePreview}
-        <div class="file-explorer-paste-preview" role="tooltip">
-          {#if pastePreview.kind === 'items'}
-            <p class="file-explorer-paste-head">{pastePreview.op === 'move' ? '移動' : 'コピー'}: {pastePreview.total} 件</p>
-            <ul>
-              <!-- Keyed by position: two items can read the same -->
-              {#each pastePreview.names as n, i (i)}<li>{n}</li>{/each}
-              {#if pastePreview.total > pastePreview.names.length}<li class="muted">他 {pastePreview.total - pastePreview.names.length} 件</li>{/if}
-            </ul>
-          {:else if pastePreview.kind === 'image'}
-            <p class="file-explorer-paste-head">画像</p>
-            <img src={pastePreview.url} alt="貼り付ける画像" />
-          {:else if pastePreview.kind === 'text'}
-            <p class="file-explorer-paste-head">テキスト</p>
-            <pre>{pastePreview.text}{pastePreview.more ? '…' : ''}</pre>
-          {:else}
-            <p class="muted">クリップボードを読み取れませんでした。</p>
-          {/if}
-        </div>
-      {/if}
-    </span>
+    <IconButton label="貼り付け" {@attach tooltip(canPaste ? pasteContents : '貼り付け', { placement: 'bottom', onopen: showPastePreview, onclose: hidePastePreview })} disabled={!canPaste || pasting} onclick={() => { hideTooltip(); void pasteAny(); }}><ClipboardPaste size={18} /></IconButton>
   {:else if id === 'delete'}
     {#if allWhole}
-      <IconButton label="元へ戻す" title="元へ戻す" disabled={noneSelected || actionBusy} onclick={() => void restoreSelected()}><RotateCcw size={18} /></IconButton>
-      <IconButton class="file-explorer-danger" label="完全削除" title={deleteBlocked ?? '完全削除'} disabled={noneSelected || deleteBlocked !== null || actionBusy} onclick={removeSelected}><Trash size={18} /></IconButton>
+      <IconButton label="元へ戻す" {@attach tooltip('元へ戻す')} disabled={noneSelected || actionBusy} onclick={() => void restoreSelected()}><RotateCcw size={18} /></IconButton>
+      <IconButton class="file-explorer-danger" label="完全削除" {@attach tooltip(deleteBlocked ?? '完全削除')} disabled={noneSelected || deleteBlocked !== null || actionBusy} onclick={removeSelected}><Trash size={18} /></IconButton>
     {:else}
-      <IconButton class="file-explorer-danger" label="削除" title={deleteBlocked ?? '削除'} disabled={noneSelected || deleteBlocked !== null || actionBusy} onclick={removeSelected}><Trash size={18} /></IconButton>
+      <IconButton class="file-explorer-danger" label="削除" {@attach tooltip(deleteBlocked ?? '削除')} disabled={noneSelected || deleteBlocked !== null || actionBusy} onclick={removeSelected}><Trash size={18} /></IconButton>
     {/if}
   {:else if id === 'search'}
-    <IconButton label="検索" title="検索" active={search.open} aria-pressed={search.open} onclick={() => (search.open ? closeSearch() : openSearch())}><SearchIcon size={18} /></IconButton>
+    <IconButton label="検索" {@attach tooltip('検索')} active={search.open} aria-pressed={search.open} onclick={() => (search.open ? closeSearch() : openSearch())}><SearchIcon size={18} /></IconButton>
   {:else if id === 'sort'}
     <span class="file-explorer-popup">
-      <IconButton label="並び替え" title="並び替え" active={sortMenuOpen} aria-haspopup="menu" aria-expanded={sortMenuOpen} onclick={() => (sortMenuOpen = !sortMenuOpen)}><ArrowUpDown size={18} /></IconButton>
+      <IconButton label="並び替え" {@attach tooltip('並び替え')} active={sortMenuOpen} aria-haspopup="menu" aria-expanded={sortMenuOpen} onclick={() => (sortMenuOpen = !sortMenuOpen)}><ArrowUpDown size={18} /></IconButton>
       {#if sortMenuOpen}
         <Menu class="file-explorer-popup-menu file-explorer-menu" label="並び替え" onclose={() => (sortMenuOpen = false)}>
           {@render sortItems(() => (sortMenuOpen = false))}
@@ -5005,9 +5001,9 @@
       {/if}
     </span>
   {:else if id === 'newFile'}
-    <IconButton label="新しいファイル" title="新しいファイル" disabled={!canCreate} onclick={() => openMkdir()}><FilePlus size={18} /></IconButton>
+    <IconButton label="新しいファイル" {@attach tooltip('新しいファイル')} disabled={!canCreate} onclick={() => openMkdir()}><FilePlus size={18} /></IconButton>
   {:else if id === 'newFolder'}
-    <IconButton label="新しいフォルダ" title="新しいフォルダ" disabled={!canCreate} onclick={() => openMkdir(true)}><FolderPlus size={18} /></IconButton>
+    <IconButton label="新しいフォルダ" {@attach tooltip('新しいフォルダ')} disabled={!canCreate} onclick={() => openMkdir(true)}><FolderPlus size={18} /></IconButton>
   {/if}
 {/snippet}
 
@@ -5527,10 +5523,6 @@
     color: var(--text-muted);
     white-space: nowrap;
   }
-  .file-explorer-paste {
-    position: relative;
-    display: inline-flex;
-  }
   .file-explorer-app-icon {
     flex: none;
     width: 16px;
@@ -5538,30 +5530,16 @@
     object-fit: contain;
   }
   .file-explorer-paste-preview {
-    position: absolute;
-    top: calc(100% + var(--space-2));
-    left: 0;
-    z-index: 20;
-    width: max-content;
     min-width: 160px;
-    max-width: min(320px, 80vw);
     max-height: 280px;
     overflow: hidden;
-    padding: var(--space-3) var(--space-4);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
-    background: var(--surface);
-    box-shadow: 0 4px 16px rgb(0 0 0 / 0.3);
-    font-size: var(--fs-sm);
-    pointer-events: none;
   }
-  .file-explorer-paste-preview p,
-  .file-explorer-paste-preview ul,
-  .file-explorer-paste-preview pre {
-    margin: 0;
+  /* 読み込むまでは、空の枠を出さない */
+  :global(.tooltip:has(.file-explorer-paste-pending)) {
+    visibility: hidden;
   }
   .file-explorer-paste-head {
-    margin-bottom: var(--space-2) !important;
+    margin-bottom: var(--space-2);
     color: var(--text-muted);
   }
   .file-explorer-paste-preview ul {

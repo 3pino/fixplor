@@ -9,6 +9,7 @@
   import Network from '@lucide/svelte/icons/network';
   import FolderSearch from '@lucide/svelte/icons/folder-search';
   import IconButton from '@3pino/ui-kit-web/IconButton.svelte';
+  import { tooltip } from '@3pino/ui-kit-web/tooltip';
   import PanelBar from '@3pino/ui-kit-web/PanelBar.svelte';
   import Section from '@3pino/ui-kit-web/Section.svelte';
   import Select from '@3pino/ui-kit-web/Select.svelte';
@@ -157,7 +158,7 @@
   <div class="settings-main" hidden={ownPage}>
     <PanelBar class="settings-bar">
       {#if sub}
-        <IconButton label="設定へ戻る" title="戻る" onclick={() => (sub = null)}><ArrowLeft size={18} /></IconButton>
+        <IconButton label="設定へ戻る" {@attach tooltip('戻る')} onclick={() => (sub = null)}><ArrowLeft size={18} /></IconButton>
       {/if}
       <span class="settings-title">{sub === 'hotkeys' ? 'ホットキー' : sub === 'menus' ? 'メニュー' : sub === 'rules' ? '見た目のルール' : sub === 'folders' ? 'フォルダを先に並べる' : sub === 'network' ? 'ネットワークの場所' : sub === 'index' ? 'インデックス' : sub === 'dependencies' ? '依存' : '設定'}</span>
     </PanelBar>

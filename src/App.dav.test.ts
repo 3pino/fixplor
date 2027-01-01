@@ -371,7 +371,7 @@ describe('ネットワークの場所（WebDAV）', () => {
     button('自宅').click();
     await settle();
     expect(target.querySelector('.place-broken')).not.toBeNull();
-    expect([...target.querySelectorAll('.places .place-open')].find((b) => b.textContent?.includes('自宅'))!.getAttribute('title')).toContain('connection refused');
+    expect([...target.querySelectorAll('.places .place-open')].find((b) => b.textContent?.includes('自宅'))!.getAttribute('data-tooltip')).toContain('connection refused');
     expect(target.querySelector('.file-explorer-error')!.textContent).toContain('接続できません');
     fake.state.offline = false;
     button('再読み込み').click();
@@ -466,7 +466,7 @@ describe('Pinohub Share の場所', () => {
     expect(places.list.map((p) => p.url)).toEqual(['smb://100.1.2.3/pinohub-share/', 'smb://100.1.2.3/']);
     // Pinohub Share のドライブ行には編集ボタンを出さない
     const disnansRow = [...target.querySelectorAll('.place-row')].find((r) => r.textContent?.includes('Pinohub Share'))!;
-    expect(disnansRow.querySelector('button[title="編集"]')).toBeNull();
+    expect(disnansRow.querySelector('button[data-tooltip="編集"]')).toBeNull();
     // 共有のアカウントは利用者が入れなくてよい
     expect(called('dav_cred_set')).toEqual([{ place: places.list[0].id, base: 'smb://100.1.2.3/pinohub-share/', user: 'pinohub', password: 'pinohub', key: null }]);
     // 開かなくても、いちばん上を読んでおく

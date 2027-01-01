@@ -7,6 +7,7 @@
   import ArrowRight from '@lucide/svelte/icons/arrow-right';
   import Icon from '@3pino/ui-kit-web/Icon.svelte';
   import IconButton from '@3pino/ui-kit-web/IconButton.svelte';
+  import { tooltip } from '@3pino/ui-kit-web/tooltip';
   import Menu from '@3pino/ui-kit-web/Menu.svelte';
   import MenuItem from '@3pino/ui-kit-web/MenuItem.svelte';
   import { baseName, EXPLORER_DRAG_TYPE, explorerDragItems, isExplorerFolderDrag, shownName } from '@3pino/explorer-kit';
@@ -358,11 +359,11 @@
             }
           }}
         >
-          <button class="tab-main" type="button" role="tab" data-spring aria-selected={t.id === activeId} title={t.title} onclick={() => onselect(t.id)}>
+          <button class="tab-main" type="button" role="tab" data-spring aria-selected={t.id === activeId} {@attach tooltip(t.title)} onclick={() => onselect(t.id)}>
             {#if t.icon}<span class="tab-icon" style:color={t.iconColor} aria-hidden="true"><Icon icon={t.icon} size={14} /></span>{/if}
             <span class="tab-label">{t.label}</span>
           </button>
-          <button class="tab-close" type="button" aria-label={`「${t.label}」のタブを閉じる`} title="タブを閉じる" onclick={() => onclose(t.id)}><X size={12} /></button>
+          <button class="tab-close" type="button" aria-label={`「${t.label}」のタブを閉じる`} {@attach tooltip('タブを閉じる')} onclick={() => onclose(t.id)}><X size={12} /></button>
         </div>
       {/each}
       {#if ghostAt !== null && ghostAt >= tabs.length}
@@ -372,7 +373,7 @@
     <span class="tabs-shadow tabs-shadow-left" class:tabs-shadow-on={canLeft} aria-hidden="true"></span>
     <span class="tabs-shadow tabs-shadow-right" class:tabs-shadow-on={canRight} aria-hidden="true"></span>
   </div>
-  <IconButton class="tab-add" label="新しいタブ" title="新しいタブ" onclick={onadd}><Plus size={16} /></IconButton>
+  <IconButton class="tab-add" label="新しいタブ" {@attach tooltip('新しいタブ')} onclick={onadd}><Plus size={16} /></IconButton>
   <div class="bar-space" data-tauri-drag-region></div>
   {#if windowControls}<WindowControls />{/if}
 </div>

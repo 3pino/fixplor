@@ -5,6 +5,7 @@
   import ExternalLink from '@lucide/svelte/icons/external-link';
   import Button from '@3pino/ui-kit-web/Button.svelte';
   import IconButton from '@3pino/ui-kit-web/IconButton.svelte';
+  import { tooltip } from '@3pino/ui-kit-web/tooltip';
   import Section from '@3pino/ui-kit-web/Section.svelte';
   import Select from '@3pino/ui-kit-web/Select.svelte';
   import SettingRow from '@3pino/ui-kit-web/SettingRow.svelte';
@@ -50,15 +51,15 @@
         {@const fixed = isFixed?.(p) ?? false}
         <SettingRow name={p.name} class="network-row">
           {#snippet control()}
-            {#if onopen}<IconButton class="network-open" label={`「${p.name}」を新しいタブで開く`} title="新しいタブで開く" onclick={() => onopen(p)}><ExternalLink size={16} /></IconButton>{/if}
+            {#if onopen}<IconButton class="network-open" label={`「${p.name}」を新しいタブで開く`} {@attach tooltip('新しいタブで開く')} onclick={() => onopen(p)}><ExternalLink size={16} /></IconButton>{/if}
             {#if fixed}
               <label class="network-index">
                 <input type="checkbox" checked={p.jumpIndex !== false} onchange={(e) => saved.update(p.id, p.name, p.url, e.currentTarget.checked)} />
                 ジャンプの検索対象にする
               </label>
             {:else}
-              <IconButton class="network-edit" label={`「${p.name}」を編集`} title="編集" onclick={() => onedit(p)}><Pencil size={16} /></IconButton>
-              <IconButton class="network-remove" label={`「${p.name}」を外す`} title="一覧から外す" onclick={() => onremove(p)}><Trash size={16} /></IconButton>
+              <IconButton class="network-edit" label={`「${p.name}」を編集`} {@attach tooltip('編集')} onclick={() => onedit(p)}><Pencil size={16} /></IconButton>
+              <IconButton class="network-remove" label={`「${p.name}」を外す`} {@attach tooltip('一覧から外す')} onclick={() => onremove(p)}><Trash size={16} /></IconButton>
             {/if}
           {/snippet}
         </SettingRow>

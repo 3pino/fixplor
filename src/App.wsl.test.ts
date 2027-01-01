@@ -113,7 +113,7 @@ describe('WSL on Windows', () => {
     expect(crumbs()).toEqual(['PC', '\\\\wsl.localhost\\Ubuntu', 'home', 'sanpino', 'repos']);
     expect(names()).toEqual(['My App', 'メモ.txt']);
     expect(fake.calls.filter(([c]) => c === 'fs_list').at(-1)?.[1]).toEqual({ path: '\\\\wsl$\\Ubuntu\\home\\sanpino\\repos' });
-    expect(tab().title).toBe(repos);
+    expect(tab().dataset.tooltip).toBe(repos);
     expect((await editPath()).value).toBe(repos);
     pathInput().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
     await settle();
@@ -133,7 +133,7 @@ describe('WSL on Windows', () => {
     await typePath('//wsl$/Ubuntu');
     expect(crumbs()).toEqual(['PC', '\\\\wsl.localhost\\Ubuntu']);
     expect(tab().textContent?.trim()).toBe('Ubuntu');
-    expect(tab().title).toBe('\\\\wsl.localhost\\Ubuntu');
+    expect(tab().dataset.tooltip).toBe('\\\\wsl.localhost\\Ubuntu');
     target.querySelector<HTMLElement>('.file-explorer-crumb')!.click();
     await settle();
     // names starting with `\\` sort first, as before
@@ -199,7 +199,7 @@ describe('WSL on Windows', () => {
     expect(document.body.textContent).toContain('この項目は名前を変えられません');
     expect(target.querySelector('.file-explorer-rename')).toBeNull();
     await press('c');
-    target.querySelector('.file-explorer-paste')!.dispatchEvent(new Event('pointerenter'));
+    target.querySelector('button[aria-label="貼り付け"]')!.dispatchEvent(new MouseEvent('pointerover', { bubbles: true }));
     await vi.waitFor(() => expect(document.querySelector('.file-explorer-paste-preview li')?.textContent).toBe(name));
     // delete: Rust refuses the top of a share. The copy above ended the selection
     row('Ubuntu').querySelector<HTMLElement>('.file-explorer-row')!.click();

@@ -882,7 +882,7 @@ describe('特別なフォルダ（special/ そのもの）は動かせない・�
       for (const t of ['切り取り', '削除']) {
         const b = el.querySelector<HTMLButtonElement>(`button[aria-label="${t}"]`)!;
         expect(b.disabled, t).toBe(true);
-        expect(b.title, t).toContain('特別なフォルダは動かせません');
+        expect(b.dataset.tooltip, t).toContain('特別なフォルダは動かせません');
       }
       expect(el.querySelector<HTMLButtonElement>('button[aria-label="コピー"]')!.disabled).toBe(false);
       explorerSelection.clear();
@@ -3776,18 +3776,18 @@ describe('作成日時・フォルダのサイズの写し・貼り付けの予�
         { path: 'docs', kind: 'dir' },
       ] as never);
       flushSync();
-      const wrap = el.querySelector<HTMLElement>('.file-explorer-paste')!;
-      wrap.dispatchEvent(new Event('pointerenter'));
-      expect(el.querySelector('.file-explorer-paste-preview')).toBeNull();
+      const paste = el.querySelector<HTMLElement>('button[aria-label="貼り付け"]')!;
+      paste.dispatchEvent(new MouseEvent('pointerover', { bubbles: true }));
+      expect(document.querySelector('.file-explorer-paste-preview')).toBeNull();
       await vi.advanceTimersByTimeAsync(450);
       flushSync();
-      const text = el.querySelector('.file-explorer-paste-preview')?.textContent ?? '';
+      const text = document.querySelector('.file-explorer-paste-preview')?.textContent ?? '';
       expect(text).toContain('コピー: 2 件');
       expect(text).toContain('a.txt');
       expect(text).toContain('docs');
-      wrap.dispatchEvent(new Event('pointerleave'));
+      el.dispatchEvent(new MouseEvent('pointerover', { bubbles: true }));
       flushSync();
-      expect(el.querySelector('.file-explorer-paste-preview')).toBeNull();
+      expect(document.querySelector('.file-explorer-paste-preview')).toBeNull();
     } finally {
       vi.useRealTimers();
     }
@@ -3799,11 +3799,10 @@ describe('作成日時・フォルダのサイズの写し・貼り付けの予�
       h.clip = { text: 'こんにちは\n二行目', image: null, files: null, writable: true, supportsFiles: true };
       const el = await render();
       await vi.advanceTimersByTimeAsync(0);
-      const wrap = el.querySelector<HTMLElement>('.file-explorer-paste')!;
-      wrap.dispatchEvent(new Event('pointerenter'));
+      el.querySelector('button[aria-label="貼り付け"]')!.dispatchEvent(new MouseEvent('pointerover', { bubbles: true }));
       await vi.advanceTimersByTimeAsync(450);
       flushSync();
-      const text = el.querySelector('.file-explorer-paste-preview')?.textContent ?? '';
+      const text = document.querySelector('.file-explorer-paste-preview')?.textContent ?? '';
       expect(text).toContain('テキスト');
       expect(text).not.toContain('.txt');
       expect(text).toContain('こんにちは');

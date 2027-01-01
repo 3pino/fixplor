@@ -30,6 +30,7 @@
   import ArrowUp from '@lucide/svelte/icons/arrow-up';
   import ArrowDown from '@lucide/svelte/icons/arrow-down';
   import IconButton from '@3pino/ui-kit-web/IconButton.svelte';
+  import { tooltip } from '@3pino/ui-kit-web/tooltip';
   import { isAndroid } from '@3pino/app-kit-web/core/platform';
   import { menuHaptic } from '../lib/haptics.svelte';
   import Icon from '@3pino/ui-kit-web/Icon.svelte';
@@ -354,7 +355,7 @@
       data-bookmark={sortable ? e.key : undefined}
       data-spring
       aria-current={e.current ? 'page' : undefined}
-      title={e.broken ?? e.title}
+      {@attach tooltip(e.broken ?? e.title)}
       onclick={(ev) => {
         if (suppressSortClick) {
           ev.preventDefault();
@@ -379,7 +380,7 @@
       <span class="place-icon" style:color={e.look?.color} style:opacity={e.look?.opacity} aria-hidden="true"><Icon icon={e.look?.icon && 'iconName' in e.look.icon ? e.look.icon.iconName : 'folder'} size={16} /></span><span class="place-label" style:opacity={sortable ? e.look?.opacity : undefined}>{e.label}</span>{#if e.broken}<span class="place-broken" role="img" aria-label="接続できません">!</span>{/if}
     </button>
     {#if e.edit}
-      <IconButton label={`「${e.label}」を編集`} title="編集" onclick={e.edit}><Pencil size={14} /></IconButton>
+      <IconButton label={`「${e.label}」を編集`} {@attach tooltip('編集')} onclick={e.edit}><Pencil size={14} /></IconButton>
     {/if}
   </div>
 {/snippet}
@@ -394,9 +395,9 @@
   <div class="places-head places-head-first">
     <span class="places-title">ブックマーク</span>
     {#if touchOnly}
-      <IconButton class={sortMode ? 'places-sort places-sort-on' : 'places-sort'} label="ブックマークを並び替え" title={sortMode ? '並び替えを終える' : '並び替え'} iconSize={14} onclick={() => (sortMode = !sortMode)}><ArrowUpDown size={14} /></IconButton>
+      <IconButton class={sortMode ? 'places-sort places-sort-on' : 'places-sort'} label="ブックマークを並び替え" {@attach tooltip(sortMode ? '並び替えを終える' : '並び替え')} iconSize={14} onclick={() => (sortMode = !sortMode)}><ArrowUpDown size={14} /></IconButton>
     {/if}
-    <IconButton class="places-add" label="いま開いているフォルダをブックマークに追加" title={canAddBookmark ? 'ブックマークに追加' : '追加済み'} iconSize={14} disabled={!canAddBookmark} onclick={onaddbookmark}><Plus size={14} /></IconButton>
+    <IconButton class="places-add" label="いま開いているフォルダをブックマークに追加" {@attach tooltip(canAddBookmark ? 'ブックマークに追加' : '追加済み')} iconSize={14} disabled={!canAddBookmark} onclick={onaddbookmark}><Plus size={14} /></IconButton>
   </div>
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div class="places-list" class:places-list-settling={settling} bind:this={listEl} ondragover={listDragOver} ondrop={listDrop}>
@@ -416,7 +417,7 @@
 <section class="places-section" aria-label="ドライブ">
   <div class="places-head">
     <span class="places-title">ドライブ</span>
-    <IconButton class="places-add" label="ネットワークの場所を追加" title="ネットワークの場所を追加" iconSize={14} onclick={onaddnetwork}><Plus size={14} /></IconButton>
+    <IconButton class="places-add" label="ネットワークの場所を追加" {@attach tooltip('ネットワークの場所を追加')} iconSize={14} onclick={onaddnetwork}><Plus size={14} /></IconButton>
   </div>
   {#each drives as e (e.key)}
     {@render row(e)}
