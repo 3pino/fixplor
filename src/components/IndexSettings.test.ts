@@ -57,7 +57,7 @@ describe('設定: フォルダのインデックス', () => {
     expect(btn('index-rebuild').disabled).toBe(false);
   });
 
-  it('書き換えて「保存して作り直す」: 整えて保存し、すぐ作り直すよう頼む', async () => {
+  it('書き換えて「保存して再作成」: 整えて保存し、すぐ作り直すよう頼む', async () => {
     const fs = fakeFs();
     app = mount(IndexSettings, { target, props: { fs } });
     await settle();
@@ -88,7 +88,7 @@ describe('設定: フォルダのインデックス', () => {
     expect(fs.dirIndexConfigure).toHaveBeenCalledWith(DEFAULTS, true);
   });
 
-  it('「作り直す」は一覧を変えずに、いまの一覧で作り直す。作成中は押せない', async () => {
+  it('「再作成」は一覧を変えずに、いまの一覧で作り直す。作成中は押せない', async () => {
     const fs = fakeFs();
     app = mount(IndexSettings, { target, props: { fs } });
     await settle();
