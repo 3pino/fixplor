@@ -225,6 +225,16 @@ describe('このデバイスの置き場所（POSIX）', () => {
     expect(fs.urls.thumbUrl({ ...e, name: 'a.txt' })).toBeNull();
     expect(pathOfOpenHref(fs.urls.href(e))).toBe('p/a.png');
   });
+
+  it('asks for a small copy when a side is given, and for the file itself where none is made', async () => {
+    const fs = await createLocalFs({ call: fake({}).call });
+    const e = { name: 'a b.JPG', path: 'p/a b.JPG', kind: 'file' as const, size: 9, modified: 7, mime: null };
+    expect(fs.urls.thumbUrl(e, 256)).toBe(`asset://local/local%3A/${encodeURIComponent('/p/a b.JPG')}?v=7-9&s=256`);
+    expect(fs.urls.thumbFallback!(e)).toBe('asset:///p/a b.JPG');
+    expect(fs.urls.thumbUrl({ ...e, name: 'v.svg', path: 'v.svg' }, 256)).toBe('asset:///v.svg');
+    // showing a file that is only in the cloud would download it
+    expect(fs.urls.thumbUrl({ ...e, onlineOnly: true }, 256)).toBeNull();
+  });
 });
 
 describe('このデバイスの置き場所（Windows）', () => {

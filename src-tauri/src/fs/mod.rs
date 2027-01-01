@@ -38,6 +38,7 @@ pub use deps::{which, Found};
 pub use entry::{abs, entry_of, list, Entry, Kind};
 pub use error::{FsError, FsResult};
 pub use lnk::link_dir;
+pub(crate) use props::is_remote;
 pub use props::{props, sha256, Props};
 pub use recycle::drives_without_trash;
 #[cfg(test)]

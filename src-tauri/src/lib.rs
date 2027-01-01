@@ -17,6 +17,7 @@ mod session_end_test;
 pub mod settings;
 pub mod sftp;
 pub mod smbnet;
+mod thumbs;
 mod video_sound;
 pub mod watch;
 pub mod webdav;
@@ -74,12 +75,13 @@ where
 }
 
 #[tauri::command]
-async fn fs_list(index: tauri::State<'_, std::sync::Arc<fs::dirindex::DirIndex>>, path: String) -> FsResult<Vec<Entry>> {
-    let index = index.inner().clone();
+async fn fs_list(index: tauri::State<'_, std::sync::Arc<fs::dirindex::DirIndex>>, thumbs: tauri::State<'_, std::sync::Arc<thumbs::Thumbs>>, path: String) -> FsResult<Vec<Entry>> {
+    let (index, thumbs) = (index.inner().clone(), thumbs.inner().clone());
     blocking("fs_list", move || {
         let dir = fs::abs(&path)?;
         let entries = fs::list(&dir)?;
         index.observe(&dir);
+        thumbs.listed_local(&path, &entries);
         Ok(entries)
     })
     .await
@@ -960,6 +962,12 @@ pub fn run() {
             app.manage(media_relay::Relay::default());
             app.manage(Searches::default());
             app.manage(watch::Watching::default());
+            // Where the system may clear them: the temporary folder on Windows (Storage Sense and Disk Cleanup empty
+            // it), the cache folder elsewhere
+            let thumbnails = if cfg!(windows) { std::env::temp_dir().join("fixplor-thumbnails") } else { app.path().app_cache_dir()?.join("thumbnails") };
+            let thumbnails = std::sync::Arc::new(thumbs::Thumbs::new(thumbnails));
+            app.manage(thumbnails.clone());
+            std::thread::spawn(move || thumbnails.sweep_local());
             // フォルダのインデックス。まだ無ければ、以前の場所のものを読む。起動したらすぐ、保存が古ければ裏で作り直す
             let index = std::sync::Arc::new(fs::dirindex::DirIndex::load_from(
                 locations.as_ref().map(|l| l.index.clone()),
@@ -1018,6 +1026,22 @@ pub fn run() {
                 }
             });
         })
+        .register_asynchronous_uri_scheme_protocol("fixthumb", |ctx, request, responder| {
+            use tauri::Manager;
+            let conns = ctx.app_handle().state::<webdav::commands::Conns>().inner().clone();
+            let thumbs = ctx.app_handle().state::<std::sync::Arc<thumbs::Thumbs>>().inner().clone();
+            tauri::async_runtime::spawn(async move {
+                let uri = request.uri();
+                let r = thumbs.serve(&conns, request.method().as_str(), uri.path(), uri.query()).await;
+                let mut b = tauri::http::Response::builder().status(r.status);
+                for (k, v) in r.headers {
+                    b = b.header(k, v);
+                }
+                if let Ok(resp) = b.body(r.body) {
+                    responder.respond(resp);
+                }
+            });
+        })
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_pinohub::init())
         .plugin(diagnostics::plugin(logs))
@@ -1056,6 +1080,8 @@ pub fn run() {
             tauri_kit::commands::open_devtools,
             fs_list,
             watch::fs_watch,
+            thumbs::thumbs_forget,
+            thumbs::thumbs_keep,
             fs_stat,
             fs_move_streams,
             fs_put_zone,

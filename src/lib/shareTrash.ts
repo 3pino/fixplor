@@ -91,7 +91,7 @@ export function withShareTrash(fs: DavFs, server: string, call: Call = tauriCall
     rules: { ...fs.rules, trashDir: TRASH },
     urls: {
       ...fs.urls,
-      thumbUrl: (e) => (e.trash ? null : fs.urls.thumbUrl(e)),
+      thumbUrl: (e, side) => (e.trash ? null : fs.urls.thumbUrl(e, side)),
       pdfSource: (e) => (e.trash ? null : fs.urls.pdfSource!(e)),
     },
     async downloadFile(path) {

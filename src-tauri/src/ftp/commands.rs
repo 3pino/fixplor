@@ -12,13 +12,14 @@ use tauri::State;
 use tauri_plugin_update_restart::WorkKind;
 
 #[tauri::command]
-pub async fn ftp_list(conns: State<'_, Conns>, index: State<'_, crate::netindex::Shared>, place: String, base: String, path: String) -> FsResult<Vec<DavEntry>> {
+pub async fn ftp_list(conns: State<'_, Conns>, index: State<'_, crate::netindex::Shared>, thumbs: State<'_, std::sync::Arc<crate::thumbs::Thumbs>>, place: String, base: String, path: String) -> FsResult<Vec<DavEntry>> {
     let entries = with(&conns, &place, &base, |c| {
         let path = path.clone();
         async move { ops::list(&c, &path).await }
     })
     .await?;
     index.opened(&place, &base, &path, &entries);
+    thumbs.listed(&place, &base, &path, || entries.iter().map(Into::into).collect());
     Ok(entries)
 }
 

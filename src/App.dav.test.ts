@@ -652,6 +652,15 @@ describe('Pinohub Share の場所', () => {
     expect(places.list.map((p) => p.url)).toEqual(['smb://100.9.9.9/pinohub-share/', 'smb://100.9.9.9/', 'smb://nas/']);
     expect(shareLists().at(-1)).toEqual({ place: places.list[0].id, base: 'smb://100.9.9.9/pinohub-share/', path: '' });
     expect(names()).toContain('a.txt');
+    // the small copies of images of the old server go too
+    expect(called('thumbs_forget')).toEqual([{ place: places.list[0].id }, { place: places.list[1].id }]);
+  });
+
+  it('tells once after the start which places are added, so that copies of images of others are removed', async () => {
+    places.add('NAS', 'smb://nas/');
+    app = mount(App, { target });
+    await settle();
+    expect(called('thumbs_keep')).toEqual([{ places: [[places.list[0].id, 'smb://nas/']] }]);
   });
 });
 

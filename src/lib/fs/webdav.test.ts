@@ -33,7 +33,7 @@ function fake(reply: (cmd: string, args: unknown, headers?: Record<string, strin
 
 function make(reply?: Parameters<typeof fake>[0], extra: Partial<Parameters<typeof createDavFs>[0]> = {}) {
   const f = fake(reply);
-  const fs = createDavFs({ id: ID, base: BASE, proxySrc: (p) => `proxy://x/${p}`, call: f.call, onProgress: async () => () => {}, ...extra });
+  const fs = createDavFs({ id: ID, base: BASE, proxySrc: (p) => `proxy://x/${p}`, thumbSrc: (p) => `thumb://x/${p}`, call: f.call, onProgress: async () => () => {}, ...extra });
   return { ...f, fs };
 }
 
@@ -359,6 +359,9 @@ describe('見る・開く', () => {
     expect(fs.urls.readUrl(img)).toBe(url);
     expect(fs.urls.thumbUrl({ ...img, name: 'a.txt', path: 'a.txt', mime: 'text/plain' })).toBeNull();
     expect(fs.urls.thumbUrl({ ...img, kind: 'dir' })).toBeNull();
+    // with a side, a small copy is asked of Rust
+    expect(fs.urls.thumbUrl(img, 128)).toBe(`${url.replace('proxy:', 'thumb:')}&s=128`);
+    expect(fs.urls.thumbFallback!(img)).toBe(url);
     const pdf = { ...img, name: 'd.pdf', path: 'd.pdf', mime: 'application/pdf' };
     expect(fs.urls.pdfSource(pdf)).toEqual({ url: `proxy://x/${ID}/${encodeURIComponent(BASE)}/d.pdf?v=7-1`, key: `${ID}:d.pdf:7:1` });
     expect(fs.urls.pdfSource({ ...pdf, size: 51 * 1024 * 1024 })).toBeNull();

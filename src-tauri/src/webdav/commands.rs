@@ -247,9 +247,10 @@ fn header(request: &tauri::ipc::Request<'_>, name: &str) -> Option<String> {
 }
 
 #[tauri::command]
-pub async fn dav_list(conns: State<'_, Conns>, index: State<'_, crate::netindex::Shared>, place: String, base: String, path: String) -> FsResult<Vec<DavEntry>> {
+pub async fn dav_list(conns: State<'_, Conns>, index: State<'_, crate::netindex::Shared>, thumbs: State<'_, std::sync::Arc<crate::thumbs::Thumbs>>, place: String, base: String, path: String) -> FsResult<Vec<DavEntry>> {
     let entries = conns.dav(&place, &base).await?.list(&path).await?;
     index.opened(&place, &base, &path, &entries);
+    thumbs.listed(&place, &base, &path, || entries.iter().map(Into::into).collect());
     Ok(entries)
 }
 
