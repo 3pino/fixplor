@@ -4,6 +4,7 @@
 use super::ops;
 use super::pool::{session, with};
 use crate::fs::{FsError, FsResult};
+use crate::thumbs::Thumbs;
 use crate::watch::Watching;
 use crate::webdav::commands::{download_dest, reporter, run_job, run_stoppable, settle, stop_signal, until_stopped, working, Conns, Jobs, Puts};
 use crate::webdav::DavEntry;
@@ -11,13 +12,14 @@ use tauri::State;
 use tauri_plugin_update_restart::WorkKind;
 
 #[tauri::command]
-pub async fn smbnet_list(conns: State<'_, Conns>, index: State<'_, crate::netindex::Shared>, place: String, base: String, path: String) -> FsResult<Vec<DavEntry>> {
+pub async fn smbnet_list(conns: State<'_, Conns>, index: State<'_, crate::netindex::Shared>, thumbs: State<'_, std::sync::Arc<Thumbs>>, place: String, base: String, path: String) -> FsResult<Vec<DavEntry>> {
     let entries = with(&conns, &place, &base, |c| {
         let path = path.clone();
         async move { ops::list(&c, &path, false).await }
     })
     .await?;
     index.opened(&place, &base, &path, &entries);
+    thumbs.listed(&place, &base, &path, || entries.iter().map(Into::into).collect());
     Ok(entries)
 }
 

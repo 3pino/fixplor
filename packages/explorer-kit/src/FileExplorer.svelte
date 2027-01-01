@@ -45,6 +45,7 @@
   import SearchIcon from '@lucide/svelte/icons/search';
   import FolderSearch from '@lucide/svelte/icons/folder-search';
   import { cachedAlphaTone, probeImgTone, type CheckerTone } from './alphaBg';
+  import { gridThumbSide } from './thumbSide';
   import { matchesName, preferPrefix } from './stores/search.svelte';
   import { explorerTasks } from './stores/tasks.svelte';
   import { isTextCandidate } from '@3pino/viewer-kit-web/viewers/textKinds';
@@ -216,6 +217,7 @@
   });
   const now = Date.now();
   const thumbTones = new SvelteMap<string, CheckerTone>();
+  let thumbSide = $state(gridThumbSide());
 
   $effect(() => {
     const dir = fileExplorer.dir;
@@ -3340,7 +3342,7 @@
   };
   const safeCardImgSrc = (src: string): boolean => {
     const s = src.trim().toLowerCase();
-    return s.startsWith('http://') || s.startsWith('https://') || s.startsWith('asset://') || s.startsWith('data:image/') || s.startsWith('blob:') || s.startsWith('/');
+    return s.startsWith('http://') || s.startsWith('https://') || s.startsWith('asset://') || s.startsWith('fixthumb://') || s.startsWith('data:image/') || s.startsWith('blob:') || s.startsWith('/');
   };
   const cardIconHtml = (firstEl: HTMLElement | undefined): string => {
     const icon = firstEl?.querySelector('.file-explorer-icon, .file-explorer-thumb');
@@ -4399,6 +4401,7 @@
 </script>
 
 <svelte:window
+  onresize={() => (thumbSide = gridThumbSide())}
   onpointermove={moveDragOut}
   onpointerup={(ev) => { if (dragOutPress?.pointer === ev.pointerId) clearDragOut(); }}
   onpointercancel={(ev) => { if (dragOutPress?.pointer === ev.pointerId) clearDragOut(); }}
@@ -4752,7 +4755,7 @@
         {#each sorted as e (e.path)}
           {@const action = entryAction(e, host.viewerKind)}
           {@const iconAction = e.iconKind === 'dir' ? 'enter' : action}
-          {@const thumb = dirView.view === 'grid' ? urls.thumbUrl(e) : null}
+          {@const thumb = dirView.view === 'grid' ? urls.thumbUrl(e, thumbSide) : null}
           {@const pdf = dirView.view === 'grid' ? urls.pdfSource(e) : null}
           <!-- No thumbnail in a trash (its content is not read), and none where reading would download the file -->
           {@const video = dirView.view === 'grid' && !thumb && e.kind === 'file' && !e.trash && !e.onlineOnly && isVideoName(e.name, e.mime) ? urls.readUrl(e) : null}
@@ -4830,6 +4833,7 @@
                   {#if thumb}
                     <ImageThumb
                       src={thumb}
+                      otherSrc={urls.thumbFallback?.(e)}
                       alpha={isAlphaImg}
                       dark={darkAlpha}
                       onload={(img) => {

@@ -50,6 +50,9 @@ quick-xml = "0.42"
 # 送信・受信のストリームと進み具合・ファイルへの書き込み（reqwest・tauri が使っているものと同じ）
 tokio = { version = "1", features = ["fs", "io-util", "time", "sync", "rt", "macros"] }
 tokio-util = "0.7"
+# Grid thumbnails. jpeg-decoder reads a large JPEG at a fraction of its size
+image = { version = "0.25", default-features = false, features = ["bmp", "gif", "jpeg", "png", "webp"] }
+jpeg-decoder = { version = "0.3", default-features = false }
 # ネットワークの場所のインデックス（netindex/）を、サーバーと gzip でやり取りする（zip が使っているものと同じ）。APK・AppImage の中のアイコンの展開にも使う
 flate2 = "1"
 # AppImage の中のアイコンの展開（squashfs の zstd と xz。純 Rust。lzma-rust2 は sevenz-rust2 が使っているものと同じ）

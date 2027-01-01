@@ -303,8 +303,10 @@ export type EntryUrls = {
   href(e: Entry): string;
   /** 読む元の URL（thumb は縮小版があればそれ） */
   readUrl(e: Entry, thumb?: boolean): string;
-  /** 並べ目（グリッド）の小さい画像。画像でなければ null */
-  thumbUrl(e: Entry): string | null;
+  /** 並べ目（グリッド）の小さい画像。画像でなければ null。side is the longer edge wanted, in device pixels */
+  thumbUrl(e: Entry, side?: number): string | null;
+  /** What to show when the small image of `thumbUrl` cannot be made. Left out, the icon is shown */
+  thumbFallback?(e: Entry): string | null;
   /** PDF のサムネイルの元。PDF でない・大きすぎるなら null */
   pdfSource(e: Entry): { url: string; key: string } | null;
   /** Files are read over the network: what is read without being asked (video thumbnails) is kept small */

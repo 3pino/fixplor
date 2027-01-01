@@ -14,6 +14,7 @@ export const TRASH_DIR = '.fixplor-trash';
 export const OS_TRASH_DIR = 'ゴミ箱';
 import { runCancellable, runner, tauriCall, toFsError, type Call } from './call';
 import { createSources, PROXY_SCHEME, type Sources } from './sources';
+import { hasThumbnail, THUMB_SCHEME } from './thumb';
 import { FsError, type FsEntry, type FsPlace, type FsSize } from './types';
 import type { IndexState, JumpAnchor, JumpFound, JumpItem, JumpRequest, JumpResult } from '../jump';
 import type { SearchOutcome } from '@3pino/explorer-kit';
@@ -739,8 +740,14 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
   const urls: EntryUrls = {
     href: (e) => openHref(e.path),
     readUrl: (e) => asset(e),
-    // 縮小版は作らず、画像そのものを読む
-    thumbUrl: (e) => (e.kind === 'file' && isImageName(e.name, e.mime) ? asset(e) : null),
+    // Showing a file that is only in the cloud would download it
+    thumbUrl: (e, side) => {
+      if (e.kind !== 'file' || e.onlineOnly || !isImageName(e.name, e.mime)) return null;
+      // Nothing is kept of what is in the trash: it is shown from the file itself
+      if (!side || !hasThumbnail(e.name) || e.trash || inOsTrash(e.path)) return asset(e);
+      return `${convertFileSrc(`local/${encodeURIComponent('local:')}/${encodeURIComponent(os(e.path))}`, THUMB_SCHEME)}?v=${e.modified}-${e.size}&s=${side}`;
+    },
+    thumbFallback: asset,
     pdfSource: (e) => (e.kind === 'file' && isPdfName(e.name, e.mime) && e.size <= PDF_THUMB_MAX_BYTES ? { url: asset(e), key: `${e.path}:${e.modified}:${e.size}` } : null),
   };
 
