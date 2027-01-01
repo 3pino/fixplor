@@ -37,6 +37,33 @@ const EVENTS: &[&str] = &[
     "ntfs-msi-missing", "ntfs-system-dir", "ntfs-msiexec-launch", "ntfs-msiexec", "ntfs-sc-launch", "ntfs-sc-wait", "ntfs-sc",
 ];
 
+// `UPDATE_STAGES` and `UPDATE_FAILURE_KINDS` of app-kit-web's `updater`, which writes a line for a failed update
+const UPDATE_STAGES: &[&str] = &["check", "download", "install"];
+const UPDATE_KINDS: &[&str] = &[
+    "network", "http", "no_release", "bad_response", "no_platform", "signature", "package", "install", "disk", "os",
+    "save", "other",
+];
+
+/// `stage=… kind=… [status=…] [code=…]`, built again from the listed words and numbers
+fn update_failure(fields: &str) -> Option<String> {
+    let mut fields = fields.split(' ');
+    let mut word = |name: &str, list: &[&'static str]| {
+        let value = fields.next()?.strip_prefix(name)?;
+        list.iter().find(|w| **w == value).copied()
+    };
+    let stage = word("stage=", UPDATE_STAGES)?;
+    let kind = word("kind=", UPDATE_KINDS)?;
+    let mut line = format!("update-failed stage={stage} kind={kind}");
+    for field in fields {
+        match field.split_once('=')? {
+            ("status", number) => line += &format!(" status={}", number.parse::<u16>().ok()?),
+            ("code", number) => line += &format!(" code={}", number.parse::<i32>().ok()?),
+            _ => return None,
+        }
+    }
+    Some(line)
+}
+
 /// The line to write, built again from the parts of what is asked for; `None` to drop it
 fn allowed(message: &str) -> Option<String> {
     // Tells apart the same event happening again: the plugin collapses identical lines into a count.
@@ -53,6 +80,9 @@ fn allowed(message: &str) -> Option<String> {
     }
     if let Some(count) = message.strip_prefix("suppressed ").and_then(|m| m.strip_suffix(" repeated or excessive log lines")) {
         return Some(format!("suppressed {} repeated or excessive log lines {from}", count.parse::<u32>().ok()?));
+    }
+    if let Some(fields) = message.strip_prefix("update-failed ") {
+        return Some(format!("{} {from} #{}", update_failure(fields)?, SERIAL.fetch_add(1, Ordering::Relaxed)));
     }
     let (event, number) = message.split_once(' ')?;
     let event = EVENTS.iter().find(|e| **e == event)?;
@@ -166,6 +196,9 @@ mod tests {
         "fixdav://localhost/nas/movie.mp4",
         "http://127.0.0.1:41234/8f3a0c1d2e4b5a69",
         "script-error line=0 fixdav://localhost/nas/movie.mp4",
+        "update-failed stage=check kind=taro",
+        "update-failed stage=check kind=network https://nas.example/latest.json",
+        "update-failed stage=install kind=os code=/home/taro",
     ];
 
     fn report(dir: &Path, extra: Vec<ExtraLog>) -> String {
@@ -191,19 +224,28 @@ mod tests {
         writer.enqueue(Level::Info, "fixplor", "ntfs-msiexec 4294967295");
         writer.enqueue(Level::Error, "ui", "script-error line=12");
         writer.enqueue(Level::Error, "ui", "unhandled-rejection");
+        writer.enqueue(Level::Warn, "update", "update-failed stage=download kind=http status=500");
+        writer.enqueue(Level::Warn, "update", "update-failed stage=install kind=os code=-5");
         writer.flush(Duration::from_secs(10));
 
         let text = report(tmp.path(), Vec::new());
         for private in ["taro", "秘密", "secret", "nas.example", "hunter2", "PRIVATE KEY", "fixdav", "127.0.0.1", "movie"] {
             assert!(!text.contains(private), "{private}: {text}");
         }
-        for line in ["native-startup 0 v", "ntfs-msiexec 4294967295 v", "script-error line=12 v", "unhandled-rejection v"] {
+        for line in [
+            "native-startup 0 v",
+            "ntfs-msiexec 4294967295 v",
+            "script-error line=12 v",
+            "unhandled-rejection v",
+            "update-failed stage=download kind=http status=500 v",
+            "update-failed stage=install kind=os code=-5 v",
+        ] {
             assert!(text.contains(line), "{line}: {text}");
         }
         assert_eq!(text.matches("settings-close 2 v").count(), 2, "{text}");
         // Every line says which process wrote it
         let pid = format!(" pid={}", std::process::id());
-        assert_eq!(text.matches(&pid).count(), 6, "{text}");
+        assert_eq!(text.matches(&pid).count(), 8, "{text}");
     }
 
     #[test]
