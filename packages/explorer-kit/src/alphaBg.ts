@@ -1,6 +1,3 @@
-// 透過画像の背景チェッカーボードを、画像の明るさ（白い要素の割合）に応じて切り替える。
-// 明るい/白い要素が多い場合は灰色＋黒、それ以外は白＋薄い灰色にする。
-
 export type CheckerTone = 'light' | 'dark';
 
 const toneCache = new Map<string, CheckerTone>();
@@ -20,10 +17,6 @@ export function cachedAlphaTone(src: string): CheckerTone | undefined {
   return src ? toneCache.get(src) : undefined;
 }
 
-/**
- * RGBA ピクセル配列から、不透明部分に白・明るい要素が多いかを判定する。
- * 半分以上が高輝度（輝度 0.78 以上）、または平均輝度が 0.75 以上なら `'dark'` を返す。
- */
 export function classifyAlphaPixels(rgba: ArrayLike<number>): CheckerTone {
   let visible = 0;
   let bright = 0;
@@ -42,7 +35,7 @@ export function classifyAlphaPixels(rgba: ArrayLike<number>): CheckerTone {
 
 const SAMPLE_SIZE = 32;
 
-/** 読み込み済みの <img> 要素からチェッカーボードの色味を判定する（canvas 非対応・汚染時は `'light'`） */
+/** canvas 非対応・汚染時は `'light'` */
 export function probeImgTone(img: HTMLImageElement): CheckerTone {
   const key = img.currentSrc || img.src;
   const cached = toneCache.get(key);
@@ -65,7 +58,6 @@ export function probeImgTone(img: HTMLImageElement): CheckerTone {
   }
 }
 
-/** 画像 URL からチェッカーボードの色味を非同期で調べて通知する */
 export function probeAlphaUrlTone(src: string, onTone: (tone: CheckerTone) => void): () => void {
   const cached = toneCache.get(src);
   if (cached) {

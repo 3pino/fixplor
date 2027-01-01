@@ -2,13 +2,11 @@
   import type { Snippet } from 'svelte';
   import { watchNearScreen } from './nearScreen';
 
-  // An image's thumbnail in the icon view: the picture, and until it is loaded (or when it cannot be) the icon
-  // (`fallback`). Once loaded, the tile holds the <img> alone, with nothing around it.
   // While it is read, the <img> takes no room but stays rendered (`loading="lazy"` needs that; an absolute or
   // see-through box per tile would cost paint time in a large folder).
   // The icon is drawn only on a tile near the screen that is still not loaded after a moment: an image the WebView already
   // has, or reads at once, never shows it, and a folder of many images does not draw an icon for each.
-  // `alpha`: a checkerboard behind the picture (`dark`: the darker one). The parent draws it
+  // The checkerboard of `alpha` and `dark` is drawn by the parent
   let {
     src,
     alpha = false,
@@ -72,7 +70,6 @@
 {/if}
 
 <style>
-  /* 画像は欠けないよう、全体を枠に収める（枠に地の色は付けない） */
   img {
     width: 100%;
     height: 100%;

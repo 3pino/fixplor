@@ -4,7 +4,6 @@ import { readTree } from './placeOps';
 import type { CrossSource } from './crossPlace';
 import type { Entry, ExplorerApi } from './types';
 
-/** 呼ばれた操作を記録する、偽の置き場所 */
 function fakeApi(opts: { failMove?: (from: string, to: string) => boolean } = {}) {
   const log: string[] = [];
   let id = 0;
@@ -93,7 +92,6 @@ describe('操作ごとの履歴', () => {
     await e.undo();
     await e.redo();
     expect(api.log).toEqual(['trash b/a.txt', 'restore t1']);
-    // 続けて元に戻すと、もう一度ゴミ箱へ
     await e.undo();
     expect(api.log.at(-1)).toBe('trash b/a.txt');
   });
@@ -277,20 +275,17 @@ describe('cross-place history entries', () => {
       { from: local.source, to: share.source, errorText: (err) => (err as Error).message, read: (url) => local.files.has(url) ? local.read(url) : share.read(url) },
       [{ item: { path: 'docs/a.txt', kind: 'file' }, name: 'a.txt', to: 'up/a.txt', trashId: 'orig-1', snapshot: (await readTree(share.source.api, 'up/a.txt'))!, sourceSnapshot: (await readTree(share.source.api, 'up/a.txt'))! }],
     );
-    // Collision on local original stops without removing share copy.
     local.files.set('docs/a.txt', 'other');
     await expect(e.undo()).rejects.toThrow('元の場所に同じ名前があります: a.txt');
     expect(local.files.get('docs/a.txt')).toBe('other');
     expect(share.files.get('up/a.txt')).toBe('orig');
     local.files.delete('docs/a.txt');
 
-    // Missing share copy stops without restoring local trash.
     share.files.delete('up/a.txt');
     await expect(e.undo()).rejects.toThrow('見つかりません: a.txt');
     expect(local.files.has('docs/a.txt')).toBe(false);
     share.files.set('up/a.txt', 'orig');
 
-    // Happy path restores local original and removes share copy.
     await e.undo();
     expect(local.files.get('docs/a.txt')).toBe('orig');
     expect(share.files.has('up/a.txt')).toBe(false);

@@ -29,23 +29,13 @@
   import type { Entry, EntryStyle } from './types';
   import { needsLoad } from './types';
 
-  // プレビューのビュー: いまカーソルのある項目（entry）の中身を見せる。何も無ければ、何も出さない。
-  //   フォルダ: 直下の項目を、通常の一覧と同じ並びで（親フォルダのビューと同じ MiniList）。項目を押すと、一覧がそのフォルダを開いてその項目を選ぶ。
-  //     一覧からドラッグしてきた項目は、フォルダの行へ落とすとその中へ、行の無いところへ落とすとこのフォルダへ移す
-  //   画像（SVG・透過 PNG を含む）・PDF: 絵で（透過画像は市松模様の上に）
-  //   音声（mp3 など）: ジャケット画像があれば表示し、再生プレイヤーを出す
-  //   動画（mp4 など）: 再生プレイヤー（拡大表示と同じ VideoPlayer）を出す。別の項目に移ると、停めて読み込みを手放す。
-  //     拡大表示の間（active が偽）は読み込まない。ネットワークの場所は、選ぶのみで通信しないように、押すまで読み込まない
-  //   アプリのファイル（exe・apk など）: 本体が許せば、ファイルごとのアイコンを表示する
-  //   テキスト: 先頭の 100 行（64KB まで）。言語が分かれば色付け（キャッシュして再表示で「読み込み中」に戻さない）
-  //   他: 種類・サイズ・更新日時
+  // ネットワークの場所の動画は、選んだだけでは通信しないように、押すまで読み込まない。拡大表示の間（active が偽）も読み込まない。
   let { explorer, entry, entryStyle, active = true }: { explorer: Explorer; entry: Entry | null; entryStyle?: (e: Entry) => EntryStyle | null; active?: boolean } = $props();
 
   // svelte-ignore state_referenced_locally
   const { api, index, host, urls, view, nav } = explorer;
   const PdfThumb = host.PdfThumb;
 
-  // フォルダへのショートカット（.lnk）は、開いた先のフォルダを見せる
   const isLink = $derived(entry !== null && entry.kind === 'file' && (entry.iconKind === 'dir' || entry.shortcut === true) && api.linkTarget !== undefined);
   let linkDir = $state<string | null>(null);
   $effect(() => {
@@ -61,7 +51,6 @@
       alive = false;
     };
   });
-  /** 中身を一覧で見せるフォルダ。フォルダか、ショートカットのリンク先 */
   const listPath = $derived(entry === null ? null : entry.kind === 'dir' ? entry.path : isLink ? linkDir : null);
 
   const isImage = $derived(entry !== null && entry.kind === 'file' && host.isImage(entry.name, entry.mime));
@@ -197,7 +186,6 @@
   });
   const childState = $derived(listPath === null ? undefined : index.state(listPath));
 
-  // プレビューがフォルダ（またはフォルダへのリンク）のときは、親ビューと同様に左右スライドする
   let bodyEl: HTMLElement | undefined = $state();
   watchDirSlide({
     dir: () => nav.dir,
@@ -207,7 +195,6 @@
     keepPending: () => entry === null || entry.kind === 'dir' || isLink,
   });
 
-  /** 一覧にこの項目を見せる: 中身を見ているフォルダを開き、その項目を選んでカーソルを置く */
   function press(c: Entry): void {
     if (listPath === null) return;
     explorer.revealRequest = c.path;
@@ -362,11 +349,10 @@
     height: auto;
     object-fit: contain;
   }
-  /* A small image (pixel art) is not smoothed */
   .preview-image img.preview-pixelated {
     image-rendering: pixelated;
   }
-  /* SVG・透過 PNG などは市松模様を敷く（白要素が多い画像は灰色＋黒）。大きさを持たない SVG だけ幅いっぱいに */
+  /* 大きさを持たない SVG だけ幅いっぱいに */
   .preview-alpha {
     background-color: #fff;
     background-image: conic-gradient(#c8c8c8 25%, transparent 0 50%, #c8c8c8 0 75%, transparent 0);
@@ -438,7 +424,6 @@
     display: inline-flex;
     color: var(--entry-color, var(--text-muted));
   }
-  /* The text and its colours are CodeBlock's (viewer-kit-web); the pane only pads it */
   .preview-code {
     padding: var(--space-3) var(--space-4);
   }

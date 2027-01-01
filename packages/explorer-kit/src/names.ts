@@ -1,6 +1,5 @@
-// 名前・パスの表示。UTF-8 でない名前は、置き場所が、読めないバイト（Windows は対になっていないサロゲート）を 1 つずつ
-// 私用領域の文字にして渡す（Fixplor の Rust の `fs/name.rs` の形）。**操作（パス・名前の比較・保存）には、その文字列をそのまま使い**、
-// 画面に出すときだけ、ここで読める形にする。UTF-8 の名前は、何も変えない。
+// UTF-8 でない名前は、読めないバイト（Windows は対になっていないサロゲート）を 1 つずつ私用領域の文字にした形で
+// 受け取る（`fs/name.rs` の形）。**操作（パス・名前の比較・保存）には、その文字列をそのまま使い**、画面に出すときだけ読める形にする。
 
 /** U+10FE00 + byte: a byte of a name that is not UTF-8 */
 const BYTE_BASE = 0x10fe00;
@@ -155,7 +154,6 @@ export function shownName(text: string): string {
     .join('/');
 }
 
-/** The last name of a path, as shown (for messages) */
 export const shownBase = (path: string): string => shownName(path.slice(path.lastIndexOf('/') + 1));
 
 /**

@@ -1,5 +1,4 @@
-// ゴミ箱の仮想フォルダ（`Rules.trashDir`。例 `.trash/`）の見え方と仕様。見た目は持たない。置き場所が一覧に印（Entry.trash）を入れたときだけ働く。
-// 中身の種類は、置き場所が一覧の `trash` に入れた印（Entry.trash）で決める。パスや名前から推測しない。
+// 中身の種類は、置き場所が一覧に入れた印（Entry.trash）で決める。パスや名前から推測しない。
 //  - root: ゴミ箱のフォルダそのもの（一覧の '' に出る）。コピー・移動・削除・名前の変更はできない
 //  - item: ゴミ箱の直下の 1 件（ゴミ箱の 1 件。名前は置き場所が決める）。元の名前は entry.original_path から出す。
 //          読む・コピー（元の名前で）・元へ戻す・完全削除ができる。名前は変えられない
@@ -12,7 +11,6 @@ import { baseName, parentOf } from './path';
 export function entryLabel(e: Entry): string {
   if (e.trash?.kind === 'item') return baseName(e.trash.entry.original_path);
   if (e.label) return e.label;
-  // A shortcut is shown without `.lnk`
   return e.shortcut ? e.name.replace(/\.lnk$/i, '') : e.name;
 }
 
@@ -58,14 +56,14 @@ export function virtualDir(dir: string, rootState: DirState | undefined, trashDi
   return dir === trashDir ? 'root' : 'inside';
 }
 
-/** 書き込みを止める理由（ふつうのフォルダなら null） */
+/** ふつうのフォルダなら null */
 export function writeBlockReason(v: VirtualDir): string | null {
   if (v === 'normal') return null;
   if (v === 'unknown') return 'ゴミ箱を確認中です。もう一度お試しください';
   return 'ゴミ箱の中には書き込めません';
 }
 
-/** 直下の項目の、元の場所（親のフォルダ）。元の名前への移動（戻す）の先に使う */
+/** 直下の項目の、元の場所（親のフォルダ） */
 export function restoreParent(e: Entry): string | null {
   const t = trashItemOf(e);
   return t ? parentOf(t.original_path) : null;

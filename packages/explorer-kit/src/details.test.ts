@@ -16,7 +16,7 @@ const le32 = (n: number): number[] => be32(n).reverse();
 const utf16 = (s: string): number[] => [...s].flatMap((c) => le16(c.charCodeAt(0)));
 const zeros = (n: number): number[] => new Array<number>(n).fill(0);
 
-/** 撮影日時・カメラ・位置情報を持つ JPEG（EXIF はビッグエンディアン） */
+/** EXIF はビッグエンディアン */
 function photo(): Uint8Array {
   const entry = (tag: number, type: number, count: number, value: number): number[] => [...be16(tag), ...be16(type), ...be32(count), ...be32(value)];
   const make = 'Canon\0';

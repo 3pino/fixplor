@@ -1,13 +1,10 @@
-// 書き込みの仕様（名前・確認の文・同名の扱い）。見た目は持たない。
-// 置き場所ごとの違い（特別なフォルダ・名前の規則・文）は Rules で受け取る。
-
 import type { Entry, RuleTexts, Rules } from './types';
 import { isEscaped, shownBase, shownName } from './names';
 import { childPath, parentOf } from './path';
 
 export { childPath };
 
-/** ドラッグで運ぶ項目の印（DataTransfer の種類）。他のアプリのドロップ先が、この部品のドラッグかを見分けるのに使う */
+/** ドロップ先が、この部品のドラッグかを見分ける印 */
 export const EXPLORER_DRAG_TYPE = 'application/x-explorer-kit-items';
 /** ドラッグする項目にフォルダがあるときだけ付ける印（ドロップ先が、落とす前にフォルダかを見分ける） */
 export const EXPLORER_DRAG_DIR_TYPE = 'application/x-explorer-kit-has-dir';
@@ -24,7 +21,7 @@ export function explorerDragItems(): DragItems | null {
 
 /**
  * 他のアプリへ渡せるドラッグ（OS のドラッグ。Windows）の間の、このアプリの項目。このドラッグは、アプリの中では DataTransfer が
- * ファイル（Files）になるので、これがある間は項目のドラッグとして扱う。他のウィンドウにも伝える（タブの欄へ落として開く・ブックマークに足せるように）
+ * ファイル（Files）になるので、これがある間は項目のドラッグとして扱う。他のウィンドウにも伝える
  */
 let osDragItems: DragItems | null = null;
 /** このウィンドウで始めた OS のドラッグか。他のウィンドウの項目は移せないので、一覧・ブックマークでは項目のドラッグとして扱わない */
@@ -63,13 +60,13 @@ export function explorerDropEffect(ev: { ctrlKey: boolean; dataTransfer: Pick<Da
 /** ダブルクリックとみなす間隔（ms）。名前の文字を押してから、書き換えに入るまでの待ち時間にも使う */
 export const DOUBLE_CLICK_MS = 300;
 
-/** 特別なフォルダそのものか、その中か（特別なフォルダの制約が掛かる）。特別なフォルダが無い置き場所では、いつも false */
+/** 特別なフォルダそのものも含む */
 export function inSpecialDir(rules: Rules, path: string): boolean {
   const dir = rules.specialDir;
   return dir !== null && (path === dir || path.startsWith(dir + '/'));
 }
 
-/** どの置き場所でも使えない名前（空・`.`・`..`・区切り・制御文字）。置き場所の名前の規則（Rules.nameError）の土台に使う */
+/** 置き場所の名前の規則（Rules.nameError）の土台に使う */
 export function basicNameError(name: string): string | null {
   if (name.trim() === '') return '名前を入力してください';
   if (name === '.' || name === '..') return 'この名前は使えません';
@@ -77,10 +74,8 @@ export function basicNameError(name: string): string | null {
   return null;
 }
 
-/** 特別なフォルダそのものの理由（既定の文）。動かせない・消せない */
 export const RESERVED_REASON = 'このフォルダは動かせません';
 
-/** 置き場所の文（Rules.texts）に、一般の文を補う */
 export function ruleTexts(rules: Rules): Required<Omit<RuleTexts, 'overwriteBody'>> & Pick<RuleTexts, 'overwriteBody'> {
   const t = rules.texts ?? {};
   return {
@@ -95,26 +90,19 @@ export function ruleTexts(rules: Rules): Required<Omit<RuleTexts, 'overwriteBody
 
 export type Allowed = { ok: true } | { ok: false; message: string };
 
-/** 項目の名前の変更・削除の可否（特別なフォルダそのものだけ不可） */
 export function renameAllowed(rules: Rules, path: string): Allowed {
   return rules.specialDir !== null && path === rules.specialDir ? { ok: false, message: ruleTexts(rules).reserved } : { ok: true };
 }
 
-/** 複数の項目を完全に削除する確認の文（ゴミ箱の無い置き場所。元に戻せない） */
 export function permanentDeleteConfirm(items: readonly { path: string; kind: 'file' | 'dir' }[]): { title: string; body: string; okLabel: string; danger: true } {
   return { title: `${items.length} 件を完全に削除しますか`, body: '元に戻せません', okLabel: '完全に削除', danger: true };
 }
 
-/**
- * 貼り付けを元に戻すために、ゴミ箱の無い場所から完全に削除する確認の文（文の形は permanentDeleteConfirm と同じ）。
- * where: 削除する場所
- */
 export function undoPasteConfirm(paths: readonly string[], where: string): { title: string; body: string; okLabel: string; danger: true } {
   const title = paths.length === 1 ? `「${shownBase(paths[0])}」を完全に削除しますか` : `${paths.length} 件を完全に削除しますか`;
   return { title, body: `「${where}」から完全に削除します。元に戻せません`, okLabel: '完全に削除', danger: true };
 }
 
-/** 同名のファイルを上書きする確認の文（必ず確認する）。特別なフォルダの中は、置き場所の文（Rules.texts.overwriteBody）があればそれ */
 export function overwriteConfirm(rules: Rules, path: string): { title: string; body: string; okLabel: string; danger: true } {
   const name = shownBase(path);
   return {
@@ -138,7 +126,7 @@ export function readingAs(entries: ReadonlyMap<string, Entry>, name: string): En
   return out;
 }
 
-/** 一覧の中の、その名前の項目。特別なフォルダの中は大文字・小文字を区別しない */
+/** 特別なフォルダの中は大文字・小文字を区別しない */
 export function exactNameEntry(rules: Rules, entries: ReadonlyMap<string, Entry>, dir: string, name: string): Entry | undefined {
   const exact = entries.get(name);
   if (exact || !inSpecialDir(rules, dir)) return exact;
@@ -148,7 +136,7 @@ export function exactNameEntry(rules: Rules, entries: ReadonlyMap<string, Entry>
 }
 
 /**
- * 一覧の中の、同じ名前の項目。Without an item of that name, the only one that reads as it. With two or more, none: it is
+ * Without an item of that name, the only one that reads as it. With two or more, none: it is
  * never guessed which one to overwrite
  */
 export function sameNameEntry(rules: Rules, entries: ReadonlyMap<string, Entry>, dir: string, name: string): Entry | undefined {
@@ -164,9 +152,8 @@ export type UploadPlan =
   | { kind: 'blocked'; message: string };
 
 /**
- * アップロードの前に、同名の扱いを決める。
- * - 一覧が手元にない（読み終えていない）ときは上書きを防ぐため止める（write は同名を黙って上書きするため）
- * - 同名がフォルダなら止める。ファイルなら上書き（呼ぶ側で確認する）
+ * 一覧が手元にない（読み終えていない）ときは止める（write は同名を黙って上書きするため）。
+ * 同名がフォルダなら止める。ファイルなら上書き（確認は、ここではしない）
  */
 export function planUpload(rules: Rules, dir: string, name: string, state: { kind: string; entries?: ReadonlyMap<string, Entry> }): UploadPlan {
   const path = childPath(dir, name);

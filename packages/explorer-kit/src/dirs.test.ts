@@ -1,4 +1,3 @@
-// フォルダごとの表示（explorerDirs）の純粋な部品のテスト。件数・並び・継承・古い保存の読み替え。
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_DIR_VIEW,
@@ -75,7 +74,6 @@ describe('inheritedDirView（決めていないフォルダは、上のフォル
     expect(inheritedDirView(map, 'docs/a/b', parentOf)).toEqual(GRID);
     expect(inheritedDirView(map, 'other', parentOf)).toEqual({ view: 'details', sortKey: 'size', sortOrder: 'asc' });
     expect(inheritedDirView({}, 'x/y', parentOf)).toEqual(DEFAULT_DIR_VIEW);
-    // 名前が前方一致するだけのフォルダには効かない
     expect(inheritedDirView({ docs: GRID }, 'docsx', parentOf)).toEqual(DEFAULT_DIR_VIEW);
   });
 });

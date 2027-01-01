@@ -12,7 +12,7 @@ export function affects(dir: string, changed: string): boolean {
 
 export type DirIndexOptions = {
   list(dir: string): Promise<Entry[]>;
-  /** 失敗が「そのフォルダが無い」か（無ければ、どの失敗も error） */
+  /** 失敗が「そのフォルダが無い」か。省くと、どの失敗も error */
   isMissing?(e: unknown): boolean;
 };
 
@@ -67,7 +67,7 @@ export class DirIndex implements DirIndexLike {
     );
   }
 
-  /** 一覧を読み終えたとき（継いだ側が、読めた中身を使う） */
+  /** 継承先が、読めた中身を使うためのもの */
   protected loaded(_dir: string, _entries: Map<string, Entry>): void {}
 
   /** 手元のキャッシュをすべて捨てる（置き場所が変わったとき）。読んでいる途中の結果も、世代を進めて捨てる */
@@ -78,7 +78,7 @@ export class DirIndex implements DirIndexLike {
   }
 
   /**
-   * すべてのキャッシュを古いものにする（読み方を変えたとき。隠しファイルの切り替えなど）。keep のフォルダだけは見せたまま読み直し、他は捨てる
+   * すべてのキャッシュを古いものにする。keep のフォルダだけは見せたまま読み直し、他は捨てる
    */
   invalidateAll(keep: readonly string[]): void {
     for (const dir of [...this.dirs.keys()]) {

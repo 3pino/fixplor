@@ -6,8 +6,7 @@ import { createExplorer, type Explorer } from './explorer';
 import { PLAIN_RULES, dir, fakeApi, fakeHost, fakeUrls, file } from './test-support/fakes';
 import type { ExplorerHost } from './types';
 
-// 画面が、渡された置き場所（api）と本体（host）だけで動くこと。細かい流れ（同名の確認・貼り付け・ゴミ箱の項目など）は、
-// 細かい流れの試験は FileExplorer.screen.test.ts（メモリの中の偽の置き場所）にある。
+// 画面が、渡された置き場所（api）と本体（host）だけで動くこと。細かい流れの試験は FileExplorer.screen.test.ts。
 
 const tick = async (): Promise<void> => {
   for (let i = 0; i < 5; i++) {

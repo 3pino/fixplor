@@ -5,7 +5,7 @@ import FileExplorer from './FileExplorer.svelte';
 import { explorerHistory } from './history';
 import { dsk, entry, explorer, explorerBuffer, explorerSelection, fileExplorer, h, dirIndex, resetUi, ui } from './test-support/screen.svelte';
 
-// UTF-8 でない名前の画面。普通の名前と同じに出して同じに操作でき、置き場所へは、置き場所が返した文字列だけを渡す
+// UTF-8 でない名前でも、置き場所へは、置き場所が返した文字列だけを渡す
 
 /** As the place sends the bytes of a name that is not UTF-8 (`fs/name.rs`): ASCII stays, the other bytes are marks */
 const raw = (bytes: number[], tail = ''): string => bytes.map((b) => String.fromCodePoint(b < 0x80 ? b : 0x10fe00 + b)).join('') + tail;

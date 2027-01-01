@@ -1,5 +1,3 @@
-// 一覧の仕様（並び順・種類の文字・パス・押したときの動き）。見た目は持たない。
-
 import { shownName } from './names';
 import type { Entry } from './types';
 
@@ -61,7 +59,6 @@ export function breadcrumbs(dir: string): { name: string; path: string }[] {
   return out;
 }
 
-/** パス欄に出す文字。ドライブ（`C:`）・ネットワーク（`\\nas\share`）の他は、先頭に `/` を付ける */
 export function pathToText(dir: string): string {
   if (/^[A-Za-z]:$/.test(dir)) return `${dir}\\`;
   return /^[A-Za-z]:|^\\\\/.test(dir) ? dir.replaceAll('/', '\\') : `/${dir}`;

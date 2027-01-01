@@ -13,11 +13,9 @@ import type { Entry, ExplorerApi } from './types';
 import { memoryPlace, readMemory, type MemoryPlace } from './test-support/memoryPlace';
 import { SCREEN_RULES, downloadFile, dsk, osDrop, entry, explorer, explorerBuffer, explorerSelection, explorerView, fileExplorer, h, listing, resetUi, dirIndex, switchPlace, place, scopeAs, ui } from './test-support/screen.svelte';
 
-// 画面の流れの試験（書き込み・同名の確認・選択・貼り付け・ゴミ箱・置き場所が変わったとき・戻る・拡大表示など）。
-// 置き場所・本体は、メモリの中の偽物（test-support/screen.svelte.ts）。どの置き場所でも成り立つことだけを確かめる
-// （アプリが実装を渡したときの配線は、アプリの側の試験が確かめる）。
+// ここで試験するのは、置き場所に依らず成り立つことだけ。
 
-/** 画面の本体（この部品）のソースの場所。見た目の決まり（CSS）を読む試験で使う */
+/** CSS を読む試験で使う */
 const KIT = 'src/';
 
 let instance: ReturnType<typeof mount> | undefined;
@@ -78,7 +76,6 @@ async function render(extra: Record<string, unknown> = {}): Promise<HTMLElement>
   return target;
 }
 
-/** 操作のメニュー（≡）を開いて、文字の項目を押す */
 function menuClick(el: HTMLElement, text: string): void {
   el.querySelector<HTMLButtonElement>('button[aria-label="メニュー"]')!.click();
   flushSync();
@@ -88,7 +85,6 @@ function menuClick(el: HTMLElement, text: string): void {
   flushSync();
 }
 
-/** 操作のメニュー（≡）の項目の文字（開いて読み、閉じる） */
 function menuLabels(el: HTMLElement): string[] {
   el.querySelector<HTMLButtonElement>('button[aria-label="メニュー"]')!.click();
   flushSync();
@@ -98,7 +94,6 @@ function menuLabels(el: HTMLElement): string[] {
   return labels;
 }
 
-/** 上端の貼り付けを押す */
 function pasteClick(el: HTMLElement): void {
   el.querySelector<HTMLButtonElement>('.file-explorer-bar button[aria-label="貼り付け"]')!.click();
   flushSync();
@@ -200,7 +195,6 @@ describe('置き場所の書き込み', () => {
     await vi.waitFor(() => expect(document.querySelector('.file-explorer-mkdir-error')?.textContent).toContain('同じ名前'));
     expect(h.write).not.toHaveBeenCalled();
     expect(h.mkdir).not.toHaveBeenCalled();
-    // ふつうの名前は、空のファイルを作る
     await submit('memo.txt');
     await vi.waitFor(() => expect(h.write).toHaveBeenCalledWith('memo.txt', ''));
     expect(h.mkdir).not.toHaveBeenCalled();
@@ -248,7 +242,6 @@ describe('置き場所の書き込み', () => {
 
   it('パンくずの ▸ を押すと、その中のフォルダの一覧が出て、選ぶとそこへ移る。パスの欄には、押しても何もしない空きが残る', async () => {
     const el = await render();
-    // パスの欄に、押しても何もしない空き（押すとパスの書き換え）
     expect(el.querySelector('.file-explorer-path .file-explorer-path-gap')).not.toBeNull();
     const chevron = el.querySelector<HTMLButtonElement>('.file-explorer-crumb-chevron')!;
     chevron.click();
@@ -261,7 +254,6 @@ describe('置き場所の書き込み', () => {
     flushSync();
     expect(fileExplorer.dir).toBe('docs');
     expect(document.querySelector('.file-explorer-crumb-menu')).toBeNull();
-    // こんどは docs のパンくずがあり、その ▸ でも出る
     await vi.waitFor(() => expect(el.querySelectorAll('.file-explorer-crumb-chevron')).toHaveLength(2));
     expect(el.querySelectorAll('.file-explorer-crumb-chevron')[1].getAttribute('aria-label')).toBe('docsの中のフォルダ');
   });
@@ -278,7 +270,6 @@ describe('置き場所の書き込み', () => {
     const footer = el.querySelector('footer.file-explorer-footer');
     expect(footer?.querySelector('.file-explorer-selection-count')).not.toBeNull();
     expect(footer?.querySelector('button')).toBeNull();
-    // 下端は、一覧の後（いちばん後ろ）
     expect(el.querySelector('.file-explorer')?.lastElementChild).toBe(footer);
   });
 });
@@ -352,7 +343,6 @@ describe('項目の操作と貼り付け（コピー・切り取り・移動）'
   it('「…」はプロパティだけ（フォルダもファイルも）', async () => {
     const el = await render();
     expect(itemMenuLabels(el, 'docs')).toEqual(['プロパティ']);
-    // 開いたメニューを閉じる（外側を押す）
     document.querySelector<HTMLButtonElement>('.menu-backdrop')?.click();
     flushSync();
     expect(itemMenuLabels(el, 'a.txt')).toEqual(['プロパティ']);
@@ -505,7 +495,6 @@ describe('複数選択（選択モード）', () => {
     await vi.waitFor(() => expect(h.trash).toHaveBeenCalledTimes(2));
     expect(ui.confirmReq).toBeNull();
     expect(h.trash.mock.calls.map((c) => c[0])).toEqual(['a.txt', 'docs']);
-    // 取り消すトーストが出る
     expect(ui.toasts.some((t) => t.text?.includes('ゴミ箱に移しました') && t.action?.label === '取り消す')).toBe(true);
   });
 
@@ -521,14 +510,12 @@ describe('複数選択（選択モード）', () => {
     pressRow(el, 'docs');
     el.querySelector<HTMLButtonElement>('button[aria-label="削除"]')!.click();
     await vi.waitFor(() => expect(ui.toasts.some((t) => t.action?.label === '取り消す')).toBe(true));
-    // 成功トースト: id-a のみ
     const undoToast = ui.toasts.find((t) => t.action?.label === '取り消す');
     expect(undoToast).toBeTruthy();
-    // undo を実行したら id-a だけ restore を呼ぶ
     h.restore.mockResolvedValueOnce({ name: 'a.txt', path: 'a.txt', kind: 'file', size: 1, modified: 0, mime: null });
     undoToast!.action!.run();
     await vi.waitFor(() => expect(h.restore).toHaveBeenCalledTimes(1));
-    // 削除の応答（id-a）の ID で戻す（失敗した docs の ID は含まない）
+    // 削除の応答の ID で戻す（失敗した docs は含まない）
     expect(h.restore.mock.calls[0][0]).toBe('id-a');
   });
 
@@ -542,14 +529,12 @@ describe('複数選択（選択モード）', () => {
     await vi.waitFor(() => expect(ui.toasts.some((t) => t.action?.label === '取り消す')).toBe(true));
     const undoToast = ui.toasts.find((t) => t.action?.label === '取り消す');
     expect(undoToast).toBeTruthy();
-    // 置き場所を変更したことをシミュレート（置き場所の見分けが別の値を返す）
+    // 置き場所の見分けが別の値になる = 置き場所が変わった
     const spy = scopeAs('http://other:3000');
     try {
       undoToast!.action!.run();
       await new Promise((r) => setTimeout(r, 50));
-      // restore は呼ばれない
       expect(h.restore).not.toHaveBeenCalled();
-      // エラートーストが出る
       await vi.waitFor(() => expect(ui.toasts.some((t) => t.kind === 'error')).toBe(true));
     } finally {
       spy.mockRestore();
@@ -558,22 +543,19 @@ describe('複数選択（選択モード）', () => {
 
   it('削除後にカットバッファから成功したパスを除去する（trash→paste でnot_found にならない）', async () => {
     const el = await render();
-    // a.txt をカットバッファに入れる
     explorerBuffer.set('move', [{ path: 'a.txt', kind: 'file' }]);
     flushSync();
     expect(explorerBuffer.empty).toBe(false);
-    // a.txt を選択してゴミ箱へ
     explorerSelection.enter();
     flushSync();
     pressRow(el, 'a.txt');
     el.querySelector<HTMLButtonElement>('button[aria-label="削除"]')!.click();
     await vi.waitFor(() => expect(h.trash).toHaveBeenCalledTimes(1));
-    // バッファから a.txt が除去されている
     await vi.waitFor(() => expect(explorerBuffer.items.map((i) => i.path)).not.toContain('a.txt'));
   });
 
   it('複数ファイルアップロード: 1 件目成功後も 2 件目の同名確認が機能する', async () => {
-    // a.txt と b.txt をピッカーで選ぶ。b.txt は既存（overwrite 確認が出る）
+    // b.txt は既にあるので、上書きの確認が出る
     h.current = [{ name: 'b.txt', path: 'b.txt', kind: 'file' as const, size: 1, modified: 0, mime: null }];
     try {
     let uploadCount = 0;
@@ -590,50 +572,39 @@ describe('複数選択（選択モード）', () => {
     const b = new File(['b'], 'b.txt', { type: 'text/plain' });
     Object.defineProperty(input, 'files', { value: [a, b], configurable: true });
     input.dispatchEvent(new Event('change', { bubbles: true }));
-    // a.txt は新規 → 即 upload
     await vi.waitFor(() => expect(uploadCount).toBeGreaterThanOrEqual(1));
-    // b.txt は既存 → confirm が出る
     await vi.waitFor(() => expect(ui.confirmReq).not.toBeNull());
     expect(ui.confirmReq!.title).toContain('b.txt');
-    ui.confirmReq!.resolve(true); // 上書き許可
+    ui.confirmReq!.resolve(true);
     await vi.waitFor(() => expect(uploadCount).toBe(2));
     } finally {
-      h.current = null; // 次のテストのために元に戻す
+      h.current = null;
     }
   });
 });
 
 describe('内部 DnD（performInternalTransfer）', () => {
   it('drop 先が未読のとき api.list を呼んで一覧取得後に移動（1 回で完結）', async () => {
-    // dirIndex に docs の中身がないとき、performInternalTransfer 内で list を呼ぶ
-    // jsdom での DragEvent はフル再現が困難なので、動作結果（api.list の呼び出し数と move 呼出）で検証する
+    // jsdom は DragEvent を再現しきれないので、貼り付けで「貼り付け先の一覧を読んでから移す」道を通す（performInternalTransfer は通らない）
     h.list.mockImplementation(async (path?: string) => {
-      // docs のキャッシュがないのでリクエストが来る想定
-      if (path === 'docs') return []; // 空フォルダ（同名なし）
+      if (path === 'docs') return [];
       return h.current ?? listing;
     });
     h.move.mockResolvedValueOnce({ name: 'a.txt', path: 'docs/a.txt', kind: 'file' as const, size: 1, modified: 0, mime: null });
 
     await render();
-    // list が初期ロードで呼ばれた後のカウントを記録
     const countBefore = h.list.mock.calls.length;
 
-    // dirIndex の docs キャッシュをクリア（未読状態を再現）
+    // docs を未読にする
     dirIndex.invalidate('docs/x');
     flushSync();
 
-    // 内部 move の実行: explorerBuffer に a.txt を入れ、fileExplorer を docs へ移動して paste
-    // paste() は別のコードパス（performInternalTransfer でなく直接 runTransfer）だが、
-    // fetchDestEntries 相当の動作（list 呼び出し）を通じて docs の中身を取得する
     explorerBuffer.set('move', [{ path: 'a.txt', kind: 'file' }]);
-    fileExplorer.open('docs'); // docs へ移動
+    fileExplorer.open('docs');
     flushSync();
-    // docs の一覧が読み込まれるまで待つ
     await vi.waitFor(() => expect(h.list).toHaveBeenCalledWith('docs'));
-    // docs 一覧取得後に paste（fetchDestEntries 経由）
-    pasteClick(document.body as unknown as HTMLElement); // paste は body がなくても動く
+    pasteClick(document.body as unknown as HTMLElement);
 
-    // 最終的に list('docs') が呼ばれ、同名なし → move が呼ばれる
     await vi.waitFor(() => expect(h.move).toHaveBeenCalledTimes(1), { timeout: 3000 });
     expect(h.move).toHaveBeenCalledWith('a.txt', 'docs/a.txt', false);
     expect(h.list.mock.calls.length).toBeGreaterThan(countBefore);
@@ -678,7 +649,6 @@ describe('表示方法と並び順', () => {
 
     img.dispatchEvent(new Event('load'));
     flushSync();
-    // Loaded: the <img> alone, a direct child of the box
     expect([...tile.children]).toEqual([img]);
     expect(tile.classList.contains('file-explorer-thumb-alpha')).toBe(true);
     expect(cardIcon()).toEqual(['asset://localhost/pic.svg']);
@@ -794,7 +764,6 @@ describe('表示方法と並び順', () => {
     flushSync();
     expect(explorerView.of('').sortKey).toBe('size');
     expect(document.querySelector('.file-explorer-popup-menu')).toBeNull();
-    // ≡ の中にも、並び替えがある
     el.querySelector<HTMLButtonElement>('button[aria-label="メニュー"]')!.click();
     flushSync();
     expect(document.querySelector('.file-explorer-popup-menu')?.textContent).toContain('並び替え');
@@ -815,7 +784,6 @@ describe('表示方法と並び順', () => {
       expect(el.querySelector('.file-explorer-bar button[aria-label="削除"]')?.hasAttribute('data-clipped')).toBe(true);
       expect(el.querySelector('.file-explorer-bar button[aria-label="コピー"]')?.hasAttribute('data-clipped')).toBe(false);
       expect(el.querySelector('.file-explorer-bar .file-explorer-path')?.hasAttribute('data-clipped')).toBe(false);
-      // ≡（右端の操作）は、いつも出ている
       expect(el.querySelector('button[aria-label="メニュー"]')?.closest('[data-clipped]')).toBeNull();
       // 幅が戻る（何も回らない）と、全部出す。部品が増える（子の変化）で測り直す
       narrow = false;
@@ -881,11 +849,9 @@ describe('表示方法と並び順', () => {
 });
 
 describe('操作メニューは外側の幕より前にある（押せない不具合の再発防止）', () => {
-  // jsdom は、コンポーネントの（スコープの）CSS を当てないので、ここでは書き方を見る。
-  // 実際の押し方（タッチ）の検査は app/scripts/touch-check.mjs（ブラウザが要る・vitest の外）
+  // jsdom はコンポーネントの（スコープの）CSS を当てないので、書き方を見る
   it('メニューの見た目に z-index を書かない（design-system の .menu が幕（-1）より前に出る）', async () => {
     const { readFileSync } = await import('node:fs');
-    // テストは app/ で動く（npm test）
     for (const file of [KIT + 'FileExplorer.svelte', KIT + 'EntryActions.svelte']) {
       const css = (readFileSync(file, 'utf8').split('<style>')[1] ?? '').replace(/\/\*[\s\S]*?\*\//g, '');
       const menuRules = css.match(/[^{}]*(file-explorer-popup-menu|explorer-entry-menu)[^{}]*\{[^}]*\}/g) ?? [];
@@ -1114,7 +1080,6 @@ describe('OS のクリップボードとの同期', () => {
     expect(h.clip.files).toMatchObject({ paths: ['a.txt'], op: 'copy' });
     expect(h.clip.files?.token).toBe(explorerBuffer.clipToken);
     expect(h.clip.text).toBeNull();
-    // 別のフォルダへ貼る
     fileExplorer.open('docs');
     await vi.waitFor(() => expect(el.querySelector('.file-explorer-list')).not.toBeNull());
     pasteClick(el);
@@ -1271,7 +1236,6 @@ describe('拡大表示（前後は、このフォルダの拡大表示で見ら�
       expect(ui.lightbox?.alt).toBe('b.png');
       const gallery = ui.lightboxGallery!();
       expect(gallery.map((i) => i.alt)).toEqual(['a.png', 'b.png', 'c.png', 'doc.pdf']);
-      // いま開いているものが、並びの 2 番目
       expect(gallery.map((i) => i.src).indexOf(ui.lightbox!.src)).toBe(1);
     } finally {
       h.current = null;
@@ -1468,20 +1432,18 @@ describe('詳細の見出し', () => {
   });
 });
 
-/** 選択モードで、名前の行を押して選ぶ */
 function pressNamed(el: HTMLElement, name: string): void {
   const li = [...el.querySelectorAll<HTMLElement>('.file-explorer-item')].find((x) => x.textContent?.includes(name))!;
   li.querySelector<HTMLButtonElement>('.file-explorer-row')!.click();
   flushSync();
 }
 
-/** 送る・移す・消す・戻すの途中で置き場所が変わったときの決まり（新しい置き場所へは何も書かない） */
 describe('置き場所が変わったら、新しい置き場所へは書かない', () => {
   afterEach(() => {
     ui.toasts.length = 0;
   });
 
-  /** 答えを後から渡す約束（応答待ちの途中で、置き場所を切り替えるため） */
+  /** 応答待ちの途中で置き場所を切り替えるため */
   function deferred<T>(): { promise: Promise<T>; resolve: (v: T) => void } {
     let resolve!: (v: T) => void;
     const promise = new Promise<T>((r) => (resolve = r));
@@ -1630,7 +1592,7 @@ describe('置き場所が変わったら、新しい置き場所へは書かな�
   });
 });
 
-/** OS のドロップ（Windows の HTML5 の項目）を、本体（body）へ落とす */
+/** Windows の HTML5 の項目の形で落とす */
 function dropOs(el: HTMLElement, roots: { name: string; dir?: boolean }[]): void {
   const ev = new Event('drop', { bubbles: true, cancelable: true });
   const entries = roots.map((r) =>
@@ -1696,7 +1658,6 @@ describe('OS のドロップで取り込むフォルダの一時の名前', () =
   });
 });
 
-/** PC の選択（0 件でも操作が続く）: 行の押し・ダブルクリック・Enter・F2・空きスペース */
 describe('PC の選択（0 件でも続く。ダブルクリック・Enter で開く）', () => {
   beforeEach(() => {
     dsk.desktop = true;
@@ -1848,7 +1809,6 @@ describe('PC の選択（0 件でも続く。ダブルクリック・Enter で�
       keyRow(el, 'doc.pdf', 'Enter');
       expect(downloadFile.mock.calls.map(([req]) => req.name)).toEqual(['pic.png', 'doc.pdf']);
       expect(ui.lightbox).toBeNull();
-      // 選びは変えない（0 件のまま）
       expect(count(el)).toBe('4 件');
       keyRow(el, 'doc.pdf', ' ');
       expect(ui.lightbox).toMatchObject({ alt: 'doc.pdf', kind: 'pdf' });
@@ -1919,7 +1879,6 @@ describe('PC の選択（0 件でも続く。ダブルクリック・Enter で�
       press('a.txt');
       await vi.waitFor(() => expect(document.querySelector('.file-explorer-context .menu-item')?.textContent?.trim()).toBe('エディター'));
       expect(list).toHaveBeenCalledWith('a.txt');
-      // 開いたときに最初の項目へフォーカス。↑↓で移れる
       const first = document.querySelector<HTMLElement>('.file-explorer-context .menu-item')!;
       expect(document.activeElement).toBe(first);
       first.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
@@ -1990,7 +1949,6 @@ function renameKeyEsc(el: HTMLElement): void {
   flushSync();
 }
 
-/** タッチ（Android）: 従来どおり。0 件で終わる・タップで開く・長押しで選ぶ */
 describe('タッチ（Android）の選択は従来どおり（0 件で終わる）', () => {
   it('選びを外して 0 件になると選択モードを終え、タップは開く動作に戻る', async () => {
     const el = await render();
@@ -2002,7 +1960,6 @@ describe('タッチ（Android）の選択は従来どおり（0 件で終わる�
     expect(explorerSelection.active).toBe(false);
     expect(el.querySelector('.file-explorer-check')).toBeNull();
     expect(count(el)).toBe('3 件');
-    // 0 件に戻ったあと、フォルダのタップは開く
     rowOf(el, 'docs').querySelector<HTMLElement>('.file-explorer-row')!.click();
     flushSync();
     expect(fileExplorer.dir).toBe('docs');
@@ -2022,12 +1979,9 @@ describe('タッチ（Android）の選択は従来どおり（0 件で終わる�
   }
 });
 
-/** 名前の行（一覧の 1 件）。PC・タッチの選択のテストで使う */
 function rowOf(el: HTMLElement, name: string): HTMLElement {
   return [...el.querySelectorAll<HTMLElement>('.file-explorer-item')].find((li) => li.textContent?.includes(name))!;
 }
-
-/* ---- ゴミ箱は、ふつうのフォルダとして開く（.trash。直下の項目は元の名前で出す・元へ戻す・完全削除） ---- */
 
 const ID1 = '01HZX0000000000000000000AB';
 const ID2 = '01HZX0000000000000000000CD';
@@ -2069,7 +2023,6 @@ function serve(map: Record<string, Entry[] | 'pending' | 'error'>): void {
   });
 }
 
-/** 名前の表示（一覧に出ている通り） */
 function names(el: HTMLElement): string[] {
   return [...el.querySelectorAll('.file-explorer-name-text')].map((t) => t.textContent?.trim() ?? '');
 }
@@ -2079,7 +2032,6 @@ function btn(el: HTMLElement, label: string): HTMLButtonElement | null {
 function toastTexts(): string[] {
   return ui.toasts.map((t) => t.text);
 }
-/** 既存の名前の項目を、選択モードのまま押す（選ぶ） */
 function pickRow(el: HTMLElement, name: string): void {
   rowOf(el, name).querySelector<HTMLElement>('.file-explorer-row')!.click();
   flushSync();
@@ -2270,7 +2222,6 @@ describe('ゴミ箱は、ふつうのフォルダとして開く（.trash）', (
     expect(btn(el, '切り取り')!.disabled).toBe(true);
     expect(btn(el, '削除')!.disabled).toBe(true);
     expect(btn(el, '元へ戻す')).toBeNull();
-    // 名前は変えない（押しても入力欄にならない）
     const row = rowOf(el, '.trash');
     row.querySelector<HTMLElement>('.file-explorer-name-text')!.click();
     flushSync();
@@ -2283,13 +2234,10 @@ describe('ゴミ箱は、ふつうのフォルダとして開く（.trash）', (
     fileExplorer.open(ALIAS4);
     flushSync();
     await vi.waitFor(() => expect(names(el)).toEqual(['sub', 'k.txt']));
-    // 新しいファイル・フォルダは出さない
     expect(menuLabels(el).some((l) => l.includes('新しいファイル'))).toBe(false);
-    // アップロードは止める（理由を出す）
     pick(el, new File(['x'], 'new.txt'));
     expect(h.upload).not.toHaveBeenCalled();
     expect(toastTexts().some((t) => t.includes('ゴミ箱の中には書き込めません'))).toBe(true);
-    // 中身を選ぶ: コピーはできる、切り取り・削除はできない
     explorerSelection.enter();
     flushSync();
     pickRow(el, 'k.txt');
@@ -2436,7 +2384,6 @@ describe('ゴミ箱は、ふつうのフォルダとして開く（.trash）', (
     flushSync();
     expect(fileExplorer.dir).toBe(ALIAS4);
     expect(explorerSelection.active).toBe(false);
-    // 戻る
     fileExplorer.back();
     flushSync();
     unmount(instance!);
@@ -2469,7 +2416,6 @@ describe('ゴミ箱の中のパンくずも、元の名前で出す', () => {
     await vi.waitFor(() => expect(names(el)).toContain('k.txt'));
     const crumbs = [...el.querySelectorAll<HTMLButtonElement>('.file-explorer-crumb')].map((b) => b.textContent?.trim());
     expect(crumbs).toEqual(['ルート', '.trash', 'old']);
-    // 「.trash」の段へ戻る
     const trashCrumb = [...el.querySelectorAll<HTMLButtonElement>('.file-explorer-crumb')].find((b) => b.textContent?.trim() === '.trash')!;
     trashCrumb.click();
     flushSync();
@@ -2560,8 +2506,6 @@ async function waitEnabled(el: HTMLElement, label: string): Promise<void> {
   });
 }
 
-/* ---- 読み直しの状態を追う（無効化されたあと、判定と名前の表示を直す） ---- */
-
 function crumbTexts(el: HTMLElement): string[] {
   return [...el.querySelectorAll<HTMLButtonElement>('.file-explorer-crumb')].map((b) => b.textContent?.trim() ?? '');
 }
@@ -2584,7 +2528,7 @@ describe('ゴミ箱の中にいるあいだに .trash が変わったら、直�
       flushSync();
       expect(crumbTexts(el)).toEqual(['ルート', '.trash', 'old']);
     });
-    // 直下（root）と .trash を読み直した（以前は読み直さず、段が別名のまま戻らなかった）
+    // 直下（root）と .trash を読み直さないと、段が別名のままになる
     expect(h.list.mock.calls.map((c) => (c as unknown[])[0])).toEqual(expect.arrayContaining(['', '.trash']));
   });
 
@@ -2638,8 +2582,6 @@ describe('ゴミ箱の中にいるあいだに .trash が変わったら、直�
   });
 });
 
-/* ---- B: 選んだ項目への操作（削除・元へ戻す・完全削除）は、同時に 1 つだけ ---- */
-
 describe('選んだ項目への操作は、同時に 1 つだけ（確認の途中も含む）', () => {
   beforeEach(() => {
     ui.lightbox = null;
@@ -2653,7 +2595,6 @@ describe('選んだ項目への操作は、同時に 1 つだけ（確認の途�
   }
   const restored = { name: 'report.pdf', path: 'docs/report.pdf', kind: 'file' as const, size: 1, modified: 0, mime: null };
 
-  /** .trash を開いて、report.pdf を選んだ状態にする */
   async function openWithOneSelected(): Promise<HTMLElement> {
     serve({ '': rootList(), '.trash': trashList() });
     const el = await render();
@@ -2736,7 +2677,6 @@ describe('選んだ項目への操作は、同時に 1 つだけ（確認の途�
       h.restore.mockImplementationOnce(() => old.promise);
       btn(el, '元へ戻す')!.click();
       await vi.waitFor(() => expect(h.restore).toHaveBeenCalledTimes(1));
-      // 置き場所を変える（接続先の変更の通知。選びも外す）
       switchPlace('http://b.test');
       explorerSelection.clear();
       flushSync();
@@ -2767,8 +2707,6 @@ describe('選んだ項目への操作は、同時に 1 つだけ（確認の途�
     }
   });
 });
-
-/* ---- 特別なフォルダの中・OS のドロップの途中で置き場所が変わったとき・ドラッグの印 ---- */
 
 describe('特別なフォルダの中でも、「新しいファイル」は出る（フォルダを断るのは置き場所の側）', () => {
   it('新しいファイルは、special の中の ≡ にもある。末尾が / の名前（フォルダ）も、部品は断らず置き場所に任せる（失敗は理由を出す）', async () => {
@@ -2933,7 +2871,6 @@ describe('ドラッグの印（EXPLORER_DRAG_TYPE）', () => {
     expect(dragOut.mock.calls[0][0].map((entry) => entry.path).sort()).toEqual(['a.txt', 'docs']);
   });
 
-  /** 押す・動かす（pointerType を選べる） */
   const press = (target: EventTarget, type: string, x: number, buttons: number, pointerType = 'mouse') => {
     const ev = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, button: 0, buttons });
     Object.defineProperties(ev, { pointerType: { value: pointerType }, pointerId: { value: 1 } });
@@ -3250,7 +3187,6 @@ describe('ゴミ箱の無い置き場所（caps.trash が偽）の削除は、�
   });
 });
 
-/** PC で、項目の右クリックのメニュー・名前の文字を押しての書き換え・ドラッグでの囲み・フォルダのサイズ・ドラッグの印 */
 describe('PC の操作（右クリックのメニュー・名前を押して書き換え・囲んで選ぶ・フォルダのサイズ）', () => {
   beforeEach(() => {
     dsk.desktop = true;
@@ -3774,7 +3710,7 @@ describe('キーボードの操作（PC）: 矢印で項目を移る・ホット
   it('ホットキーは、keymap で置き換えられる（置き換えた操作の元のキーは効かない）', async () => {
     await render();
     explorerSelection.replace(['a.txt']);
-    // 既定では F2 が名前の変更。keymap を渡す試験は、アプリ側（App.tabs.test.ts）が受け持つ
+    // 既定では F2 が名前の変更
     const ev = press('F9');
     expect(ev.defaultPrevented).toBe(false);
   });
@@ -3799,7 +3735,7 @@ describe('作成日時・フォルダのサイズの写し・貼り付けの予�
     el = await render();
     expect([...el.querySelectorAll('.file-explorer-columns span')].map((s) => s.textContent)).toContain('作成日時');
     expect(menuLabels(el).join()).toContain('作成日時');
-    // 並び替え: 作成日時の順（フォルダは先）
+    // フォルダは先
     menuClick(el, '作成日時');
     const names = [...el.querySelectorAll('.file-explorer-item')].map((li) => (li as HTMLElement).dataset.path);
     expect(names).toEqual(['docs', 'pic.png', 'a.txt']);
@@ -3893,7 +3829,6 @@ describe('パス欄・同じフォルダへの貼り付け', () => {
     flushSync();
     expect(input(el)).toBeNull();
     expect(explorerSelection.paths()).toEqual(['a.txt']);
-    // 書いて、Enter: そのパスへ移る
     field(el).click();
     flushSync();
     await vi.waitFor(() => expect(input(el)).not.toBeNull());
@@ -4108,13 +4043,13 @@ describe('cross-place paste undo and redo', () => {
     h.current = [entry('a.txt')];
     try {
       await renderReady();
-      // Step 1: Delete local a.txt so a trashEntry sits on top of explorerHistory.
+      // Delete local a.txt so a trashEntry sits on top of explorerHistory.
       explorerSelection.replace(['a.txt']);
       document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true, cancelable: true }));
       await vi.waitFor(() => expect(h.trash).toHaveBeenCalledWith('a.txt'));
       await vi.waitFor(() => expect(explorerHistory.canUndo).toBe(true));
 
-      // Step 2: Re-mount with a pending copy from the share (like switching back from Disnans) and paste into the same local folder.
+      // Re-mount with a pending copy from the share and paste into the same local folder.
       if (instance) await unmount(instance);
       target?.remove();
       instance = undefined;
@@ -4134,7 +4069,7 @@ describe('cross-place paste undo and redo', () => {
       await vi.waitFor(() => expect(remote.api.getNative).toHaveBeenCalledWith('a.txt', '/local/a.txt', expect.anything()));
       await vi.waitFor(() => expect(explorerHistory.undoLabel).toBe('ペースト: a.txt'));
 
-      // Step 3: Ctrl+Z must trash the newly pasted local copy, not restore the old deleted a.txt.
+      // Ctrl+Z must trash the newly pasted local copy, not restore the old deleted a.txt.
       h.trash.mockClear();
       h.restore.mockClear();
       h.restore.mockRejectedValueOnce(Object.assign(new Error('「a.txt」は元の場所に同じ名前があるため、戻せません'), { code: 'exists' }));
@@ -4146,7 +4081,7 @@ describe('cross-place paste undo and redo', () => {
       expect(remote.api.trash).not.toHaveBeenCalled();
       expect(ui.toasts.some((t) => t.kind === 'error')).toBe(false);
 
-      // Step 4: Ctrl+Y restores the trashed pasted copy.
+      // Ctrl+Y restores the trashed pasted copy.
       h.restore.mockReset();
       h.restore.mockResolvedValueOnce(entry('a.txt'));
       document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'y', ctrlKey: true, bubbles: true, cancelable: true }));
@@ -4221,7 +4156,6 @@ describe('cross-place paste undo and redo', () => {
       expect(h.trash).not.toHaveBeenCalled();
       expect(remote.api.putNative).not.toHaveBeenCalled();
 
-      // Remove the collision and retry Ctrl+Z: moves back via putNative and trashes the local copy.
       remote.files.delete('cut.txt');
       document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true, cancelable: true }));
       await vi.waitFor(() => expect(remote.api.putNative).toHaveBeenCalledWith('cut.txt', '/local/cut.txt'));
@@ -4549,7 +4483,7 @@ describe('列の幅・待つカーソル・戻ったときのフォーカス・�
     press('End', 'End');
     expect(explorerSelection.paths()).toEqual([order.at(-1)]);
     expect(document.activeElement?.closest('.file-explorer-item')?.getAttribute('data-path')).toBe(order.at(-1));
-    // Home は、この keymap では割り当てていない（G G に置き換えた）
+    // この keymap は Home を割り当てず、G G にしている
     press('Home', 'Home');
     expect(explorerSelection.paths()).toEqual([order.at(-1)]);
     press('g', 'KeyG');
@@ -4568,14 +4502,12 @@ describe('列の幅・待つカーソル・戻ったときのフォーカス・�
     flushSync();
     expect(document.querySelector('.file-explorer-context-menu')).toBeNull();
     expect(explorerSelection.paths()).toEqual(['a.txt']);
-    // ≡ のメニュー
     el.querySelector<HTMLButtonElement>('button[aria-label="メニュー"]')!.click();
     flushSync();
     expect(document.querySelector('.file-explorer-popup-menu')).not.toBeNull();
     document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
     flushSync();
     expect(document.querySelector('.file-explorer-popup-menu')).toBeNull();
-    // メニューが無いときの Esc は、これまでどおり選択解除
     document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
     flushSync();
     expect(explorerSelection.paths()).toEqual([]);
@@ -4601,9 +4533,9 @@ describe('列の幅・待つカーソル・戻ったときのフォーカス・�
     ptr('pointerdown', 300);
     ptr('pointermove', 360);
     expect(root.style.getPropertyValue('--col-kind')).toBe('60px');
-    ptr('pointermove', 5000); // 右へ行きすぎても上限で止まる
+    ptr('pointermove', 5000);
     expect(root.style.getPropertyValue('--col-kind')).toBe('1000px');
-    ptr('pointermove', -400); // 左へ行きすぎても下限で止まる
+    ptr('pointermove', -400);
     expect(root.style.getPropertyValue('--col-kind')).toBe('48px');
     expect(saved).toEqual([]);
     ptr('pointerup', -400);
@@ -4689,7 +4621,6 @@ describe('列の幅・待つカーソル・戻ったときのフォーカス・�
   it('フォルダごとに、最後に選んだ項目を一時記憶する。そのフォルダへ入る・戻るとき、そこを選び直す（上がったときは、いたフォルダ）', async () => {
     const el = await render();
     await vi.waitFor(() => expect(el.querySelector('.file-explorer-item')).not.toBeNull());
-    // docs へ入る（前に選んだ項目が無いので、最初の項目を選ぶ）。そこで pic.png を選んで、上へ上がる（いたフォルダ docs が選ばれる）
     fileExplorer.open('docs');
     await vi.waitFor(() => expect(h.list).toHaveBeenCalledWith('docs'));
     await vi.waitFor(() => expect(el.querySelector('.file-explorer-item')).not.toBeNull());
@@ -4699,7 +4630,6 @@ describe('列の幅・待つカーソル・戻ったときのフォーカス・�
     await vi.waitFor(() => expect(explorer.lastSelected.get('docs')).toBe('pic.png'));
     fileExplorer.up();
     await vi.waitFor(() => expect(explorerSelection.paths()).toEqual(['docs']));
-    // もう一度 docs へ入ると、docs で最後に選んだ pic.png が選ばれる
     fileExplorer.open('docs');
     await vi.waitFor(() => expect(explorerSelection.paths()).toEqual(['pic.png']));
     expect(document.activeElement?.closest('.file-explorer-item')?.getAttribute('data-path')).toBe('pic.png');
@@ -4707,7 +4637,7 @@ describe('列の幅・待つカーソル・戻ったときのフォーカス・�
 
   it('counted folder sizes are not counted again after a tab switch (a new screen). A folder still being counted shows the loader', async () => {
     h.folderSize.mockClear();
-    h.folderSize.mockImplementation(() => new Promise(() => {})); // 数え終わらない
+    h.folderSize.mockImplementation(() => new Promise(() => {}));
     const el = await render();
     // No words on screen: only the loader's name for a screen reader
     await vi.waitFor(() => expect(rowOf(el, 'docs').querySelector('.file-explorer-col-size .loader')?.textContent).toBe('計算中'));
@@ -4770,7 +4700,7 @@ describe('列の幅・待つカーソル・戻ったときのフォーカス・�
       press('Delete');
       await vi.waitFor(() => expect(h.trash).toHaveBeenCalledWith('a.txt'));
 
-      // 削除が終わる前に次の項目（pic.png）へ移動
+      // 削除が終わる前に
       press('ArrowDown');
       expect(explorerSelection.paths()).toEqual(['pic.png']);
 
@@ -4779,7 +4709,6 @@ describe('列の幅・待つカーソル・戻ったときのフォーカス・�
       await vi.waitFor(() => expect(el.querySelectorAll('.file-explorer-item').length).toBe(2));
       expect(explorerSelection.paths()).toEqual(['pic.png']);
 
-      // 上キーを押しても末尾に飛ばず、直前の docs へ移る
       press('ArrowUp');
       expect(explorerSelection.paths()).toEqual(['docs']);
     } finally {
@@ -4861,14 +4790,12 @@ describe('Android drag and drop', () => {
       vi.advanceTimersByTime(LONG_PRESS_MS + 20);
       flushSync();
 
-      // Immediate drag start + visual dimming/ghost before any finger movement.
       expect(dragOut).toHaveBeenCalledTimes(1);
       expect(dragOut.mock.calls[0][0].map((x: Entry) => x.path).sort()).toEqual(['a.txt', 'pic.png']);
       expect(row.classList.contains('is-dragging')).toBe(true);
       expect(row.classList.contains('file-explorer-item-dragging')).toBe(true);
       expect(document.querySelector<HTMLElement>('body > div.ghost')?.hidden).toBe(false);
 
-      // Lifting without moving (moved: false) never triggers a move even over a folder row, and keeps selection.
       const dragId = (dragOut.mock.calls[0][2] as { dragId: string }).dragId;
       const docsRow = el.querySelector<HTMLElement>('[data-drop-dir="docs"]')!;
       document.elementFromPoint = () => docsRow;
@@ -4888,7 +4815,6 @@ describe('Android drag and drop', () => {
       await vi.waitFor(() => expect(row.classList.contains('is-dragging')).toBe(false));
       expect(h.move).not.toHaveBeenCalled();
 
-      // Rotating and then moving past the threshold (moved: true, rotated: true) moves to the target folder.
       h.list.mockImplementation(async (dir) => (dir === 'docs' ? [] : listing));
       row.dispatchEvent(touchEv('touchstart', [touch]));
       row.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: 20, clientY: 20 }));
@@ -4904,7 +4830,6 @@ describe('Android drag and drop', () => {
       dragOut.mockClear();
       dragOut.mockResolvedValue(true);
 
-      // Failed drag start restores row visuals immediately and hides ghost.
       dragOut.mockResolvedValueOnce(false);
       row.dispatchEvent(touchEv('touchstart', [touch]));
       row.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: 20, clientY: 20 }));
@@ -4914,7 +4839,6 @@ describe('Android drag and drop', () => {
       await vi.waitFor(() => expect(row.classList.contains('is-dragging')).toBe(false));
       expect(document.querySelector<HTMLElement>('body > div.ghost')?.hidden).toBe(true);
 
-      // Interruptions (blur) clear dragging state and ghost immediately.
       row.dispatchEvent(touchEv('touchstart', [touch]));
       row.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: 20, clientY: 20 }));
       vi.advanceTimersByTime(LONG_PRESS_MS + 20);
@@ -4924,7 +4848,7 @@ describe('Android drag and drop', () => {
       flushSync();
       expect(row.classList.contains('is-dragging')).toBe(false);
       expect(document.querySelector<HTMLElement>('body > div.ghost')?.hidden).toBe(true);
-      // Regression: Chromium / Android WebView fires pointerdown BEFORE touchstart.
+      // Chromium / Android WebView fires pointerdown before touchstart.
       dragOut.mockClear();
       row.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: 20, clientY: 20 }));
       row.dispatchEvent(touchEv('touchstart', [touch]));
@@ -4968,7 +4892,6 @@ describe('Android drag and drop', () => {
         return ev;
       };
 
-      // touchend before OS takeover drops back and restores row.
       row.dispatchEvent(touchEv('touchstart', [t1]));
       row.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: 20, clientY: 20 }));
       vi.advanceTimersByTime(LONG_PRESS_MS + 20);
@@ -4978,7 +4901,6 @@ describe('Android drag and drop', () => {
       await vi.waitFor(() => expect(row.classList.contains('is-dragging')).toBe(false));
       expect(document.querySelector<HTMLElement>('body > div.ghost')?.hidden).toBe(true);
 
-      // 2nd finger before OS takeover drops back and restores row.
       row.dispatchEvent(touchEv('touchstart', [t1]));
       row.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: 20, clientY: 20 }));
       vi.advanceTimersByTime(LONG_PRESS_MS + 20);
@@ -5026,24 +4948,20 @@ describe('Android drag and drop', () => {
         return ev;
       };
 
-      // Long-press enters range selection (touchDrag active).
       row.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: 20, clientY: 20 }));
       row.dispatchEvent(makeTouchEv('touchstart', [t1], [t1]));
       vi.advanceTimersByTime(LONG_PRESS_MS + 20);
       flushSync();
       expect(rootEl.hasAttribute('data-touch-dragging')).toBe(true);
 
-      // Lifting finger 2 first while finger 1 is still down must NOT end touchDrag.
       row.dispatchEvent(makeTouchEv('touchend', [t1], [t2]));
       flushSync();
       expect(rootEl.hasAttribute('data-touch-dragging')).toBe(true);
 
-      // Lifting finger 1 while finger 2 remains outside the list MUST end touchDrag.
       row.dispatchEvent(makeTouchEv('touchend', [t2], [t1]));
       flushSync();
       expect(rootEl.hasAttribute('data-touch-dragging')).toBe(false);
 
-      // Resting finger outside list before touching row does not cancel long-press via '2nd finger'.
       const picRow = el.querySelector<HTMLElement>('li.file-explorer-item[data-path="pic.png"]')!;
       explorerSelection.clear();
       flushSync();
@@ -5224,7 +5142,6 @@ describe('Android drag and drop', () => {
       explorerSelection.start('a.txt');
       flushSync();
 
-      // Long-pressing a selected folder does NOT start Android drag-out or show a card.
       const dirRow = el.querySelector<HTMLElement>('li.file-explorer-item[data-path="docs"]')!;
       dirRow.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: 20, clientY: 20 }));
       vi.advanceTimersByTime(LONG_PRESS_MS + 20);
@@ -5287,7 +5204,6 @@ describe('Android drag and drop', () => {
       explorerSelection.replace(['docs', 'a.txt']);
       flushSync();
 
-      // Long-pressing the selected folder starts the drag with everything selected.
       let dragId = longPress('docs');
       expect(dragOut.mock.calls[0][0].map((x: Entry) => x.path).sort()).toEqual(['a.txt', 'docs']);
       expect(rowOf('docs').classList.contains('is-dragging')).toBe(true);
@@ -5297,7 +5213,6 @@ describe('Android drag and drop', () => {
       await vi.waitFor(() => expect(h.move).toHaveBeenCalledTimes(1));
       expect(h.move).toHaveBeenCalledWith('a.txt', 'docs/a.txt', false);
 
-      // Dropped on another folder: both move.
       h.move.mockClear();
       explorerSelection.replace(['docs', 'a.txt']);
       flushSync();
@@ -5306,7 +5221,6 @@ describe('Android drag and drop', () => {
       await vi.waitFor(() => expect(h.move).toHaveBeenCalledTimes(2));
       expect(h.move.mock.calls.map((c) => [c[0], c[1]]).sort()).toEqual([['a.txt', 'work/a.txt'], ['docs', 'work/docs']]);
 
-      // A folder alone dropped on itself does nothing.
       h.move.mockClear();
       explorerSelection.replace(['docs']);
       flushSync();
@@ -5323,7 +5237,6 @@ describe('Android drag and drop', () => {
       osDrop.dragEndHandler!({ dragId, accepted: false, outside: true });
       expect(toastSpy).toHaveBeenCalledWith('フォルダは他のアプリに渡せません', 'error');
 
-      // Cancelled inside the app, or files only dropped outside: nothing to say.
       toastSpy.mockClear();
       explorerSelection.replace(['docs']);
       flushSync();
@@ -5397,7 +5310,6 @@ describe('Android drag and drop', () => {
     document.elementFromPoint = () => docsRow;
     const toastSpy = vi.spyOn(explorer.host, 'toast');
     try {
-      // 1. Successful same-place own drop executes move (never copy), and duplicate drop is ignored.
       h.move.mockClear();
       h.copy.mockClear();
       const dragId = registerOwnDrag({
@@ -5413,7 +5325,6 @@ describe('Android drag and drop', () => {
       expect(h.move).toHaveBeenCalledWith('a.txt', 'docs/a.txt', false);
       expect(h.copy).not.toHaveBeenCalled();
 
-      // 2. Failed move keeps source intact and reports an error (no deletion).
       h.move.mockClear();
       h.remove.mockClear();
       h.trash.mockClear();
@@ -5461,7 +5372,6 @@ describe('Android drag and drop', () => {
       await osDrop.handler!({ id: 51, position: { x: 10, y: 10 } });
       await vi.waitFor(() => expect(explorerSelection.has('dropped.txt')).toBe(true));
 
-      // Navigate away before drop finishes -> must NOT select in the new folder.
       explorerSelection.clear();
       let finishCopy!: (e: Entry) => void;
       explorer.api.copyLocalFile = vi.fn(() => new Promise<Entry>((resolve) => { finishCopy = resolve; }));

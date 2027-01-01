@@ -2,7 +2,6 @@ import type { CrossSource } from '../crossPlace';
 import { baseName, parentOf } from '../path';
 import type { Entry, ExplorerApi } from '../types';
 
-// A place in memory that behaves like a real one: folders, modification times, and an optional trash.
 // It refuses to replace items, like the real places do, and records what was done (`log`).
 
 type Node = { kind: 'dir'; modified: number } | { kind: 'file'; body: string; modified: number };
@@ -27,7 +26,6 @@ let clock = 1000;
 let places = 0;
 const all = new Map<string, MemoryPlace>();
 
-/** Reads a file of any memory place by the URL its `readUrl` gives. */
 export async function readMemory(url: string): Promise<Blob> {
   const [id, ...rest] = url.split(':');
   return all.get(id)!.read(rest.join(':'));
