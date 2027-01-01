@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { bundleProblems, manifestProblems, run, sourceProblems, specifiers } from '../scripts/check-boundary.mjs';
 
-// 境界の検査そのものの試験（本物のソースは問題なし。悪い例を、ちゃんと見つける）。
-
 describe('ソースの import', () => {
   it('相手を全部の書き方から拾う（import・export from・動的・require）', () => {
     const src = `

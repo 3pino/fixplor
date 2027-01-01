@@ -1,7 +1,7 @@
 #pragma once
 #include "index.hpp"
 
-// USN records written by hand, for the tests and the benchmark.
+// USN records written by hand.
 namespace fx {
 
 inline constexpr DWORDLONG synthetic_root = (5ull << 48) | 5;

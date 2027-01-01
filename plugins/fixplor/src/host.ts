@@ -5,16 +5,12 @@ import PdfThumb from './PdfThumb.svelte';
 import { bridge } from './pdfThumbBridge';
 import type { HostFiles, HostGlobal, HostPlatform, SharedEntry } from './sdk';
 
-/**
- * エクスプローラーの部品が本体から借りる機能（ExplorerHost）を、プラグインの口（`disnans.ui`・`disnans.app.platform`）で作る。
- * 本体の状態は触らない（プレーンな値と関数だけを受け渡す）。
- */
+/** 本体とは、プレーンな値と関数だけを受け渡す */
 export function createHost(disnans: Pick<HostGlobal, 'ui'>, opts: { platform: HostPlatform; files?: Pick<HostFiles, 'dragOut'> }): ExplorerHost {
   const ui = disnans.ui;
   bridge.render = (el, o) => ui.renderPdfThumb(el, o.url, { key: o.key });
   const dragOutFn = opts.files?.dragOut;
   const androidDragOut = opts.platform.os === 'android' && typeof dragOutFn === 'function';
-  /** 画像（Linux の WebView の代わりの経路も含めて、本体が読む）。部品は File を受ける */
   const readImage = async (): Promise<File | null> => {
     const blob = await ui.clipboard.readImage();
     return blob ? new File([blob], 'image.png', { type: blob.type || 'image/png' }) : null;
@@ -43,7 +39,7 @@ export function createHost(disnans: Pick<HostGlobal, 'ui'>, opts: { platform: Ho
         }
       : {}),
     viewerKind: (name, mime) => basicViewerKind(name, mime),
-    // Space・Ctrl+Enter のプレビュー。Disnans の拡大表示が出せる種類（写真・PDF・文字）だけ。音声と動画は、本体の拡大表示に無いので除く
+    // 本体の拡大表示は、音声と動画を出せないので除く
     previewKind: (name, mime) => {
       const kind = basicPreviewKind(name, mime);
       return kind === 'audio' || kind === 'video' ? null : kind;
@@ -71,7 +67,6 @@ export function createHost(disnans: Pick<HostGlobal, 'ui'>, opts: { platform: Ho
       readNativeImage: readImage,
       textName: () => ui.clipboard.textName(),
     },
-    // 保存（サーバーの URL）は、本体の保存（Tauri は直接保存）
     download: {
       file: (req) => ui.download(req),
       intercept: (ev, req) => ui.interceptDownload(ev, req),
