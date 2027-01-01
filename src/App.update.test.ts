@@ -189,7 +189,9 @@ describe('アプリの更新', () => {
     await settle();
     button('アップデートを確認').click();
     await settle();
-    expect(modalText()).toContain('エラー: ネットワークに接続できません');
+    expect(modalText()).toContain(
+      'アップデートを確認できませんでした。インターネット接続を確認して、しばらくしてからお試しください',
+    );
     button('リリースページを開く').click();
     await settle();
     expect(h.state.log).toContain('release-page');
