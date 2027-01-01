@@ -634,6 +634,32 @@ describe('表示方法と並び順', () => {
     expect(el.querySelector('.file-explorer-thumb svg')).not.toBeNull();
   });
 
+  it('asks for a thumbnail of the size of a tile, and shows the other source when it cannot be made', async () => {
+    explorerView.setView('', 'grid');
+    const sides: (number | undefined)[] = [];
+    const urls = {
+      ...explorer.urls,
+      thumbUrl: (e: Entry, side?: number) => {
+        if (e.name !== 'pic.png') return null;
+        sides.push(side);
+        return 'thumb://pic';
+      },
+      thumbFallback: () => 'asset://localhost/pic.png',
+    };
+    const el = await render({ explorer: { ...explorer, urls } });
+    const img = el.querySelector<HTMLImageElement>('.file-explorer-thumb img')!;
+    expect(img.getAttribute('src')).toBe('thumb://pic');
+    expect([128, 256, 512]).toContain(sides[0]);
+
+    img.dispatchEvent(new Event('error'));
+    flushSync();
+    expect(img.getAttribute('src')).toBe('asset://localhost/pic.png');
+    // the other source failing too changes nothing more
+    img.dispatchEvent(new Event('error'));
+    flushSync();
+    expect(img.getAttribute('src')).toBe('asset://localhost/pic.png');
+  });
+
   it('shows the icon on an image tile until the image is loaded, and gives the drag card what the tile shows', async () => {
     explorerView.setView('', 'grid');
     // An address the drag card takes (`fake://` is not one)

@@ -1,0 +1,13 @@
+// Small copies of images for the grid, made and kept by Rust (src-tauri/src/thumbs.rs)
+import { runner, tauriCall, type Call } from './call';
+
+/** The scheme that serves them */
+export const THUMB_SCHEME = 'fixthumb';
+
+/** The formats that get a copy (src-tauri/src/thumbs/picture.rs). Others are shown from the file itself */
+export const hasThumbnail = (name: string): boolean => /\.(jpe?g|jfif|png|gif|webp|bmp)$/i.test(name);
+
+/** Removes the copies made for a place. A failure leaves them to be cleared by the system */
+export async function forgetThumbnails(place: string, call: Call = tauriCall): Promise<void> {
+  await runner(call)<void>('thumbs_forget', { place }).catch(() => {});
+}

@@ -45,6 +45,7 @@
   import { springLoad } from './lib/springLoad';
   import { createDavFs } from './lib/fs/webdav';
   import { createCreds, type CredSecret } from './lib/fs/creds';
+  import { forgetThumbnails } from './lib/fs/thumb';
   import { createPins } from './lib/fs/pins';
   import Button from '@3pino/ui-kit-web/Button.svelte';
   import { FsError, type CertIssue, type FsPlace } from './lib/fs/types';
@@ -1355,7 +1356,10 @@
     networkSaving = r.place.id;
     networkIndex.forget(r.place.id);
     // 接続先を変えたら、前の接続先への固定は使わない（残さない）
-    if (editing && editing.url !== r.place.url) await pins.clear(editing.id).catch(() => {});
+    if (editing && editing.url !== r.place.url) {
+      await pins.clear(editing.id).catch(() => {});
+      void forgetThumbnails(editing.id);
+    }
     try {
       if (cred) await creds.set(r.place.id, r.place.url, cred.user, cred.password, cred.key);
       else if (hadCred) await creds.clear(r.place.id);
@@ -1398,6 +1402,7 @@
     bookmarks.removePlace(p.id);
     visits.removePlace(p.id);
     forget(p.id);
+    void forgetThumbnails(p.id);
     // 保管した資格情報も消す（キーチェーンが使えなくても、外すこと自体は止めない）
     await creds.clear(p.id).catch(() => {});
     await pins.clear(p.id).catch(() => {});
@@ -1416,6 +1421,7 @@
       for (const old of before.places) {
         const next = saved.get(old.id);
         if (!next || next.url !== old.url || next.name !== old.name || next.jumpIndex !== old.jumpIndex) forget(old.id);
+        if (!next || next.url !== old.url) void forgetThumbnails(old.id);
       }
       // The list from the file may hold Pinohub Share under another id (written before a reinstall)
       if (disnansId && !saved.get(disnansId) && pinohub) {

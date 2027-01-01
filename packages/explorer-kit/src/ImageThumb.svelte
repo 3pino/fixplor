@@ -9,12 +9,25 @@
   // The checkerboard of `alpha` and `dark` is drawn by the parent
   let {
     src,
+    otherSrc = null,
     alpha = false,
     dark = false,
     onload,
     onerror,
     fallback,
-  }: { src: string; alpha?: boolean; dark?: boolean; onload: (img: HTMLImageElement) => void; onerror: () => void; fallback: Snippet } = $props();
+  }: {
+    src: string;
+    /** Read instead when `src` cannot be */
+    otherSrc?: string | null;
+    alpha?: boolean;
+    dark?: boolean;
+    onload: (img: HTMLImageElement) => void;
+    onerror: () => void;
+    fallback: Snippet;
+  } = $props();
+
+  let failed = $state<string | null>(null);
+  const shown = $derived(otherSrc && failed === src ? otherSrc : src);
 
   const LATE_MS = 100;
 
@@ -51,7 +64,7 @@
   class:image-thumb-pending={!loaded}
   class:file-explorer-img-alpha={alpha}
   class:file-explorer-alpha-dark={alpha && dark}
-  {src}
+  src={shown}
   alt=""
   loading="lazy"
   decoding="async"
@@ -61,6 +74,10 @@
     loaded = true;
   }}
   onerror={() => {
+    if (otherSrc && shown !== otherSrc) {
+      failed = src;
+      return;
+    }
     loaded = false;
     onerror();
   }}

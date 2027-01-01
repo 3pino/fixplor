@@ -54,7 +54,7 @@ pub struct ProxyResponse {
 }
 
 /// WebView（別のオリジン）から読めるようにする。Range の読みに要る応答のヘッダーも見せる
-fn cors(mut headers: Vec<(&'static str, String)>) -> Vec<(&'static str, String)> {
+pub(crate) fn cors(mut headers: Vec<(&'static str, String)>) -> Vec<(&'static str, String)> {
     headers.push(("Access-Control-Allow-Origin", "*".into()));
     headers.push(("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS".into()));
     headers.push(("Access-Control-Allow-Headers", "Range".into()));
@@ -62,7 +62,7 @@ fn cors(mut headers: Vec<(&'static str, String)>) -> Vec<(&'static str, String)>
     headers
 }
 
-fn plain(status: u16, text: &str) -> ProxyResponse {
+pub(crate) fn plain(status: u16, text: &str) -> ProxyResponse {
     ProxyResponse { status, headers: cors(vec![("Content-Type", "text/plain; charset=utf-8".into())]), body: text.as_bytes().to_vec() }
 }
 

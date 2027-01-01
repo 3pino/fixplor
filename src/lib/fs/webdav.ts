@@ -6,6 +6,7 @@ import { basicNameError, isImageName, isPdfName, type Entry, type EntryUrls, typ
 import { runCancellable, runner, tauriCall, type Call } from './call';
 import { openHref } from './local';
 import { createSources, PROXY_SCHEME, type Sources } from './sources';
+import { hasThumbnail, THUMB_SCHEME } from './thumb';
 import { FsError, type CertIssue, type DavEntry } from './types';
 
 // 画面のパスは接続先からの相対（区切り `/`）で、そのまま Rust へ渡す。
@@ -26,6 +27,8 @@ export type DavOptions = {
   onCertError?: (code: CertIssue) => void;
   /** 既定は Tauri の convertFileSrc */
   proxySrc?: (path: string) => string;
+  /** The same for thumbnails */
+  thumbSrc?: (path: string) => string;
   call?: Call;
   showHidden?: () => boolean;
   /** Rust のコマンドの接頭辞。省くと、接続先の URL から決める */
@@ -92,6 +95,7 @@ export function createDavFs(options: DavOptions): DavFs {
   const baseRun = runner(options.call ?? tauriCall);
   const sources = createSources();
   const proxySrc = options.proxySrc ?? ((p: string) => convertFileSrc(p, PROXY_SCHEME));
+  const thumbSrc = options.thumbSrc ?? ((p: string) => convertFileSrc(p, THUMB_SCHEME));
   const run: Call = async <T,>(cmd: string, args?: Record<string, unknown> | Uint8Array, headers?: Record<string, string>): Promise<T> => {
     try {
       return await baseRun<T>(cmd, args, headers);
@@ -282,7 +286,12 @@ export function createDavFs(options: DavOptions): DavFs {
   const urls: EntryUrls = {
     href: (e) => openHref(e.path),
     readUrl: (e) => read(e),
-    thumbUrl: (e) => (e.kind === 'file' && isImageName(e.name, e.mime) ? read(e) : null),
+    thumbUrl: (e, side) => {
+      if (e.kind !== 'file' || !isImageName(e.name, e.mime)) return null;
+      if (!side || !hasThumbnail(e.name)) return read(e);
+      return `${davProxyUrl(id, base, e.path, `${e.modified}-${e.size}`, thumbSrc)}&s=${side}`;
+    },
+    thumbFallback: read,
     pdfSource: (e) => (e.kind === 'file' && isPdfName(e.name, e.mime) && e.size <= PDF_THUMB_MAX_BYTES ? { url: read(e), key: `${id}:${e.path}:${e.modified}:${e.size}` } : null),
     remote: true,
   };
