@@ -123,10 +123,8 @@ class DndSessionArgs {
 }
 
 /**
- * 全ファイルへのアクセス（check・request）。
- *
  * 全ファイルへのアクセス: Android 11 以上は「すべてのファイルへのアクセス」の許可、Android 10 以下は保存領域（読み書き）の許可。
- * ここは確認だけ。与えるのは tauri-plugin-shizuku の「直す」（all_files。Shizuku の shell で付ける）。
+ * ここは確認だけ（付与は tauri-plugin-shizuku）。
  */
 @TauriPlugin
 class StoragePlugin(private val activity: Activity) : Plugin(activity) {
@@ -374,7 +372,7 @@ class StoragePlugin(private val activity: Activity) : Plugin(activity) {
       trigger("dnd-drop", JSObject().put("error", "この項目は受け取れません").put("x", cssX.toDouble()).put("y", cssY.toDouble()))
       return true
     }
-    // L3: Reject when the sender did not grant temporary read permissions.
+    // Reject when the sender did not grant temporary read permissions.
     // Held until the copy ends (release below), so it also covers the time in the queue.
     val perms = try {
       activity.requestDragAndDropPermissions(event)
@@ -397,7 +395,7 @@ class StoragePlugin(private val activity: Activity) : Plugin(activity) {
       cleanupExecutor.execute { for (d in staleDirs) d.deleteRecursively() }
     }
 
-    // A2: Emit drop immediately with coordinates so JS locks the destination before copying finishes.
+    // Emit drop immediately with coordinates so JS locks the destination before copying finishes.
     trigger(
       "dnd-drop",
       JSObject()
@@ -524,10 +522,7 @@ class StoragePlugin(private val activity: Activity) : Plugin(activity) {
     return true
   }
 
-  /**
-   * Return staged entries for an Android drop session (called from JS).
-   * Waits until native staging completes so JS can lock the destination at drop time.
-   */
+  /** Resolves only after the session's files are staged. */
   @Command
   fun dndEntries(invoke: Invoke) {
     val args = invoke.parseArgs(DndSessionArgs::class.java)
@@ -616,11 +611,7 @@ class StoragePlugin(private val activity: Activity) : Plugin(activity) {
     return clip to (View.DRAG_FLAG_GLOBAL or View.DRAG_FLAG_GLOBAL_URI_READ or View.DRAG_FLAG_OPAQUE)
   }
 
-  /**
-   * Start a read-only drag for selected local files and folders: files are handed to other apps,
-   * folders only move or copy inside this app.
-   * Only called from Rust (fs_drag_out); not exposed to WebView permissions.
-   */
+  /** Called only from Rust: not in the WebView permissions. */
   @Command
   fun startDrag(invoke: Invoke) {
     try {
@@ -695,11 +686,7 @@ class StoragePlugin(private val activity: Activity) : Plugin(activity) {
     }
   }
 
-  /**
-   * Start a deferred cross-app drag immediately without waiting for network downloads.
-   * ClipData holds unguessable DndContentProvider URIs; downloads only run when an external
-   * receiver calls openFile(). Dropping inside the same app never calls openFile().
-   */
+  /** Starts the drag without waiting for downloads (see [DndDeferredRegistry]). */
   @Command
   fun startDeferredDrag(invoke: Invoke) {
     try {
@@ -813,7 +800,7 @@ class StoragePlugin(private val activity: Activity) : Plugin(activity) {
     }
   }
 
-  /** The WebView records these numbers in the diagnostic log. A failure here must not fail the drag. */
+  /** A failure here must not fail the drag. */
   private fun emitShadowMetrics(view: View, arg: DragShadowStyleArg?, shadow: View.DragShadowBuilder, usedImage: Boolean) {
     runCatching {
       val payload = JSObject()
@@ -866,7 +853,6 @@ class StoragePlugin(private val activity: Activity) : Plugin(activity) {
       legacyPermissions.all { ContextCompat.checkSelfPermission(activity, it) == PackageManager.PERMISSION_GRANTED }
     }
 
-  /** ファイル操作の始まり（active）と終わり。前景サービスを動かす。Rust からだけ呼ぶ */
   @Command
   fun fileOperations(invoke: Invoke) {
     val args = invoke.parseArgs(FileOperationsArgs::class.java)
@@ -874,7 +860,6 @@ class StoragePlugin(private val activity: Activity) : Plugin(activity) {
     invoke.resolve()
   }
 
-  /** バッテリー セーバーがオンか。Rust（ネットワークの場所のインデックス）からだけ呼ぶ */
   @Command
   fun powerSaving(invoke: Invoke) {
     val power = activity.getSystemService(Context.POWER_SERVICE) as PowerManager
@@ -890,10 +875,7 @@ class StoragePlugin(private val activity: Activity) : Plugin(activity) {
     invoke.resolve(ret)
   }
 
-  /**
-   * ファイルを、他のアプリで開く（FileProvider の content:// で渡す）。種類は拡張子から決める。
-   * APK は、インストーラーを選ぶ画面を出す。Rust（fs_open）からだけ呼ぶ
-   */
+  /** APK は、インストーラーを選ぶ画面を出す */
   @Command
   fun openFile(invoke: Invoke) {
     try {

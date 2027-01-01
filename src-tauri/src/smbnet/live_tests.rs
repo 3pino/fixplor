@@ -27,7 +27,7 @@ fn pattern(len: usize, seed: u64) -> Vec<u8> {
     (0..len).map(|i| ((i as u64 * 31 + seed) % 251) as u8).collect()
 }
 
-/// 画面からの書き込みと同じく、中身を流して書く（区切りは BLOCK と揃えない）
+/// 中身を流して書く（区切りは BLOCK と揃えない）
 async fn put(c: &Conn, rel: &str, data: &[u8]) {
     let (tx, rx) = tokio::sync::mpsc::channel::<Bytes>(2);
     let owned = data.to_vec();

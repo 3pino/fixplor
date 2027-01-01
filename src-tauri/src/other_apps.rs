@@ -7,7 +7,6 @@ use tauri::AppHandle;
 #[cfg(target_os = "linux")]
 pub use linux::{launch_context, set_webview_env};
 
-/// Opens a file with its default app
 pub fn open_file(app: &AppHandle, path: std::path::PathBuf) -> FsResult<()> {
     // Linux hands the bytes of the name over as they are
     #[cfg(target_os = "linux")]

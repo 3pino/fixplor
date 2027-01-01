@@ -1,4 +1,4 @@
-//! フォルダの中（サブフォルダも）から、名前に文字を含む項目を探す。Tauri には依らない（`lib.rs` のコマンドが呼ぶ）。
+//! フォルダの中（サブフォルダも）から、名前に文字を含む項目を探す。Tauri には依らない。
 //!
 //! - 幅優先（浅いフォルダから）。見つけた項目は少しずつ（`on_hits`）渡す。止められる（`cancel`）。
 //! - 上限（`Limits`）で止めたときは、黙って打ち切らず、理由（`Partial`）を返す: 件数・調べた数・深さ・時間。
@@ -21,16 +21,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
-/// 検索の上限
 #[derive(Debug, Clone, Copy)]
 pub struct Limits {
-    /// 見つける件数
     pub max_hits: usize,
     /// 調べる項目の数（フォルダの中の 1 項目ずつ数える）
     pub max_scanned: usize,
     /// 下りる深さ（根が 0）
     pub max_depth: usize,
-    /// かける時間
     pub max_time: Duration,
     pub dirs_only: bool,
 }
@@ -72,7 +69,7 @@ fn hidden_attr(_item: &fs::DirEntry) -> bool {
 }
 
 /// `root` の下から、名前に `text` を含む項目を探す。`text` が空なら何も探さない（空の結果）。
-/// `cancel` が真になったら、`aborted` で止まる。外部の `fd` があればそれで、無ければ自前で探す。
+/// `cancel` が真になったら、`aborted` で止まる。
 /// 検索対象外はフォルダのインデックスと同じ `Ignore` に従う。
 pub fn search(root: &Path, text: &str, show_hidden: bool, ignore: &Ignore, limits: Limits, cancel: &AtomicBool, mut on_hits: impl FnMut(Vec<Entry>)) -> FsResult<Outcome> {
     if text.trim().is_empty() {
@@ -221,7 +218,6 @@ fn fd_pattern(text: &str) -> Option<String> {
     }
 }
 
-/// fd が出力したパス（バイト列）をパスにする
 #[cfg(unix)]
 fn path_of(bytes: &[u8]) -> PathBuf {
     use std::os::unix::ffi::OsStrExt;
@@ -233,7 +229,6 @@ fn path_of(bytes: &[u8]) -> PathBuf {
     PathBuf::from(String::from_utf8_lossy(bytes).into_owned())
 }
 
-/// 自前の幅優先の探し方（外部の `fd` が無いとき、および Android）
 pub fn search_builtin(root: &Path, text: &str, show_hidden: bool, ignore: &Ignore, limits: Limits, cancel: &AtomicBool, mut on_hits: impl FnMut(Vec<Entry>)) -> FsResult<Outcome> {
     let needle = text.trim().to_lowercase();
     if needle.is_empty() {
@@ -295,7 +290,6 @@ pub fn search_builtin(root: &Path, text: &str, show_hidden: bool, ignore: &Ignor
                     }
                 }
             }
-            // リンクは辿らない（フォルダへのリンクも、中へは入らない）
             if ft.is_dir() {
                 if depth >= limits.max_depth {
                     skipped_depth = true;

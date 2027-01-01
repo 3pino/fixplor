@@ -501,13 +501,12 @@ pub fn remove_many(paths: &[PathBuf]) -> Vec<BatchUnitResult> {
     })
 }
 
-/// Format a collision error when restoring from trash onto an existing name.
 pub(crate) fn restore_collision_message(path: &Path) -> String {
     let name = path.file_name().map_or_else(|| name::wire(path), name::wire);
     format!("元の場所に同じ名前があります: {name}")
 }
 
-/// Android: アプリの中のゴミ箱（内部ストレージの `.fixplor-trash/`。同じ保存領域の中だけ移す）。画面は trashDir で見せる
+/// Android: アプリの中のゴミ箱（内部ストレージの `.fixplor-trash/`。同じ保存領域の中だけ移す）
 #[cfg(any(target_os = "android", target_os = "ios"))]
 pub fn trash(path: &Path) -> FsResult<Option<String>> {
     super::trash::trash_path(path).map(|t| Some(t.id))
@@ -563,14 +562,13 @@ pub fn size(path: &Path) -> FsResult<Size> {
 }
 
 /// 大きさを数える。調べた項目が `limit` を超えたら、そこで止めて `partial`（数え切れていない）を真にする
-/// （一覧の「サイズ」の列で、大きなフォルダに長く掛からないようにするため）
 pub fn size_within(path: &Path, limit: u64) -> FsResult<Size> {
     let mut total = Size { size: 0, files: 0, dirs: 0, partial: false };
     add_size(path, limit, &mut total, &mut |_| true)?;
     Ok(total)
 }
 
-/// 複数の項目の大きさを足して数える（プロパティ）。途中の値を時々 `progress` へ渡し、`cancel` で止める（`aborted`）
+/// 複数の項目の大きさを足して数える。途中の値を時々 `progress` へ渡し、`cancel` で止める（`aborted`）
 pub fn size_live(paths: &[PathBuf], cancel: &std::sync::atomic::AtomicBool, mut progress: impl FnMut(&Size)) -> FsResult<Size> {
     use std::sync::atomic::Ordering;
     use std::time::{Duration, Instant};
@@ -684,7 +682,6 @@ fn check_target(from: &Path, to: &Path, overwrite: bool) -> FsResult<()> {
     if !overwrite {
         return Err(FsError::new("exists", format!("同じ名前があります: {}", to.display())));
     }
-    // 上書きは、ファイルをファイルで置き換えるときだけ
     if src_is_dir || dst.is_dir() {
         return Err(FsError::new("exists", format!("フォルダは上書きできません: {}", to.display())));
     }
@@ -960,7 +957,7 @@ fn remove_source(from: &Path) -> FsResult<()> {
 }
 
 /// `write_file` の前半: 書いてよいかを確認して、書くための一時の名前を返す（まだ作らない）。
-/// 中身を別の所から流して書くとき（ネットワークからの受け取り）に使う。書き終えたら `commit_temp`
+/// 中身を別の所から流して書くときに使う。書き終えたら `commit_temp`
 pub fn write_temp_for(path: &Path) -> FsResult<PathBuf> {
     require_parent(path)?;
     match fs::symlink_metadata(path) {
@@ -1001,7 +998,7 @@ pub fn write_new_file(path: &Path, body: &[u8]) -> FsResult<Entry> {
     write_with(path, body, commit_new)
 }
 
-/// ファイルを書く（作成・上書き）。同名のファイルは置き換える（呼ぶ側が先に確認する）。フォルダは置き換えない。
+/// ファイルを書く（作成・上書き）。同名のファイルは置き換える。フォルダは置き換えない。
 /// 一時の名前へ書き終えてから付け替えるので、失敗しても前の中身は残る
 pub fn write_file(path: &Path, body: &[u8]) -> FsResult<Entry> {
     write_with(path, body, commit_temp)

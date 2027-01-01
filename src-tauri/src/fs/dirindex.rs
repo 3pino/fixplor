@@ -1,4 +1,4 @@
-//! このデバイスのフォルダのインデックス（「フォルダへジャンプ」の、いちばん優先度の低い候補）。Tauri には依らない（`lib.rs` が、起動と、コマンドから使う）。
+//! このデバイスのフォルダのインデックス（「フォルダへジャンプ」の、いちばん優先度の低い候補）。Tauri には依らない。
 //!
 //! - フォルダの絶対パスと、フォルダごとのファイルの名前（`dirindex/files.rs`）をメモリに持つ。件数の上限は無い。`dir-index.txt` に保存し、次の起動ですぐ使う。
 //! - 起動時に古い保存を作り直す。起動後は、`maintenance` が操作・変更通知の検査と定期・手動の再作成を扱う。作っている間も、前のインデックスで探せる。
@@ -38,7 +38,6 @@ const HEADER: &str = "#fixplor-dirindex 3";
 const HEADER_2: &str = "#fixplor-dirindex 2";
 const FILE_SECTION: &str = "#files";
 
-/// インデックスの様子（画面が「作成中」の案内を出すため）
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Status {
@@ -46,7 +45,6 @@ pub struct Status {
     pub count: usize,
 }
 
-/// 探すときのインデックスの様子
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum IndexState {
@@ -60,7 +58,6 @@ pub enum IndexState {
     None,
 }
 
-/// 読むときの使い方: 同時に読むスレッドの数と、優先度を下げるか
 #[derive(Debug, Clone, Copy)]
 pub struct Throttle {
     pub workers: usize,
@@ -102,7 +99,6 @@ pub struct DirIndex {
     work: Arc<maintenance::Work>,
     /// 初めて作っている間の、読めた分（まとまりごと。探すときは、まとまりの一覧だけを写す）
     partial: RwLock<Vec<Arc<Vec<String>>>>,
-    /// 初めて作るとき、先に読むフォルダ
     priority: Mutex<Vec<PathBuf>>,
 }
 
@@ -214,7 +210,6 @@ impl Ignore {
         out
     }
 
-    /// 名前が `name`、パスが `path` のフォルダを、入れないか
     pub fn skips(&self, name: &str, path: &str) -> bool {
         let name = fold(name);
         if self.names.iter().any(|p| glob_str(p, &name)) {
@@ -408,7 +403,6 @@ impl DirIndex {
         top(found, limit)
     }
 
-    /// 現在の除外設定から照合器を返す（`fd` / `rg` / 組み込み検索でも同じ基準を使う）
     pub fn ignore(&self) -> Ignore {
         Ignore::new(&self.ignore.read().unwrap())
     }
@@ -433,7 +427,7 @@ impl DirIndex {
         let _ = path;
     }
 
-    /// NTFS 索引サービスが受け持つドライブを、すぐに調べ直す（インストール・削除のあとなど）
+    /// NTFS 索引サービスが受け持つドライブを、すぐに調べ直す
     pub fn recheck_service(&self) {
         #[cfg(any(windows, target_os = "linux"))]
         self.work.recheck.store(true, Ordering::Relaxed);
@@ -750,7 +744,6 @@ fn read_saved(path: &Path) -> Option<Saved> {
     let files = marker.then(|| {
         let mut files = Files::default();
         if old {
-            // 親ごとにまとめ直す
             let mut folders = std::collections::BTreeMap::<&str, Vec<&str>>::new();
             for path in lines.map(Path::new) {
                 if let (Some(parent), Some(name)) = (path.parent().and_then(Path::to_str), path.file_name().and_then(|n| n.to_str())) {
@@ -977,7 +970,7 @@ pub fn default_roots() -> Vec<PathBuf> {
                 let w: Vec<u16> = std::ffi::OsStr::new(p).encode_wide().chain(std::iter::once(0)).collect();
                 // SAFETY: 終わりが 0 の UTF-16 で、この呼び出しのあいだ生きている。2 = 取り外せる、3 = 固定
                 let kind = unsafe { GetDriveTypeW(PCWSTR(w.as_ptr())) };
-                // 読み込みに失敗しても、ドライブが外れたとはみなさない。
+                // 読めるかは調べない。一時的に読めないドライブを、外れた（インデックスから消す）とみなさないため
                 kind == 2 || kind == 3
             })
             .map(PathBuf::from)
@@ -1156,7 +1149,6 @@ mod tests {
         assert_eq!(again.status(), st);
         assert!(!again.stale(MAX_AGE), "作った時刻が残っている");
         assert_eq!(again.search(&q(&["two"]), 5).len(), 1);
-        // ヘッダーかパスが壊れていたら、空から。
         std::fs::write(&file, "not an index\nx").unwrap();
         assert_eq!(DirIndex::load(Some(file.clone())).status().count, 0);
         std::fs::write(&file, format!("{HEADER} 1 1 1\nrelative\n")).unwrap();
@@ -1229,7 +1221,6 @@ mod tests {
         assert!(i.skips("build-", "/x/build-"));
         assert!(!i.skips("rebuild-1", "/x/rebuild-1"));
         assert!(i.skips("tmp1", "/x/tmp1") && !i.skips("tmp", "/x/tmp") && !i.skips("tmp12", "/x/tmp12"));
-        // パス: そのフォルダと、その下
         assert!(i.skips("cache", "/srv/cache"));
         assert!(i.skips("deep", "/srv/cache/deep"));
         assert!(!i.skips("cache", "/srv/cache2"));
@@ -1237,7 +1228,6 @@ mod tests {
         assert!(i.skips("old", "/data/a/old"));
         assert!(!i.skips("old", "/data/a/b/old"));
         assert!(!i.skips("docs", "/x/docs"));
-        // バックスラッシュのパスも使える
         assert!(ign(&["\\srv\\cache"]).skips("cache", "/srv/cache"));
         assert!(!ign(&[]).skips(".git", "/x/.git"));
     }
@@ -1246,11 +1236,9 @@ mod tests {
     fn 既定の入れないものと_整え方() {
         let d = default_ignore();
         assert!(d.contains(&".*".to_string()) && d.contains(&"node_modules".to_string()));
-        // Windows と Linux で共通
         assert!(d.contains(&"/proc".to_string()) && d.contains(&"?:\\Windows".to_string()));
         let i = Ignore::new(&d);
         assert!(i.skips("proc", "/proc") && i.skips("Windows", "C:\\Windows") && i.skips("System32", "D:/Windows/System32"));
-        // 相手の OS のパスには当たらない
         assert!(!i.skips("Windows", "/home/me/Windows") && !i.skips("proc", "C:/proc") && !i.skips("run", "C:/Users/run"));
         assert_eq!(clean_ignore(&[" a ".into(), "".into(), "#c".into(), "a".into(), "b".into()]), vec!["a", "b"]);
     }

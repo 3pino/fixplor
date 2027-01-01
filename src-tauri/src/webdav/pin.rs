@@ -26,7 +26,7 @@ pub const PIN_MISMATCH: &str = "fixplor:pin-mismatch";
 /// 確認のために握手を止めた印
 const PROBE_STOP: &str = "fixplor:probe-stop";
 
-// 証明書の失敗の文（WebDAV・FTPS で同じ。画面の帯（`App.svelte`）の文とそろえる）
+// 証明書の失敗の文（WebDAV・FTPS で同じ。`src/lib/labels.ts` の文とそろえる）
 pub const CERT_UNTRUSTED: &str = "このサーバーの証明書をまだ信頼していないため、接続していません。";
 pub const CERT_CHANGED: &str = "サーバーの証明書が変わりました。サーバーの管理者に問い合わせてください。";
 pub const CERT_EXPIRED: &str = "サーバーの証明書が期限切れです。サーバーの管理者に問い合わせてください。";
@@ -62,7 +62,6 @@ struct PinRec {
     fingerprint: String,
 }
 
-/// 画面へ返す、固定の様子
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct PinInfo {
     pub base: String,
@@ -89,7 +88,6 @@ impl Pins {
         Self { path, volatile: false, map: Mutex::new(map) }
     }
 
-    /// 保存しない入れ物（試験用）
     pub fn memory() -> Self {
         Self { path: None, volatile: true, map: Mutex::new(HashMap::new()) }
     }
@@ -269,7 +267,7 @@ pub async fn probe(base: &str) -> FsResult<Probe> {
     }
 }
 
-// ---- 有効期限（DER を、必要な所だけ読む。読めなければ None） ----
+// 有効期限（DER を、必要な所だけ読む。読めなければ None）
 
 /// DER の 1 つの値: (タグ, 中身, 残り)
 fn tlv(b: &[u8]) -> Option<(u8, &[u8], &[u8])> {

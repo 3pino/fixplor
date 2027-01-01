@@ -1,8 +1,8 @@
 //! The app's settings file (`settings.jsonc`, JSON with comments).
 //!
-//! The screen writes only the entries it changed, so comments and the other entries stay, and a broken
+//! Only the changed entries are written, so comments and the other entries stay, and a broken
 //! file is never written over. What the file holds after a write by any window, or after an edit by hand,
-//! is reported to every window with `works-config-changed` (app-kit-web `core/configFile.ts`).
+//! is reported to every window with `works-config-changed`.
 
 use crate::fs::{FsError, FsResult};
 use serde::{Deserialize, Serialize};

@@ -7,10 +7,8 @@ use std::io::{Read, Seek};
 
 /// 表の 1 ブロックを展開した大きさの上限
 const METADATA_BLOCK: usize = 8192;
-/// フォルダの項目の表と、リンクの先の長さの上限
 const MAX_LISTING: usize = 4 << 20;
 const MAX_TARGET: usize = 4096;
-/// たどるリンクの数と、パスの部分の数の上限
 const MAX_LINKS: u8 = 8;
 const MAX_PARTS: usize = 256;
 /// 展開のメモリの上限（zstd の窓と、xz の辞書）。squashfs のブロックは 1 MiB まで

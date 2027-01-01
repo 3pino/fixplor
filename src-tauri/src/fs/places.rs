@@ -1,7 +1,7 @@
 use serde::Serialize;
 use std::path::PathBuf;
 
-/// 左の一覧に出す場所。名前は画面が `kind` から決める（volume だけ `name` を使う）
+/// 場所。表示名は `kind` から決めるので、`name` は volume だけに入れる
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Place {
     /// home / desktop / documents / downloads / pictures / music / videos / root / volume

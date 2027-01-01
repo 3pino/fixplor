@@ -4,8 +4,8 @@ use std::path::Path;
 const MSI: &str = "windows-service/fixplor-ntfs-index.msi";
 const REVISIONS: &str = "../windows/index/revisions.txt";
 
-/// Windows: 同梱する索引サービスの MSI の SHA-256 と版を、アプリに埋め込む（`src/fs/ntfs_service/installer.rs` が、管理者の権限で動かす前に照合する）。
-/// 配布用のビルドでは、先に `windows/index/build.ps1` で MSI を作る。開発用のビルドでは、無ければ空のファイルを置き、画面に「インストール」を出さない。
+/// Windows: 同梱する索引サービスの MSI の SHA-256 と版を、アプリに埋め込む（管理者の権限で動かす前に、MSI を照合するため）。
+/// 配布用のビルドでは、先に `windows/index/build.ps1` で MSI を作る。開発用のビルドでは、無ければ空のファイルを置く（埋め込むハッシュは空）。
 fn embed_ntfs_service() {
     let release = std::env::var("PROFILE").as_deref() == Ok("release");
     let msi = Path::new(MSI);

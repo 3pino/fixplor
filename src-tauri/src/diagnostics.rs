@@ -60,7 +60,6 @@ fn allowed(message: &str) -> Option<String> {
     Some(format!("{event} {number} {from} #{}", SERIAL.fetch_add(1, Ordering::Relaxed)))
 }
 
-/// The files of a log folder that the move of the data takes along (data/mod.rs)
 pub(crate) fn is_log_file(name: &str) -> bool {
     [CURRENT, PREVIOUS, diag_log::APP_LOG_FILE, diag_log::APP_LOG_PREV_FILE, diag_log::CRASH_LOG_FILE].contains(&name)
 }
@@ -114,7 +113,6 @@ fn config<R: Runtime>(logs: Option<PathBuf>) -> DiagConfig<R> {
         .multi_process(false)
         .strip_crash_body(true)
         .write_filter(|_, _, message| allowed(message).map(|line| ("fixplor".to_string(), line)))
-        // The address pinohub has (desktop: its settings file, Android: asked of the app)
         .server_url(|ctx| tauri_plugin_pinohub::get_server(ctx.app).ok().map(|s| s.url).filter(|url| !url.is_empty()))
         .extra_logs(|ctx| run_logs(ctx.app, ctx.logs_dir).and_then(|dir| old_log(&dir)).into_iter().collect())
         .clear_extra(|ctx| {
@@ -164,7 +162,7 @@ mod tests {
         "unhandled rejection: taro",
         "suppressed taro repeated or excessive log lines",
         "data-moved 0 -----BEGIN OPENSSH PRIVATE KEY-----",
-        // the URLs a video is played from (media_relay.rs)
+        // the URLs a video is played from
         "fixdav://localhost/nas/movie.mp4",
         "http://127.0.0.1:41234/8f3a0c1d2e4b5a69",
         "script-error line=0 fixdav://localhost/nas/movie.mp4",

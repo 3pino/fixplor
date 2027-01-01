@@ -13,7 +13,6 @@ use std::path::{Path, PathBuf};
 
 pub const TRASH_DIR: &str = ".fixplor-trash";
 
-/// ゴミ箱の 1 件（画面へ渡す形。`id` は戻す・消すに渡す）
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TrashItem {
     pub id: String,
@@ -139,7 +138,6 @@ pub fn trash_restore(root: &Path, id: &str) -> FsResult<String> {
     Ok(item.original_path)
 }
 
-/// ゴミ箱の中身を完全に消す（元に戻せない）
 pub fn trash_purge(root: &Path, id: &str) -> FsResult<()> {
     let item = load(root, id)?;
     let dir = trash_dir(root);

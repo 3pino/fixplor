@@ -11,7 +11,6 @@ fn io(text: &str) -> FsError {
     FsError::new("io", text.to_string())
 }
 
-/// メインのスレッドで f を動かして、結果を受け取る
 async fn on_main<T: Send + 'static>(app: &tauri::AppHandle, f: impl FnOnce() -> T + Send + 'static) -> FsResult<T> {
     let (tx, rx) = tokio::sync::oneshot::channel();
     app.run_on_main_thread(move || {
@@ -46,7 +45,6 @@ fn write(paths: Vec<std::path::PathBuf>, mv: bool, token: String) -> bool {
             KDE_CUT => kde.as_bytes(),
             _ => token.as_bytes(),
         };
-        // 型は、求められた形式と同じ名前にする
         data.set(&data.target(), 8, bytes);
     })
 }

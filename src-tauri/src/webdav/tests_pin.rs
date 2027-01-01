@@ -110,8 +110,6 @@ fn proxy_path(place: &str, base: &str, rel: &str) -> String {
     format!("/{}", enc(&inner))
 }
 
-// ---- 値の読み書き ----
-
 #[test]
 fn fingerprints_parse_in_the_usual_spellings_and_reject_the_wrong_length() {
     let hex = hex_a();
@@ -180,8 +178,6 @@ fn a_broken_file_starts_empty_and_a_missing_directory_refuses_to_pin() {
     assert_eq!(pins.set("p1", "https://a.example/dav/", &hex_a()).unwrap_err().code, "io");
     assert_eq!(pins.info("p1"), None);
 }
-
-// ---- 本物の TLS ----
 
 #[tokio::test]
 async fn a_self_signed_server_is_refused_without_a_pin() {

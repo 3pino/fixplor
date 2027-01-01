@@ -233,8 +233,6 @@ fn record_of(doc: &Document) -> Record {
 
 const ABSENT: Record = Record { present: false, parts: BTreeMap::new() };
 
-// ---- What was seen ----
-
 fn record_path(app: &AppPaths, kind: Kind) -> PathBuf {
     if kind == Kind::Creds {
         app.secrets_dir().join("legacy-seen.json")
@@ -281,8 +279,6 @@ pub fn remember(app: &AppPaths, files: &[DataFile]) -> io::Result<()> {
     }
     Ok(())
 }
-
-// ---- Taking over ----
 
 /// Take over what an older version changed. A failure leaves that file for the next start
 pub fn run(app: &AppPaths, files: &[DataFile], events: &mut Vec<(&'static str, u32)>) {
@@ -427,7 +423,6 @@ fn value_of(name: &str, part: &Part) -> Value {
     }
 }
 
-/// Write the changed parts to the file in the unified folder
 fn write(file: &DataFile, changes: &Document) -> io::Result<()> {
     match file.kind {
         Kind::Settings => {

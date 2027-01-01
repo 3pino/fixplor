@@ -20,7 +20,6 @@ object DragShadowSpec {
     FOLDER,
   }
 
-  /** Card colors, geometry, typography, and animation timing (mirroring drag.css). */
   data class Style(
     val bg: Int,
     val surface2: Int,
@@ -142,7 +141,6 @@ object DragShadowSpec {
     }
   }
 
-  /** Format label for the card: single filename or "N件のファイル". */
   fun formatLabel(firstName: String, count: Int, hasFolder: Boolean = false): String =
     if (count > 1) "${count}件の${if (hasFolder) "項目" else "ファイル"}" else DndRules.sanitizeFileName(firstName)
 
@@ -164,7 +162,6 @@ object DragShadowSpec {
     }
   }
 
-  /** Merge CSS token values passed from JS (drag.css) onto the fallback palette. */
   fun resolveStyle(
     dark: Boolean,
     bg: String? = null,
@@ -268,10 +265,9 @@ object DragShadowSpec {
   }
 
   /**
-   * Compute card and shadow dimensions in dp.
-   * Uses CSS --ghost-w (default 240dp) x --ghost-h (default 46dp), capped at maxScreenRatio
-   * on very narrow split-screen windows. The touch point is [Style.grabXDp] from the card's left edge
-   * (the center when null), and at the card center shifted by --ghost-y vertically.
+   * In dp. The width is capped at maxScreenRatio for very narrow split-screen windows. The touch point is
+   * [Style.grabXDp] from the card's left edge (the center when null), and at the card center shifted by --ghost-y
+   * vertically.
    */
   fun computeMetrics(screenWidthDp: Float, style: Style): Metrics {
     val safeScreen = if (screenWidthDp.isFinite() && screenWidthDp > 0f) screenWidthDp else 412f
@@ -298,10 +294,6 @@ object DragShadowSpec {
     )
   }
 
-  /**
-   * Shorten a filename so it fits within [maxWidth], replacing part of the stem
-   * with an ellipsis while keeping the file extension visible whenever possible.
-   */
   fun middleTruncatePreservingExt(text: String, maxWidth: Float, measure: (String) -> Float): String {
     if (text.isEmpty() || maxWidth <= 0f) return ""
     if (measure(text) <= maxWidth) return text
@@ -350,12 +342,7 @@ object DragShadowSpec {
     return if (Character.isLowSurrogate(s[index]) && Character.isHighSurrogate(s[index - 1])) index - 1 else index
   }
 
-  /**
-   * Keyframe curve matching sample-fixplor-drag.html card grab animation:
-   * - 0.00..0.45: invisible (alpha 0, scale 0.92) while WebView flyers converge onto the finger
-   * - 0.45..0.80: fade in 0 -> 1 and pop scale 0.92 -> 1.05
-   * - 0.80..1.00: settle scale 1.05 -> 1.00 at alpha 1
-   */
+  /** The card stays invisible while the WebView flyers converge onto the finger, then fades in with a pop. */
   fun animFrame(rawProgress: Float, style: Style): AnimFrame {
     val t = rawProgress.coerceIn(0f, 1f)
     val startScale = style.animStartScale.coerceAtLeast(1f)

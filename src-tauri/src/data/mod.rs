@@ -52,7 +52,6 @@ pub struct Locations {
     pub index: PathBuf,
     /// Read while `index` does not exist yet
     pub index_old: PathBuf,
-    /// The jump index of the network places (`netindex.rs`)
     pub network_index: PathBuf,
     pub logs: PathBuf,
 }
@@ -92,8 +91,8 @@ impl Locations {
 const INDEX_FILE: &str = "dir-index.txt";
 const NETWORK_INDEX_FILE: &str = "network-index.json";
 const INDEX_IGNORE_FILE: &str = "index-ignore.json";
-/// Recorded in `migration-state.json`: never change it. Pinohub's 「アプリの設定」 synchronises Fixplor's settings
-/// only when it is recorded: the move of an earlier version would replace what arrived with its old files
+/// Recorded in `migration-state.json`: never change or drop it. Pinohub synchronises Fixplor's settings only when
+/// it is recorded
 const INDEX_IGNORE_ID: &str = "index-ignore";
 
 pub struct Prepared {

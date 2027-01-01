@@ -24,7 +24,7 @@ internal class CardImage(val bitmap: Bitmap, val placement: DragShadowSpec.Image
 
 private const val MAX_CARD_PNG_CHARS = 4_000_000
 
-/** Decode the card image sent by JS. Null when it is missing or unusable; the caller then draws the card itself. */
+/** Null when the image is missing or unusable. */
 internal fun decodeCardImage(view: View, arg: DragShadowStyleArg?): CardImage? {
   if (arg == null) return null
   val png = arg.cardPng?.takeIf { it.isNotEmpty() && it.length <= MAX_CARD_PNG_CHARS } ?: return null
@@ -78,10 +78,9 @@ internal fun shadowDiagnostics(
 }
 
 /**
- * Custom Android DragShadowBuilder showing a file card centered at the finger.
  * Normally the card is the image the WebView rendered ([image]); the same image is shown in the
  * WebView after the drop, so size and look do not change. Without an image, the card is drawn here
- * from the values passed by JS (dragShadowStyle.ts), so drag.css stays the single source of truth.
+ * from the values passed by JS, so drag.css stays the single source of truth.
  * Delays fade-in while WebView row flyers converge, then pops in via updateDragShadow unless
  * OS animator duration scale is disabled.
  */
@@ -250,9 +249,7 @@ internal class FileCardDragShadowBuilder(
     }
   }
 
-  /**
-   * Draw a crisp Lucide-style 24x24 (stroke-width 2) vector icon centered at (cx, cy).
-   */
+  /** The coordinates follow Lucide's icons (24x24 grid, stroke width 2). */
   private fun drawFileIcon(canvas: Canvas, cx: Float, cy: Float, sizePx: Float) {
     val scale = sizePx / 24f
     val save = canvas.save()
@@ -331,8 +328,8 @@ internal class FileCardDragShadowBuilder(
   }
 
   /**
-   * Play the delayed pop-in animation matching sample-fixplor-drag.html by calling
-   * View.updateDragShadow on each frame. Returns a cancel callback for drag end / teardown.
+   * The system redraws a drag shadow only when View.updateDragShadow is called, so the pop-in calls it on each frame.
+   * Returns a callback that cancels the animation.
    */
   fun startEntranceAnimation(view: View): () -> Unit {
     val totalMs = cardStyle.animTotalDurationMs

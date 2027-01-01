@@ -28,7 +28,6 @@ pub fn shortcut_name(name: &str, windows: bool, taken: impl Fn(&str) -> bool) ->
         .expect("番号は尽きない")
 }
 
-/// `target` へのショートカットを、同じフォルダに作る。作ったもののパスを返す
 pub fn create_shortcut(target: &Path) -> FsResult<PathBuf> {
     let parent = target.parent().ok_or_else(|| FsError::new("invalid", "ここにはショートカットを作れません"))?;
     // UTF-8 でない名前は印の形で組み立てて、元のバイトに戻して作る

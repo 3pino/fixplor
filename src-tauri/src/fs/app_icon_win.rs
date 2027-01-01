@@ -98,12 +98,10 @@ mod tests {
         let plain = t.path().join("plain.lnk");
         link(&plain, &exe, None);
         assert_eq!(app_icon(&plain), app_icon(&exe));
-        // アイコンの場所の指定があれば、それを使う
         let chosen = t.path().join("chosen.lnk");
         link(&chosen, &exe, Some((&system_file("System32\\shell32.dll"), 4)));
         assert_eq!(app_icon(&chosen), file_icon(&system_file("System32\\shell32.dll"), 4));
         assert!(app_icon(&chosen).is_some());
-        // ネットワークの先と、壊れたショートカット
         let remote = t.path().join("remote.lnk");
         link(&remote, Path::new(r"\\no-such-host.invalid\share\a.exe"), None);
         assert_eq!(app_icon(&remote), None);

@@ -24,7 +24,6 @@ use std::io::SeekFrom;
 use std::path::Path;
 use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
 
-/// SFTP の失敗を、`FsError` にする
 pub fn err(e: SftpError) -> FsError {
     let code = match &e {
         SftpError::Status(s) => match s.status_code {
@@ -49,14 +48,14 @@ fn bytes(path: &str) -> FsResult<Vec<u8>> {
     crate::fs::name::to_bytes(path).ok_or_else(|| FsError::new("bad_name", "この名前は、この場所では扱えません"))
 }
 
-/// 画面のパス（根からの相対）→ サーバーの絶対パス。`..` などと、バイトの名前にできないものは断る
+/// 根からの相対パス → サーバーの絶対パス。`..` などと、バイトの名前にできないものは断る
 pub fn remote(root: &str, rel: &str) -> FsResult<String> {
     let full = joined(root, rel)?;
     bytes(&full)?;
     Ok(full)
 }
 
-/// `remote` as a string only (FTP makes its own bytes: `ftp::pool`)
+/// `remote` as a string only
 pub fn joined(root: &str, rel: &str) -> FsResult<String> {
     let segs = segments(rel)?;
     let mut p = root.trim_end_matches('/').to_string();
@@ -169,7 +168,7 @@ fn remove_path(sftp: &SftpSession, full: String) -> BoxFuture<'_, FsResult<()>> 
     })
 }
 
-/// 完全に削除する（元に戻せない。確認は画面が先に取る）。フォルダは中身ごと
+/// 完全に削除する（元に戻せない）。フォルダは中身ごと
 pub async fn remove(sftp: &SftpSession, root: &str, rel: &str) -> FsResult<()> {
     if rel.is_empty() {
         return Err(FsError::new("invalid", "いちばん上は削除できません"));
@@ -446,7 +445,7 @@ pub async fn copy(sftp: &SftpSession, root: &str, from: &str, to: &str, overwrit
     stat_done(sftp, root, to).await
 }
 
-/// ファイルの大きさ（表示の中継用。フォルダは `not_found`）
+/// ファイルの大きさ（フォルダは `not_found`）
 pub async fn file_size(sftp: &SftpSession, root: &str, rel: &str) -> FsResult<u64> {
     let m = sftp.metadata(bytes(&remote(root, rel)?)?).await.map_err(err)?;
     if is_dir(&m) {
@@ -507,7 +506,6 @@ pub fn parse_range(header: Option<&str>, total: u64) -> Wanted {
     }
 }
 
-/// ファイルの一部を読む（表示の中継用）
 pub async fn read_range(sftp: &SftpSession, root: &str, rel: &str, range: Range) -> FsResult<Vec<u8>> {
     let mut f = sftp.open(bytes(&remote(root, rel)?)?).await.map_err(err)?;
     f.seek(SeekFrom::Start(range.start)).await.map_err(io_err)?;
@@ -548,7 +546,7 @@ pub async fn download(sftp: &SftpSession, root: &str, rel: &str, dest: &Path, pr
     res
 }
 
-/// 表示の中継が返す Content-Type（名前の拡張子から。表示に使うものだけ。他は `application/octet-stream`）
+/// 名前の拡張子から決める Content-Type（表示に使うものだけ。他は `application/octet-stream`）
 pub fn mime_of(name: &str) -> &'static str {
     let ext = name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
     match ext.as_str() {

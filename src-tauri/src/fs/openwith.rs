@@ -53,7 +53,7 @@ pub fn find_icon(name: &str, data_dirs: &[std::path::PathBuf]) -> Option<std::pa
     find_in_themes(name, data_dirs, &["32x32", "48x48", "64x64", "24x24", "22x22", "16x16", "128x128", "256x256", "32", "48", "64", "24", "22", "16", "scalable"])
 }
 
-/// [`find_icon`] の、大きい絵から探すもの（一覧の .desktop のアイコン）
+/// [`find_icon`] の、大きい絵から探すもの
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub(crate) fn find_large_icon(name: &str, data_dirs: &[std::path::PathBuf]) -> Option<std::path::PathBuf> {
     find_in_themes(name, data_dirs, &["128x128", "256x256", "96x96", "64x64", "128", "96", "64", "scalable", "512x512", "48x48", "48", "32x32", "32", "24x24", "22x22", "16x16"])
@@ -98,7 +98,7 @@ pub fn data_dirs() -> Vec<std::path::PathBuf> {
     home.into_iter().chain(dirs.split(':').filter(|d| !d.is_empty()).map(std::path::PathBuf::from)).collect()
 }
 
-/// 選べるアプリの一覧。OS が選ぶ画面を出す環境（Windows）は None
+/// 選べるアプリの一覧。Windows で候補が無いときは None（OS の選ぶ画面に任せる）
 #[cfg(target_os = "linux")]
 pub fn open_with_apps(path: &Path) -> FsResult<Option<Vec<OpenApp>>> {
     use gtk::gio::{self, prelude::*};
@@ -127,7 +127,7 @@ fn icon_file(icon: &gtk::gio::Icon, dirs: &[std::path::PathBuf]) -> Option<std::
     themed.names().iter().find_map(|n| find_icon(n.as_str(), dirs))
 }
 
-/// アプリで開く。`app` が None のときは、OS が選ぶ画面を出す（Windows）
+/// アプリで開く。`app` が None のとき、Windows は OS が選ぶ画面を出し、他の OS はエラー
 #[cfg(target_os = "linux")]
 pub fn open_with(path: &Path, app: Option<&str>) -> FsResult<()> {
     use super::error::FsError;
@@ -152,7 +152,7 @@ pub fn open_with(path: &Path, app: Option<&str>) -> FsResult<()> {
 }
 
 /// Windows: アプリを選んでいればそのアプリで開く。選んでいない（一覧が空）ときは `SHOpenWithDialog` を開き、
-/// キャンセル以外の失敗（選択肢がない実行ファイル・未対応形式など）時は呼び出し側で通常起動へフォールバックできるよう `Ok(true)` を返す
+/// キャンセル以外の失敗（選択肢がない実行ファイル・未対応形式など）は `Ok(true)`（通常の起動でもう一度開くこと）
 #[cfg(windows)]
 pub fn open_with_or_fallback(path: &Path, app: Option<&str>) -> FsResult<bool> {
     if let Some(id) = app {
@@ -226,7 +226,6 @@ mod tests {
 
     #[test]
     fn アイコンは_色の並びを直し_アルファが無いときはマスクを使う() {
-        // アルファあり: そのまま
         assert_eq!(rgba_from_bgra(&[1, 2, 3, 200], None), vec![3, 2, 1, 200]);
         // アルファがすべて 0: マスクが黒（0）なら見える、白なら透明
         let color = [1, 2, 3, 0, 4, 5, 6, 0];

@@ -1,6 +1,5 @@
 //! The jump index of the network places. It is made here (by walking a place, or received from the Pinohub server),
 //! kept per place under `cache/network-index/` (for the current user only: it holds file names) and searched here.
-//! The window says which places there are and when to look again (`src/lib/networkJumpIndex.ts`).
 //!
 //! - Pinohub Share: the server's list of the share. Without it (an older server), the share is walked as any place.
 //! - Other places: a result which another device of the user keeps on the server is used; a walk which got
@@ -46,7 +45,7 @@ fn now_ms() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |since| since.as_millis() as u64)
 }
 
-/// A place to search, as the window says
+/// A place to search
 #[derive(Debug, Clone, Deserialize)]
 pub struct Target {
     pub id: String,
@@ -206,7 +205,6 @@ impl Inner {
     }
 }
 
-/// How a walk ended
 enum End {
     Walked,
     /// The place does not connect
@@ -234,8 +232,6 @@ impl NetworkIndex {
     fn lock(&self) -> MutexGuard<'_, Inner> {
         self.inner.lock().unwrap_or_else(PoisonError::into_inner)
     }
-
-    // ---- files ----
 
     fn file(dir: &Path, id: &str, kind: &str) -> PathBuf {
         dir.join(format!("{:x}.{kind}", Sha256::digest(id.as_bytes())))
@@ -318,8 +314,6 @@ impl NetworkIndex {
             let _ = app_paths::fs::atomic_write(&dir.join("unshare.json"), &bytes);
         }
     }
-
-    // ---- what the window says ----
 
     pub fn status(&self) -> Status {
         let inner = self.lock();
@@ -466,8 +460,6 @@ impl NetworkIndex {
         self.save(id);
         self.publish();
     }
-
-    // ---- the work ----
 
     /// Does what is queued, one place after the other
     pub async fn run(&self) {
@@ -753,8 +745,6 @@ impl NetworkIndex {
         }
     }
 
-    // ---- search ----
-
     pub fn search(&self, req: &SearchRequest, cancel: &AtomicBool) -> SearchResponse {
         let places: Vec<(String, String, Arc<Entries>)> = {
             let inner = self.lock();
@@ -793,8 +783,6 @@ pub struct SearchResponse {
     /// There are more than `limit`
     pub more: bool,
 }
-
-// ---- the app ----
 
 struct App(AppHandle);
 

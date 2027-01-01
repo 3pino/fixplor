@@ -51,7 +51,6 @@ const SRV_COPY_CHUNKS: usize = 16;
 /// 1601-01-01 から 1970-01-01 までのミリ秒
 const FILETIME_EPOCH_MS: i64 = 11_644_473_600_000;
 
-/// SMB の失敗を、`FsError` にする
 pub fn err(e: SmbError) -> FsError {
     if let SmbError::InvalidMessage(msg) = &e {
         if msg.contains("Signing may be disabled to allow guest or anonymous logins.") {
@@ -125,7 +124,7 @@ fn utf16(path: &str) -> FsResult<Vec<u16>> {
     crate::fs::name::to_wide(path).ok_or_else(|| FsError::new("bad_name", "この名前は、この場所では扱えません"))
 }
 
-/// 画面のパス（接続先からの相対）を、共有の中の場所にする。いちばん上（共有の一覧）は `None`。`..` などは断る
+/// 接続先からの相対パスを、共有の中の場所にする。いちばん上（共有の一覧）は `None`。`..` などは断る
 pub fn locate(root: &[String], rel: &str) -> FsResult<Option<At>> {
     for part in root {
         utf16(part)?;
@@ -185,7 +184,6 @@ async fn close(r: &Resource) {
     }
 }
 
-/// 共有の中の場所を開く
 async fn open(conn: &Conn, at: &At, args: &FileCreateArgs) -> FsResult<Resource> {
     let unc = conn.connect_share(&at.share).await?.with_path(&at.path);
     conn.client.create_file(&unc, args).await.map_err(err)
@@ -401,7 +399,7 @@ fn remove_path<'a>(conn: &'a Conn, at: At) -> BoxFuture<'a, FsResult<()>> {
     })
 }
 
-/// 完全に削除する（元に戻せない。確認は画面が先に取る）。フォルダは中身ごと
+/// 完全に削除する（元に戻せない）。フォルダは中身ごと
 pub async fn remove(conn: &Conn, rel: &str) -> FsResult<()> {
     if rel.is_empty() {
         return Err(FsError::new("invalid", "いちばん上は削除できません"));
@@ -546,7 +544,6 @@ async fn read_up_to<F: ReadAt + Sync>(file: &F, buf: &mut [u8], mut pos: u64) ->
     Ok(filled)
 }
 
-/// 全部書く（途中で止まらない）
 async fn write_all(file: &smbrs::File, mut data: &[u8], mut offset: u64) -> FsResult<()> {
     while !data.is_empty() {
         let n = file.write_at(data, offset).await.map_err(err)?;
@@ -627,7 +624,7 @@ pub async fn put_stream(conn: &Conn, rel: &str, size: u64, if_match: Option<Stri
     stat(conn, rel).await
 }
 
-/// このデバイスのファイルを、SMB の `rel` へ書く（新しく作る。同名があれば `exists`）。中身は画面を通さず、Rust の中で流す。
+/// このデバイスのファイルを、SMB の `rel` へ書く（新しく作る。同名があれば `exists`）。
 /// `stop` で止めると、書きかけを消してから失敗にする
 pub async fn put_local(conn: &Conn, rel: &str, src: &Path, stop: Stop, progress: Option<Progress>) -> FsResult<DavEntry> {
     let file = tokio::fs::File::open(src).await.map_err(|e| FsError::io(&e, src))?;
@@ -881,7 +878,7 @@ pub async fn copy(conn: &Conn, from: &str, to: &str, overwrite: bool, stop: Stop
     stat_done(conn, to).await
 }
 
-/// ファイルの大きさ（表示の中継用。フォルダは `not_found`）
+/// ファイルの大きさ（フォルダは `not_found`）
 pub async fn file_size(conn: &Conn, rel: &str) -> FsResult<u64> {
     let e = stat(conn, rel).await?;
     if e.kind == Kind::Dir {
@@ -890,10 +887,9 @@ pub async fn file_size(conn: &Conn, rel: &str) -> FsResult<u64> {
     Ok(e.size.unwrap_or(0))
 }
 
-/// 読む範囲（先頭からのバイト位置。`end` を含む）。SFTP と同じ
 pub use crate::sftp::ops::Range;
 
-/// ファイルの一部を読む（表示の中継用）
+/// `range` の長さをそのままメモリに確保するので、上限は呼ぶ側で確認すること
 pub async fn read_range(conn: &Conn, rel: &str, range: Range) -> FsResult<Vec<u8>> {
     let at = need(&conn.root, rel)?;
     let r = open(conn, &at, &read_data()).await?;
@@ -901,7 +897,6 @@ pub async fn read_range(conn: &Conn, rel: &str, range: Range) -> FsResult<Vec<u8
         close(&r).await;
         return Err(FsError::new("not_found", "ファイルではありません"));
     };
-    // 応答全体の上限は中継側で確認済み。1 回の読み取りだけを小分けにし、末尾まで返す。
     let mut out = vec![0u8; range.len() as usize];
     let res = read_full_range(&file, &mut out, range.start).await;
     let _ = file.handle().close().await;
@@ -910,7 +905,7 @@ pub async fn read_range(conn: &Conn, rel: &str, range: Range) -> FsResult<Vec<u8
 }
 
 /// `out` を、`start` から埋める（`BLOCK` ずつ、同時に `DEPTH` 個まで読む）。途中でファイルが終わったら失敗
-// 表示の中継（`tauri::async_runtime::spawn` の中）から呼ばれる。stream の組み合わせ（クロージャーが参照を返す）だと、
+// この future は Send が要る（`tauri::async_runtime::spawn` の中で使う）。stream の組み合わせ（クロージャーが参照を返す）だと、
 // コンパイラーが Send を証明できないので、名前のある async fn を FuturesUnordered に積む
 async fn read_full_range<F: ReadAt + Sync>(file: &F, out: &mut [u8], start: u64) -> FsResult<()> {
     let mut parts = out.chunks_mut(BLOCK).enumerate();
@@ -1007,7 +1002,7 @@ async fn receive(conn: &Conn, rel: &str, path: &Path, fresh: bool, progress: &Op
 }
 
 /// SMB のファイルを、このデバイスの `dest` へ新しく受け取る（同名があれば `exists`）。
-/// 一時の名前へ書いてから付け替える。中身は画面を通さない
+/// 一時の名前へ書いてから付け替える
 pub async fn get_local(conn: &Conn, rel: &str, dest: &Path, progress: Option<Progress>) -> FsResult<crate::fs::Entry> {
     let tmp = crate::fs::write_temp_for(dest)?;
     receive(conn, rel, &tmp, true, &progress).await?;

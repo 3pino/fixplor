@@ -30,7 +30,6 @@ fn text_of(body: &[u8]) -> String {
     String::from_utf8_lossy(body).trim().to_string()
 }
 
-/// FTP の失敗を、`FsError` にする
 pub fn err(e: FtpError) -> FsError {
     match e {
         FtpError::ConnectionError(io) => FsError::new("offline", format!("FTP: 接続できません: {io}")),
@@ -214,7 +213,6 @@ fn remove_path<'a>(c: &'a Conn, rel: String) -> BoxFuture<'a, FsResult<()>> {
     })
 }
 
-/// 完全に削除する（元に戻せない。確認は画面が先に取る）。フォルダは中身ごと
 pub async fn check_cut(c: &Conn, rel: &str) -> FsResult<()> {
     let (parent, name) = rel.rsplit_once('/').unwrap_or(("", rel));
     let e = list_inner(c, parent, false).await?.into_iter().find(|l| l.entry.name == name);
@@ -224,6 +222,7 @@ pub async fn check_cut(c: &Conn, rel: &str) -> FsResult<()> {
     Ok(())
 }
 
+/// 完全に削除する（元に戻せない）。フォルダは中身ごと
 pub async fn remove(c: &Conn, rel: &str) -> FsResult<()> {
     if rel.is_empty() {
         return Err(FsError::new("invalid", "いちばん上は削除できません"));
@@ -427,7 +426,7 @@ pub async fn put_stream(
     }
 }
 
-/// ファイルの大きさ（表示の中継用。フォルダは `not_found`）
+/// ファイルの大きさ（フォルダは `not_found`）
 pub async fn file_size(c: &Conn, rel: &str) -> FsResult<u64> {
     let e = stat(c, rel).await?;
     if e.kind == Kind::Dir {
@@ -436,7 +435,7 @@ pub async fn file_size(c: &Conn, rel: &str) -> FsResult<u64> {
     Ok(e.size.unwrap_or(0))
 }
 
-/// ファイルの一部を読む（表示の中継用。`total` は、ファイルの大きさ）。サーバーが途中からの読みに応えなければ、先頭から読み捨てる
+/// ファイルの一部を読む（`total` は、ファイルの大きさ）。サーバーが途中からの読みに応えなければ、先頭から読み捨てる
 pub async fn read_range(c: &Conn, rel: &str, range: Range, total: u64) -> FsResult<Vec<u8>> {
     let full = remote(&c.root, rel)?;
     let mut ftp = c.ftp.lock().await;
@@ -509,7 +508,7 @@ pub async fn download(c: &Conn, rel: &str, dest: &Path, progress: Option<Progres
     res
 }
 
-/// このデバイスのファイルを、一時の名前へ書いてから付け替える（コピーの書き込み側）
+/// このデバイスのファイルを、一時の名前へ書いてから付け替える
 async fn upload(c: &Conn, rel: &str, local: &Path) -> FsResult<()> {
     let tmp_rel = reserve(c, rel).await?;
     let tmp = remote(&c.root, &tmp_rel)?;
@@ -645,7 +644,6 @@ fn copy_path<'a>(conns: &'a Conns, place: &'a str, base: &'a str, from: String, 
             }
             return Ok(());
         }
-        // ファイル: 一時ファイルへ受け取って、書き直す
         let local = temp_dest(&src.name)?;
         let mut downloaded = false;
         let result = async {

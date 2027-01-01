@@ -1,7 +1,7 @@
 //! ネットワークの置き場所の資格情報（ユーザー名・パスワード・秘密鍵）。保管は fixplor 独自（設定フォルダの `dav-creds.json`。`FileStore`。暗号化しない）。
 //! 保管先が使えないとき（設定フォルダが分からない・ファイルが壊れている）は、他の場所へ書かずに、`keychain` の失敗にする（名前は、以前のキーチェーンのころのまま）。
 //!
-//! - 一覧の画面（`CredInfo`）には、パスワードを返さない。設定の「ネットワークの場所」だけが、`all` で全部（パスワード・鍵も）受け取る（一括の「表示」のため）。変えるときは、画面が新しい値を渡す。
+//! - `CredInfo` には、パスワードを返さない。パスワード・鍵を返すのは `all` だけ。
 //! - 保管するものは「置き場所の id」→ {接続先の URL・ユーザー名・パスワード}。使うときは、要求の接続先が、
 //!   保管したものと同じでなければ使わない（別のサーバーへ、保管したパスワードを送らない）。
 //! - 暗号化されない http へは送らない（このデバイスの中の http だけは許す）。
@@ -45,7 +45,7 @@ struct Stored {
     key: Option<String>,
 }
 
-/// 画面へ返す、保管している資格情報の様子（パスワードは含めない）
+/// 保管している資格情報の様子（パスワードは含めない）
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct CredInfo {
     pub user: String,
@@ -67,7 +67,7 @@ pub struct SshAuth {
 pub fn may_send_credentials(url: &Url) -> bool {
     match url.scheme() {
         "https" => true,
-        // SSH は、経路が暗号化されている。FTP（ftp://）は平文だが、FTP に認証を使うのは平文を承知のうえ（画面に警告を出す）。SMB は OS がつなぐ
+        // SSH は、経路が暗号化されている。FTP（ftp://）は平文だが、FTP に認証を使うのは平文を承知のうえ
         "sftp" | "ftp" | "ftps" | "smb" => true,
         "http" => {
             let Some(h) = url.host_str() else { return false };
@@ -82,7 +82,7 @@ pub fn may_send_credentials(url: &Url) -> bool {
 const NOT_SECURE: &str = "http ではパスワードを送れません。https にしてください";
 const MOVED: &str = "接続先が変わりました。パスワードを再入力してください";
 
-/// 設定の「ネットワークの場所」へ返す、保管している資格情報の全部（パスワード・鍵も。画面が「表示」を切り替えるため）
+/// 保管している資格情報の全部（パスワード・鍵も）
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct CredSecret {
     pub place: String,

@@ -70,7 +70,6 @@ impl Pool {
         slot.clone()
     }
 
-    /// 置いてある接続の数（試験用）
     #[cfg(test)]
     pub fn idle_count(&self, id: &str, base: &str) -> usize {
         self.place(id, base).idle.lock().unwrap().len()

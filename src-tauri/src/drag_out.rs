@@ -227,7 +227,7 @@ pub async fn start(
         .iter()
         .map(|p| {
             let abs = crate::fs::abs(p)?;
-            // フォルダは、アプリの中の移動・コピーのために受ける（他のアプリへ渡さないことは Android の側が決める）
+            // フォルダは、アプリの中の移動・コピーのために受ける
             let meta = std::fs::metadata(&abs).map_err(|e| FsError::io(&e, &abs))?;
             if !meta.is_file() && !meta.is_dir() {
                 return Err(FsError::new("unsupported", "この項目はドラッグできません"));

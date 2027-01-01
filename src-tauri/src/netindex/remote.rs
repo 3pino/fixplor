@@ -59,7 +59,7 @@ impl Server {
     /// `server`: the address Pinohub holds. None: it cannot be used
     pub fn new(server: &str) -> Option<Self> {
         let base = Url::parse(server).ok().filter(|url| matches!(url.scheme(), "http" | "https") && !url.cannot_be_a_base())?;
-        // directly, over Pinohub's tunnel, as the trash of the share
+        // directly, over Pinohub's tunnel
         let client = crate::webdav::os_roots_only(reqwest::Client::builder()).no_proxy().connect_timeout(Duration::from_secs(10)).timeout(Duration::from_secs(120)).build().ok()?;
         Some(Self { base, client })
     }

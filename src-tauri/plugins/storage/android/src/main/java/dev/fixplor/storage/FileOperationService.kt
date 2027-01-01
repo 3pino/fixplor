@@ -26,7 +26,7 @@ class FileOperationService : Service() {
     /** startForeground を呼んだ。その前に stopService すると、Android がアプリを落とす */
     private var foreground = false
 
-    /** 操作の始まりと終わりを数え、1 つでもあるあいだ動かす */
+    /** 呼び出しを数えるので、始まり（running=true）と終わりは対で呼ぶこと */
     @Synchronized
     fun set(context: Context, running: Boolean) {
       active = maxOf(0, active + if (running) 1 else -1)

@@ -258,8 +258,7 @@ pub fn japanese(bytes: &[u8]) -> Option<(String, &'static Encoding)> {
     Some(reads.swap_remove(best))
 }
 
-/// 画面が出すのと同じ読み（`explorer-kit` の `names.ts` の `shownName` と同じ仕様。同じ例で試験する）。バイトを書けない相手に
-/// 名前を書き直すときに使う。読めないバイトは U+FFFD
+/// 画面が出すのと同じ読み（`explorer-kit` の `names.ts` の `shownName` と同じ仕様。同じ例で試験する）。読めないバイトは U+FFFD
 pub fn shown(wire: &str) -> String {
     if !is_escaped(wire) {
         return wire.to_owned();

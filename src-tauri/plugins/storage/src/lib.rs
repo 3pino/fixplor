@@ -1,6 +1,4 @@
-//! Android の「すべてのファイルへのアクセス」（MANAGE_EXTERNAL_STORAGE）。
-//! 確認（check）と、設定画面を開く（request）は、WebView から呼べる（default の権限）。
-//! 権限を与えたかどうかは、戻ってきたあとに check で確認する（設定画面の結果は受け取れない）。
+//! Android の「すべてのファイルへのアクセス」（MANAGE_EXTERNAL_STORAGE）の確認と、ファイル操作・ドラッグ＆ドロップの Kotlin プラグイン。
 
 use tauri::{
     plugin::{Builder, TauriPlugin},
@@ -32,14 +30,12 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
         .build()
 }
 
-/// ファイルを、他のアプリで開く（Kotlin の openFile。APK はインストーラーを選ぶ画面）
 #[cfg(target_os = "android")]
 pub fn open_file(path: &str) -> Result<(), String> {
     let call = CALL.get().ok_or_else(|| "プラグインが登録されていません".to_string())?;
     call("openFile", serde_json::json!({ "path": path })).map(|_| ())
 }
 
-/// バッテリー セーバーがオンか（Kotlin の powerSaving）
 #[cfg(target_os = "android")]
 pub fn power_saving() -> Result<bool, String> {
     let call = CALL.get().ok_or_else(|| "プラグインが登録されていません".to_string())?;

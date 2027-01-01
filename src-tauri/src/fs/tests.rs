@@ -226,7 +226,6 @@ fn size_counts_files_and_folders_below() {
     assert_eq!(size(&root).unwrap(), Size { size: 8, files: 2, dirs: 2, partial: false });
     assert_eq!(size(&root.join("one")).unwrap(), Size { size: 5, files: 1, dirs: 0, partial: false });
     assert_eq!(size(&root.join("nope")).unwrap_err().code, "not_found");
-    // 調べる項目に上限があると、そこで止めて partial にする
     let limited = size_within(&root, 1).unwrap();
     assert!(limited.partial);
     assert!(!size_within(&root, 100).unwrap().partial);
@@ -293,8 +292,6 @@ fn write_file_creates_replaces_files_and_never_folders() {
     no_leftovers(d.path());
 }
 
-// ---- 検索 ----
-
 mod search_tests {
     use super::*;
     // この節の試験は、自前の探し方（上限・一度に渡す件数など、こちらの決まり）を見る。fd が入っている開発機でも同じ結果になるように
@@ -337,7 +334,6 @@ mod search_tests {
         let (got, out) = run(d.path(), " CAT ", false, Limits::default());
         assert_eq!(rel(d.path(), &got), ["CATALOG", "a/Cat.png", "a/b/concat.txt"]);
         assert_eq!(out, Outcome { partial: None });
-        // 日本語・空の文字
         assert_eq!(rel(d.path(), &run(d.path(), "ネコ", false, Limits::default()).0), ["写真/ネコ.jpg"]);
         let (none, out) = run(d.path(), "  ", false, Limits::default());
         assert!(none.is_empty());
@@ -390,10 +386,8 @@ mod search_tests {
         for i in 0..30 {
             mk(d.path(), &format!("d{}/hit{i}.txt", i % 3), Some("x"));
         }
-        // 件数
         let (got, out) = run(d.path(), "hit", false, Limits { max_hits: 7, ..Limits::default() });
         assert_eq!((got.len(), out.partial), (7, Some(Partial::Hits)));
-        // 調べる数
         let (_, out) = run(d.path(), "hit", false, Limits { max_scanned: 10, ..Limits::default() });
         assert_eq!(out.partial, Some(Partial::Scan));
         // 深さ（根の直下までしか下りない）
@@ -403,7 +397,6 @@ mod search_tests {
         assert_eq!(out.partial, Some(Partial::Depth));
         let (got, out) = run(d.path(), "hit-deep", false, Limits { max_depth: 3, ..Limits::default() });
         assert_eq!((got.len(), out.partial), (1, None));
-        // 時間
         let (_, out) = run(d.path(), "hit", false, Limits { max_time: Duration::ZERO, ..Limits::default() });
         assert_eq!(out.partial, Some(Partial::Time));
     }
@@ -414,7 +407,6 @@ mod search_tests {
         for i in 0..200 {
             mk(d.path(), &format!("f{i:03}.txt"), Some("x"));
         }
-        // 始める前から中止
         let cancel = AtomicBool::new(true);
         assert_eq!(search(d.path(), "f", false, &Ignore::default(), Limits::default(), &cancel, |_| {}).unwrap_err().code, "aborted");
         // 途中（1 回目の結果を受け取ったところ）で中止: 続きは探さない
@@ -435,7 +427,6 @@ mod search_tests {
         let cancel = AtomicBool::new(false);
         let e = search(&d.path().join("nope"), "x", false, &Ignore::default(), Limits::default(), &cancel, |_| {}).unwrap_err();
         assert_eq!(e.code, "not_found");
-        // ファイルを根にすると読めない
         mk(d.path(), "file.txt", Some("x"));
         assert!(search(&d.path().join("file.txt"), "x", false, &Ignore::default(), Limits::default(), &cancel, |_| {}).is_err());
     }
@@ -476,12 +467,10 @@ mod search_tests {
             let (builtin, _) = run(d.path(), " CAT ", hidden, Limits::default());
             assert_eq!(rel(d.path(), &via_fd), rel(d.path(), &builtin), "hidden = {hidden}");
         }
-        // 件数の上限で止めると、その理由を返す
         let cancel = AtomicBool::new(false);
         let mut n = 0;
         let out = search_fd(d.path(), "cat", true, &Ignore::default(), Limits { max_hits: 2, ..Limits::default() }, &cancel, &mut |b| n += b.len()).unwrap().unwrap();
         assert_eq!((n, out.partial), (2, Some(Partial::Hits)));
-        // 中止
         let cancel = AtomicBool::new(true);
         assert_eq!(search_fd(d.path(), "cat", true, &Ignore::default(), Limits::default(), &cancel, &mut |_| {}).unwrap().unwrap_err().code, "aborted");
     }
@@ -523,8 +512,6 @@ mod search_tests {
         assert_eq!(out.partial, None);
     }
 }
-
-// ---- 依存（外部のコマンド）の有無 ----
 
 mod deps_tests {
     use super::*;

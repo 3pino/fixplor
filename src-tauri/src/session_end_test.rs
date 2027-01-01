@@ -20,7 +20,7 @@ fn after_windows_asks() {
     std::fs::write(&file, "needle\n").unwrap();
     let cancel = AtomicBool::new(false);
     let ignore = Ignore::new(&[]);
-    // The version of a command (the page of the dependencies)
+    // The version of a command
     assert!(fs::which(&["fixplor-probe".into()]).is_none());
     // The drives and the WSL distributions
     fs::places();

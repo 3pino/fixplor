@@ -1,5 +1,5 @@
 //! The sound of the video players (muted or not, and the volume), kept while the app runs. A window closed to the tray is
-//! created anew, and the other windows have to follow what was set in one of them (src/lib/videoSound.ts).
+//! created anew, and the other windows have to follow what was set in one of them.
 
 use std::sync::Mutex;
 use tauri::{Emitter, EventTarget, State, WebviewWindow};

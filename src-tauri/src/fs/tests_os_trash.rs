@@ -432,7 +432,6 @@ mod linux {
         let folder = mine.join("b");
         stdfs::create_dir(&folder).unwrap();
         stdfs::write(folder.join("c"), "c").unwrap();
-        // Delete and undo
         let id = trash_one(&file).expect("undo is offered");
         let folder_id = trash_one(&folder).expect("undo is offered");
         assert_eq!(listed(&mine).len(), 2);
