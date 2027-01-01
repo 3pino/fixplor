@@ -27,8 +27,6 @@ fn base_of(s: &MockServer) -> String {
     format!("{}/dav/", s.uri())
 }
 
-// ---- 資格情報 ----
-
 #[test]
 fn credentials_round_trip_and_the_password_is_never_returned() {
     let (mem, dynstore) = store();
@@ -110,8 +108,6 @@ fn clearing_removes_the_credentials() {
     c.clear("p").unwrap();
 }
 
-// ---- All stored secrets, for the settings ----
-
 #[test]
 fn all_returns_every_stored_secret_for_the_given_places_only() {
     let (_m, s) = store();
@@ -150,8 +146,6 @@ fn an_unreadable_stored_value_counts_as_no_credentials() {
     let c = Creds::new(s);
     assert_eq!(c.info("p").unwrap(), None);
 }
-
-// ---- Basic 認証 ----
 
 #[tokio::test]
 async fn every_kind_of_request_carries_the_basic_header_when_credentials_exist() {
@@ -224,9 +218,7 @@ async fn the_place_connection_uses_the_stored_credentials_and_refuses_a_differen
     assert!(conns.dav("p2", &base_of(&s)).await.is_ok());
 }
 
-// ---- 表示の中継 ----
-
-/// 画面（`davProxyUrl`）が作る形: 各段を符号化して、全体をもう一度符号化する
+/// 中継の URL の形: 各段を符号化して、全体をもう一度符号化する
 fn proxy_path(place: &str, base: &str, rel: &str) -> String {
     let enc = |s: &str| percent_encoding::utf8_percent_encode(s, percent_encoding::NON_ALPHANUMERIC).to_string();
     let inner = format!("{}/{}/{}", enc(place), enc(base), rel.split('/').map(enc).collect::<Vec<_>>().join("/"));
@@ -360,8 +352,6 @@ async fn the_proxy_refuses_what_is_too_big_for_memory_and_head_has_no_body() {
     assert!(h.body.is_empty());
 }
 
-// ---- 書き込みのストリーム ----
-
 #[tokio::test]
 async fn a_put_streams_the_chunks_as_one_request_with_progress() {
     let s = MockServer::start().await;
@@ -427,8 +417,6 @@ async fn cancelling_a_streaming_put_stops_it_and_the_sender_notices() {
     // 受け手が無くなったので、続きは送れない
     assert!(tx.send(Bytes::from_static(b"more")).await.is_err());
 }
-
-// ---- 一時ファイルの掃除 ----
 
 #[test]
 fn old_downloads_in_the_temp_folder_are_cleaned_and_recent_ones_stay() {

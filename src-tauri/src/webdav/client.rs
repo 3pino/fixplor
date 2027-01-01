@@ -1,5 +1,5 @@
 //! WebDAV の置き場所への操作（一覧・作成・書き込み・移動・コピー・削除・大きさ・ダウンロード）。
-//! Tauri には依らない（`commands.rs` のコマンドが呼ぶ）。失敗は、ローカルの `fs_*` と同じ `FsError.code` に写す。
+//! Tauri には依らない。失敗は、ローカルの `fs_*` と同じ `FsError.code` に写す。
 //!
 //! 黙って上書きしないための仕様:
 //!  - 作成は `If-None-Match: *`（同名があれば 412 → `exists`）
@@ -53,7 +53,6 @@ pub enum Ctx {
     Delete,
 }
 
-/// HTTP の状態を、`FsError` にする
 pub fn status_error(status: StatusCode, ctx: Ctx) -> FsError {
     let code = match status.as_u16() {
         401 | 407 => "auth",
@@ -82,7 +81,6 @@ pub fn status_error(status: StatusCode, ctx: Ctx) -> FsError {
     FsError::new(code, message)
 }
 
-/// 通信の失敗を、`FsError` にする
 pub fn net_error(e: &reqwest::Error) -> FsError {
     let chain = {
         let mut s = e.to_string();
@@ -165,7 +163,6 @@ impl Dav {
         Ok(Self { client, base: parse_base(base)?, auth: None })
     }
 
-    /// 全部の要求に Basic 認証を付ける
     pub fn with_auth(mut self, auth: Option<(String, String)>) -> Self {
         self.auth = auth;
         self
@@ -373,7 +370,7 @@ impl Dav {
         self.transfer("COPY", from, to, overwrite).await
     }
 
-    /// 完全に削除する（元に戻せない。確認は画面が先に取る）
+    /// 完全に削除する（元に戻せない）
     pub async fn remove(&self, rel: &str) -> FsResult<()> {
         if rel.is_empty() {
             return Err(FsError::new("invalid", "いちばん上は削除できません"));
@@ -433,7 +430,7 @@ impl Dav {
         Ok((size, files, dirs, false))
     }
 
-    /// ファイルの中身を、そのまま取りに行く（表示の中継用）。`range` はそのまま渡す。200・206 の他の成功（416 など）も、応答のまま返す
+    /// ファイルの中身を、そのまま取りに行く。`range` はそのまま渡す。200・206 の他の成功（416 など）も、応答のまま返す
     pub async fn get_raw(&self, rel: &str, range: Option<&str>) -> FsResult<Response> {
         let mut rb = self.req(Method::GET, join(&self.base, rel, false)?);
         if let Some(r) = range {

@@ -67,7 +67,6 @@ fn shown(line: &[u8]) -> String {
     trim_line(&String::from_utf8_lossy(line))
 }
 
-/// `root` 配下のファイルの中身から `text` を探す。`rg` が入っていれば使い、無ければ自前で探す。
 /// 除外対象はフォルダのインデックスと同じ `Ignore` に従う。
 pub fn grep(
     root: &Path,
@@ -170,7 +169,6 @@ pub(crate) fn parse_rg_match_line(raw: &str) -> Option<(PathBuf, GrepMatch)> {
     Some((path, GrepMatch { line, text }))
 }
 
-/// `rg` の 1 つのファイルの分
 type RgFile = (PathBuf, Vec<GrepMatch>);
 
 /// `rg` の出力を、ファイルごとにまとめて渡す（`rg` は 1 つのファイルの分を続けて出し、最後に `end` を出す）。出力が 1 行でもあれば true
@@ -313,7 +311,6 @@ fn looks_binary(buf: &[u8]) -> bool {
     buf.iter().take(8192).any(|&b| b == 0)
 }
 
-/// 探す語
 struct Needle {
     text: String,
     case_sensitive: bool,
@@ -466,7 +463,6 @@ pub fn grep_builtin(
                         }
                     }
                 }
-                // ファイルの途中で時間切れになったら、ここで止める
                 if late() {
                     partial = Some(Partial::Time);
                     break 'walk;

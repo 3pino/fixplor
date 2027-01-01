@@ -238,12 +238,12 @@ async fn serve_remote(remote: Remote, conns: &Conns, method: &str, place: &str, 
     }
 }
 
-/// 1 件の要求に答える（Tauri に依らない。`lib.rs` のスキームハンドラーが呼ぶ）
+/// 1 件の要求に答える（Tauri に依らない）
 pub async fn serve(conns: &Conns, method: &str, uri_path: &str, range: Option<&str>) -> ProxyResponse {
     serve_limited(conns, method, uri_path, range, PROXY_MAX).await
 }
 
-/// `serve`（メモリに載せる大きさの上限を指定できる。試験用）
+/// `serve`（メモリに載せる大きさの上限を指定できる）
 pub async fn serve_limited(conns: &Conns, method: &str, uri_path: &str, range: Option<&str>, max: u64) -> ProxyResponse {
     match method {
         "OPTIONS" => return ProxyResponse { status: 204, headers: cors(vec![]), body: vec![] },
@@ -264,10 +264,9 @@ pub async fn serve_limited(conns: &Conns, method: &str, uri_path: &str, range: O
         Err(e) => return plain(status_of(&e), &e.message),
     };
     let mut status = res.status().as_u16();
-    // A server that ignores Range sends the whole file, and large files must not be taken whole (the video thumbnails
-    // of the icon view read only the start and the index). A range from the start is cut out of the answer as a 206;
-    // one from further on is refused without reading the body, with a status of its own, so that a caller that needs
-    // every part reads the whole file instead (crossPlace.ts)
+    // A server that ignores Range sends the whole file, and large files must not be taken whole. A range from the
+    // start is cut out of the answer as a 206; one from further on is refused without reading the body, with a status
+    // of its own, so that a caller that needs every part can read the whole file instead
     let cut = match range.and_then(closed_range).filter(|_| method == "GET" && status == 200) {
         Some((0, end)) => Some(end.saturating_add(1)),
         Some(_) => return plain(501, "サーバーが、一部の読み取りに対応していません"),
@@ -350,7 +349,7 @@ mod local_tests {
         // A file whose name is literally the marks: what the `asset` protocol would open
         std::fs::write(&wire, b"another file").unwrap();
         let conns = Conns::new(std::sync::Arc::new(crate::webdav::secret::MemoryStore::default()));
-        // As the screen builds it (`local.ts`): encodeURIComponent of each part, then of the whole
+        // encodeURIComponent of each part, then of the whole
         let get = |path: &str| {
             let enc = |s: &str| utf8_percent_encode(s, NON_ALPHANUMERIC).to_string();
             format!("/{}", enc(&format!("local/{}/{}", enc("local:"), enc(path))))

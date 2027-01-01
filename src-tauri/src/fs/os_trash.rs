@@ -25,7 +25,6 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-/// One item of the trash, as the screen gets it
 #[derive(Debug, Clone, Serialize)]
 pub struct OsTrashItem {
     /// `<stamp>:<path>`, with the path of the `.trashinfo` (Linux) or of the `$R…` file (Windows)
@@ -171,7 +170,6 @@ pub(super) fn put_back(r: &Record) -> FsResult<String> {
     Ok(name::wire(&r.original))
 }
 
-/// Deletes an item of the trash for good
 pub fn purge(id: &str) -> FsResult<()> {
     delete(&sys::finder()?(id)?)
 }

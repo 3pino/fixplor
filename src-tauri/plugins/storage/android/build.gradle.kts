@@ -26,7 +26,6 @@ kotlin {
     }
 }
 
-// 版は plugins/gradle-versions.properties
 val versions = Properties().apply { file("../../gradle-versions.properties").inputStream().use { load(it) } }
 
 dependencies {

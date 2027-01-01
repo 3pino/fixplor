@@ -21,7 +21,7 @@ static OPENING: Mutex<()> = Mutex::new(());
 /// 再起動では、前のプロセスが終わる前に新しいほうが始まる。その終わりを待つ時間
 const LOCK_WAIT: Duration = Duration::from_secs(10);
 
-/// このプロセスが先に動く 1 つになる。別のプロセスが動き続けていれば false（呼んだ側は何もせずに終わる）
+/// このプロセスが先に動く 1 つになる。別のプロセスが動き続けていれば false
 pub fn claim_instance(dir: &Path) -> std::io::Result<bool> {
     let Some(file) = lock_instance(dir, LOCK_WAIT)? else { return Ok(false) };
     let _ = INSTANCE_LOCK.set(file);
@@ -156,7 +156,7 @@ fn open_restored(app: &AppHandle, labels: Vec<String>) {
             }
             let mut config = main.clone();
             if label != MAIN {
-                // 別のウィンドウ。タブは、画面が保存したものを戻す
+                // 別のウィンドウ。場所は指定しない（タブは保存されたものが戻る）
                 config.label = label;
                 config.url = tauri::WebviewUrl::App("index.html?launch=new".into());
             }

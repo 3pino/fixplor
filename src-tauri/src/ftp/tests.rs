@@ -16,8 +16,6 @@ use suppaftp::{FtpError, Status};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{TcpListener, TcpStream};
 
-// ---- 模擬サーバー ----
-
 #[derive(Default)]
 struct Store {
     files: BTreeMap<String, Vec<u8>>,
@@ -370,8 +368,6 @@ async fn session(sock: TcpStream, store: Shared, features: Features) {
     }
 }
 
-// ---- 道具 ----
-
 const FULL: Features = Features { mlst: true, rest: true };
 
 fn conns_with(base: &str, login: Option<(&str, &str)>) -> Conns {
@@ -407,8 +403,6 @@ async fn put(conns: &Conns, base: &str, rel: &str, body: &[u8], if_match: Option
     drop(tx);
     task.await.unwrap()
 }
-
-// ---- 試験 ----
 
 /// Shift_JIS・EUC-JP・読めないバイトの名前と、見た目が同じ 2 つの名前。指したものだけが変わり、バイト列はそのまま
 #[tokio::test]

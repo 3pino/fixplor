@@ -1,4 +1,4 @@
-//! WebDAV の Tauri コマンド（`dav_*`）。画面（`src/lib/fs/webdav.ts`）が呼ぶ。
+//! WebDAV の Tauri コマンド（`dav_*`）。
 //! 置き場所は、呼ぶたびに `base`（接続先の URL）で受ける（接続の状態は持たない）。
 
 use super::pin::{pinned_client, probe, Fingerprint, PinInfo, Pins, Probe};
@@ -16,7 +16,7 @@ use std::sync::{Arc, Mutex};
 use tauri::{Emitter, State};
 use tauri_plugin_update_restart::WorkKind;
 
-/// 進み具合や中止の対象になる、動いている操作（画面が付けた job の名前）
+/// 進み具合や中止の対象になる、動いている操作（job の名前ごと）
 #[derive(Default)]
 pub struct Jobs {
     handles: Mutex<HashMap<String, AbortHandle>>,
@@ -48,7 +48,6 @@ impl Jobs {
             None => false,
         }
     }
-    /// 動いている操作の数（試験用）
     pub fn len(&self) -> usize {
         self.handles.lock().unwrap().len()
     }
@@ -115,7 +114,7 @@ pub fn until_stopped(mut stop: Stop, mut rx: tokio::sync::mpsc::Receiver<Bytes>)
     out
 }
 
-/// How long cancelled work may take to clean up (a dead connection must not keep the screen waiting)
+/// How long cancelled work may take to clean up (a dead connection must not make the caller wait for ever)
 const CLEAN_UP: std::time::Duration = std::time::Duration::from_secs(20);
 
 /// Waits for work that stops by itself. When it was cancelled, any failure is reported as `aborted`; work that had already finished stays a success
@@ -210,7 +209,7 @@ impl Puts {
         self.insert(job, tx, task);
     }
 
-    /// 書き込みを登録する（`dav_put_chunk`・`dav_put_finish` が、job の名前で見つける。SFTP もこれを使う）
+    /// 書き込みを登録する（`dav_put_chunk`・`dav_put_finish` が、job の名前で見つける）
     pub fn insert(&self, job: &str, tx: tokio::sync::mpsc::Sender<Bytes>, task: tokio::task::JoinHandle<FsResult<DavEntry>>) {
         self.0.lock().unwrap().insert(job.to_string(), PutState { tx, task });
     }
@@ -398,7 +397,7 @@ pub async fn dav_size(conns: State<'_, Conns>, jobs: State<'_, Jobs>, place: Str
     Ok(DavSize { size, files, dirs, partial })
 }
 
-/// ファイルを、このデバイスの一時のフォルダへ受け取って、その絶対パスを返す（開くため）
+/// ファイルを、このデバイスの一時のフォルダへ受け取って、その絶対パスを返す
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 pub async fn dav_download(app: tauri::AppHandle, conns: State<'_, Conns>, jobs: State<'_, Jobs>, place: String, base: String, path: String, job: Option<String>, dnd_cache: Option<bool>) -> FsResult<String> {
@@ -692,14 +691,13 @@ pub async fn dav_cred_set(conns: State<'_, Conns>, place: String, base: String, 
     tokio::task::spawn_blocking(move || creds.set_with_key(&place, &base, &user, password.as_deref(), key.as_deref())).await.map_err(|e| FsError::new("io", e.to_string()))?
 }
 
-/// これらの置き場所の保管している資格情報を、パスワード・秘密鍵も含めて全部返す（設定の「ネットワークの場所」が、一括の「表示」のために使う）
+/// これらの置き場所の保管している資格情報を、パスワード・秘密鍵も含めて全部返す
 #[tauri::command]
 pub async fn dav_cred_all(conns: State<'_, Conns>, places: Vec<String>) -> FsResult<Vec<CredSecret>> {
     let creds = conns.creds.clone();
     tokio::task::spawn_blocking(move || creds.all(&places)).await.map_err(|e| FsError::new("io", e.to_string()))?
 }
 
-/// 保管している資格情報を消す
 #[tauri::command]
 pub async fn dav_cred_clear(conns: State<'_, Conns>, place: String) -> FsResult<()> {
     conns.smbnet.forget_place(&place);

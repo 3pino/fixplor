@@ -288,7 +288,7 @@ object DndRules {
   }
 
   /**
-   * R1: Only evict finished drop sessions that were never handed out to JS.
+   * Only evict finished drop sessions that were never handed out to JS.
    * Sessions already resolved to JS may still be copying or waiting on overwrite confirmation.
    */
   fun shouldEvictSession(
@@ -303,10 +303,6 @@ object DndRules {
   fun toCssPx(px: Float, density: Float): Float =
     if (density > 0f && density.isFinite()) px / density else px
 
-  /**
-   * Copy a stream in fixed-size chunks without buffering the whole file in memory,
-   * enforcing [maxBytes] and cooperative cancellation.
-   */
   fun copyStreamBounded(
     input: InputStream,
     output: OutputStream,
@@ -339,9 +335,7 @@ object DndRules {
     return false
   }
 
-  /**
-   * Remove stale staging directories under [root]. Passing [maxAgeMs] <= 0 removes all children.
-   */
+  /** [maxAgeMs] <= 0 removes all children. */
   fun cleanupStaleDirs(root: File, maxAgeMs: Long, nowMs: Long = System.currentTimeMillis()) {
     val children = root.listFiles() ?: return
     for (child in children) {

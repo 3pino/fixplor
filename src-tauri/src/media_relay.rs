@@ -25,7 +25,7 @@ use std::time::Duration;
 use tokio::net::TcpListener;
 use tokio::sync::{mpsc, OnceCell, Semaphore};
 
-/// 中身を読む URL（`fixdav` スキーム）の、パスの前の部分（画面の `davProxyUrl` が作る）
+/// 中身を読む URL（`fixdav` スキーム）の、パスの前の部分
 const PREFIX: &str = "fixdav://localhost";
 /// 最初に読む量。応答を早く始められるように小さくする
 const FIRST_PART: u64 = 256 * 1024;

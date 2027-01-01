@@ -1,4 +1,4 @@
-//! SMB（アプリの中で話すもの）の Tauri コマンド（`smbnet_*`）。画面（`src/lib/fs/webdav.ts`）が、SFTP の `sftp_*` と同じ引数で呼ぶ。
+//! SMB（アプリの中で話すもの）の Tauri コマンド（`smbnet_*`）。引数は、SFTP の `sftp_*` と同じ。
 //! 書き込みの続き（`dav_put_chunk`・`dav_put_finish`）と中止（`dav_cancel`）は、WebDAV のコマンドが受ける（job の名前で見つける）。
 
 use super::ops;
@@ -20,7 +20,7 @@ pub async fn smbnet_list(conns: State<'_, Conns>, index: State<'_, crate::netind
     Ok(entries)
 }
 
-/// A folder's entries for the drag-out: hidden entries included, as a copy sees them
+/// Hidden entries included, as a copy sees them
 #[cfg(windows)]
 pub async fn entries(conns: &Conns, place: &str, base: &str, path: &str) -> FsResult<Vec<DavEntry>> {
     with(conns, place, base, |c| {
@@ -30,7 +30,7 @@ pub async fn entries(conns: &Conns, place: &str, base: &str, path: &str) -> FsRe
     .await
 }
 
-/// One file to `to`, which does not exist yet (the drag-out)
+/// One file to `to`, which does not exist yet
 #[cfg(windows)]
 pub async fn fetch(conns: &Conns, place: &str, base: &str, path: &str, to: &std::path::Path, progress: Option<crate::webdav::Progress>) -> FsResult<()> {
     with(conns, place, base, |c| {
@@ -40,7 +40,6 @@ pub async fn fetch(conns: &Conns, place: &str, base: &str, path: &str, to: &std:
     .await
 }
 
-/// A listing for the jump index of the network places (`netindex`)
 pub async fn index_list(conns: &Conns, place: &str, base: &str, path: &str) -> FsResult<Vec<DavEntry>> {
     with(conns, place, base, |c| {
         let path = path.to_string();
@@ -179,7 +178,6 @@ pub async fn smbnet_size(conns: State<'_, Conns>, jobs: State<'_, Jobs>, place: 
 }
 
 /// このデバイスのファイル（`local` は OS の絶対パス）を、SMB の `path` へ書く（新しく作る。同名があれば `exists`）。
-/// 置き場所をまたぐ貼り付けで使う。中身は画面を通さない
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 pub async fn smbnet_put_local(app: tauri::AppHandle, conns: State<'_, Conns>, jobs: State<'_, Jobs>, place: String, base: String, path: String, local: String, job: Option<String>) -> FsResult<DavEntry> {
@@ -197,7 +195,6 @@ pub async fn smbnet_put_local(app: tauri::AppHandle, conns: State<'_, Conns>, jo
 }
 
 /// SMB のファイルを、このデバイスの `dest`（OS の絶対パス）へ新しく受け取る（同名があれば `exists`）。
-/// 置き場所をまたぐ貼り付けで使う。中身は画面を通さない
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 pub async fn smbnet_get_local(
@@ -223,7 +220,7 @@ pub async fn smbnet_get_local(
     Ok(entry)
 }
 
-/// ファイルを、このデバイスの一時のフォルダへ受け取って、その絶対パスを返す（開くため）
+/// ファイルを、このデバイスの一時のフォルダへ受け取って、その絶対パスを返す
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 pub async fn smbnet_download(app: tauri::AppHandle, conns: State<'_, Conns>, jobs: State<'_, Jobs>, place: String, base: String, path: String, job: Option<String>, dnd_cache: Option<bool>) -> FsResult<String> {

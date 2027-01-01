@@ -1,5 +1,5 @@
 //! プロパティの画面に出す、OS が持つ情報（読むだけ）。中身は読まない（ショートカットのリンク先と、ハッシュを除く）。
-//! 取れないものは省く（画面は、その項目ごと出さない）。
+//! 取れないものは省く。
 
 use super::error::{FsError, FsResult};
 use serde::Serialize;
@@ -15,7 +15,7 @@ use std::time::{Duration, Instant, UNIX_EPOCH};
 pub struct Props {
     /// 絶対パス
     pub path: String,
-    /// ネットワークの場所・クラウドにのみある項目。画面は、中身を勝手に読まない
+    /// ネットワークの場所・クラウドにのみある項目（中身を勝手に読まないこと）
     pub remote: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub accessed: Option<i64>,
@@ -55,7 +55,6 @@ pub struct Volume {
 pub fn props(path: &Path) -> FsResult<Props> {
     let link = fs::symlink_metadata(path).map_err(|e| FsError::io(&e, path))?;
     let symlink = link.file_type().is_symlink();
-    // リンクは先を見る。切れていたらリンクそのもの
     let meta = if symlink { fs::metadata(path).unwrap_or(link) } else { link };
     let mut out = Props {
         path: super::name::wire(path),
@@ -111,7 +110,7 @@ pub fn mount_of(mounts: &str, path: &Path) -> Option<(String, String)> {
     best
 }
 
-/// `path` を読むと、ネットワークを使う（クラウドにだけあるファイルを受け取る）。リンクの先も見る。一覧のアイコンのためには、こうしたファイルを読まない
+/// `path` を読むと、ネットワークを使う（クラウドにだけあるファイルを受け取る）。リンクの先も見る
 #[cfg(unix)]
 pub(crate) fn is_remote(path: &Path) -> bool {
     let mounts = fs::read_to_string("/proc/self/mounts").unwrap_or_default();

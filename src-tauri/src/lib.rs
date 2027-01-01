@@ -207,7 +207,7 @@ async fn fs_copy(work: Work<'_>, jobs: tauri::State<'_, Searches>, index: tauri:
     .await
 }
 
-/// Windows: drives (`Z:\`) without a Recycle Bin. Deleting there cannot be undone, so the screen asks first
+/// Windows: drives (`Z:\`) without a Recycle Bin. Deleting there cannot be undone
 #[tauri::command]
 async fn fs_drives_without_trash() -> FsResult<Vec<String>> {
     blocking("fs_drives_without_trash", || Ok(fs::drives_without_trash())).await
@@ -269,7 +269,7 @@ async fn fs_trash(work: Work<'_>, index: tauri::State<'_, Index>, path: String) 
     .await
 }
 
-/// 複数の項目をまとめてゴミ箱へ入れる（高速な一括操作）。各項目の戻す用 id（見つけられなければ null）を同じ順で返す
+/// 複数の項目をまとめてゴミ箱へ入れる。各項目の戻す用 id（見つけられなければ null）を同じ順で返す
 #[tauri::command]
 async fn fs_trash_many(work: Work<'_>, index: tauri::State<'_, Index>, paths: Vec<String>) -> FsResult<Vec<Option<String>>> {
     let index = index.inner().clone();
@@ -433,13 +433,12 @@ async fn fs_os_trash_list() -> FsResult<Vec<fs::OsTrashItem>> {
     blocking("fs_os_trash_list", fs::os_trash_list).await
 }
 
-/// OS のゴミ箱の 1 件を、完全に削除する
 #[tauri::command]
 async fn fs_os_trash_purge(work: Work<'_>, id: String) -> FsResult<()> {
     operate(&work, "fs_os_trash_purge", move || fs::os_trash_purge(&id)).await
 }
 
-/// OS のゴミ箱から、元の場所へ戻す（ゴミ箱の「元に戻す」・Ctrl+Z）。戻したパスを返す
+/// OS のゴミ箱から、元の場所へ戻す。戻したパスを返す
 #[tauri::command]
 async fn fs_os_trash_restore(work: Work<'_>, index: tauri::State<'_, Index>, id: String) -> FsResult<String> {
     let index = index.inner().clone();
@@ -464,7 +463,7 @@ async fn fs_os_trash_restore_many(work: Work<'_>, index: tauri::State<'_, Index>
     .await
 }
 
-/// 完全に削除する（Android だけ。ゴミ箱の無い場所の確認つきの削除）
+/// 完全に削除する（元に戻せない）。`expect_kind` があれば、ファイルか空のフォルダだけを消す
 #[tauri::command]
 async fn fs_remove(work: Work<'_>, index: tauri::State<'_, Index>, path: String, expect_kind: Option<fs::Kind>) -> FsResult<()> {
     let index = index.inner().clone();
@@ -520,17 +519,15 @@ async fn fs_trash_purge(work: Work<'_>, volume: String, id: String) -> FsResult<
 
 #[tauri::command]
 async fn fs_size(path: String, limit: Option<u64>) -> FsResult<Size> {
-    // limit: 調べる項目の上限（一覧のフォルダのサイズ用）。省くと、最後まで数える
     blocking("fs_size", move || fs::size_within(&fs::abs(&path)?, limit.unwrap_or(u64::MAX))).await
 }
 
-/// プロパティに出す、OS が持つ情報（読むだけ）
 #[tauri::command]
 async fn fs_props(path: String) -> FsResult<fs::Props> {
     blocking("fs_props", move || fs::props(&fs::abs(&path)?)).await
 }
 
-/// 複数の項目の大きさ（プロパティ）。途中の値を `on_progress` へ流し、`fs_search_cancel` で止める
+/// 複数の項目の大きさ。途中の値を `on_progress` へ流し、`fs_search_cancel` で止める
 #[tauri::command]
 async fn fs_size_live(jobs: tauri::State<'_, Searches>, paths: Vec<String>, job: String, on_progress: tauri::ipc::Channel<fs::Size>) -> FsResult<fs::Size> {
     cancellable(&jobs, None, "fs_size_live", Some(job), move |cancel| {
@@ -553,7 +550,7 @@ async fn fs_hash(jobs: tauri::State<'_, Searches>, path: String, job: String, on
     .await
 }
 
-/// 動いている検索（画面が付けた job の名前 → 中止の旗）
+/// 動いている検索（job の名前 → 中止の旗）
 #[derive(Default)]
 struct Searches(std::sync::Mutex<std::collections::HashMap<String, std::sync::Arc<std::sync::atomic::AtomicBool>>>);
 
@@ -578,7 +575,7 @@ async fn fs_search(
     let result = blocking("fs_search", move || {
         let limits = fs::Limits { dirs_only: dirs_only.unwrap_or(false), ..fs::Limits::default() };
         fs::search(&root, &text, show_hidden, &ignore, limits, &cancel, |batch| {
-            // 受け手（画面）が閉じても、検索は止めない（止めるのは cancel だけ）
+            // 受け手が閉じても、検索は止めない（止めるのは cancel だけ）
             let _ = on_hits.send(batch);
         })
     })
@@ -600,7 +597,7 @@ fn fs_search_cancel(searches: tauri::State<'_, Searches>, job: String) -> bool {
 }
 
 /// 「フォルダへジャンプ」の候補（履歴・ブックマーク・ドライブ）とインデックスをまとめて探し、照合・並べ替えまでして上位を返す。
-/// `job` で `fs_search_cancel` から止められる（止めたときは、インデックスの結果を含めずに返る。画面は古い結果を捨てる）
+/// `job` で `fs_search_cancel` から止められる（止めたときは、インデックスの結果を含めずに返る）
 #[tauri::command]
 async fn fs_jump_search(searches: tauri::State<'_, Searches>, index: tauri::State<'_, std::sync::Arc<fs::dirindex::DirIndex>>, job: String, req: fs::jump::Request) -> FsResult<fs::jump::Response> {
     let mut req = req;
@@ -636,7 +633,6 @@ async fn fs_rank_name_search(words: Vec<String>, items: Vec<fs::jump::Item>, anc
     }).await
 }
 
-/// フォルダのインデックスに入れないものの既定（設定の「初期値に戻す」）
 #[tauri::command]
 fn fs_dir_index_defaults() -> Vec<String> {
     fs::dirindex::default_ignore()
@@ -663,7 +659,6 @@ fn fs_dir_index_configure(index: tauri::State<'_, std::sync::Arc<fs::dirindex::D
     }
 }
 
-/// フォルダのインデックスの様子（作成中か・件数・最後に作った時刻）
 #[tauri::command]
 fn fs_dir_index_status(index: tauri::State<'_, std::sync::Arc<fs::dirindex::DirIndex>>) -> fs::dirindex::Status {
     index.status()
@@ -714,7 +709,7 @@ fn fs_start_dir() -> String {
     fs::start_dir()
 }
 
-/// パス欄とジャンプで使える Windows のフォルダ。決めた名前の絶対パスだけを返す。
+/// Windows のフォルダ。決めた名前の絶対パスだけを返す。
 #[tauri::command]
 fn fs_path_variables() -> std::collections::BTreeMap<&'static str, String> {
     #[cfg(windows)]
@@ -728,7 +723,7 @@ fn fs_path_variables() -> std::collections::BTreeMap<&'static str, String> {
     std::collections::BTreeMap::new()
 }
 
-/// 「アプリを選択して開く」で選べるアプリの一覧。OS が選ぶ画面を出す環境（Windows）は null
+/// 「アプリを選択して開く」で選べるアプリの一覧。Windows で候補が無いときは null
 #[tauri::command]
 async fn fs_open_with_list(path: String) -> FsResult<Option<Vec<fs::OpenApp>>> {
     blocking("fs_open_with_list", move || fs::open_with_apps(&fs::abs(&path)?)).await
@@ -859,7 +854,6 @@ fn register_operations(app: &tauri::AppHandle) -> work::Operations {
     operations
 }
 
-/// アプリを終える（Android で、最後のタブを閉じたとき。デスクトップは、ウィンドウを閉じる）
 #[tauri::command]
 fn exit_app(app: tauri::AppHandle) {
     app.exit(0);
@@ -884,7 +878,6 @@ pub fn run() {
     // Set first, before threads and WebView processes
     #[cfg(target_os = "linux")]
     other_apps::set_webview_env();
-    // 状態（資格情報・証明書の固定・一時の送信）は setup で作る
     let context = tauri::generate_context!();
     // Before anything keeps a path of the data folder: what Fixplor manages moves into its `app/`
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -945,7 +938,6 @@ pub fn run() {
                     webdav::commands::clean_temp(&dnd_out, std::time::Duration::from_secs(24 * 60 * 60));
                 });
             }
-            // 証明書の固定の保存先
             let pins = locations.as_ref().map(|l| l.pins.clone());
             // Where the credentials are kept (dav-creds.json, not encrypted)
             let cred_file = locations.as_ref().map(|l| l.creds.clone());
@@ -975,7 +967,7 @@ pub fn run() {
                 if let Some(ignore) = ignore_file.read(&config) {
                     index.configure(&ignore);
                 }
-                // Changes of the file from outside (edits by hand, アプリの設定) reach the windows
+                // Changes of the file from outside reach the windows
                 let (handle, store) = (app.handle().clone(), config.clone());
                 config.watch(move || settings::notify(&handle, &store));
             }
@@ -1009,15 +1001,13 @@ pub fn run() {
             });
         })
         .plugin(tauri_plugin_opener::init())
-        // pinohub が持つサーバーのアドレス
         .plugin(tauri_plugin_pinohub::init())
-        // 診断ログ（記録・レポート・サーバーへの送信）。書いてよい行は diagnostics.rs が決める
         .plugin(diagnostics::plugin(logs))
         // デバイスの事実（OS・デスクトップか・Android か）。fixplor はアプリごとの方針を持たないので capabilities は null
         .with_platform(PLATFORM_GLOBAL, &PlatformInfo::detect())
         // Windows: no process starts once a sign-out or shutdown begins (it would show a dialog that holds it up)
         .with_session_end();
-    // 全アプリ共通のテーマ（Android は、ファイルを Pinohub が持つ）。PC は、ファイルを Fixplor と同じ開き方で開く
+    // PC は、テーマのファイルを、一覧のファイルと同じ開き方で開く
     let theme = tauri_plugin_theme::Builder::new("fixplor");
     #[cfg(not(target_os = "android"))]
     let theme = theme.opener(|app, path| other_apps::open_file(app, path.to_path_buf()).map_err(|e| e.message));
@@ -1025,17 +1015,15 @@ pub fn run() {
     // Android の全ファイルへのアクセス（確認）と、Shizuku を通して付ける「直す」
     #[cfg(target_os = "android")]
     let builder = builder.plugin(tauri_plugin_fixplor_storage::init()).plugin(tauri_plugin_shizuku::init());
-    // 設定ファイルと、共有ストレージの .3pino-works/fixplor/ のコピーを、同じ内容にする（画面が呼ぶ）
+    // 設定ファイルと、共有ストレージの .3pino-works/fixplor/ のコピーを、同じ内容にする
     #[cfg(target_os = "android")]
     let builder = builder.plugin(tauri_plugin_shared_settings::init());
     #[cfg(target_os = "android")]
     let builder = builder.plugin(tauri_plugin_apk_updater::init());
-    // 操作の合図の振動（長押しのメニューなど。Android だけ）
     #[cfg(target_os = "android")]
     let builder = builder.plugin(tauri_plugin_haptics::init());
-    // アプリの更新（デスクトップだけ）: 公式の updater（latest.json の署名を、tauri.conf.json の公開鍵で確認する）と、入れ替えたあとの再起動
-    // メインのウィンドウは、前に終わったときの大きさ・位置・最大化で開く（デスクトップだけ）。「新しいウィンドウで開く」のウィンドウは覚えない
     let builder = builder.with_updater();
+    // メインのウィンドウは、前に終わったときの大きさ・位置・最大化で開く（デスクトップだけ）。「新しいウィンドウで開く」のウィンドウは覚えない
     let builder = match window_state {
         Some(path) => builder.with_window_state_at(path),
         None => builder.with_window_state(),
@@ -1047,7 +1035,6 @@ pub fn run() {
         // tauri-apps/tao#1470; remove once a tao with tauri-apps/tao#1472 is used
         .with_window_drag_fix()
         .invoke_handler(tauri::generate_handler![
-            // 開発者ツール（Ctrl+Shift+I。リリースのビルドでも開く。デスクトップだけ）
             tauri_kit::commands::open_devtools,
             fs_list,
             fs_stat,

@@ -1,4 +1,4 @@
-//! 外部のコマンド（依存。`fd` など）が入っているかを調べる。Tauri には依らない（`lib.rs` のコマンドが呼ぶ）。
+//! 外部のコマンド（依存。`fd` など）が入っているかを調べる。Tauri には依らない。
 //!
 //! 名前の候補を順に `--version` で起動して、最初に答えたものを返す（Debian 系の `fdfind` のように、名前が違うことがあるため）。
 //! 候補の名前は、英数字・`-`・`_`・`.` だけ（パスや引数を渡せない）。3 秒以内に答えなければ、入っていない扱い。
@@ -9,7 +9,6 @@ use std::process::{Command, Stdio};
 use std::sync::mpsc::channel;
 use std::time::Duration;
 
-/// 見つかったコマンド
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Found {
     /// 呼べた名前（候補のうちの 1 つ）
@@ -55,7 +54,6 @@ fn version_of(name: &str) -> Option<String> {
     }
 }
 
-/// 候補のうち、最初に呼べたもの。どれも呼べなければ None
 pub fn which(candidates: &[String]) -> Option<Found> {
     candidates
         .iter()

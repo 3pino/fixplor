@@ -1,4 +1,4 @@
-//! 画面のパス（いちばん上からの相対・区切り `/`・名前は符号化しない）と、WebDAV の URL の対応。
+//! 接続先からの相対パス（区切り `/`・名前は符号化しない）と、WebDAV の URL の対応。
 
 use crate::fs::{name, FsError, FsResult};
 use percent_encoding::{percent_decode_str, percent_encode, AsciiSet, NON_ALPHANUMERIC};
@@ -12,7 +12,7 @@ pub fn parse_base(raw: &str) -> FsResult<Url> {
     parse_with(raw, &["http", "https"], "URL の先頭は http:// か https:// にしてください")
 }
 
-/// 接続先の URL（WebDAV の http・https に加えて、SFTP の `sftp://host:22/home/me/`、FTP の `ftp://`・`ftps://`、SMB の `smb://host/share/`）。資格情報・証明書の固定で使う
+/// 接続先の URL（WebDAV の http・https に加えて、SFTP の `sftp://host:22/home/me/`、FTP の `ftp://`・`ftps://`、SMB の `smb://host/share/`）
 pub fn parse_any(raw: &str) -> FsResult<Url> {
     parse_with(raw, &["http", "https", "sftp", "ftp", "ftps", "smb"], "対応していない URL です")
 }
@@ -38,7 +38,7 @@ fn parse_with(raw: &str, schemes: &[&str], bad_scheme: &str) -> FsResult<Url> {
     Ok(url)
 }
 
-/// 画面のパスの検査（`..`・空の段・NUL・`\` は受けない）。段の一覧を返す（いちばん上は空）
+/// 相対パスの検査（`..`・空の段・NUL・`\` は受けない）。段の一覧を返す（いちばん上は空）
 pub fn segments(rel: &str) -> FsResult<Vec<&str>> {
     if rel.is_empty() {
         return Ok(Vec::new());

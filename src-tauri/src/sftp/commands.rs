@@ -1,4 +1,4 @@
-//! SFTP の Tauri コマンド（`sftp_*`）。画面（`src/lib/fs/webdav.ts`）が、WebDAV の `dav_*` と同じ引数で呼ぶ。
+//! SFTP の Tauri コマンド（`sftp_*`）。引数は、WebDAV の `dav_*` と同じ。
 //! 書き込みの続き（`dav_put_chunk`・`dav_put_finish`）と中止（`dav_cancel`）は、WebDAV のコマンドが受ける（job の名前で見つける）。
 
 use super::ops;
@@ -20,7 +20,7 @@ pub async fn sftp_list(conns: State<'_, Conns>, index: State<'_, crate::netindex
     Ok(entries)
 }
 
-/// A folder's entries for the drag-out: links followed and hidden entries included, as a copy sees them
+/// Links followed and hidden entries included, as a copy sees them
 #[cfg(windows)]
 pub async fn entries(conns: &Conns, place: &str, base: &str, path: &str) -> FsResult<Vec<DavEntry>> {
     with(conns, place, base, |c| {
@@ -30,14 +30,13 @@ pub async fn entries(conns: &Conns, place: &str, base: &str, path: &str) -> FsRe
     .await
 }
 
-/// One file to `to`, which does not exist yet (the drag-out)
+/// One file to `to`, which does not exist yet
 #[cfg(windows)]
 pub async fn fetch(conns: &Conns, place: &str, base: &str, path: &str, to: &std::path::Path, progress: Option<crate::webdav::Progress>) -> FsResult<()> {
     let conn = session(conns, place, base).await?;
     ops::download(&conn.sftp, &conn.root, path, to, progress).await
 }
 
-/// A listing for the jump index of the network places (`netindex`)
 pub async fn index_list(conns: &Conns, place: &str, base: &str, path: &str) -> FsResult<Vec<DavEntry>> {
     with(conns, place, base, |c| {
         let path = path.to_string();
@@ -155,7 +154,7 @@ pub async fn sftp_size(conns: State<'_, Conns>, jobs: State<'_, Jobs>, place: St
     Ok(SftpSize { size, files, dirs, partial })
 }
 
-/// ファイルを、このデバイスの一時のフォルダへ受け取って、その絶対パスを返す（開くため）
+/// ファイルを、このデバイスの一時のフォルダへ受け取って、その絶対パスを返す
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 pub async fn sftp_download(app: tauri::AppHandle, conns: State<'_, Conns>, jobs: State<'_, Jobs>, place: String, base: String, path: String, job: Option<String>, dnd_cache: Option<bool>) -> FsResult<String> {

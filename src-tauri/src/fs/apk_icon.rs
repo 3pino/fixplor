@@ -6,16 +6,13 @@ use super::app_icon::{data_url, u16_at, u32_at, Source, MAX_IMAGE};
 use std::collections::HashSet;
 use std::io::{Read, Seek};
 
-/// zip の目次・マニフェスト・リソースの表の大きさの上限
 const MAX_DIRECTORY: usize = 16 << 20;
 const MAX_MANIFEST: usize = 4 << 20;
 const MAX_TABLE: usize = 64 << 20;
-/// リソースの表でたどる塊の数の上限
 const MAX_CHUNKS: u32 = 100_000;
 /// 画像として読んでみるファイルの数
 const MAX_TRIES: usize = 8;
 
-/// `android:icon` と `android:roundIcon`
 const ATTR_ICON: u32 = 0x0101_0002;
 const ATTR_ROUND_ICON: u32 = 0x0101_052C;
 
@@ -44,8 +41,6 @@ pub(super) fn icon<R: Read + Seek>(source: &mut Source<R>) -> Option<String> {
     None
 }
 
-// ---- zip ----
-
 struct Member {
     method: u16,
     packed: usize,
@@ -53,7 +48,6 @@ struct Member {
     offset: u64,
 }
 
-/// zip の目次（central directory）
 fn central_directory<R: Read + Seek>(source: &mut Source<R>) -> Option<Vec<u8>> {
     // 末尾の記録は 22 バイトで、後ろに 65535 バイトまでのコメントが付く
     let len = source.len().min(22 + 0xFFFF) as usize;
@@ -81,7 +75,6 @@ fn find(directory: &[u8], name: &[u8]) -> Option<Member> {
     }
 }
 
-/// 項目の中身が始まる位置
 fn data_start<R: Read + Seek>(source: &mut Source<R>, member: &Member) -> Option<u64> {
     let head = source.bytes(member.offset, 30)?;
     if !head.starts_with(b"PK\x03\x04") {
@@ -106,8 +99,6 @@ fn content<R: Read + Seek>(source: &mut Source<R>, member: &Member, max: usize) 
         _ => None,
     }
 }
-
-// ---- 文字列の表（マニフェストとリソースの表で同じ形） ----
 
 /// `pool` から始まる文字列の表の、`index` 番目。`read` は、位置と長さのとおりに読む（全部は読めなければ None）
 fn string(read: &mut dyn FnMut(u64, usize) -> Option<Vec<u8>>, pool: u64, index: u32) -> Option<Vec<u8>> {
@@ -145,8 +136,6 @@ fn string(read: &mut dyn FnMut(u64, usize) -> Option<Vec<u8>>, pool: u64, index:
         Some(String::from_utf16_lossy(&text).into_bytes())
     }
 }
-
-// ---- AndroidManifest.xml ----
 
 /// `<application>` の `android:icon` と `android:roundIcon` のリソースの番号
 fn manifest_icons(xml: &[u8]) -> Option<Vec<u32>> {
@@ -192,8 +181,6 @@ fn manifest_icons(xml: &[u8]) -> Option<Vec<u32>> {
     }
     None
 }
-
-// ---- resources.arsc ----
 
 /// リソースの表。圧縮されていなければ、ファイルから部分ごとに読む
 enum Table {

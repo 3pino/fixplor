@@ -48,8 +48,6 @@ fn hdr(r: &Request, name: &str) -> Option<String> {
     r.headers.get(name).and_then(|v| v.to_str().ok()).map(str::to_string)
 }
 
-// ---- 一覧 ----
-
 #[tokio::test]
 async fn list_returns_the_children_without_the_folder_itself() {
     let s = MockServer::start().await;
@@ -117,8 +115,6 @@ async fn a_redirect_elsewhere_is_reported_not_followed() {
     assert_eq!(e.message, "URL の場所が変わっています");
 }
 
-// ---- 失敗の写し ----
-
 #[test]
 fn status_codes_map_to_fs_error_codes() {
     use reqwest::StatusCode as S;
@@ -155,8 +151,6 @@ async fn not_a_dav_server_is_a_server_error_not_a_crash() {
     Mock::given(method("PROPFIND")).respond_with(ResponseTemplate::new(200).set_body_string("<html>hi</html>")).mount(&s).await;
     assert_eq!(dav(&s).list("").await.unwrap_err().code, "server");
 }
-
-// ---- 黙って上書きしない ----
 
 #[test]
 fn etags_are_quoted_for_if_match() {
@@ -285,8 +279,6 @@ async fn remove_deletes_and_a_partial_207_is_partial() {
     assert_eq!(d.remove("").await.unwrap_err().code, "invalid");
 }
 
-// ---- 大きさ ----
-
 #[tokio::test]
 async fn size_walks_one_level_at_a_time() {
     let s = MockServer::start().await;
@@ -385,8 +377,6 @@ async fn a_folder_with_names_the_server_lost_is_not_empty_and_they_are_never_ask
     assert!(requests(&s).await.iter().all(|r| r.method == "PROPFIND"));
 }
 
-// ---- ダウンロード ----
-
 #[tokio::test]
 async fn download_writes_a_part_file_then_renames_and_failure_leaves_nothing() {
     let s = MockServer::start().await;
@@ -406,8 +396,6 @@ async fn download_writes_a_part_file_then_renames_and_failure_leaves_nothing() {
     assert_eq!(dav(&s).download("gone.bin", &dest2, None).await.unwrap_err().code, "not_found");
     assert!(!dest2.exists() && !dir.path().join("gone.bin.part").exists());
 }
-
-// ---- 中止 ----
 
 #[tokio::test]
 async fn a_running_job_can_be_cancelled_and_leaves_no_part_file() {
@@ -442,12 +430,9 @@ async fn a_job_without_a_name_just_runs() {
     assert!(jobs.is_empty());
 }
 
-// ---- 本物のサーバー（結合。手で動かす: 下の説明） ----
-
 /// 本物の WebDAV サーバーに対する一通りの流れ。環境変数 `FIXPLOR_DAV_URL`（例 `http://127.0.0.1:8080/dav/`）があるときだけ動く。
 /// 一時のフォルダを作って、その中だけで操作し、最後に消す。本番のサーバー・データには向けないこと。
 /// 実行: `FIXPLOR_DAV_URL=... cargo test --lib real_server -- --ignored --nocapture`
-/// 開発用の WebDAV サーバー（一時のデータフォルダ）で確認した。
 #[tokio::test]
 #[ignore = "本物のサーバーが要る（FIXPLOR_DAV_URL）"]
 async fn real_server_round_trip() {

@@ -89,7 +89,6 @@ fn is_macos_junk(rel: &Path) -> bool {
         == Some("__MACOSX")
 }
 
-/// 展開先のフォルダ名（既存とぶつからないもの）を選ぶ
 pub fn unique_dest_dir(parent: &Path, desired_name: impl AsRef<OsStr>) -> PathBuf {
     let desired_name = desired_name.as_ref();
     let base = if desired_name.to_str().is_some_and(|name| name.trim().is_empty()) {
@@ -127,7 +126,6 @@ pub fn unique_dest_dir(parent: &Path, desired_name: impl AsRef<OsStr>) -> PathBu
     with("-extracted")
 }
 
-/// 解凍先と剥がす先頭フォルダを決める
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ExtractPlan {
     /// 作るフォルダの絶対パス
@@ -276,7 +274,6 @@ fn temp_archive_path(dest: &Path) -> FsResult<PathBuf> {
     Ok(parent.join(format!(".fixplor-arch-{}-{nanos}.part", std::process::id())))
 }
 
-/// 複数のファイル・フォルダを `.zip` または `.7z` に圧縮する。途中経過を `on_progress` に伝える
 pub fn compress(
     sources: &[PathBuf],
     dest: &Path,
@@ -677,7 +674,6 @@ mod tests {
     #[test]
     fn smart_extract_unwraps_single_top_dir_and_wraps_multiple_items() {
         let tmp = tempdir().unwrap();
-        // 単一トップディレクトリ a/ -> ~/a/（二重の ~/a/a/ にしない）
         let p1 = plan_extract(
             &[
                 (PathBuf::from("a/one.txt"), false),
@@ -689,7 +685,6 @@ mod tests {
         assert_eq!(p1.dest_dir, tmp.path().join("a"));
         assert_eq!(p1.strip_top.as_deref(), Some("a"));
 
-        // ルート直下に複数ファイル -> ~/a/ の中に展開
         let p2 = plan_extract(
             &[
                 (PathBuf::from("one.txt"), false),
@@ -701,7 +696,6 @@ mod tests {
         assert_eq!(p2.dest_dir, tmp.path().join("a"));
         assert_eq!(p2.strip_top, None);
 
-        // ルート直下に単一ファイル -> ~/a/ の中に展開
         let p3 = plan_extract(&[(PathBuf::from("one.txt"), false)], "a", tmp.path());
         assert_eq!(p3.dest_dir, tmp.path().join("a"));
         assert_eq!(p3.strip_top, None);

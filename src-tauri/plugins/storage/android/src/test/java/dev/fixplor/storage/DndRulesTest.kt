@@ -119,7 +119,7 @@ class DndRulesTest {
         ttlMs = 60_000L,
       ),
     )
-    // R1: Do not evict a session already handed out to JS while copying or awaiting overwrite confirmation.
+    // Do not evict a session already handed out to JS while copying or awaiting overwrite confirmation.
     assertFalse(
       DndRules.shouldEvictSession(
         done = true,

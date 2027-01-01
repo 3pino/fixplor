@@ -43,7 +43,7 @@ impl Conn {
         if self.guest { "guest" } else { "user" }
     }
 
-    /// 共有へつなぐ（つないでいれば何もしない）。`share` は共有名
+    /// 共有へつなぐ（つないでいれば何もしない）
     pub async fn connect_share(&self, share: &str) -> FsResult<UncPath> {
         let unc = UncPath::new(&self.host).and_then(|u| u.with_share(share)).map_err(super::ops::err)?;
         let key = share.to_lowercase();
@@ -187,7 +187,7 @@ fn new_conn(mut cfg: ClientConfig, base: String, host: String, root: Vec<String>
 /// サーバーに求めるクレジットの数（同時に出せる要求の量。1 MiB の読み書きで 16）
 const CREDITS: u16 = 512;
 
-/// 試験用: 資格情報を直に渡して接続を作る（`FIXPLOR_SMB_TEST` の試験）
+/// 資格情報を直に渡して接続を作る
 #[cfg(test)]
 pub fn connect_for_test(base: &str, user: &str, pass: &str) -> FsResult<Conn> {
     let url = parse_any(base)?;

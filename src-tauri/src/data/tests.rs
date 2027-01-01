@@ -57,7 +57,6 @@ impl Env {
         prepare(&self.legacy, Some(self.app.clone()), true)
     }
 
-    /// The old files as they are
     fn old_bytes(&self) -> Vec<Vec<u8>> {
         ["settings.jsonc", "dav-creds.json", "dav-pins.json", ".window-state.json"].iter().map(|n| fs::read(self.old(n)).unwrap()).collect()
     }

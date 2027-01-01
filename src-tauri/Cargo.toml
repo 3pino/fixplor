@@ -11,18 +11,17 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
-# 同梱する Windows の索引サービスの MSI の SHA-256 を埋め込む（下の依存と同じ版）
+# 同梱する Windows の索引サービスの MSI の SHA-256 を埋め込む
 sha2 = "0.10"
 
 [dependencies]
 # protocol-asset: 画像のサムネイルを、ファイルから直接読む（asset の URL）
 tauri = { version = "2.13", features = ["devtools", "protocol-asset"] }
-# 共通の定型（デバイスの事実の注入・更新の登録）。https://github.com/3pino/tauri-kit
+# 共通の定型（デバイスの事実の注入・更新の登録）
 tauri-kit = { git = "https://github.com/3pino/tauri-kit", tag = "v0.25.4" }
 # 保存先（~/.3pino-works/fixplor/）・原子的な書き込み・移行・コメントを保った JSONC の更新
-# （tauri-kit と同じタグ）
 app-paths = { git = "https://github.com/3pino/tauri-kit", tag = "v0.25.4" }
-# The server Pinohub holds and its state (for the Pinohub Share and file server places). A PC keeps a connection to Pinohub, Android asks it
+# The server Pinohub holds and its state (for the Pinohub Share and file server places)
 tauri-plugin-pinohub = { git = "https://github.com/3pino/tauri-kit", tag = "v0.25.4" }
 # 診断ログ（記録・レポート・保存と共有・サーバーへの送信。Android の異常終了の記録を含む）
 tauri-plugin-diag = { git = "https://github.com/3pino/tauri-kit", tag = "v0.25.4" }
@@ -76,7 +75,7 @@ smb-rpc = "0.12"
 trash = "5"
 # FTPS の通常の証明書の確かめに使う、OS の証明書の保管庫（reqwest が使っているものと同じ）
 rustls-native-certs = "0.8"
-# アプリの更新の確認・入れ替え（署名つき。latest.json はリリースに載せる）と、更新後の再起動。デスクトップだけ（Android のビルドは無い）
+# アプリの更新の確認・入れ替え（署名つき）と、更新後の再起動。デスクトップだけ
 # 登録は tauri-kit の with_updater だが、権限（updater:default など）を見つけるために、直接の依存にも置く
 tauri-plugin-updater = "2"
 tauri-plugin-process = "2"
@@ -97,7 +96,7 @@ tauri-plugin-dev = { git = "https://github.com/3pino/tauri-kit", tag = "v0.25.4"
 # このデバイスのフォルダ変更通知（inotify / ReadDirectoryChangesW）
 notify = "8.2"
 
-# OS のクリップボードにファイルを書く（clipboard/）。Linux は GTK のクリップボード（tauri が使っているものと同じ）、Windows は Win32 の API
+# OS のクリップボードにファイルを書く（clipboard/。GTK は tauri が使っているものと同じ）
 [target.'cfg(target_os = "linux")'.dependencies]
 gtk = "0.19"
 # OS の省電力の設定（power-profiles-daemon。netindex/power.rs）。tauri が使っているものと同じ
@@ -111,7 +110,7 @@ http-body-util = "0.1"
 tokio = { version = "1", features = ["net"] }
 [target.'cfg(windows)'.dependencies]
 # Win32_Storage_FileSystem・Win32_System_Registry はゴミ箱の設定確認にも使う（fs/recycle.rs）。
-# Win32_NetworkManagement_WNet は、SMB の共有へ資格情報つきでつなぐ（smb/）。Win32_Storage_FileSystem は、ドライブの種類（フォルダのインデックスの根）。Win32_System_Threading は、インデックスを作るスレッドの優先度。Win32_System_Com・Win32_UI_Shell は、ショートカット（.lnk）を作る。Win32_System_Environment・Win32_Graphics_Gdi・Win32_UI_WindowsAndMessaging は、「アプリを選択して開く」の一覧のアイコン。Win32_Security・Win32_System_IO・Win32_System_Pipes・Win32_System_Services は NTFS の索引サービスとの通信、Win32_System_ApplicationInstallationAndServicing・Win32_System_Registry・Win32_System_SystemInformation はそのインストール（fs/ntfs_service/）
+# Win32_Storage_FileSystem は、ドライブの種類（フォルダのインデックスの根）。Win32_System_Threading は、インデックスを作るスレッドの優先度。Win32_System_Com・Win32_UI_Shell は、ショートカット（.lnk）を作る。Win32_System_Environment・Win32_Graphics_Gdi・Win32_UI_WindowsAndMessaging は、「アプリを選択して開く」の一覧のアイコン。Win32_Security・Win32_System_IO・Win32_System_Pipes・Win32_System_Services は NTFS の索引サービスとの通信、Win32_System_ApplicationInstallationAndServicing・Win32_System_Registry・Win32_System_SystemInformation はそのインストール（fs/ntfs_service/）
 windows = { version = "0.62", features = ["Win32_Foundation", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_NetworkManagement_WNet", "Win32_Storage_FileSystem", "Win32_System_Threading", "Win32_System_Com", "Win32_System_Com_Marshal", "Win32_System_Com_StructuredStorage", "Win32_UI_Shell", "Win32_System_Ole", "Win32_UI_Shell_Common", "Win32_UI_Input_KeyboardAndMouse", "Win32_System_Environment", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging", "Win32_Security", "Win32_System_IO", "Win32_System_Pipes", "Win32_System_Services", "Win32_System_ApplicationInstallationAndServicing", "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_Security_Authorization", "Win32_System_Power", "Win32_System_SystemServices"] }
 # COM のインターフェースを実装する `implement`（drag_out.rs の IDropSource）が、この名前のクレートを参照する
 windows-core = "0.62"
@@ -138,7 +137,7 @@ tokio-rustls = { version = "0.26", default-features = false, features = ["ring",
 [target.'cfg(target_os = "android")'.dependencies]
 tauri-plugin-fixplor-storage = { path = "plugins/storage" }
 tauri-plugin-apk-updater = { git = "https://github.com/3pino/tauri-kit", tag = "v0.25.4" }
-# 操作の合図の振動（共通。長押しでも WebView に拒否されない。設定・サイレント・集中モードで止める）
+# 操作の合図の振動（長押しでも WebView に拒否されない）
 tauri-plugin-haptics = { git = "https://github.com/3pino/tauri-kit", tag = "v0.25.4" }
 # 全ファイルへのアクセスを、Shizuku を通して付ける（「直す」）
 tauri-plugin-shizuku = { git = "https://github.com/3pino/tauri-kit", tag = "v0.25.4" }

@@ -8,7 +8,6 @@ use std::path::Path;
 
 /// 1 つのファイルで読む量の上限（APK のリソースの表は数十 MB になる）
 const READ_BUDGET: u64 = 96 << 20;
-/// アイコンの画像の大きさの上限
 pub(super) const MAX_IMAGE: usize = 4 << 20;
 /// SVG は、描くのに時間がかかるので、小さいものだけ
 const MAX_SVG: usize = 1 << 20;
@@ -78,13 +77,11 @@ pub(super) fn encode_url(mime: &str, data: &[u8]) -> String {
     out
 }
 
-/// PNG の寸法（IHDR）
 fn png_size(b: &[u8]) -> Option<(u32, u32)> {
     (b.get(12..16)? == b"IHDR").then_some(())?;
     Some((u32::from_be_bytes(array(b, 16)?), u32::from_be_bytes(array(b, 20)?)))
 }
 
-/// WebP の寸法
 fn webp_size(b: &[u8]) -> Option<(u32, u32)> {
     let u24 = |at: usize| array::<3>(b, at).map(|[x, y, z]| u32::from_le_bytes([x, y, z, 0]));
     match b.get(12..16)? {
@@ -160,11 +157,9 @@ fn system_icon(_: &Path) -> Option<String> {
     None
 }
 
-/// .desktop の読む量の上限
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 const MAX_DESKTOP: u64 = 256 << 10;
 
-/// `[Desktop Entry]` の `Icon=` の値
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 fn desktop_icon_name(text: &str) -> Option<&str> {
     let mut entry = false;
@@ -277,10 +272,8 @@ pub(super) mod tests {
         let entry = t.path().join("a.desktop");
         std::fs::write(&entry, "[Desktop Entry]\nIcon=fx-test\n").unwrap();
         assert_eq!(desktop(&entry, std::slice::from_ref(&data)), data_url(&png(256)));
-        // 絶対パス
         std::fs::write(&entry, format!("[Desktop Entry]\nIcon={}\n", icons.join("fx-test.png").display())).unwrap();
         assert_eq!(desktop(&entry, &[]), data_url(&png(256)));
-        // 無いもの・相対パス
         std::fs::write(&entry, "[Desktop Entry]\nIcon=no-such-icon\n").unwrap();
         assert_eq!(desktop(&entry, std::slice::from_ref(&data)), None);
         std::fs::write(&entry, "[Desktop Entry]\nIcon=../x.png\n").unwrap();

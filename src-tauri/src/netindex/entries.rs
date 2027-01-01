@@ -33,7 +33,6 @@ pub struct Entries {
     pub files: BTreeSet<String>,
 }
 
-/// What is below `dir` in a set
 fn below<'a>(set: &'a BTreeSet<String>, dir: &str) -> impl Iterator<Item = &'a String> {
     let prefix = if dir.is_empty() { String::new() } else { format!("{dir}/") };
     set.range::<str, _>((Bound::Included(prefix.as_str()), Bound::Unbounded)).take_while(move |path| path.starts_with(&prefix))
@@ -85,7 +84,6 @@ impl Entries {
         self
     }
 
-    /// Removes what is below `dir`
     pub fn remove_below(&mut self, dir: &str) {
         for set in [&mut self.dirs, &mut self.files] {
             let gone: Vec<String> = below(set, dir).cloned().collect();

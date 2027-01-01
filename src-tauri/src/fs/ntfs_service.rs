@@ -56,7 +56,6 @@ pub struct Query<'a> {
     pub hints: &'a [String],
 }
 
-/// 設定の画面に出す様子
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NtfsServiceStatus {
@@ -88,7 +87,6 @@ pub enum ActionOutcome {
     Cancelled,
 }
 
-/// 操作の失敗
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ActionError {
     /// 利用者がすることがある場合のみ、画面に出す文

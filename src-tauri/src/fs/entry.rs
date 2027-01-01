@@ -58,7 +58,6 @@ pub fn abs(path: &str) -> FsResult<PathBuf> {
 pub fn entry_of(path: &Path) -> FsResult<Entry> {
     let link = fs::symlink_metadata(path).map_err(|e| FsError::io(&e, path))?;
     let symlink = link.file_type().is_symlink();
-    // リンクは先を見る。切れていたらリンクそのもの
     let target = if symlink { fs::metadata(path).ok() } else { None };
     let broken = symlink && target.is_none();
     let meta = target.unwrap_or(link);
@@ -141,7 +140,6 @@ fn modified_ms(meta: &Metadata) -> Option<i64> {
     time_ms(meta.modified().ok()?)
 }
 
-/// 作成時刻。取れない環境では None（エラーにはしない）
 fn created_ms(meta: &Metadata) -> Option<i64> {
     time_ms(meta.created().ok()?)
 }
@@ -185,7 +183,7 @@ fn unreadable_entry(path: &Path) -> Entry {
     }
 }
 
-/// フォルダの中身（並び順は決めない。画面が並べる）。読めない項目は飛ばさず、分かる範囲で出す
+/// フォルダの中身（並び順は決めない）。読めない項目は飛ばさず、分かる範囲で出す
 pub fn list(dir: &Path) -> FsResult<Vec<Entry>> {
     let rd = fs::read_dir(dir).map_err(|e| FsError::io(&e, dir))?;
     let mut out = Vec::new();
@@ -209,7 +207,6 @@ mod unreadable_tests {
 
     #[test]
     fn an_unreadable_item_is_listed_by_name_only() {
-        // Windows の予約名（nul など）のように、詳細を読めない項目。一覧ごと失敗にしない
         let e = unreadable_entry(Path::new("/home/u/nul"));
         assert_eq!((e.name.as_str(), e.kind, e.size, e.modified), ("nul", Kind::File, None, None));
         assert!(!e.hidden);
@@ -254,7 +251,6 @@ mod unreadable_tests {
     fn a_shortcut_shows_the_kind_of_its_target() {
         assert_eq!(lnk_target_kind(&lnk_head(0x10)), Some(Kind::Dir));
         assert_eq!(lnk_target_kind(&lnk_head(0x20)), Some(Kind::File));
-        // ヘッダーの印が合わないもの・短すぎるものは、ショートカットとして扱わない
         let mut bad = lnk_head(0x10);
         bad[4] = 0;
         assert_eq!(lnk_target_kind(&bad), None);

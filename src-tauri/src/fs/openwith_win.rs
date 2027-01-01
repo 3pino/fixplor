@@ -109,7 +109,6 @@ pub fn list(path: &Path) -> FsResult<Option<Vec<OpenApp>>> {
     Ok(if apps.is_empty() { None } else { Some(apps) })
 }
 
-/// 選んだアプリでファイルを開く
 pub fn open(path: &Path, id: &str) -> FsResult<()> {
     let ext = extension(path).ok_or_else(|| FsError::new("not_found", "アプリが見つかりません"))?;
     let _com = Com::init();

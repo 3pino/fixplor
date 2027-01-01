@@ -1,11 +1,10 @@
-//! Windows のショートカット（.lnk）のリンク先。一覧で「フォルダへのショートカット」を開いたときに、その先のフォルダへ入るために使う。
+//! Windows のショートカット（.lnk）のリンク先。
 //! Windows では、まだ OS（`IShellLinkW`）に先を尋ねる。答えられないときと他の OS では、ファイルの `LinkInfo` からリンク先のパスを読む（MS-SHLLINK）。
 //! LinkInfo から読めるのは、ローカルのパス（`C:\…`）か、ネットワークの共有（`\\ホスト\共有\…`）を持つもの。
 //! どちらでも読めないもの（コントロールパネルなどの特別なフォルダ・先が無いもの）は None（ふつうのファイルとして OS に開かせる）。
 
 use std::path::{Path, PathBuf};
 
-/// ショートカットの大きさの上限（これより大きいものは読まない）
 const MAX_LEN: u64 = 1 << 20;
 
 fn u32_at(b: &[u8], at: usize) -> Option<u32> {
@@ -101,7 +100,6 @@ pub fn parse_target(bytes: &[u8]) -> Option<String> {
     None
 }
 
-/// ファイルの中身（`LinkInfo`）から読むリンク先
 fn target_from_file(path: &Path) -> Option<PathBuf> {
     use std::io::Read;
     let mut bytes = Vec::new();
@@ -289,7 +287,6 @@ mod tests {
         let path = t.path().join("to-dest.lnk");
         std::fs::write(&path, lnk(&local_info(&target.to_string_lossy(), ""), 2)).unwrap();
         assert_eq!(link_dir(&path), Some(target.clone()));
-        // 先が無くなったら None
         std::fs::remove_dir(&target).unwrap();
         assert_eq!(link_dir(&path), None);
         // ショートカットでない（拡張子が違う）

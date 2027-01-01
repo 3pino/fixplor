@@ -42,7 +42,6 @@ impl FileStore {
         Self { path, data: Mutex::new(data) }
     }
 
-    /// 保存しない入れ物（試験用）
     #[cfg(test)]
     pub fn memory() -> Self {
         Self { path: None, data: Mutex::new(Ok(FileData::default())) }
@@ -67,7 +66,6 @@ impl FileStore {
         next.version = VERSION;
         let out = f(&mut next);
         if next != *cur {
-            // 何も変わらなければ、書かない
             self.persist(&next)?;
         }
         *guard = Ok(next);

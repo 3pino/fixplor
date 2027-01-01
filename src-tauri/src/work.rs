@@ -1,7 +1,7 @@
 //! 動いているファイル操作。更新のための終了で中断する作業として tauri-plugin-update-restart に登録し、
 //! 終了の前に中止して、片付けまで待つ。
 //!
-//! 登録は種類ごとに 1 つで、最後の操作が終わってから少しの間は残す。画面が 1 件ずつ呼ぶ一括の操作では、
+//! 登録は種類ごとに 1 つで、最後の操作が終わってから少しの間は残す。1 件ずつ続けて呼ばれる一括の操作でも、
 //! 合間に作業が無いように見えず、確認の後の次の 1 件が「後から始まった作業」にもならない。
 
 use crate::fs::{FsError, FsResult};
@@ -18,7 +18,7 @@ type Register = Box<dyn Fn(WorkKind) -> Box<dyn Send> + Send + Sync>;
 /// 最後の操作が終わってから、登録を残す時間
 const LINGER: Duration = Duration::from_secs(2);
 
-/// アプリが動き続ける場合（Android）に、中断の後も新しい操作を断る時間（画面が繰り返しを止めるまで）
+/// アプリが動き続ける場合（Android）に、中断の後も新しい操作を断る時間（1 件ずつの繰り返しが止まるまで）
 const SETTLE: Duration = Duration::from_millis(500);
 
 /// 種類ごとの登録

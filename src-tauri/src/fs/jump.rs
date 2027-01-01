@@ -33,7 +33,6 @@ pub const EXTRA_SCALE: f64 = 4.0;
 /// 語が空のとき、開いたことがあるものを先にする点
 const OPENED_FIRST: f64 = 1000.0;
 
-/// 基準点の強さ
 fn strength(kind: &str) -> f64 {
     match kind {
         "here" | "git" => 8.0,
@@ -44,7 +43,7 @@ fn strength(kind: &str) -> f64 {
     }
 }
 
-/// 基準点（画面が渡す。`dir` は置き場所の中の、`/` 区切りのフォルダ。根は空）
+/// 基準点（`dir` は置き場所の中の、`/` 区切りのフォルダ。根は空）
 #[derive(Debug, Clone, Deserialize)]
 pub struct Anchor {
     pub place: String,
@@ -53,7 +52,7 @@ pub struct Anchor {
     pub kind: String,
 }
 
-/// 並べる候補（履歴・ブックマーク・ドライブ。画面が語で絞り込んだあとのもの）
+/// 並べる候補（履歴・ブックマーク・ドライブ。語で絞り込んだあとのもの）
 #[derive(Debug, Clone, Deserialize)]
 pub struct Item {
     pub key: String,
@@ -74,7 +73,6 @@ pub struct Hit {
     pub score: f64,
 }
 
-/// 並びの比べ方: 点数が高いものが先
 pub fn order(a: f64, b: f64) -> Ordering {
     b.total_cmp(&a)
 }
@@ -112,7 +110,6 @@ pub fn matches_path(path: &str, q: &Query) -> bool {
             q.words.iter().all(|w| contains_ci(path, w))
         }
     };
-    // UTF-8 でない名前は、日本語としての読みでも比べる
     all(path) || name::readings(path).iter().any(|read| all(read))
 }
 
@@ -143,7 +140,6 @@ impl<'a> Folder<'a> {
 /// 照合点（語は、空でないこと）: 名前に全部の語が当たればその点に `NAME_BONUS`、パス全体に当たればその点。高い方（どちらにも当たらなければ 0）
 fn match_points(q: &Query, names: &[&str], path: &str) -> f64 {
     let score = |text: &str| q.score(&fzf::Text::new(text)).map(f64::from);
-    // そのままの形と、UTF-8 でない名前は日本語としての読み
     let best_of = |text: &str| name::readings(text).iter().filter_map(|read| score(read)).fold(score(text), |best, s| Some(best.map_or(s, |b: f64| b.max(s))));
     let mut best = best_of(path);
     for n in names {
@@ -223,7 +219,7 @@ pub fn freq_points(freq: Option<f64>) -> f64 {
     freq.map_or(0.0, |f| (1.0 + f.max(0.0)).log2())
 }
 
-/// 渡された候補（絞り込み済み）に、段と点数を付けて並べる
+/// 渡された候補（絞り込み済み）に点数を付けて並べる
 pub fn rank_items(items: &[Item], q: &Query, anchors: &Anchors) -> Vec<Hit> {
     let mut hits: Vec<Hit> = items
         .iter()
@@ -315,12 +311,10 @@ pub fn top<T>(mut found: Vec<(f64, T)>, limit: usize) -> Vec<(f64, T)> {
     found
 }
 
-/// 検索の依頼（画面から）
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Request {
     pub words: Vec<String>,
-    /// 履歴・ブックマーク・ドライブ（語で絞り込み済み）
     pub items: Vec<Item>,
     pub anchors: Vec<Anchor>,
     /// このデバイスの置き場所の id
@@ -334,7 +328,6 @@ pub struct Request {
     pub limit: usize,
 }
 
-/// インデックスの様子
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct IndexNote {
     pub state: IndexState,
@@ -464,7 +457,6 @@ mod tests {
         assert_eq!(dist("a/b/c", "a/b/x"), 2.0);
         assert_eq!(dist("a/b", "x/y"), 4.0);
         assert_eq!(dist("", "a/b"), 2.0);
-        // 区切りは / も \ も。先頭・末尾の区切りは無視
         assert_eq!(dist("/a/b/", "a\\b\\c"), 1.0);
     }
 
@@ -615,7 +607,6 @@ mod tests {
 
     #[test]
     fn 上位を落とさない_多くの一致の中から_名前によく当たるものを選ぶ() {
-        // 名前に当たる 1 件と、パスだけに当たるたくさん。上位 3 件に、名前に当たるものが入る
         let mut dirs: Vec<String> = (0..50).map(|i| format!("proj/d{i}")).collect();
         dirs.push("zzz/proj-main".to_string());
         let refs: Vec<&str> = dirs.iter().map(String::as_str).collect();
