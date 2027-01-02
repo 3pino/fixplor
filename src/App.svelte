@@ -44,7 +44,7 @@
   import { createAndroidOsDrop } from './lib/androidDrop';
   import { springLoad } from './lib/springLoad';
   import { createDavFs } from './lib/fs/webdav';
-  import { createCreds, type CredSecret } from './lib/fs/creds';
+  import { createCreds, sameAccount, type CredSecret } from './lib/fs/creds';
   import { forgetThumbnails, keepThumbnails } from './lib/fs/thumb';
   import { createPins } from './lib/fs/pins';
   import Button from '@3pino/ui-kit-web/Button.svelte';
@@ -1244,8 +1244,8 @@
     if (initial.length > 0) bookmarks.seed(initial);
   }
 
+  // The search index of the place stays: it goes only with the address (`sync`) or the account (`saveDialog`)
   function dropCaches(id: string): void {
-    networkIndex.forget(id);
     davFsOf.delete(id);
     bufferOf.delete(id);
     sizeCacheOf.delete(id);
@@ -1367,8 +1367,11 @@
       ? saved.update(editing.id, name, url, editing.id === disnansId ? editing.jumpIndex ?? null : jumpIndex || null)
       : saved.add(name, url, jumpIndex);
     if (!r.ok) return r.reason;
-    networkSaving = r.place.id;
-    networkIndex.forget(r.place.id);
+    // With another address or account the index is of something else. While that is saved, the place is not searched
+    if (!editing || editing.url !== r.place.url || dialog?.credError || !sameAccount(dialog?.cred ?? null, cred)) {
+      networkSaving = r.place.id;
+      networkIndex.forget(r.place.id);
+    }
     // 接続先を変えたら、前の接続先への固定は使わない（残さない）
     if (editing && editing.url !== r.place.url) {
       await pins.clear(editing.id).catch(() => {});

@@ -90,14 +90,12 @@ fn live_2_jump_uses_the_service() {
 #[ignore = "サービスが必要"]
 fn live_3_startup_does_not_crawl_covered_drives() {
     let (covered, all) = covered_roots();
-    let index = Arc::new(DirIndex::load(None));
+    // left by an earlier run: it knows the covered drives, so they are not read again
+    let index = Arc::new(DirIndex::knowing(&covered));
     spawn_background(&index);
     let until = Instant::now() + Duration::from_secs(5);
     while Instant::now() < until {
-        for root in &covered {
-            assert!(!index.has_read_under(root), "{root:?} was read");
-        }
-        assert!(!all || !index.status().building);
+        assert!(!all || (!index.status().building && index.status().count == covered.len()), "a covered drive was read");
         std::thread::sleep(Duration::from_millis(20));
     }
     if all {
@@ -108,21 +106,24 @@ fn live_3_startup_does_not_crawl_covered_drives() {
 #[test]
 #[ignore = "サービスが必要。途中で停止する"]
 fn live_4_falls_back_when_the_service_stops() {
-    let (covered, all) = covered_roots();
-    let index = Arc::new(DirIndex::load(None));
+    let (covered, _) = covered_roots();
+    // left by an earlier run, with a folder which is not on the disk to tell it from what is read now
+    let earlier = covered[0].join("fxlive-earlier-run");
+    let index = Arc::new(DirIndex::knowing(&[covered.clone(), vec![earlier.clone()]].concat()));
     spawn_background(&index);
     std::thread::sleep(Duration::from_secs(2));
-    // 受け持たないドライブがあれば、先にその走査を終える。
-    wait("the other drives are read", 300, || !index.status().building && (all || index.status().count > 0));
-    assert!(covered.iter().all(|r| !index.has_read_under(r)));
+    // drives which the service does not cover are read first
+    wait("the other drives are read", 300, || !index.status().building);
+    assert!(index.has_root(&earlier), "a covered drive was read again");
     let start = Instant::now();
     assert!(std::process::Command::new("sc.exe").args(["stop", "FixplorNtfsIndex"]).status().unwrap().success());
     wait("the service stops", 5, || status().unwrap().state == ServiceState::Stopped);
     println!("stopped in {} ms", start.elapsed().as_millis());
-    // 止まったあとの検索が、空の結果を「完了」とは言わず、走査を始めさせる。
-    let (_, state) = jump_paths(&index, &["windows"], false, None);
-    assert_ne!(state, IndexState::Ready);
+    // the earlier index is searched from the first search on, also while the app reads the drives again
+    let found = || jump_paths(&index, &["fxlive-earlier-run"], true, None);
+    assert!(found().0.iter().any(|p| p.ends_with("fxlive-earlier-run")));
     wait("the app's own crawl starts", 5, || index.status().building);
-    // 空から作るときは、読めた分から探せる。前の分があるときは、全部を読み終えてから入れ替わる。
-    wait("something is found without the service", if all { 60 } else { 600 }, || !jump_paths(&index, &["users"], true, None).0.is_empty());
+    let (paths, state) = found();
+    assert!(paths.iter().any(|p| p.ends_with("fxlive-earlier-run")), "{paths:?}");
+    assert_eq!(state, IndexState::Rebuilding);
 }

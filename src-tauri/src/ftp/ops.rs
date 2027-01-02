@@ -13,7 +13,7 @@ use crate::fs::{FsError, FsResult, Kind};
 use crate::sftp::ops::{joined as remote, Range};
 use crate::webdav::commands::temp_dest;
 use crate::sftp::ops::staging_name;
-use crate::webdav::commands::{aborted, Stop};
+use crate::webdav::commands::{aborted, Stop, CLEAN_UP};
 use crate::webdav::{DavEntry, Progress, SIZE_DIR_LIMIT};
 use futures_util::future::{select, Either};
 use crate::webdav::commands::Conns;
@@ -388,6 +388,9 @@ pub async fn put_stream(
             }
         }
         if done != size {
+            // サーバーの返事を受けてから消す。返事の前はまだ書いていることがあり、消した後にまた現れる。
+            // 返事の来ない接続は、待ち続けない
+            let _ = tokio::time::timeout(CLEAN_UP, up.finish()).await;
             return Err(FsError::new("io", "送信が途中で止まりました"));
         }
         up.finish().await.map_err(err)
@@ -472,6 +475,26 @@ pub async fn read_range(c: &Conn, rel: &str, range: Range, total: u64) -> FsResu
         }
     }
     Ok(buf)
+}
+
+/// ファイルの中身を、先頭から順に `tx` へ渡す。受け取る側がやめたら、そこで終わる
+pub async fn stream_to(c: &Conn, rel: &str, tx: tokio::sync::mpsc::Sender<Bytes>) -> FsResult<()> {
+    let full = remote(&c.root, rel)?;
+    let mut ftp = c.ftp.lock().await;
+    let mut r = ftp.retr_as_stream(&full).await.map_err(err)?;
+    let mut buf = vec![0u8; 256 * 1024];
+    loop {
+        let n = r.read(&mut buf).await.map_err(io_err)?;
+        if n == 0 {
+            break;
+        }
+        if tx.send(Bytes::copy_from_slice(&buf[..n])).await.is_err() {
+            // 転送の途中でやめた接続は、状態が分からないので返さない
+            c.broken.store(true, Ordering::Relaxed);
+            return Ok(());
+        }
+    }
+    r.finish().await.map_err(err)
 }
 
 /// ファイルを、`dest` へ受け取る（`dest.part` へ書き終えてから付け替える。失敗では `.part` を残さない）

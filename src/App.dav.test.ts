@@ -89,6 +89,10 @@ const fake = vi.hoisted(() => {
       case 'dav_download': return `/tmp/${args!.path}`;
       case 'fs_open': return null;
       case 'dav_remove': dav.delete(args!.path); return null;
+      case 'net_get_local': {
+        const { dest } = args as unknown as { dest: string };
+        return { name: dest.slice(dest.lastIndexOf('/') + 1), path: dest, kind: 'file', size: 4, modified: 0, hidden: false, readonly: false, symlink: false };
+      }
       case 'fs_write': {
         const path = decodeURIComponent(opt!.headers!['x-path']);
         return { name: path.slice(path.lastIndexOf('/') + 1), path, kind: 'file', size: 4, modified: 0, hidden: false, readonly: false, symlink: false };
@@ -304,7 +308,7 @@ describe('ネットワークの場所（WebDAV）', () => {
     expect(names()).toEqual(['in.txt']);
   });
 
-  it('ほかの置き場所でコピーしたものを貼り付けると、中身を読んでこの置き場所へ送る（OS のクリップボードは使わない）', async () => {
+  it('ほかの置き場所でコピーしたものを貼り付けると、中身を画面に通さずに受け取る（OS のクリップボードは使わない）', async () => {
     places.add('自宅', 'https://nas.example/dav/');
     const fetched: string[] = [];
     vi.stubGlobal('fetch', async (url: string) => {
@@ -325,11 +329,9 @@ describe('ネットワークの場所（WebDAV）', () => {
       await settle();
       expect(names()).toEqual(['local.txt']);
       button('貼り付け').click();
-      await vi.waitFor(() => expect(fake.calls.some((c) => c[0] === 'fs_write')).toBe(true));
-      expect(fetched).toHaveLength(1);
-      expect(decodeURIComponent(fetched[0])).toContain('a.txt');
-      const write = fake.calls.find((c) => c[0] === 'fs_write')!;
-      expect(decodeURIComponent(write[2]!['x-path'])).toBe('/home/me/a.txt');
+      await vi.waitFor(() => expect(fake.calls.some((c) => c[0] === 'net_get_local')).toBe(true));
+      expect(fetched).toEqual([]);
+      expect(called('net_get_local')).toMatchObject([{ from: { proto: 'dav', base: 'https://nas.example/dav/', path: 'a.txt' }, dest: '/home/me/a.txt' }]);
       await vi.waitFor(() => expect([...document.querySelectorAll('.toast')].map((t) => t.textContent).join('\n')).toContain('1 件をコピーしました'));
       // コピーなので、元は消さない
       expect(called('dav_remove')).toEqual([]);
@@ -912,6 +914,31 @@ describe('認証（Basic・認証情報は fixplor 独自の保管先）', () =>
     submit();
     await settle();
     expect(credSets().at(-1)).toMatchObject({ user: 'taro', password: 'new-pass' });
+  });
+
+  it('keeps the search index of a place saved with the same account, and drops it for another one', async () => {
+    const p = places.add('自宅', 'https://nas.example/dav/', true);
+    if (!p.ok) throw new Error('x');
+    fake.creds.set(p.place.id, { user: 'taro', base: 'https://nas.example/dav/', password: 'old-pass' });
+    app = mount(App, { target });
+    await settle();
+    button('「自宅」を編集').click();
+    await settle();
+    type('place-name', '実家');
+    submit();
+    await settle();
+    expect(places.list[0].name).toBe('実家');
+    expect(called('network_index_forget')).toEqual([]);
+    // never left out of the places searched, which would remove its index
+    const searched = called('network_index_sync').map((c) => (c as { targets: { id: string }[] }).targets.map((t) => t.id));
+    expect(searched.every((ids) => ids.includes(p.place.id))).toBe(true);
+    button('「実家」を編集').click();
+    await settle();
+    type('place-password', 'new-pass');
+    await settle();
+    submit();
+    await settle();
+    expect(called('network_index_forget')).toEqual([{ place: p.place.id }]);
   });
 
   it('URL の頭（プロトコル）は選び。URL ごと貼り付けると、頭を選びに移す', async () => {

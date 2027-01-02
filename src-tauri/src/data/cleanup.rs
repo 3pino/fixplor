@@ -71,9 +71,11 @@ impl Cleanup {
         .into_iter()
         .map(|(name, ready)| Item::file(config, config.join(name), ready))
         .collect();
-        // What is made again
-        for (top, name) in [(data, INDEX_FILE), (cache, INDEX_FILE), (data, NETWORK_INDEX_FILE)] {
-            items.push(Item::file(top, top.join(name), true));
+        // What is made again. The old index is searched until a new one is saved: with every drive left to the index
+        // service, that can be many starts later
+        let indexed = self.app.cache_dir().join(INDEX_FILE).is_file();
+        for (top, name, ready) in [(data, INDEX_FILE, indexed), (cache, INDEX_FILE, indexed), (data, NETWORK_INDEX_FILE, true)] {
+            items.push(Item::file(top, top.join(name), ready));
         }
         for top in [data, cache] {
             items.push(Item::file(top, top.join(INDEX_FILE).with_extension("txt.tmp"), true));

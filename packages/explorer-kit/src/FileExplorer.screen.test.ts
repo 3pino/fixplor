@@ -3877,6 +3877,54 @@ describe('作成日時・フォルダのサイズの写し・貼り付けの予�
       vi.useRealTimers();
     }
   });
+
+  const touch = (el: Element, type: string, x = 0): Event => {
+    const ev = new Event(type, { bubbles: true, cancelable: true });
+    Object.defineProperty(ev, 'touches', { value: [{ clientX: x, clientY: 0 }] });
+    el.dispatchEvent(ev);
+    flushSync();
+    return ev;
+  };
+  const preview = () => document.querySelector('.file-explorer-paste-preview');
+
+  it('タッチの長押しで貼る内容を見せ、指を離すと消える。離しても貼り付けない', async () => {
+    vi.useFakeTimers();
+    try {
+      h.clip = { text: 'こんにちは', image: null, files: null, writable: true, supportsFiles: true };
+      const el = await render();
+      await vi.advanceTimersByTimeAsync(0);
+      const paste = el.querySelector('button[aria-label="貼り付け"]')!;
+      touch(paste, 'touchstart');
+      await vi.advanceTimersByTimeAsync(450);
+      flushSync();
+      expect(preview()?.textContent).toContain('こんにちは');
+      expect(touch(paste, 'touchend').defaultPrevented).toBe(true);
+      expect(preview()).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('短く押したときと、指がずれたときは、内容を出さず、指離しを打ち消さない', async () => {
+    vi.useFakeTimers();
+    try {
+      h.clip = { text: 'こんにちは', image: null, files: null, writable: true, supportsFiles: true };
+      const el = await render();
+      await vi.advanceTimersByTimeAsync(0);
+      const paste = el.querySelector('button[aria-label="貼り付け"]')!;
+      touch(paste, 'touchstart');
+      await vi.advanceTimersByTimeAsync(100);
+      expect(touch(paste, 'touchend').defaultPrevented).toBe(false);
+      touch(paste, 'touchstart');
+      touch(paste, 'touchmove', 20);
+      await vi.advanceTimersByTimeAsync(450);
+      flushSync();
+      expect(preview()).toBeNull();
+      expect(touch(paste, 'touchend').defaultPrevented).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe('パス欄・同じフォルダへの貼り付け', () => {
