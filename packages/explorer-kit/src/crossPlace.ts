@@ -1,3 +1,4 @@
+import { ByteTally, countSizes, type BytesTold } from './bytes';
 import { baseName, childPath, parentOf, stagingName } from './path';
 import { explorerTasks } from './stores/tasks.svelte';
 import { nameFor, shownName } from './names';
@@ -19,7 +20,7 @@ import {
   type TreeSnapshot,
 } from './placeOps';
 import { copyName, type TransferItem, type TransferOp } from './transfer';
-import type { DirIndexLike, Entry, EntryUrls, ExplorerApi } from './types';
+import type { ByteProgress, DirIndexLike, Entry, EntryUrls, ExplorerApi } from './types';
 
 /** 他の置き場所でコピー・切り取りしたもの。貼り付ける側は、自分のバッファより新しい（at）ときだけ貼る */
 export type ForeignPaste = {
@@ -105,6 +106,8 @@ export type CrossOptions = {
   onFile?: (name: string) => void;
   /** ルートの 1 件が進んだとき */
   onItem?: (done: number, total: number, name: string) => void;
+  /** The bytes carried, when the places carry files without passing the screen and tell how far they are */
+  onBytes?: BytesTold;
   /** Names for what is below the items (source relative path → destination relative path), to put them back as they were */
   renamed?: Renamed;
   /** Called once with completed items in input order (excludes skipped, failed, and aborted items). */
@@ -115,6 +118,11 @@ export type CrossOptions = {
 };
 
 const CROSS_CONCURRENCY = 4;
+
+/** Whether every file of a transfer between the two is carried by a call that tells its bytes */
+const tellsBytes = (from: ExplorerApi, to: ExplorerApi): boolean =>
+  (!!to.carriesBytes && ((!!to.putNative && !!from.nativePath) || (!!to.putFrom && !!from.serverRef))) ||
+  (!!from.carriesBytes && !!from.getNative && !!to.nativePath);
 
 async function fetchBlob(url: string, signal?: AbortSignal): Promise<Blob> {
   const res = await fetch(url, { signal, cache: 'no-store' });
@@ -133,7 +141,7 @@ class SourceKeptError extends Error {
   }
 }
 
-type Trace = { read: Map<string, TreeNode>; original?: TreeSnapshot; attempted: boolean; plannedTrash: boolean; digests: Map<string, Uint8Array[]>; renamed: Map<string, string> };
+type Trace = { read: Map<string, TreeNode>; original?: TreeSnapshot; attempted: boolean; made: boolean; plannedTrash: boolean; digests: Map<string, Uint8Array[]>; renamed: Map<string, string> };
 
 const CHUNK = 4 * 1024 * 1024;
 const RANGE_AFTER = 64 * 1024 * 1024;
@@ -317,20 +325,28 @@ export async function crossTransfer(o: CrossOptions): Promise<CrossResult> {
     return found;
   };
 
-  /** ファイル 1 件を運ぶ。このデバイスのパスで渡せるなら、中身を画面に通さない */
+  const tally = o.onBytes && tellsBytes(o.from.api, o.to.api) ? new ByteTally(o.onBytes) : null;
+
+  /** ファイル 1 件を運ぶ。このデバイスのパスやサーバーの場所で渡せるなら、中身を画面に通さない */
   async function carryFile(e: Entry, target: string, rel: string, trace: Trace): Promise<void> {
+    /** The arguments after the paths, only those there are */
+    const rest = (): [AbortSignal?, ByteProgress?] => (tally ? [o.signal, tally.call()] : o.signal !== undefined ? [o.signal] : []);
     const fromNative = o.to.api.putNative ? (o.from.api.nativePath?.(e.path) ?? null) : null;
     if (fromNative !== null) {
       trace.attempted = true;
-      if (o.signal !== undefined) await o.to.api.putNative!(target, fromNative, o.signal);
-      else await o.to.api.putNative!(target, fromNative);
+      await o.to.api.putNative!(target, fromNative, ...rest());
       return;
     }
     const toNative = o.from.api.getNative ? (o.to.api.nativePath?.(target) ?? null) : null;
     if (toNative !== null) {
       trace.attempted = true;
-      if (o.signal !== undefined) await o.from.api.getNative!(e.path, toNative, o.signal);
-      else await o.from.api.getNative!(e.path, toNative);
+      await o.from.api.getNative!(e.path, toNative, ...rest());
+      return;
+    }
+    const onServer = o.to.api.putFrom ? (o.from.api.serverRef?.(e.path) ?? null) : null;
+    if (onServer !== null) {
+      trace.attempted = true;
+      await o.to.api.putFrom!(target, onServer, ...rest());
       return;
     }
     const blob = await read(o.from.urls.readUrl(e), o.signal);
@@ -362,6 +378,7 @@ export async function crossTransfer(o: CrossOptions): Promise<CrossResult> {
         trace.attempted = true;
         const list = await listAll(o.from.api, e.path);
         await o.to.api.mkdir(target);
+        trace.made = true;
         if (zone) await o.to.api.putZone?.(target, zone).catch(() => {});
         if (isAborted()) throw abortError();
         return list;
@@ -434,8 +451,13 @@ export async function crossTransfer(o: CrossOptions): Promise<CrossResult> {
     | { kind: 'failed'; message: string; left?: string; copied?: CrossCopied };
   let processed = 0;
   const total = o.items.length;
-  const outcomes = await Promise.all(
-    o.items.map(async (item): Promise<Outcome> => {
+  const carried: TransferItem[] = [];
+  const counting = new AbortController();
+  const stopCounting = (): void => counting.abort();
+  o.signal?.addEventListener('abort', stopCounting, { once: true });
+  let counted = Promise.resolve();
+  const running = o.items.map(
+    async (item): Promise<Outcome> => {
       if (isAborted()) return { kind: 'aborted' };
       const name = nameFor(form, item.name ?? baseName(item.path));
       // An item given a name of its own is put back under exactly that name: only that name is in the way
@@ -445,8 +467,10 @@ export async function crossTransfer(o: CrossOptions): Promise<CrossResult> {
       }
       // 同じ名前を、他の項目が使わないように押さえる
       existing.add(name);
+      carried.push(item);
+      tally?.item(item.path);
       const target = childPath(o.destDir, name);
-      const trace: Trace = { read: new Map(), attempted: false, plannedTrash: canTrash(o.from, item.path), digests: new Map(), renamed: new Map() };
+      const trace: Trace = { read: new Map(), attempted: false, made: false, plannedTrash: canTrash(o.from, item.path), digests: new Map(), renamed: new Map() };
       /** いま書いている場所。一時の名前に書くフォルダは、最後の名前にするまで違う */
       let writing = target;
       const publish = async (): Promise<void> => {
@@ -474,6 +498,11 @@ export async function crossTransfer(o: CrossOptions): Promise<CrossResult> {
         if (isAborted()) throw abortError();
         const applied: CrossApplied = { item, name, to: target, sourceSnapshot: trace.read, ...(trace.digests.size > 0 ? { digests: trace.digests } : {}), ...(trace.renamed.size > 0 ? { renamed: trace.renamed } : {}) };
         if (o.op === 'move') {
+          // A folder that is still being counted would be held open on the server while it is removed. The wait comes
+          // before the source is checked, so that nothing can change it between the last check and the removal
+          await counted;
+          // The check reads both sides again, which takes long for large files
+          if (isAborted()) throw abortError();
           const { trashId, snapshot } = await limit(() => removeSource(item, target, trace));
           o.from.index.invalidate(item.path);
           return { kind: 'done', applied: { ...applied, snapshot, ...(trashId ? { trashId } : {}) } };
@@ -488,16 +517,24 @@ export async function crossTransfer(o: CrossOptions): Promise<CrossResult> {
           const copied: CrossCopied = { item, name, to: target, sourceSnapshot: trace.read, snapshot: e.snapshot, sourceIntact: e.sourceIntact, ...(trace.renamed.size > 0 ? { renamed: trace.renamed } : {}) };
           return { kind: 'failed', message: e.message, copied };
         }
-        const left = trace.attempted && (await findEntry(o.to.api, writing).catch(() => true)) ? { left: writing } : {};
-        if (isAborted() || isAbortError(e)) return { kind: 'aborted', ...left };
+        // A name that was taken before anything was made holds what was already there, not a part of this copy
+        const taken = errorCodeOf(e) === 'exists' && !trace.made;
+        const left = trace.attempted && !taken && (await findEntry(o.to.api, writing).catch(() => true)) ? { left: writing } : {};
+        // `partial`: a cancelled copy left something behind that has to be told
+        if ((isAborted() || isAbortError(e)) && errorCodeOf(e) !== 'partial') return { kind: 'aborted', ...left };
         return { kind: 'failed', message: o.errorText(e), ...left };
       } finally {
         if (writing !== target) o.to.index.invalidate(writing);
         o.to.index.invalidate(target);
         if (!isAborted()) o.onItem?.(++processed, total, name);
       }
-    }),
+    },
   );
+  // Every item that will be carried has been named by now: each runs up to its first wait before `map` returns
+  if (tally) counted = countSizes(o.from.api, carried, tally, counting.signal);
+  const outcomes = await Promise.all(running);
+  o.signal?.removeEventListener('abort', stopCounting);
+  counting.abort();
   const result: CrossResult = { done: [], skipped: [], failed: [] };
   const applied: CrossApplied[] = [];
   const copied: CrossCopied[] = [];

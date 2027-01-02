@@ -145,6 +145,42 @@ describe('SFTP（接続先が sftp:// なら、sftp_* のコマンド。書き�
     expect(second.calls.find((c) => c.cmd === 'dav_cancel')?.args).toEqual({ job: dlJob });
   });
 
+  it('SMB のコピーと、別の置き場所からのコピーは、その job が運んだ大きさを伝える', async () => {
+    const base = 'smb://nas.local/public/';
+    let listener!: (p: { job: string; done: number; total: number }) => void;
+    let listening = 0;
+    const onProgress = async (h: typeof listener) => {
+      listener = h;
+      listening++;
+      return () => {
+        listening--;
+      };
+    };
+    const { fs, calls } = make(
+      (_cmd, args) => {
+        const { job } = args as { job?: string };
+        if (job) {
+          listener({ job: 'another', done: 9, total: 9 });
+          listener({ job, done: 1, total: 3 });
+        }
+        return raw('b', { path: 'b' });
+      },
+      { base, onProgress },
+    );
+    const told: [number, number][] = [];
+    const onBytes = (done: number, total: number): void => void told.push([done, total]);
+    await fs.api.copy('a', 'b', false, undefined, onBytes);
+    await fs.api.putFrom!('b', fs.api.serverRef!('x/y.bin')!, undefined, onBytes);
+    // A file dropped from outside
+    await fs.api.copyLocalFile!('/home/u/z.bin', 'z.bin', false, { onBytes });
+    expect(told).toEqual([[1, 3], [1, 3], [1, 3]]);
+    expect(listening).toBe(0);
+    expect(calls[1]).toMatchObject({ cmd: 'smbnet_put_from', args: { place: ID, base, path: 'b', fromPlace: ID, fromBase: base, fromPath: 'x/y.bin' } });
+    // Nothing to stop and nobody listening: no job
+    await fs.api.move('a', 'c');
+    expect(calls[3].args).not.toHaveProperty('job');
+  });
+
   it('FTP（ftp://・ftps://）は ftp_*。書き込みの続き・中止は共通', async () => {
     for (const base of ['ftp://nas.example/pub/', 'ftps://nas.example/']) {
       const { fs, calls } = make((cmd) => (cmd === 'dav_put_finish' ? raw('n.txt', { path: 'n.txt' }) : [raw('a.txt')]), { base });
