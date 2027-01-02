@@ -13,7 +13,7 @@ use crate::fs::{FsError, FsResult, Kind};
 use crate::sftp::ops::{joined as remote, Range};
 use crate::webdav::commands::temp_dest;
 use crate::sftp::ops::staging_name;
-use crate::webdav::commands::{aborted, Stop};
+use crate::webdav::commands::{aborted, Stop, CLEAN_UP};
 use crate::webdav::{DavEntry, Progress, SIZE_DIR_LIMIT};
 use futures_util::future::{select, Either};
 use crate::webdav::commands::Conns;
@@ -388,6 +388,9 @@ pub async fn put_stream(
             }
         }
         if done != size {
+            // サーバーの返事を受けてから消す。返事の前はまだ書いていることがあり、消した後にまた現れる。
+            // 返事の来ない接続は、待ち続けない
+            let _ = tokio::time::timeout(CLEAN_UP, up.finish()).await;
             return Err(FsError::new("io", "送信が途中で止まりました"));
         }
         up.finish().await.map_err(err)
