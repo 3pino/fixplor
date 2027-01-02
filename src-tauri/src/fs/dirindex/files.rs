@@ -66,12 +66,12 @@ impl Files {
         true
     }
 
-    /// `roots` の下にあるものを `old` から写す
+    /// Copies from `old` what is at or below `unread` and was not read this time
     #[cfg(any(test, windows, target_os = "linux"))]
-    pub(super) fn keep_under(&mut self, old: &Files, roots: &[std::path::PathBuf]) {
+    pub(super) fn keep_under(&mut self, old: &Files, unread: &std::collections::HashSet<std::path::PathBuf>) {
         for (parent, names) in &old.by_parent {
-            let real = super::real(parent);
-            if roots.iter().any(|r| real.starts_with(r)) {
+            // Looked up by ancestor: thousands of folders can be unreadable
+            if !self.by_parent.contains_key(parent) && super::real(parent).ancestors().any(|a| unread.contains(a)) {
                 self.insert(parent, names.clone());
             }
         }

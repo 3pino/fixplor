@@ -61,6 +61,13 @@ impl Env {
         ["settings.jsonc", "dav-creds.json", "dav-pins.json", ".window-state.json"].iter().map(|n| fs::read(self.old(n)).unwrap()).collect()
     }
 
+    /// As after a run which made the index
+    fn save_new_index(&self) {
+        let cache = self.app.cache_dir();
+        fs::create_dir_all(&cache).unwrap();
+        fs::write(cache.join("dir-index.txt"), "new").unwrap();
+    }
+
     /// A start of the app which also removes what the versions before left
     fn launch(&self) -> Prepared {
         self.launch_with(&|_| None)
@@ -594,6 +601,7 @@ fn the_start_after_the_move_removes_the_old_files() {
     let before = env.left();
     assert_eq!(names(&env.launch().events), ["data-moved"]);
     assert_eq!(env.left(), before);
+    env.save_new_index();
 
     let run = env.launch();
     assert_eq!(names(&run.events), ["data-old-removed"]);
@@ -604,6 +612,19 @@ fn the_start_after_the_move_removes_the_old_files() {
     assert_eq!(fs::read_to_string(&run.locations.settings).unwrap(), OLD_SETTINGS);
     assert!(Pins::load(Some(run.locations.pins)).info("p1").is_some());
     assert!(env.launch().events.is_empty());
+}
+
+#[test]
+fn the_old_index_stays_until_a_new_one_is_saved() {
+    let env = Env::with_old_data();
+    env.leave_other_files();
+    env.launch();
+    let run = env.launch();
+    assert_eq!(fs::read_to_string(&run.locations.index_old).unwrap(), "old");
+    assert!(env.legacy.cache.join("dir-index.txt").is_file());
+    env.save_new_index();
+    env.launch();
+    assert!(!run.locations.index_old.exists() && !env.legacy.cache.join("dir-index.txt").exists());
 }
 
 #[test]
@@ -780,6 +801,7 @@ fn what_cannot_be_removed_goes_at_a_later_start() {
     let env = Env::with_old_data();
     env.leave_other_files();
     env.launch();
+    env.save_new_index();
     let held = env.legacy.cache.join("dir-index.txt");
     #[cfg(unix)]
     let keep = |on: bool| {

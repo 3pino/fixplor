@@ -54,6 +54,8 @@ pub enum IndexState {
     Rebuilding,
     /// 初めて作っている最中。読めた分だけで探している（見つからなくても、まだ無いだけかもしれない）
     First,
+    /// Some drives can be searched and some cannot yet
+    Partial,
     /// まだ無い・作っていない（Android など）
     None,
 }
@@ -403,6 +405,17 @@ impl DirIndex {
         top(found, limit)
     }
 
+    /// Drops what is known of a root: another volume is there now
+    #[cfg(any(test, windows, target_os = "linux"))]
+    fn forget_root(&self, root: &Path) {
+        let prefix = names::wire(root);
+        let mut dirs = self.dirs.write().unwrap();
+        let next: Vec<String> = dirs.iter().filter(|p| !real(p).starts_with(&prefix)).cloned().collect();
+        let mut stored = self.files.write().unwrap();
+        Arc::make_mut(&mut stored).prune(&next);
+        *dirs = Arc::new(next);
+    }
+
     pub fn ignore(&self) -> Ignore {
         Ignore::new(&self.ignore.read().unwrap())
     }
@@ -545,7 +558,7 @@ impl DirIndex {
         self.rebuild_keeping(roots, &[], skip_mounts, throttle)
     }
 
-    /// `rebuild` と同じ。`keep` の下は調べず、今あるものを残す
+    /// `rebuild`, without reading `keep`: what is known of those roots stays
     #[cfg(any(test, windows, target_os = "linux"))]
     fn rebuild_keeping(&self, roots: &[PathBuf], keep: &[PathBuf], skip_mounts: &HashSet<PathBuf>, throttle: Throttle) -> bool {
         if (roots.is_empty() && keep.is_empty()) || self.building.swap(true, Ordering::SeqCst) {
@@ -581,7 +594,7 @@ impl DirIndex {
             failed.extend(keep.iter().cloned());
             let dirs = retain_unread(&old, scanned, &failed, skip_mounts, &ignore);
             let mut files = files.into_inner().unwrap();
-            files.keep_under(&self.files.read().unwrap(), keep);
+            files.keep_under(&self.files.read().unwrap(), &failed);
             files.prune(&dirs);
             *self.dirs.write().unwrap() = Arc::new(dirs);
             *self.files.write().unwrap() = Arc::new(files);
@@ -701,11 +714,16 @@ fn under<'a>(list: &'a [String], root: &str) -> &'a [String] {
     &slice[skip..]
 }
 
-/// 読み切れなかったフォルダ以下だけ、前の内容を残す。新しい除外設定は適用する。
+/// Folders which were not read keep what was known of them and below them. The new exclusions apply
 #[cfg(any(test, windows, target_os = "linux"))]
 fn retain_unread(old: &[String], mut new: Vec<String>, failed: &HashSet<PathBuf>, skip: &HashSet<PathBuf>, ignore: &Ignore) -> Vec<String> {
     for dir in failed {
-        new.extend(under(old, &names::wire(dir)).iter().filter(|p| {
+        let wire = names::wire(dir);
+        // A root which is not read at all (covered by the service, or away) is listed by nothing else
+        if old.binary_search(&wire).is_ok() {
+            new.push(wire.clone());
+        }
+        new.extend(under(old, &wire).iter().filter(|p| {
             let p = real(p);
             !ignore.skips_under(dir, &p) && !p.ancestors().any(|a| skip.contains(a))
         }).cloned());
@@ -957,6 +975,40 @@ fn scan_with(roots: &[PathBuf], skip_mounts: &HashSet<PathBuf>, ignore: &Ignore,
     (out, failed.into_inner().unwrap())
 }
 
+/// Drive letters which are not there now, a bit each (Windows only). What the index knows of them is kept for when
+/// they are back, and left out of searches meanwhile
+pub(super) fn absent_drives() -> u32 {
+    #[cfg(windows)]
+    {
+        // SAFETY: takes nothing and returns a bit mask
+        !unsafe { windows::Win32::Storage::FileSystem::GetLogicalDrives() }
+    }
+    #[cfg(not(windows))]
+    {
+        0
+    }
+}
+
+/// The serial number of the volume at a root (Windows only). `None`: no medium, or not readable
+#[cfg(any(windows, target_os = "linux"))]
+fn volume_serial(root: &Path) -> Option<u32> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        use windows::core::PCWSTR;
+        use windows::Win32::Storage::FileSystem::GetVolumeInformationW;
+        let wide: Vec<u16> = root.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+        let mut serial = 0;
+        // SAFETY: the path is null-terminated UTF-16 which lives through the call, and `serial` is a valid place
+        unsafe { GetVolumeInformationW(PCWSTR(wide.as_ptr()), None, Some(&mut serial), None, None, None) }.ok().map(|()| serial)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = root;
+        None
+    }
+}
+
 /// インデックスを作る根: Windows は固定・取り外せるドライブ、Linux は `/`。Android などは、作らない
 pub fn default_roots() -> Vec<PathBuf> {
     #[cfg(windows)]
@@ -1001,7 +1053,7 @@ pub fn default_skip_mounts() -> HashSet<PathBuf> {
 /// 起動時の確認・変更通知・設定からの再作成を、同じ裏のスレッドで扱う。
 pub fn spawn_background(index: &Arc<DirIndex>) {
     #[cfg(any(windows, target_os = "linux"))]
-    maintenance::spawn(index, |short| maintenance::Plan::new(default_roots(), default_skip_mounts(), super::ntfs_service::drives(), short));
+    maintenance::spawn(index, |short| maintenance::Plan::new(default_roots(), default_skip_mounts(), super::ntfs_service::drives(), short).with_volumes(volume_serial));
     let _ = index;
 }
 
@@ -1148,7 +1200,8 @@ mod tests {
         let again = DirIndex::load(Some(file.clone()));
         assert_eq!(again.status(), st);
         assert!(!again.stale(MAX_AGE), "作った時刻が残っている");
-        assert_eq!(again.search(&q(&["two"]), 5).len(), 1);
+        // with the separator, which the random name of the temporary folder cannot contain
+        assert_eq!(again.search(&q(&[&format!("one{}two", std::path::MAIN_SEPARATOR)]), 5).len(), 1);
         std::fs::write(&file, "not an index\nx").unwrap();
         assert_eq!(DirIndex::load(Some(file.clone())).status().count, 0);
         std::fs::write(&file, format!("{HEADER} 1 1 1\nrelative\n")).unwrap();
@@ -1368,7 +1421,8 @@ mod tests {
         std::fs::write(&file, text + "\n").unwrap();
         let idx = DirIndex::load(Some(file));
         assert_eq!(idx.status().count, 4);
-        assert_eq!(found_files(&idx, &["two"], 10), vec![path(&sub.join("two.txt"))]);
+        // the name of the temporary folder is random and can contain a short word
+        assert_eq!(found_files(&idx, &["two.txt"], 10), vec![path(&sub.join("two.txt"))]);
         assert!(idx.stale(MAX_AGE));
     }
 
@@ -1424,6 +1478,21 @@ mod tests {
         idx.rebuild(&roots, &HashSet::new(), Throttle::NONE);
         let got = rel(t.path(), &idx.dirs.read().unwrap());
         assert!(got.contains(&"/one/c".to_string()) && got.contains(&"/two/b".to_string()), "{got:?}");
+    }
+
+    #[test]
+    fn files_of_a_folder_which_was_not_read_stay() {
+        let t = tempfile::tempdir().unwrap();
+        tree(t.path(), &["one/deep", "two"]);
+        let one = t.path().join("one");
+        std::fs::write(one.join("top.txt"), "").unwrap();
+        std::fs::write(one.join("deep").join("inner.txt"), "").unwrap();
+        let idx = DirIndex::load(None);
+        let roots = [one.clone(), t.path().join("two")];
+        assert!(idx.rebuild(&roots, &HashSet::new(), Throttle::NONE));
+        std::fs::remove_dir_all(&one).unwrap();
+        assert!(idx.rebuild(&roots, &HashSet::new(), Throttle::NONE));
+        assert_eq!(found_files(&idx, &[".txt"], 10).len(), 2);
     }
 
     #[test]

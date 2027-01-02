@@ -133,7 +133,8 @@
 <Section title="インデックス" class="index-settings">
   {#if status && !unused}
     <StatusLine kind={status.building ? 'accent' : 'ok'} busy={status.building} class="index-status">
-      {status.building ? '作成中' : `${status.count} 件`}
+      <!-- with an index already there, it is searched while the new one is made -->
+      {status.building ? (status.count > 0 ? '更新中' : '作成中') : `${status.count} 件`}
     </StatusLine>
   {/if}
   {#if ntfs}
