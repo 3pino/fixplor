@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { RULES, checkTransfer, planTransfer, runTransfer, transferFailure, type TransferItem } from './test-support/rules';
 import * as kit from './index';
-import type { Entry } from './types';
+import type { ByteProgress, Entry } from './types';
 
 const f = (path: string): TransferItem => ({ path, kind: 'file' });
 const d = (path: string): TransferItem => ({ path, kind: 'dir' });
@@ -189,6 +189,54 @@ describe('runTransfer', () => {
 
   it('失敗がなければ transferFailure は null', async () => {
     expect(transferFailure({ done: [], applied: [], failed: [], skipped: [], declined: [] })).toBeNull();
+  });
+});
+
+describe('運んだ大きさ', () => {
+  const api = () => {
+    const carry = async (_from: string, _to: string, _overwrite?: boolean, _signal?: AbortSignal, onBytes?: ByteProgress) => {
+      onBytes?.(40, 100);
+      onBytes?.(100, 100);
+      return entry('');
+    };
+    return {
+      copy: vi.fn(carry),
+      move: vi.fn(async (_from: string, _to: string) => entry('')),
+      size: vi.fn(async () => ({ size: 100, files: 1, dirs: 0 })),
+      stat: vi.fn(async (path: string) => ({ ...entry(path), size: 100 })),
+    };
+  };
+  const run = (op: 'copy' | 'move', a: ReturnType<typeof api>) => {
+    const told: [number, number | null][] = [];
+    const done = runTransfer({
+      op,
+      items: [d('x/dir'), f('x/b.txt')],
+      destDir: 'y',
+      destEntries: new Map(),
+      confirm: async () => true,
+      api: a,
+      invalidate: () => {},
+      bytes: { tell: (carried, total) => told.push([carried, total]), sizes: a },
+    });
+    return { told, done };
+  };
+
+  it('コピーは全部の大きさを並行して数え、運んだ分と合わせて伝える', async () => {
+    const a = api();
+    const { told, done } = run('copy', a);
+    await done;
+    expect(a.size).toHaveBeenCalledWith('x/dir', expect.any(AbortSignal));
+    expect(a.stat).toHaveBeenCalledWith('x/b.txt');
+    expect(told.at(-1)).toEqual([200, 200]);
+  });
+
+  it('移動は数えない（名前の付け替えは、開いているフォルダがあると失敗する）', async () => {
+    const a = api();
+    const { told, done } = run('move', a);
+    await done;
+    expect(a.size).not.toHaveBeenCalled();
+    expect(a.stat).not.toHaveBeenCalled();
+    expect(told).toEqual([]);
   });
 });
 

@@ -1,6 +1,7 @@
 // ここの判定は先回りで、最後の判定は置き場所がする
 
-import type { Entry, ExplorerApi, Rules } from './types';
+import type { ByteProgress, Entry, ExplorerApi, Rules } from './types';
+import { ByteTally, countSizes, type BytesTold } from './bytes';
 import { shownName } from './names';
 import { baseName, childPath, parentOf } from './path';
 import { exactNameEntry, inSpecialDir, overwriteConfirm, ruleTexts, SAME_FILE_REASON, sameNameEntry } from './ops';
@@ -141,6 +142,11 @@ export type TransferInput = {
   /** 並列実行の上限（省略時は 1。batch API `moveMany`/`copyMany` がある場合はそちらを優先） */
   concurrency?: number;
   onProgress?: (done: number, total: number, name: string) => void;
+  /**
+   * For a place that tells the bytes it carries (`carriesBytes`). `sizes` counts the items of a copy at the side. A move
+   * is not counted: it may be a rename, which a folder held open by the count would block
+   */
+  bytes?: { tell: BytesTold; sizes: Pick<ExplorerApi, 'size' | 'stat'> };
   /** Cancels: items not started yet are left alone. A running item is stopped when the place supports it, otherwise it finishes */
   signal?: AbortSignal;
 };
@@ -189,6 +195,7 @@ export async function runTransfer(input: TransferInput): Promise<TransferResult>
   const isAborted = (): boolean => input.signal?.aborted === true;
   const signalArg: [AbortSignal?] = input.signal ? [input.signal] : [];
   if (isAborted()) return { ...result, aborted: true };
+  const tally = input.bytes ? new ByteTally(input.bytes.tell) : null;
   const batchFn = input.op === 'move' ? input.api.moveMany : input.api.copyMany;
   if (toRun.length > 1 && batchFn) {
     try {
@@ -226,6 +233,13 @@ export async function runTransfer(input: TransferInput): Promise<TransferResult>
   }
 
   const uniqueDests = new Set(toRun.map((r) => r.plan.to)).size === toRun.length;
+  const counting = new AbortController();
+  const stopCounting = (): void => counting.abort();
+  if (tally) {
+    for (const { plan } of toRun) tally.item(plan.item.path);
+    input.signal?.addEventListener('abort', stopCounting, { once: true });
+    if (input.op === 'copy') void countSizes(input.bytes!.sizes, toRun.map((r) => r.plan.item), tally, counting.signal);
+  }
   const maxConc = Math.max(1, input.concurrency ?? 1);
   const concurrency = uniqueDests ? Math.min(maxConc, TRANSFER_CONCURRENCY, toRun.length) : 1;
   let nextIdx = 0;
@@ -237,7 +251,9 @@ export async function runTransfer(input: TransferInput): Promise<TransferResult>
       }
       const { plan: p, overwrite } = toRun[nextIdx++];
       try {
-        await input.api[input.op](p.item.path, p.to, overwrite, ...signalArg);
+        // The one call carries the whole item, so what it says is to carry is the size of the item
+        const rest: [AbortSignal?, ByteProgress?] = tally ? [input.signal, tally.call(p.item.path)] : signalArg;
+        await input.api[input.op](p.item.path, p.to, overwrite, ...rest);
         result.done.push(p.item);
         result.applied.push({ op: input.op, from: p.item.path, to: p.to, overwrote: overwrite });
         markChanged(p.item.path, p.to);
@@ -254,6 +270,8 @@ export async function runTransfer(input: TransferInput): Promise<TransferResult>
     }
   };
   await Promise.all(Array.from({ length: concurrency }, () => worker()));
+  input.signal?.removeEventListener('abort', stopCounting);
+  counting.abort();
   return result;
 }
 

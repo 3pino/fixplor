@@ -65,7 +65,7 @@
   import { FILE_SERVER_NAME, SHARE_HUE, disnansUrlOf, ensureShareCred, pinohubCover, readDisnansId, readFileServer, readShareServer, shareFolderOf, shareUrlOf, syncDisnansPlace, syncFileServerPlace } from './lib/disnans';
   import { blockedView, causeView, openPinohub, watchPinohubServer, type PinohubServer, type PinohubWatch } from '@3pino/app-kit-web/pinohub';
   import ConnectionState from '@3pino/app-kit-web/pinohub/ConnectionState.svelte';
-  import { hueColor } from './lib/rules';
+  import { hueColor, type RuleHome } from './lib/rules';
   import { defineBrandIcons } from '@3pino/ui-kit-web/brandIcons';
   import { read, settings, write } from './lib/settings.svelte';
   import { initConfigPersistence, openConfigFile, refreshConfigFile, reloadConfigFile, type SettingsField, type Shown } from './lib/configStore';
@@ -602,6 +602,17 @@
     }
   }
 
+  /** 見た目のルールの `~`。このデバイスの場所にだけある */
+  const localHome = $derived.by((): RuleHome => {
+    // Android の画面のいちばん上は、内部ストレージ
+    const dir = isAndroid() ? '' : places.find((p) => p.kind === 'home')?.path;
+    if (dir === undefined) return null;
+    // XDG で使わないと決めたフォルダは、ホームそのものを指す
+    const userDirs = places.filter((p) => p.kind !== 'home' && p.kind !== 'volume' && p.kind !== 'root' && p.path !== dir).map((p) => p.path);
+    return { dir, userDirs };
+  });
+  const ruleStyle = (placeId: string | undefined, e: Entry): EntryStyle | null => entryStyleOf(e, settings.rules, placeId === LOCAL ? localHome : null);
+
   function folderEntryLook(placeId: string, dir: string): EntryStyle | null {
     if (dir === '') {
       if (placeId === disnansId) return { icon: { iconName: 'pinohub-logo' }, color: hueColor(SHARE_HUE) };
@@ -611,7 +622,7 @@
     if (placeId === LOCAL && places.some((p) => (p.kind === 'volume' || p.kind === 'root') && p.path === dir)) {
       return { icon: { iconName: 'hard-drive' } };
     }
-    return entryStyleOf({ name: baseName(dir), path: dir, kind: 'dir', size: 0, modified: 0, mime: null } as Entry, settings.rules);
+    return ruleStyle(placeId, { name: baseName(dir), path: dir, kind: 'dir', size: 0, modified: 0, mime: null } as Entry);
   }
 
   const tabItems = $derived(
@@ -1783,7 +1794,7 @@
       {/if}
       {#if sideViews && explorer && viewShown(settings.views, 'parents')}
         <SidePane label="親フォルダ" storageKey="fixplor.parentsWidth" side="left" min={140} max={480} initial={200}>
-          {#key explorer}<ParentView {explorer} entryStyle={(e) => entryStyleOf(e, settings.rules)} />{/key}
+          {#key explorer}<ParentView {explorer} entryStyle={(e) => ruleStyle(current?.id, e)} />{/key}
         </SidePane>
       {/if}
       <main class="main" class:main-side={sideViews}>
@@ -1798,7 +1809,7 @@
           {#snippet pinohubState()}
             {#if cover && !pinohubQuiet}<ConnectionState view={cover} onaction={() => void startPinohub()} />{/if}
           {/snippet}
-          <FileExplorer bind:this={explorerView} {explorer} cover={cover ? pinohubState : undefined} keepHistory keymap={hotkeys.keymap} columnWidths={settings.columns} oncolumnwidths={(w) => (settings.columns = w)} menuLayout={settings.menus} entryStyle={(e) => entryStyleOf(e, settings.rules)} oncursor={(e) => (cursorEntry = e)} bannerExplainsError={needAllFiles || (!!current && (!!certIssue[current.id] || !!authFailed[current.id]))}>
+          <FileExplorer bind:this={explorerView} {explorer} cover={cover ? pinohubState : undefined} keepHistory keymap={hotkeys.keymap} columnWidths={settings.columns} oncolumnwidths={(w) => (settings.columns = w)} menuLayout={settings.menus} entryStyle={(e) => ruleStyle(current?.id, e)} oncursor={(e) => (cursorEntry = e)} bannerExplainsError={needAllFiles || (!!current && (!!certIssue[current.id] || !!authFailed[current.id]))}>
             {#snippet statusBanner()}
               {#if needAllFiles}
                 <div class="file-explorer-status file-explorer-error auth-banner" role="alert">
@@ -1875,7 +1886,7 @@
       </main>
       {#if sideViews && explorer && viewShown(settings.views, 'preview')}
         <SidePane label="プレビュー" storageKey="fixplor.previewWidth" side="right" min={200} max={900} initial={320}>
-          {#key explorer}<PreviewPane {explorer} entry={cursorEntry} entryStyle={(e) => entryStyleOf(e, settings.rules)} active={host.shell.lightbox === null} onlist={(dir) => (previewDir = dir)} />{/key}
+          {#key explorer}<PreviewPane {explorer} entry={cursorEntry} entryStyle={(e) => ruleStyle(current?.id, e)} active={host.shell.lightbox === null} onlist={(dir) => (previewDir = dir)} />{/key}
         </SidePane>
       {/if}
     </div>

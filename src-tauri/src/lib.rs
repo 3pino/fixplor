@@ -1183,6 +1183,7 @@ pub fn run() {
             smbnet::commands::smbnet_put_open,
             smbnet::commands::smbnet_move,
             smbnet::commands::smbnet_copy,
+            smbnet::commands::smbnet_put_from,
             smbnet::commands::smbnet_remove,
             smbnet::commands::smbnet_size,
             smbnet::commands::smbnet_download,

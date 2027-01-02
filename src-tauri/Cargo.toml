@@ -1,6 +1,6 @@
 [package]
 name = "fixplor"
-version = "0.1.91-beta.2"
+version = "0.1.91-beta.3"
 description = "fixplor: ファイルエクスプローラー"
 edition = "2021"
 publish = false
@@ -133,7 +133,7 @@ tauri-kit = { git = "https://github.com/3pino/tauri-kit", tag = "v0.25.5", featu
 tempfile = "3"
 # WebDAV の試験用の模擬サーバー
 wiremock = "0.6"
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "net"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "test-util"] }
 # 証明書の固定の試験用の、小さな TLS サーバー（試験の証明書は webdav/fixtures に置いた固定のもの。作る道具は入れない）
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
 

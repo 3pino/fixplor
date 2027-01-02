@@ -69,20 +69,23 @@ export function withShareTrash(fs: DavFs, server: string, call: Call = tauriCall
       if (!writable(path)) return base.remove!(path);
       await api.purge((await api.trash(path)).id);
     },
-    move: async (from, to, overwrite, signal) => {
+    move: async (from, to, overwrite, ...rest) => {
       refuse(from, to);
-      return base.move(from, to, overwrite, signal);
+      return base.move(from, to, overwrite, ...rest);
     },
-    copy: async (from, to, overwrite, signal) => {
+    copy: async (from, to, overwrite, ...rest) => {
       refuse(from, to);
-      return base.copy(from, to, overwrite, signal);
+      return base.copy(from, to, overwrite, ...rest);
     },
     ...(base.getNative ? {
-      getNative: async (path: string, native: string, signal?: AbortSignal) => {
+      getNative: async (path, ...rest) => {
         if (inTrash(path)) throw new FsError('unsupported', CLOSED);
-        return base.getNative!(path, native, signal);
+        return base.getNative!(path, ...rest);
       },
-    } : {}),
+    } satisfies Partial<ExplorerApi> : {}),
+    ...(base.serverRef ? {
+      serverRef: (path) => (inTrash(path) ? null : base.serverRef!(path)),
+    } satisfies Partial<ExplorerApi> : {}),
   };
 
   return {

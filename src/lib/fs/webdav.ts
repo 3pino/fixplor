@@ -2,7 +2,7 @@ import { boundedSearch } from './search';
 import { convertFileSrc } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { PDF_THUMB_MAX_BYTES } from '@3pino/viewer-kit-web/viewers/pdfThumb';
-import { basicNameError, isImageName, isPdfName, type Entry, type EntryUrls, type ExplorerApi, type Rules } from '@3pino/explorer-kit';
+import { basicNameError, isImageName, isPdfName, type ByteProgress, type Entry, type EntryUrls, type ExplorerApi, type Rules } from '@3pino/explorer-kit';
 import { runCancellable, runner, tauriCall, type Call } from './call';
 import { openHref } from './local';
 import { createSources, PROXY_SCHEME, type Sources } from './sources';
@@ -150,13 +150,30 @@ export function createDavFs(options: DavOptions): DavFs {
     return run<DavEntry>('dav_put_finish', { job });
   };
 
+  /** Runs `work`, telling `onBytes` what the job says it has carried */
+  const carrying = async <T,>(job: string, onBytes: ByteProgress | undefined, work: () => Promise<T>): Promise<T> => {
+    // Listening before the work starts, so that no report is missed
+    const stop = onBytes
+      ? await onProgress((p) => {
+          if (p.job === job) onBytes(p.done, p.total);
+        })
+      : null;
+    try {
+      return await work();
+    } finally {
+      stop?.();
+    }
+  };
+
   /** A move or copy inside the place. WebDAV does it in one request on the server, which cannot be stopped; the others clean up and stop */
-  const transfer = async (op: 'move' | 'copy', from: string, to: string, overwrite: boolean | undefined, signal: AbortSignal | undefined): Promise<Entry> => {
+  const transfer = async (op: 'move' | 'copy', from: string, to: string, overwrite: boolean | undefined, signal: AbortSignal | undefined, onBytes?: ByteProgress): Promise<Entry> => {
     const args = { ...at, from, to, overwrite: overwrite === true };
     const stoppable = signal !== undefined && (proto === 'smbnet' || (op === 'copy' && proto !== 'dav'));
-    if (!stoppable) return entry(await run<DavEntry>(`${proto}_${op}`, args));
+    const told = proto === 'smbnet' ? onBytes : undefined;
+    if (!stoppable && !told) return entry(await run<DavEntry>(`${proto}_${op}`, args));
     const job = newJob(op);
-    return entry(await runCancellable(signal, () => run<boolean>('dav_cancel', { job }), () => run<DavEntry>(`${proto}_${op}`, { ...args, job })));
+    const call = (): Promise<DavEntry> => run<DavEntry>(`${proto}_${op}`, { ...args, job });
+    return entry(await carrying(job, told, () => (stoppable ? runCancellable(signal, () => run<boolean>('dav_cancel', { job }), call) : call())));
   };
 
   const api: ExplorerApi = {
@@ -210,17 +227,19 @@ export function createDavFs(options: DavOptions): DavFs {
       if (s.partial) throw new FsError('too_large', 'フォルダが大きく、数えきれませんでした');
       return { size: s.size, files: s.files, dirs: s.dirs };
     },
-    async move(from, to, overwrite, signal) {
-      const e = await transfer('move', from, to, overwrite, signal);
+    async move(from, to, overwrite, signal, onBytes) {
+      const e = await transfer('move', from, to, overwrite, signal, onBytes);
       forget(from);
       return e;
     },
-    copy: (from, to, overwrite, signal) => transfer('copy', from, to, overwrite, signal),
+    copy: (from, to, overwrite, signal, onBytes) => transfer('copy', from, to, overwrite, signal, onBytes),
     copyLocalFile: async (fromAbs, toPath, overwrite, opts) => {
       const job = newJob('up');
-      const stop = opts?.onProgress
+      const stop = opts?.onProgress || opts?.onBytes
         ? await onProgress((p) => {
-            if (p.job === job && p.total > 0) opts.onProgress?.(Math.min(1, p.done / p.total));
+            if (p.job !== job || p.total <= 0) return;
+            opts.onBytes?.(p.done, p.total);
+            opts.onProgress?.(Math.min(1, p.done / p.total));
           })
         : null;
       try {
@@ -271,15 +290,19 @@ export function createDavFs(options: DavOptions): DavFs {
   if (proto === 'smbnet') {
     // 同じ置き場所の中のコピー・移動は、何件かを同時に送る（コピーは、サーバーの中で済む）
     api.transferConcurrency = 4;
-    // このデバイスとの間は、中身を画面に通さず、Rust の中で流す（大きいファイルも、メモリに載せない）
-    api.putNative = async (path, native, signal) => {
-      const job = newJob('up');
-      return entry(await runCancellable(signal, () => run<boolean>('dav_cancel', { job }), () => run<DavEntry>('smbnet_put_local', { ...at, path, local: native, job })));
+    api.carriesBytes = true;
+    // このデバイスや別の SMB の置き場所との間は、中身を画面に通さず、Rust の中で流す（大きいファイルも、メモリに載せない）
+    const carry = <T,>(kind: string, cmd: string, args: Record<string, unknown>, signal: AbortSignal | undefined, onBytes: ByteProgress | undefined): Promise<T> => {
+      const job = newJob(kind);
+      return carrying(job, onBytes, () => runCancellable(signal, () => run<boolean>('dav_cancel', { job }), () => run<T>(cmd, { ...at, ...args, job })));
     };
-    api.getNative = async (path, native, signal) => {
-      const job = newJob('dl');
-      await runCancellable(signal, () => run<boolean>('dav_cancel', { job }), () => run<unknown>('smbnet_get_local', { ...at, path, dest: native, job }));
+    api.putNative = async (path, native, signal, onBytes) => entry(await carry<DavEntry>('up', 'smbnet_put_local', { path, local: native }, signal, onBytes));
+    api.getNative = async (path, native, signal, onBytes) => {
+      await carry<unknown>('dl', 'smbnet_get_local', { path, dest: native }, signal, onBytes);
     };
+    api.serverRef = (path) => ({ protocol: 'smb', place: id, base, path });
+    api.putFrom = async (path, source, signal, onBytes) =>
+      entry(await carry<DavEntry>('cp', 'smbnet_put_from', { path, fromPlace: source.place, fromBase: source.base, fromPath: source.path }, signal, onBytes));
   }
 
   const read = (e: Entry): string => sources.note(davProxyUrl(id, base, e.path, `${e.modified}-${e.size}`, proxySrc), e.path);

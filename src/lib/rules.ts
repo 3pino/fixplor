@@ -1,9 +1,9 @@
-import type { Entry } from '@3pino/explorer-kit';
-import { wslText } from './fs/mapping';
+import { parentOf, type Entry } from '@3pino/explorer-kit';
+import { isWindowsPath, wslText } from './fs/mapping';
 
 // 条件は、すべてに合うとき（AND）に、そのルールが当たる。ルールは上のものほど優先（見た目の項目ごとに、最初に当たったルールの値を使う）。
 
-export type RuleField = 'kind' | 'link' | 'hidden' | 'basename' | 'stem' | 'ext' | 'path';
+export type RuleField = 'kind' | 'link' | 'hidden' | 'basename' | 'stem' | 'ext' | 'path' | 'parent';
 
 export type RuleTarget = Pick<Entry, 'name' | 'path' | 'kind'> & Partial<Pick<Entry, 'symlink' | 'broken' | 'shortcut' | 'iconKind' | 'hidden'>>;
 export type RuleOp = 'is' | 'contains' | 'startsWith' | 'endsWith' | 'regex';
@@ -33,11 +33,22 @@ export type AppearanceRule = {
   enabled: boolean;
   conditions: RuleCondition[];
   look: RuleLook;
-  /** 更新で入れた初めのルールにだけ付く。利用者が足した・変えたルールの id で、そのどれかが当たる項目には、このルールを当てない */
+  /**
+   * ルールの id。そのどれかが当たる項目には、このルールを当てない。初めのルールにだけ付く:
+   * 更新で入れたルールは利用者が足した・変えたルールに、利用者のフォルダの名前を持つルールは利用者のフォルダのルールに譲る
+   */
   givesWayTo?: string[];
 };
 
-export const FIELD_LABEL: Record<RuleField, string> = { kind: '種類', link: 'リンク', hidden: '隠しファイル', basename: '名前（拡張子を含む）', stem: '名前（拡張子を除く）', ext: '拡張子', path: 'パス' };
+/** 「親フォルダ」の条件の `~`。ホームの無い場所（ネットワーク・SD カード）は null */
+export type RuleHome = {
+  /** ホームの画面のパス。Android は内部ストレージのいちばん上（''） */
+  dir: string;
+  /** OS が利用者のフォルダに指定している場所 */
+  userDirs: readonly string[];
+} | null;
+
+export const FIELD_LABEL: Record<RuleField, string> = { kind: '種類', link: 'リンク', hidden: '隠しファイル', basename: '名前（拡張子を含む）', stem: '名前（拡張子を除く）', ext: '拡張子', path: 'パス', parent: '親フォルダ' };
 export const OP_LABEL: Record<RuleOp, string> = { is: 'と等しい', contains: 'を含む', startsWith: 'で始まる', endsWith: 'で終わる', regex: '正規表現に合う' };
 export const KIND_LABEL = { dir: 'フォルダ', file: 'ファイル' } as const;
 export const LINK_LABEL = { symlink: 'シンボリックリンク', broken: '切れたシンボリックリンク' } as const;
@@ -58,6 +69,8 @@ export function fieldValue(e: RuleTarget, field: RuleField): string {
       return e.name;
     case 'path':
       return e.path;
+    case 'parent':
+      return parentOf(e.path);
     case 'stem':
     case 'ext': {
       // フォルダは、拡張子なし（`my.folder` の `folder` は拡張子ではない）
@@ -82,12 +95,29 @@ function regexOf(source: string): RegExp | null {
   return re;
 }
 
+/**
+ * ホームの下を `~` で書いた形。ルールはデバイスの間で同期するので、ホームのパスを書かずに指せるようにする。
+ * OS が利用者のフォルダに指定した場所は、OneDrive などに移っていても、`~` の直下と同じに扱う（本当の利用者のフォルダを、同じ名前の他のフォルダと区別するため）
+ */
+function homeForms(e: RuleTarget, home: NonNullable<RuleHome>): string[] {
+  const fold = isWindowsPath(home.dir) ? (s: string) => s.toLowerCase() : (s: string) => s;
+  const parent = parentOf(e.path);
+  const below = home.dir === '' ? '' : `${home.dir}/`;
+  const forms: string[] = [];
+  if (fold(parent) === fold(home.dir)) forms.push('~');
+  else if (fold(parent).startsWith(fold(below))) forms.push(`~/${parent.slice(below.length)}`);
+  if (home.userDirs.some((d) => fold(d) === fold(e.path))) forms.push('~');
+  return forms;
+}
+
 /** Whether one condition fits the item. A broken regular expression never fits, with or without `not` */
-export function matchesCondition(e: RuleTarget, c: RuleCondition): boolean {
+export function matchesCondition(e: RuleTarget, c: RuleCondition, home: RuleHome = null): boolean {
   const v = fieldValue(e, c.field);
+  const values = [v];
   // A WSL path also fits in the form that is shown and copied (`\\wsl.localhost\…`)
-  const shown = c.field === 'path' ? wslText(v) : null;
-  const values = shown === null ? [v] : [v, shown];
+  const shown = c.field === 'path' || c.field === 'parent' ? wslText(v) : null;
+  if (shown !== null) values.push(shown);
+  if (c.field === 'parent' && home) values.push(...homeForms(e, home));
   let hit: boolean;
   if (c.op === 'regex') {
     const re = regexOf(c.value);
@@ -104,13 +134,13 @@ export function matchesCondition(e: RuleTarget, c: RuleCondition): boolean {
 }
 
 /** 使っていないルールと、条件が空のルールは当たらない */
-export function matchesRule(e: RuleTarget, rule: AppearanceRule): boolean {
-  return rule.enabled && rule.conditions.length > 0 && rule.conditions.every((c) => matchesCondition(e, c));
+export function matchesRule(e: RuleTarget, rule: AppearanceRule, home: RuleHome = null): boolean {
+  return rule.enabled && rule.conditions.length > 0 && rule.conditions.every((c) => matchesCondition(e, c, home));
 }
 
 /** 見た目の項目ごとに、上のルールから最初に決まったものを使う。譲る相手が当たっているルールは飛ばす */
-export function lookOf(e: RuleTarget, rules: readonly AppearanceRule[]): RuleLook | null {
-  const hits = rules.filter((r) => matchesRule(e, r));
+export function lookOf(e: RuleTarget, rules: readonly AppearanceRule[], home: RuleHome = null): RuleLook | null {
+  const hits = rules.filter((r) => matchesRule(e, r, home));
   let out: RuleLook | null = null;
   for (const r of hits) {
     if (r.givesWayTo?.some((id) => hits.some((h) => h.id === id))) continue;
@@ -131,7 +161,7 @@ export const hueColor = (hue: number): string => `oklch(var(--rule-l, 0.6) 0.13 
 
 // 保存した値は、壊れた項目を捨てて読む
 
-const FIELDS: readonly RuleField[] = ['kind', 'link', 'hidden', 'basename', 'stem', 'ext', 'path'];
+const FIELDS: readonly RuleField[] = ['kind', 'link', 'hidden', 'basename', 'stem', 'ext', 'path', 'parent'];
 const OPS: readonly RuleOp[] = ['is', 'contains', 'startsWith', 'endsWith', 'regex'];
 
 function readCondition(x: unknown): RuleCondition | null {
@@ -188,7 +218,7 @@ type NamedFolder = [name: string, icon: string, tint: number | string, folders: 
 
 /**
  * 製品ではない、よくある名前のフォルダ（名前は Material Icon Theme のアイコン名。id は `default-folder-<名前>`）。当てる名前も Material Icon Theme に合わせ、色相は、そのアイコンのフォルダの色のもの（明るさと濃さは、他のルールと同じ）。
- * 利用者のフォルダ（Downloads・Documents・Library）の名前は入れない。console の xbox・ps4・switch・games などは、ターミナルのアイコンに合わないので入れない
+ * console の xbox・ps4・switch・games などは、ターミナルのアイコンに合わないので入れない
  */
 const NAMED_FOLDERS: NamedFolder[] = [
   ['src', 'folder-code', 144, ['src', 'srcs', 'source', 'sources', 'code']],
@@ -229,7 +259,7 @@ const NAMED_FOLDERS: NamedFolder[] = [
 /**
  * NAMED_FOLDERS の続き。色の無い形で保存されたことがないので、UNTIL_0188 には入れない（入れると、利用者が色を消したルールに色が戻る）。
  * 音声・動画は、同じ種類のファイルのルールと同じ色相。backup は、フォルダ版のアイコンが無いので、archive と同じアイコンと色相。
- * Material の名前のうち、利用者のフォルダ（music・videos・movies）と、アイコンに合わないもの（portable・portability は持ち運べるアプリ、media は画像なども入る、e2e・it・integration-test はカバレッジではなく試験）は入れない
+ * Material の名前のうち、アイコンに合わないもの（portable・portability は持ち運べるアプリ、media は画像なども入る、it はカバレッジではなく試験）は入れない
  */
 const MORE_NAMED_FOLDERS: NamedFolder[] = [
   ['link', 'folder-link', 298, ['link', 'links']],
@@ -249,8 +279,42 @@ const MORE_NAMED_FOLDERS: NamedFolder[] = [
   ['backup', 'folder-archive', 70, ['bkp', 'bkps', 'bak', 'baks', 'backup', 'backups', 'back-up', 'back-ups', 'history', 'histories']],
 ];
 
+/**
+ * 似た名前のアイコンをそろえるために、上の一覧に加える名前。加える前の条件のままの保存済みのルールを今の中身にするので、分けて持つ。
+ * videos・music などの利用者のフォルダの名前は、ホームの直下では利用者のフォルダのルールになる
+ */
+const SAME_AS: Record<string, string[]> = {
+  test: ['snapshot', 'e2e', 'integration-test', 'integration-tests'],
+  dist: ['releases', 'target', 'artifact', 'artifacts'],
+  packages: ['library', 'dependency', 'crate'],
+  shared: ['share', 'public'],
+  console: ['terminal', 'cli'],
+  database: ['seeder'],
+  downloader: ['download', 'downloads'],
+  container: ['devcontainers'],
+  docs: ['documents', 'blogs', 'diaries'],
+  tasks: ['task', 'ticket', 'todo', 'todos'],
+  agents: ['ai'],
+  git: ['patch', 'submodule'],
+  keys: ['credential', 'credentials', 'ssh', 'gnupg'],
+  temp: ['caches'],
+  video: ['videos', 'movies', 'film', 'films', 'clip', 'clips', 'footage'],
+  audio: ['music', 'bgm', 'podcast', 'podcasts', 'recording'],
+  routes: ['route'],
+  license: ['licence', 'licences'],
+  deprecated: ['legacy', 'obsolete'],
+  backup: ['old'],
+};
+
 /** 名前のフォルダの「git」は、`.` が前に付く名前にも当たるが、`.git` は「.git」のルールのもの */
 const NOT_DOT_GIT: RuleCondition = { field: 'basename', op: 'is', value: '.git', not: true };
+
+/** `.`・`_`・`-` が前に付く名前と `__名前__` にも当てる（Material Icon Theme と同じ） */
+const folderConditions = (name: string, list: string[]): RuleCondition[] => [
+  { field: 'kind', op: 'is', value: 'dir' },
+  { field: 'basename', op: 'regex', value: `^(?:(__)|[._-])?(${list.join('|')})\\1$` },
+  ...(name === 'git' ? [NOT_DOT_GIT] : []),
+];
 
 /** 並べる順は defaultRules */
 function ruleGroups() {
@@ -262,7 +326,6 @@ function ruleGroups() {
     { field: 'kind', op: 'is', value: 'dir' },
     { field: 'stem', op: 'regex', value: `^(${stems.join('|')})$` },
   ];
-  const named = (name: string, stem: string, icon: string, also: string[] = []): AppearanceRule => ({ id: `default-${stem}`, name, enabled: true, conditions: also.length === 0 ? dir(stem) : dirAny([stem, ...also]), look: { icon } });
   /** 名前全体か、`.` で区切った末尾が、一覧のどれか（`.bashrc`・`foo.yml`） */
   const endsWith = (list: string[]): RuleCondition[] => [{ field: 'basename', op: 'regex', value: `(^|\\.)(${list.map((s) => s.replace(/\./g, '\\.')).join('|')})$` }];
   const ext = (list: string[]): RuleCondition[] => [{ field: 'ext', op: 'regex', value: `^(${list.join('|')})$` }];
@@ -271,18 +334,22 @@ function ruleGroups() {
   const folders = (list: string[]): RuleCondition[] => [{ field: 'kind', op: 'is', value: 'dir' }, ...exactly(list)];
   const kind = (id: string, name: string, conditions: RuleCondition[], look: RuleLook): AppearanceRule => ({ id: `default-${id}`, name, enabled: true, conditions, look });
   const tool = (product: string, name: string, hue: number, conditions: RuleCondition[]): AppearanceRule => kind(`${product}-dir`, name, conditions, { icon: `brand-${product}`, hue });
-  const places = [
-    named('Desktop', 'desktop', 'monitor'),
-    named('Downloads', 'downloads', 'download', ['download']),
-    named('Documents', 'documents', 'file-text'),
-    named('Pictures', 'pictures', 'image'),
-    named('Music', 'music', 'headphones'),
-    named('Videos', 'videos', 'video', ['movies']),
-    named('Library', 'library', 'book'),
-    named('Public', 'public', 'building'),
+  // 利用者のフォルダ。このアイコンはホームの直下だけで、他の場所の同じ名前は、下の「名前のフォルダ」のルールになる
+  const userFolders: [name: string, stems: string[], icon: string][] = [
+    ['Desktop', ['desktop'], 'monitor'],
+    ['Downloads', ['downloads', 'download'], 'download'],
+    ['Documents', ['documents'], 'file-text'],
+    ['Pictures', ['pictures'], 'image'],
+    ['Music', ['music'], 'headphones'],
+    ['Videos', ['videos', 'movies'], 'video'],
+    ['Library', ['library'], 'book'],
+    ['Public', ['public'], 'building'],
   ];
+  const places = userFolders.map(
+    ([name, stems, icon]): AppearanceRule => ({ id: `default-${stems[0]}`, name, enabled: true, conditions: [...(stems.length === 1 ? dir(stems[0]) : dirAny(stems)), { field: 'parent', op: 'is', value: '~' }], look: { icon } }),
+  );
   const git = [
-    kind('git-dir', '.git', dir('.git'), { icon: 'brand-git' }),
+    kind('git-dir', '.git', dir('.git'), { icon: 'folder-git', hue: 38 }),
     kind('github-dir', '.github', dir('.github'), { icon: 'brand-github' }),
   ];
   // 開発や制作で使うフォルダ。名前と色は、同じ製品のファイルのルールと同じ
@@ -347,6 +414,7 @@ function ruleGroups() {
     tool('dropbox', 'Dropbox', 261, [{ field: 'kind', op: 'is', value: 'dir' }, ...matching('^(\\.dropbox(\\.cache)?|Dropbox( \\(.+\\))?)$')]),
     tool('gtk', 'GTK', 135, folders(['gtk-2.0', 'gtk-3.0', 'gtk-4.0'])),
     tool('vagrant', 'Vagrant', 261, folders(['.vagrant', '.vagrant.d'])),
+    tool('docker', 'Docker', 254, folders(['docker', '.docker'])),
   ];
   const apps = [
     kind('app-disnans', 'Disnans', [{ field: 'kind', op: 'is', value: 'dir' }, { field: 'stem', op: 'startsWith', value: 'disnans' }], { icon: 'disnans-logo', hue: 248 }),
@@ -361,12 +429,15 @@ function ruleGroups() {
   const linkDir = kind('link-dir', 'フォルダへのシンボリックリンク', [{ field: 'kind', op: 'is', value: 'dir' }, { field: 'link', op: 'is', value: 'symlink' }], { icon: 'folder-symlink' });
   const hidden: AppearanceRule = { id: 'default-hidden', name: '隠しファイル', enabled: true, conditions: [{ field: 'hidden', op: 'is', value: 'true' }], look: { opacity: true } };
   // Material Icon Theme の gh-workflows。名前だけでは決まらないので、パスで見る
-  const workflows = kind('folder-workflows', '.github/workflows', [{ field: 'kind', op: 'is', value: 'dir' }, { field: 'path', op: 'regex', value: '(^|[/\\\\])\\.github[/\\\\]workflows$' }], { icon: 'folder-play', hue: 228 });
-  // 「フォルダ」のすぐ上に並べる。`.`・`_`・`-` が前に付く名前と `__名前__` にも当てる（Material Icon Theme と同じ）
+  const workflows = kind('folder-workflows', '.github/workflows', [{ field: 'kind', op: 'is', value: 'dir' }, { field: 'path', op: 'regex', value: '(^|[/\\\\])\\.github[/\\\\]workflows$' }], { icon: 'folder-play', hue: 243 });
+  // 「フォルダ」のすぐ上に並べる
   const commonFolders = [...NAMED_FOLDERS, ...MORE_NAMED_FOLDERS].flatMap(([name, icon, tint, list]) => {
-    const conditions: RuleCondition[] = [{ field: 'kind', op: 'is', value: 'dir' }, ...matching(`^(?:(__)|[._-])?(${list.join('|')})\\1$`), ...(name === 'git' ? [NOT_DOT_GIT] : [])];
-    const rule = kind(`folder-${name}`, name, conditions, typeof tint === 'number' ? { icon, hue: tint } : { icon, color: tint });
-    return name === 'ci' ? [rule, workflows] : [rule];
+    const names = [...list, ...(SAME_AS[name] ?? [])];
+    const rule = kind(`folder-${name}`, name, folderConditions(name, names), typeof tint === 'number' ? { icon, hue: tint } : { icon, color: tint });
+    // ホームの直下の利用者のフォルダは、アイコンだけでなく色も、利用者のフォルダのままにする
+    const userFolderRules = userFolders.filter(([, stems]) => stems.some((s) => names.includes(s))).map(([, stems]) => `default-${stems[0]}`);
+    const yielding = userFolderRules.length > 0 ? { ...rule, givesWayTo: userFolderRules } : rule;
+    return name === 'ci' ? [yielding, workflows] : [yielding];
   });
   // 色相 104 は、アプリの色
   const folder = kind('folder', 'フォルダ', [{ field: 'kind', op: 'is', value: 'dir' }], { icon: 'folder', hue: 104 });
@@ -564,6 +635,7 @@ const ADDED_LATER: [id: string, ...before: string[]][] = [
   ['default-unity', 'default-blender', 'default-settings', 'default-file'],
   ...['word', 'excel', 'powerpoint'].map((x): [string, ...string[]] => [`default-${x}`, 'default-adobe', 'default-settings', 'default-file']),
   ...ruleGroups().named.map((r): [string, ...string[]] => [r.id, 'default-folder', 'default-settings', 'default-file']),
+  ['default-docker-dir', 'default-php', 'default-app-disnans', 'default-folder'],
 ];
 
 /** ADDED_LATER のうち、利用者のルールに譲らないもの。譲る仕組みより前の版で足して、画面にもう出ているので、並びの順のままにする（ここへは足さない） */
@@ -619,11 +691,26 @@ const UNTIL_0188: Record<string, Former[]> = {
   'default-folder-git': [{ conditions: GIT_UNTIL_0188, look: { icon: 'folder-git' } }, { conditions: GIT_UNTIL_0188 }],
 };
 
-const formersOf = (id: string): Former[] => [...(FORMER[id] ? [FORMER[id]] : []), ...(UNTIL_0188[id] ?? [])];
+/** v0.1.91 の初めのルールのうち、そのあと中身を変えたもの（変える前の内容） */
+const UNTIL_0191: Record<string, Former> = {
+  // 利用者のフォルダは、どの場所でも当たっていた
+  ...Object.fromEntries(ruleGroups().places.map((r) => [r.id, { conditions: r.conditions.filter((c) => c.field !== 'parent') }])),
+  ...Object.fromEntries([...NAMED_FOLDERS, ...MORE_NAMED_FOLDERS].filter(([name]) => name in SAME_AS).map(([name, , , list]) => [`default-folder-${name}`, { conditions: folderConditions(name, list) }])),
+  'default-git-dir': { look: { icon: 'brand-git' } },
+  'default-folder-workflows': { look: { icon: 'folder-play', hue: 228 } },
+};
+
+/** それより前の版で条件が今と同じだったものは、v0.1.91 の条件だった */
+const formersOf = (id: string): Former[] => {
+  const older = [...(FORMER[id] ? [FORMER[id]] : []), ...(UNTIL_0188[id] ?? [])];
+  const last = UNTIL_0191[id];
+  return last ? [last, ...older.map((former) => ({ ...last, ...former }))] : older;
+};
 
 const example = (name: string, kind: 'file' | 'dir' = 'file'): RuleTarget => ({ name, path: name, kind });
 /** UNTIL_0188 から当たる対象を減らしたルールの、外した対象の例 */
 const NARROWED: Record<string, RuleTarget[]> = {
+  // 利用者のフォルダのルールは、ホームの外を外すことが目的なので、ここに足さない
   'default-settings': [example('x.yaml'), example('x.yml')],
   'default-spreadsheet': [example('x.xls'), example('x.xlsx')],
   'default-document': [example('x.doc'), example('x.docx')],
@@ -654,10 +741,10 @@ function renewed(list: AppearanceRule[], byId: ReadonlyMap<string, AppearanceRul
   const out = [...list];
   for (const [i, r] of list.entries()) {
     const initial = byId.get(r.id);
-    if (!initial || !UNTIL_0188[r.id] || !r.enabled || r.name !== initial.name) continue;
+    if (!initial || !(UNTIL_0188[r.id] || UNTIL_0191[r.id]) || !r.enabled || r.name !== initial.name) continue;
     const shape = shapeOf(r);
     if (formersOf(r.id).every((former) => shape !== shapeOf({ ...initial, ...former }))) continue;
-    const full = { ...r, look: initial.look, conditions: initial.conditions };
+    const full = givingWay({ ...r, look: initial.look, conditions: initial.conditions }, initial.givesWayTo ?? []);
     const narrowed = out.map((x, k) => (k === i ? full : x));
     const next = (NARROWED[r.id] ?? []).every((item) => sameLook(lookOf(item, out), lookOf(item, narrowed))) ? full : { ...r, look: initial.look };
     if (shapeOf(next) !== shape) out[i] = next;
@@ -792,7 +879,7 @@ export function withAddedDefaults(saved: AppearanceRule[]): AppearanceRule[] {
     const at = out.findIndex((r) => r.id === anchor);
     if (at < 0) continue;
     const rule = byId.get(id)!;
-    out = [...out.slice(0, at), usersRules.length > 0 && !ADDED_BY_ORDER.has(id) ? { ...rule, givesWayTo: usersRules } : rule, ...out.slice(at)];
+    out = [...out.slice(0, at), ADDED_BY_ORDER.has(id) ? rule : givingWay(rule, usersRules), ...out.slice(at)];
   }
   out = renewed(regrouped(out, new Set(usersRules), added), byId);
   return out.length === saved.length && out.every((r, i) => r === saved[i]) ? saved : out;

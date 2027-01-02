@@ -11,11 +11,14 @@ export type ExplorerTask = {
   detail?: string;
   error?: string;
   cancel?: () => void;
+  /** Bytes carried, and how many in all once that is known */
+  bytes?: { done: number; total: number | null };
 };
 
 export type TaskHandle = {
   readonly id: number;
   progress(done: number, total?: number, detail?: string): void;
+  bytes(done: number, total: number | null): void;
   done(detail?: string): void;
   fail(error: string): void;
 };
@@ -53,11 +56,15 @@ export class ExplorerTasks {
           ...(detail !== undefined ? { detail: shownName(detail) } : {}),
         });
       },
+      bytes(done: number, total: number | null) {
+        update({ bytes: { done, total } });
+      },
       done(detail?: string) {
         const cur = self.list.find((x) => x.id === id);
         update({
           status: 'done',
           ...(cur && cur.total > 0 ? { done: cur.total } : {}),
+          ...(cur?.bytes?.total ? { bytes: { done: cur.bytes.total, total: cur.bytes.total } } : {}),
           ...(detail !== undefined ? { detail } : {}),
           cancel: undefined,
         });
