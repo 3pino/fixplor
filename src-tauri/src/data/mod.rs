@@ -2,7 +2,7 @@
 //!
 //! The unified folder is `~/.3pino-works/fixplor/` (Android: `filesDir/3pino-works/fixplor/`):
 //! `settings.jsonc`, `secrets/dav-creds.json`, `local/` (certificate fingerprints, window state and the
-//! index exclusions), `cache/dir-index.txt`, `cache/network-index.json` and `logs/`.
+//! index exclusions), `cache/dir-index.txt`, `cache/wsl-index.txt`, `cache/network-index.json` and `logs/`.
 //!
 //! The files of the folders that older versions use are copied once. When the move fails, the whole run stays
 //! on the old folders and the next start tries again. A later start removes the old files (`cleanup.rs`). Until

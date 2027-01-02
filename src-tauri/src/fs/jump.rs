@@ -392,10 +392,18 @@ fn state_with_service(state: IndexState, roots: &[PathBuf], answer: &Answer, ind
 
 /// 候補とインデックスをまとめて探して、並べる（上位 `limit` 件）。`cancel` が立ったら、途中でやめる
 pub fn search(index: &DirIndex, req: &Request, cancel: &AtomicBool) -> Response {
+    search_with(index, None, req, cancel)
+}
+
+/// `search`, also in what is indexed of the WSL distributions
+pub fn search_with(index: &DirIndex, wsl: Option<&WslIndex>, req: &Request, cancel: &AtomicBool) -> Response {
     let q = Query::new(&req.words);
     let anchors = Anchors::new(&req.anchors, req.items.iter().map(|i| i.place.as_str()).chain(std::iter::once(req.local.as_str())));
     let mut hits = rank_items(&req.items, &q, &anchors);
     let mut note = index.note();
+    if wsl.is_some_and(WslIndex::first_listing) && matches!(note.0, IndexState::Ready | IndexState::Rebuilding) {
+        note.0 = IndexState::Partial;
+    }
     // 続きがあるかが分かるように、インデックスは 1 つ多く探す
     let probe = req.limit.saturating_add(1);
     if req.index && !q.words.is_empty() {
@@ -413,11 +421,19 @@ pub fn search(index: &DirIndex, req: &Request, cancel: &AtomicBool) -> Response 
                 hits.push(Hit { key: String::new(), path: hit.path, file: hit.file, score });
             }
         }
-        let found = index.search_ranked_excluding_drives(&q, probe, &anchors, &req.local, &exclude, skipped, cancel);
-        hits.extend(found.into_iter().map(|(score, path)| Hit { key: String::new(), path, file: false, score }));
-        if !req.dirs_only {
-            let files = index.search_files_excluding_drives(&q, probe, &anchors, &req.local, skipped, cancel);
-            hits.extend(files.into_iter().filter(|(_, path)| !exclude.contains(&normal(path))).map(|(score, path)| Hit { key: String::new(), path, file: true, score }));
+        let mut add = |from: &DirIndex, q: &Query, skipped: u32| {
+            let found = from.search_ranked_excluding_drives(q, probe, &anchors, &req.local, &exclude, skipped, cancel);
+            hits.extend(found.into_iter().map(|(score, path)| Hit { key: String::new(), path, file: false, score }));
+            if !req.dirs_only {
+                let files = from.search_files_excluding_drives(q, probe, &anchors, &req.local, skipped, cancel);
+                hits.extend(files.into_iter().filter(|(_, path)| !exclude.contains(&normal(path))).map(|(score, path)| Hit { key: String::new(), path, file: true, score }));
+            }
+        };
+        add(index, &q, skipped);
+        if let Some(wsl) = wsl {
+            // the screen shows `\\wsl.localhost`, the index has the form of the drive list
+            let words: Vec<String> = req.words.iter().map(|w| w.to_lowercase().replace("wsl.localhost", "wsl$")).collect();
+            add(&wsl.index, &Query::new(&words), 0);
         }
         hits.sort_by(|a, b| order(a.score, b.score));
     }
