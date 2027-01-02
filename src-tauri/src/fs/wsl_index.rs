@@ -5,18 +5,28 @@
 //! Changes are not reported from inside, so a distribution is listed again when it is asked about and its listing is
 //! older than `FRESH`.
 
-use super::dirindex::{clean_ignore, DirIndex, Ignore};
-use std::collections::{BTreeMap, HashMap, HashSet};
-use std::path::{Path, PathBuf};
+#[cfg(any(windows, test))]
+use super::dirindex::Ignore;
+use super::dirindex::{clean_ignore, DirIndex};
+use std::collections::HashMap;
+#[cfg(any(windows, test))]
+use std::collections::{BTreeMap, HashSet};
+#[cfg(any(windows, test))]
+use std::path::Path;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+#[cfg(any(windows, test))]
+use std::time::Duration;
+use std::time::Instant;
 
 /// As for network places. Far longer than the seconds after which an idle distribution stops, so listing does not keep
 /// one running
+#[cfg(any(windows, test))]
 const FRESH: Duration = Duration::from_secs(5 * 60);
 
 /// How the distributions are reached
+#[cfg(any(windows, test))]
 trait Distros {
     fn installed(&self) -> Option<Vec<String>>;
     fn running(&self) -> Option<Vec<String>>;

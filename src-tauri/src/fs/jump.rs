@@ -15,6 +15,7 @@ use super::dirindex::{contains_ci, join, DirIndex, Ignore, IndexState};
 use super::fzf;
 use super::name;
 use super::ntfs_service::{path_drive_bit, Answer, Reply, ServiceHit};
+use super::wsl_index::WslIndex;
 use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
 use std::collections::{BTreeSet, HashMap, HashSet};
