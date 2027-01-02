@@ -93,7 +93,7 @@ explorer-kit（共有の部品）          packages/explorer-kit（このリポ�
 - **画像・PDF は Rust の中継で読む**（`fixdav://localhost/…`、Windows・Android は `http://fixdav.localhost/…`）。WebView は認証のヘッダーを付けられず、サーバーの CORS にも頼れないので、Rust が資格情報つきで取りに行く。GET・HEAD・OPTIONS のみ。Range をそのまま渡す（PDF・動画のサムネイルは要る分のみ読む）。Range を無視して全体を返す相手には、先頭からの範囲はその分のみを読んで 206 にし、途中からの範囲は 501 で断る（移動・コピーの照合は、これを受けて全体を読む。`crossPlace.ts`）。メモリに載せるのは 1 回 256 MiB まで。URL に更新日時と大きさを付けて、WebView のキャッシュが古くならないようにする。
   `assetProtocol` は変えない（リモートの中身を asset へ入れない）。
 - **書き込みは、少しずつ流す**: `dav_put_open`（大きさ・ETag）→ `dav_put_chunk`（4 MiB ずつ）→ `dav_put_finish`（サーバーの答え）。全体をメモリに載せない。中止は `dav_cancel`。途中で送れなくなったら、本当の理由は `dav_put_finish` が返す。
-- **デバイス・別の置き場所との間のコピー**（`netcopy.rs`、`net_put_local`・`net_get_local`・`net_put_from`）: WebDAV・SFTP・FTP と、方式の違う置き場所の間は、中身を画面に通さず Rust の中で流す（SMB とデバイス・SMB どうしは `smbnet_*`）。大きさの上限は無い。宛先に同名があれば、流し始める前に断る。一時の名前へ書き終えてから名前を付け（WebDAV は `.fixplor-….tmp` へ送って `MOVE`）、途中の失敗・中止では一時の名前のものを消す。
+- **デバイス・別の置き場所との間のコピー**（`netcopy.rs`、`net_put_local`・`net_get_local`・`net_put_from`）: WebDAV・SFTP・FTP と、方式の違う置き場所の間は、中身を画面に通さず Rust の中で流す（SMB とデバイス・SMB どうしは `smbnet_*`）。大きさの上限は無い。宛先に同名があれば、流し始める前に断る。一時の名前へ書き終えてから名前を付け（WebDAV は `.fixplor-….tmp` へ送って `MOVE`）、途中の失敗・中止では一時の名前のものを消す。FTP は、やめた送信の返事を受けてから消す。WebDAV で `PUT` の途中の内容を遅れて書くサーバー（rclone など）では、中止の後に一時の名前のファイルが残ることがある。
 - 受け取り用の一時のフォルダ（`fixplor-dav/`）は、次の起動のときに、1 日より古いものを消す。
 - **証明書の指紋の固定（ピン留め）**（`src-tauri/src/webdav/pin.rs`）。自己署名・私的な認証局の証明書のサーバーは、固定しなければ `tls`（証明書を確認できません）で止まる。
   - 流れ: `tls`（期限切れは `cert_expired`）の案内の「証明書を表示」→ フィンガープリント（SHA-256。openssl の表示と同じ形。SSH のホスト鍵は `ssh-keygen -l` と同じ `SHA256:…`）と有効期限を表示 → 管理者に問い合わせた値と同じときのみ「この証明書を信頼する」。確認は TLS の握手の途中で止める（HTTP の要求も、パスワードも送らない）。
