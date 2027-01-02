@@ -25,6 +25,8 @@ type Status = { items: Unsent[]; notices: EditNotice[]; found_old: boolean; quit
 
 export type EditsHandlers = {
   notice(notice: EditNotice): void;
+  /** サーバーのフォルダへ送れた */
+  sent(place: string, dir: string): void;
   /** 前の版で開いたコピーが、新しく残った */
   foundOld(): void;
   /** トレイから終えようとしたが、送れていないファイルがある */
@@ -80,21 +82,30 @@ export function createEdits(call: Call = tauriCall) {
     start(on: EditsHandlers): () => void {
       handlers = on;
       let stopped = false;
-      let unlisten: (() => void) | undefined;
+      const listening: (() => void)[] = [];
+      const keep = (stop: () => void): void => {
+        if (stopped) stop();
+        else listening.push(stop);
+      };
       void listen('edits-changed', () => void refresh().catch(() => {}))
         .then((stop) => {
-          if (stopped) return stop();
-          unlisten = stop;
+          keep(stop);
           return refresh();
         })
         .catch(() => {});
+      void listen<{ place: string; dir: string }>('edits-sent', (e) => handlers?.sent(e.payload.place, e.payload.dir))
+        .then(keep)
+        .catch(() => {});
       front();
+      // 他のアプリから戻ったとき（デスクトップは、画面の出し入れではなくフォーカス）
       document.addEventListener('visibilitychange', front);
+      window.addEventListener('focus', front);
       return () => {
         stopped = true;
         handlers = null;
-        unlisten?.();
+        for (const stop of listening) stop();
         document.removeEventListener('visibilitychange', front);
+        window.removeEventListener('focus', front);
       };
     },
     refresh,

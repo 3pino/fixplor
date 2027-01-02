@@ -18,7 +18,7 @@ pub(super) fn ignored(file: &str) -> bool {
     file.starts_with('.') || file.starts_with('~') || file.ends_with('~') || lower.ends_with(".tmp") || (file.starts_with('#') && file.ends_with('#')) || excel
 }
 
-fn parent(path: &str) -> &str {
+pub(super) fn parent(path: &str) -> &str {
     path.rsplit_once('/').map_or("", |(dir, _)| dir)
 }
 

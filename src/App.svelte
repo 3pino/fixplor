@@ -796,7 +796,10 @@
     const onFocus = () => void checkAllFiles();
     const stopEdits = edits.start({
       notice: tellEdit,
-      foundOld: () => host.toast('更新前に開いたファイルを、設定から保存できます', 'info', { label: '設定を開く', run: openSettings }),
+      sent: (place, dir) => {
+        for (const t of tabs) t.bundles.get(place)?.explorer.index.refresh?.(dir);
+      },
+      foundOld: () => host.toastUntilClosed('更新前に開いたファイルを、設定から保存できます', 'info', { label: '設定を開く', run: openSettings }),
       quit: () => void quitApp(),
     });
     window.addEventListener('focus', onFocus);
@@ -1505,8 +1508,8 @@
 
   /** 開いて編集したファイルを送れなかった・別の名前で保存したときに表示する */
   function tellEdit(notice: EditNotice): void {
-    if (notice.kind === 'diverted') host.toast(`「${notice.name}」がサーバーで変わっていたため、「${notice.saved}」として保存しました`);
-    else host.toast(`「${notice.name}」を送れませんでした: ${failureText(toFsError(notice))}`, 'error');
+    if (notice.kind === 'diverted') host.toastUntilClosed(`「${notice.name}」がサーバーで変わっていたため、「${notice.saved}」として保存しました`);
+    else host.toastUntilClosed(`「${notice.name}」を送れませんでした: ${failureText(toFsError(notice))}`, 'error');
   }
 
   /** 未送信のファイルがあれば、終えてよいかを聞く */

@@ -16,10 +16,11 @@ use crate::webdav::commands::{local_file_name, reporter, run_job, stop_signal, C
 use crate::webdav::Progress;
 use serde::Serialize;
 use server::{Network, Server};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::SystemTime;
 use store::{hash_file, now_ms, Item, Notice, Record, Store};
 use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_update_restart::WorkKind;
@@ -40,6 +41,21 @@ pub struct Shown {
     message: Option<String>,
     done: u64,
     total: u64,
+}
+
+/// 送れたファイルのあるフォルダ（一覧を読み直す）
+#[derive(Debug, Clone, Serialize)]
+struct Sent {
+    place: String,
+    dir: String,
+}
+
+/// コピーのフォルダの今の姿（名前・大きさ・更新時刻）
+type Look = BTreeSet<(std::ffi::OsString, u64, Option<SystemTime>)>;
+
+fn look(dir: &Path) -> Look {
+    let Ok(rd) = std::fs::read_dir(dir) else { return Look::new() };
+    rd.flatten().filter_map(|e| e.metadata().ok().map(|m| (e.file_name(), m.len(), m.modified().ok()))).collect()
 }
 
 #[derive(Debug, Serialize)]
@@ -63,6 +79,8 @@ struct Inner {
     /// 送るのを待っているコピー
     queued: Mutex<HashSet<String>>,
     status: Mutex<BTreeMap<String, Vec<Shown>>>,
+    /// 中身を比べた時のコピーの姿。画面が前に出るたびに、変わっていない大きなファイルを読み直さないようにする
+    seen: Mutex<HashMap<String, Look>>,
     sending: Mutex<HashSet<String>>,
     /// 送り終えたら終わる（トレイの無い Linux で、ウィンドウを閉じた後）
     quit_when_idle: AtomicBool,
@@ -115,6 +133,7 @@ impl Edits {
             locks: Mutex::default(),
             queued: Mutex::default(),
             status: Mutex::default(),
+            seen: Mutex::default(),
             sending: Mutex::default(),
             quit_when_idle: AtomicBool::new(false),
             quit_asked: AtomicBool::new(false),
@@ -211,11 +230,15 @@ impl Edits {
 
     /// `lock_of(id)` を持って呼ぶ
     async fn send(&self, id: &str) {
+        // 比べる前の姿を覚える（比べている間の変更は、次に見つかる）
+        let now = look(&self.0.store.files(id));
+        self.0.seen.lock().unwrap().insert(id.to_string(), now);
         let mut shown = self.unsent(id).await;
         if shown.is_empty() {
             self.set_status(id, shown);
             return;
         }
+        let before: Vec<(String, String)> = shown.iter().map(|s| (s.place.clone(), s.path.clone())).collect();
         let jobs = self.0.app.state::<Jobs>();
         // 更新のための終了の途中なら、次の起動で送る
         let Ok(_work) = jobs.start_work(WorkKind::Transfer) else { return };
@@ -243,6 +266,10 @@ impl Edits {
         let _ = sync::send(&self.0.server, &self.0.store, id, &label(), Some(progress), stop_signal(&jobs, None)).await;
         self.0.sending.lock().unwrap().remove(id);
         let after = self.unsent(id).await;
+        let sent: BTreeSet<(&str, &str)> = before.iter().filter(|(_, path)| !after.iter().any(|a| &a.path == path)).map(|(place, path)| (place.as_str(), sync::parent(path))).collect();
+        for (place, dir) in sent {
+            let _ = self.0.app.emit("edits-sent", Sent { place: place.to_string(), dir: dir.to_string() });
+        }
         self.set_status(id, after);
         // 利用者へ伝えることがあれば、画面が取りに来る
         if self.0.store.load(id).is_ok_and(|r| !r.notices.is_empty()) {
@@ -287,10 +314,13 @@ impl Edits {
         }
     }
 
-    /// 全部のコピーを確認して、送っていないものを送る
+    /// 前に比べた時から変わったコピーを確認する（保存の合図を取りこぼしたときのため）
     fn rescan(&self) {
         for id in self.0.store.ids() {
-            self.fire(id);
+            let now = look(&self.0.store.files(&id));
+            if self.0.seen.lock().unwrap().get(&id) != Some(&now) {
+                self.fire(id);
+            }
         }
     }
 
