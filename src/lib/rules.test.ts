@@ -28,14 +28,45 @@ const OLD_VALUES: Record<string, string> = {
   'default-spreadsheet': '^(xls|xlsx|xlsm|xlsb|xltx|xltm|xlt|ods|fods)$',
   'default-document': '^(doc|docx|docm|dotx|dotm|dot|odt|fodt)$',
   'default-presentation': '^(ppt|pptx|pptm|potx|potm|pot|ppsx|ppsm|pps|odp|fodp)$',
+  'default-archive': '^(7z|bz|bz2|bz3|gz|rar|tgz|txz|xz|zip|zst)$',
+  'default-database': '^(sql|sqlite|sqlite3)$',
+  'default-json': '^(cson|json|jsonc|jsonl)$',
 };
 /** v0.1.88 が保存した形。名前のフォルダには色が無く、「git」は .git にも当たった */
 const asOf0188 = (r: AppearanceRule): AppearanceRule => {
   if (r.id.startsWith('default-folder-')) return { ...r, conditions: r.conditions.filter((c) => !c.not), look: { icon: r.look.icon } };
   return r.id in OLD_VALUES ? { ...r, conditions: [{ ...r.conditions[0], value: OLD_VALUES[r.id] }] } : r;
 };
-/** v0.1.91 の名前のフォルダの名前。このあと名前を足したものだけ */
-const NAMES_0191: Record<string, string> = {
+/** Rules added after v0.1.91 */
+const NEW_FILES = ['readme', 'license', 'git', 'test', 'ini', 'terminal', 'xml', 'font', 'binary', 'header', 'lock', 'assembly', 'key', 'certificate', 'log', 'text', 'build', 'patch'].map((x) => `default-${x}`);
+const NEW_FOLDERS = [
+  ...['ui', 'utils', 'app', 'debug', 'api', 'event', 'messages', 'resource', 'generator', 'class', 'development', 'scripts', 'web', 'i18n', 'views'],
+  ...['hook', 'benchmark', 'theme', 'typescript', 'kotlin', 'java', 'javascript', 'python', 'include', 'controller', 'connection', 'examples', 'meta', 'command', 'tools', 'rules', 'claude', 'trash', 'attachment'],
+].map((x) => `default-folder-${x}`);
+const NEW_RULES = [...NEW_FILES, ...NEW_FOLDERS];
+/** The values, before the change, of conditions changed after v0.1.91 */
+const VALUES_0191: Record<string, string> = {
+  'default-folder-console': '^(?:(__)|[._-])?(console|terminal|cli)\\1$',
+  'default-folder-temp': '^(?:(__)|[._-])?(temp|tmp|cached|cache|caches)\\1$',
+  'default-android': '(^|\\.)(apk|apks|aab|aar|AndroidManifest\\.xml)$',
+  'default-archive': '^(7z|bz|bz2|bz3|gz|rar|tgz|txz|xz|zip|zst)$',
+  'default-database': '^(sql|sqlite|sqlite3)$',
+  'default-json': '^(cson|json|jsonc|jsonl)$',
+  'default-java': '^(java|jar)$',
+  'default-settings': '(^|\\.)(bash_profile|bashrc|clang-format|clang-tidy|ds_store|gitconfig|luacheckrc|luaurc|pylintrc|zprofile|zshenv|zshrc|config|Directory\\.Build\\.props|Directory\\.Build\\.targets|Directory\\.Packages\\.props|bat|cfg|conf|ini)$',
+};
+/** The defaults as v0.1.91 saved them */
+const v0191 = (): AppearanceRule[] =>
+  defaultRules()
+    .filter((r) => !NEW_RULES.includes(r.id))
+    .map((r) => {
+      const value = VALUES_0191[r.id];
+      if (!value) return r;
+      const conditions = r.conditions.map((c) => (c.op === 'regex' ? { ...c, value } : c));
+      return { ...r, conditions };
+    });
+/** Names of the named folders in v0.1.91-beta.2, only those that got more names later */
+const NAMES_BETA2: Record<string, string> = {
   test: 'test|tests|testing|snapshots|spec|specs|testfiles',
   dist: 'dist|out|output|outputs|build|builds|release|bin|distribution|built|compiled|export|exports|exported',
   packages: 'package|packages|pkg|pkgs|serverpackages|devpackages|dependencies|lib|libs|libraries|vendor|vendors|thirdparty|third-party|lib64|external|externals|crates',
@@ -57,12 +88,12 @@ const NAMES_0191: Record<string, string> = {
   deprecated: 'deprecated',
   backup: 'bkp|bkps|bak|baks|backup|backups|back-up|back-ups|history|histories',
 };
-/** v0.1.91 が保存した初めのルール */
-const v0191 = (): AppearanceRule[] =>
-  defaultRules()
+/** The defaults as v0.1.91-beta.2 saved them */
+const beta0191 = (): AppearanceRule[] =>
+  v0191()
     .filter((r) => r.id !== 'default-docker-dir' && r.id !== 'default-folder-images')
     .map(({ givesWayTo: _, ...r }) => {
-      const names = NAMES_0191[r.id.replace('default-folder-', '')];
+      const names = NAMES_BETA2[r.id.replace('default-folder-', '')];
       if (names) return { ...r, conditions: r.conditions.map((c) => (c.field === 'basename' && c.op === 'regex' ? { ...c, value: `^(?:(__)|[._-])?(${names})\\1$` } : c)) };
       if (r.id === 'default-git-dir') return { ...r, look: { icon: 'brand-git' } };
       if (r.id === 'default-folder-workflows') return { ...r, look: { icon: 'folder-play', hue: 228 } };
@@ -76,7 +107,7 @@ const givingWayMore = (list: AppearanceRule[]): AppearanceRule[] => {
 /** v0.1.90 のあとで足した名前のフォルダ */
 const ADDED_FOLDERS = ['link', 'home', 'mobile', 'video', 'audio', 'functions', 'coverage', 'mappings', 'routes', 'snippet', 'license', 'error', 'deprecated', 'backup', 'images'].map((x) => `default-folder-${x}`);
 /** v0.1.90 が保存した初めのルール */
-const v0190 = (): AppearanceRule[] => v0191().filter((r) => !ADDED_FOLDERS.includes(r.id));
+const v0190 = (): AppearanceRule[] => beta0191().filter((r) => !ADDED_FOLDERS.includes(r.id));
 const v0188 = (): AppearanceRule[] => v0190().map(asOf0188);
 
 /** v0.1.87-beta.3 が保存した初めのルール。製品のファイルのルールに「種類がファイル」の条件が無く、並びも違う */
@@ -203,6 +234,7 @@ describe('見た目を重ねる', () => {
       ['Library', { icon: 'book', hue: 104 }],
       ['Public', { icon: 'building', hue: 104 }],
       ['src', { icon: 'folder-code', hue: 144 }],
+      ['components', { icon: 'folder-app', hue: 25 }],
       ['my.zip', { icon: 'folder', hue: 104 }], // フォルダは、名前がファイルらしくても folder
       ['config', { icon: 'folder-cog', hue: 210 }],
       ['.git', { icon: 'folder-git', hue: 38, opacity: true }],
@@ -217,12 +249,12 @@ describe('見た目を重ねる', () => {
     for (const [name, look] of dirs) expect(lookOf(e(name, 'dir'), d, HOME), name).toEqual(look);
     expect(lookOf({ ...e('$RECYCLE.BIN', 'dir'), hidden: true }, d)).toEqual({ icon: 'folder', hue: 104, opacity: true });
     const files: [string, RuleLook][] = [
-      ['a.txt', { icon: 'file' }],
+      ['a.txt', { icon: 'file-text' }],
       ['.env', { icon: 'file', opacity: true }],
       ['Photo.PNG', { icon: 'image' }],
       ['x.pdf', { icon: 'file-pdf' }],
       // Markdown: 文字の色。AI の指示は、アイコンだけ bot
-      ['README.md', { icon: 'brand-markdown', color: 'var(--text)' }],
+      ['README.md', { icon: 'info', color: 'var(--text)' }],
       ['a.mdx', { icon: 'brand-markdown', color: 'var(--text)' }],
       ['CLAUDE.md', { icon: 'brand-claude', hue: 39 }],
       ['AGENTS.md', { icon: 'bot', color: 'var(--text)' }],
@@ -266,7 +298,7 @@ describe('見た目を重ねる', () => {
       ['a.svg', { icon: 'image' }],
     ];
     for (const [name, look] of files) expect(lookOf(e(name), d), name).toEqual(look);
-    for (const name of ['.bashrc', '.zshrc', '.zprofile', '.zshenv', '.bash_profile', '.gitconfig', '.clang-format', '.clang-tidy', '.DS_Store', '.luacheckrc', '.luaurc', '.pylintrc', 'web.config', 'config', 'Directory.Build.props', 'Directory.Build.targets', 'Directory.Packages.props', 'a.bat', 'a.cfg', 'a.conf', 'a.ini']) {
+    for (const name of ['.bashrc', '.zshrc', '.zprofile', '.zshenv', '.bash_profile', '.gitconfig', '.clang-format', '.clang-tidy', '.DS_Store', '.luacheckrc', '.luaurc', '.pylintrc', 'web.config', 'config', 'Directory.Build.props', 'Directory.Build.targets', 'Directory.Packages.props', 'a.cfg']) {
       const look = lookOf(e(name), d)!;
       expect(look.icon, name).toBe('settings');
       expect(look.hue, name).toBeUndefined();
@@ -434,13 +466,12 @@ describe('開発で使うファイルとフォルダ', () => {
     expect(lookOf(e('AGENTS.md'), d)).toEqual({ icon: 'bot', color: 'var(--text)' });
     // 意味が 1 つに決まらないものは、汎用のアイコンのまま
     for (const name of ['.nvmrc', '.node-version']) expect(lookOf(e(name), d), name).toEqual({ icon: 'brand-nodejs', hue: 139, opacity: true });
-    for (const name of ['a.h', 'a.m', 'a.mm', 'a.pkg', 'a.cmd', 'a.fig', 'a.so', 'a.snap', 'a.eps', 'go.txt', 'my-package.txt', 'a.golang', 'clip.mts', 'ts', 'js']) expect(lookOf(e(name), d), name).toEqual({ icon: 'file' });
-    for (const name of ['a.sc', 'a.cls', 'a.ui', 'a.pro', 'a.pri', 'a.hcl', 'a.sch', 'a.brd', 'a.scn', 'a.res', 'a.pck', 'DESCRIPTION', 'NAMESPACE']) expect(lookOf(e(name), d), name).toEqual({ icon: 'file' });
+    for (const name of ['a.m', 'a.mm', 'a.pkg', 'a.d', 'a.fig', 'a.snap', 'a.eps', 'a.golang', 'clip.mts', 'ts', 'js']) expect(lookOf(e(name), d), name).toEqual({ icon: 'file' });
+    for (const name of ['a.sc', 'a.cls', 'a.ui', 'a.pri', 'a.hcl', 'a.sch', 'a.brd', 'a.scn', 'a.res', 'a.pck', 'DESCRIPTION', 'NAMESPACE']) expect(lookOf(e(name), d), name).toEqual({ icon: 'file' });
     for (const name of ['a.pl', 'a.pde', 'a.fs', 'a.t', 'BUILD', 'WORKSPACE', 'a.beam', 'a.box', 'a.blp']) expect(lookOf(e(name), d), name).toEqual({ icon: 'file' });
     // 名前で製品が決まらないものは、前と同じアイコンのまま
     for (const [name, icon] of [['stack.yaml', 'brand-yaml'], ['package.yaml', 'brand-yaml'], ['deployment.yaml', 'brand-yaml'], ['Chart.yaml', 'brand-yaml'], ['Project.toml', 'brand-toml'], ['user.js', 'brand-javascript'], ['user.component.ts', 'brand-typescript'], ['places.sqlite', 'database'], ['a.Rmd', 'brand-markdown']]) expect(lookOf(e(name), d)!.icon, name).toBe(icon);
     // 前からの表示は変えない
-    expect(lookOf(e('a.bat'), d)).toEqual({ icon: 'settings' });
     expect(lookOf(e('.DS_Store'), d)).toEqual({ icon: 'settings', opacity: true });
     for (const name of ['my-tsconfig.json', 'package.json5', 'tauri.json']) expect(lookOf(e(name), d)!.icon, name).not.toMatch(/^brand-/);
   });
@@ -512,7 +543,7 @@ describe('開発で使うファイルとフォルダ', () => {
       for (const name of names) expect(lookOf(e(name, 'dir'), d), name).toEqual({ icon, hue: file.look.hue, ...(name.startsWith('.') ? { opacity: true } : {}) });
     }
     // ファイルのルールは、フォルダには当たらない
-    for (const name of ['windows', 'go', 'kios', 'a.kt', 'main.c', 'main.ts', 'css', 'xgradle']) expect(lookOf(e(name, 'dir'), d), name).toEqual({ icon: 'folder', hue: 104 });
+    for (const name of ['windows', 'go', 'kios', 'a.kt', 'main.c', 'main.ts', 'a.css', 'xgradle']) expect(lookOf(e(name, 'dir'), d), name).toEqual({ icon: 'folder', hue: 104 });
     // 言語や製品の名前だけのフォルダは、中身が決まらない
     for (const name of ['php', 'dart', 'julia', 'R', 'godot', 'firefox', 'qt', 'vercel', 'app.tf', 'paper.tex', 'pretty']) expect(lookOf(e(name, 'dir'), d), name).toEqual({ icon: 'folder', hue: 104 });
   });
@@ -678,7 +709,8 @@ describe('製品のルールの並び', () => {
     const block = d.slice(at(d, 'git-dir'), at(d, 'app-offsave') + 1);
     // AGENTS.md のルールは製品ではないが、CLAUDE.md は Claude、README.md は Markdown にするために、この間に置く
     // .git は、名前のフォルダの「git」と同じアイコン
-    for (const r of block) expect(['default-agents', 'default-git-dir'].includes(r.id) || /^brand-|-logo$/.test(r.look.icon ?? ''), r.id).toBe(true);
+    // README, LICENSE and tests are not products either, but sit above the Markdown and TypeScript rules
+    for (const r of block) expect(['default-agents', 'default-git-dir', 'default-readme', 'default-license', 'default-test'].includes(r.id) || /^brand-|-logo$/.test(r.look.icon ?? ''), r.id).toBe(true);
     expect(d.filter((r) => /^brand-|-logo$/.test(r.look.icon ?? '')).every((r) => block.includes(r))).toBe(true);
     for (const r of d.filter((x) => x.id.endsWith('-dir') && x.look.icon?.startsWith('brand-') && !x.id.startsWith('default-git'))) {
       expect(ids(d).indexOf(r.id), r.id).toBe(ids(d).indexOf(r.id.slice(0, -'-dir'.length)) + 1);
@@ -690,7 +722,7 @@ describe('製品のルールの並び', () => {
     const next = withAddedDefaults(saved);
     expect(next).toEqual(defaultRules());
     expect(withAddedDefaults(next)).toBe(next);
-    const names = ['main.js', 'CLAUDE.md', 'AGENTS.md', 'README.md', 'package.json', 'a.yaml', 'node_modules', 'chart.js', 'index.d.ts', '.claude', 'fixplor', 'fixplor.xcodeproj', 'Desktop', 'x.sln', 'a.pretty'];
+    const names = ['main.js', 'CLAUDE.md', 'AGENTS.md', 'NOTES.md', 'package.json', 'a.yaml', 'node_modules', 'chart.js', 'index.d.ts', '.claude', 'fixplor', 'fixplor.xcodeproj', 'Desktop', 'x.sln', 'a.pretty'];
     const items = names.flatMap((n) => [e(n), e(n, 'dir'), link(n), link(n, 'dir'), { ...link(n), broken: true }]);
     for (const item of items) expect(lookOf(item, next, HOME), JSON.stringify(item)).toEqual(lookOf(item, saved, HOME));
   });
@@ -769,7 +801,7 @@ describe('製品・フォルダのアイコンの追加（v0.1.88。色はその
   it('ファイルは、拡張子で製品のアイコンと色になる。Hastrok のフォルダは、ほかのアプリと同じ', () => {
     const d = defaultRules();
     const cases: [RuleLook, string[]][] = [
-      [{ icon: 'brand-java', hue: 63 }, ['Main.java', 'app.JAR']],
+      [{ icon: 'brand-java', hue: 63 }, ['Main.java', 'app.JAR', 'Main.class']],
       [{ icon: 'brand-ruby', hue: 28 }, ['a.rb']],
       [{ icon: 'brand-bash', hue: 138 }, ['install.sh']],
       [{ icon: 'brand-word', hue: 260 }, ['a.doc', 'a.docx']],
@@ -820,7 +852,7 @@ describe('製品・フォルダのアイコンの追加（v0.1.88。色はその
       ['folder-key', 185, ['keys', 'secrets']],
       ['folder-lock', 72, ['certs', 'private', 'auth']],
       ['folder-shield', 144, ['guards', 'policy']],
-      ['folder-clock', 208, ['tmp', 'Temp', '.cache']],
+      ['folder-clock', 208, ['tmp', 'Temp', '.cache', '__pycache__']],
       ['folder-sync', 144, ['updates']],
       ['folder-archive', 70, ['archive']],
       ['folder-link', 298, ['link', 'Links']],
@@ -838,6 +870,40 @@ describe('製品・フォルダのアイコンの追加（v0.1.88。色はその
       ['folder-ban', 'var(--text-muted)', ['deprecated', '_deprecated']],
       ['folder-archive', 70, ['bak', 'bkp', 'Backup', 'backups', 'back-up', 'history', '.history']],
       ['folder-image', 183, ['images', 'Image', 'img', 'imgs', 'icons', 'Screenshots', 'photos', 'Camera', 'textures', 'figures']],
+      ['folder-mouse-pointer', 322, ['ui', 'UI', 'ux', 'gui', 'presentation', 'layout', 'layouts']],
+      ['folder-sliders', 131, ['utils', 'util', 'utility', 'utilities', 'helper', 'helpers']],
+      ['folder-app', 25, ['app', 'apps', 'application', 'applications', 'core', 'components', 'widget', 'widgets', 'fragments']],
+      ['folder-bug', 72, ['debug', 'debugger', 'debugging']],
+      ['folder-api', 84, ['api', 'apis', 'restapi']],
+      ['folder-event', 84, ['event', 'events']],
+      ['folder-messages', 64, ['message', 'messages', 'messaging', 'forum', 'chat', 'chats', 'conversation', 'conversations', 'dialog', 'dialogs']],
+      ['folder-text', 84, ['resource', 'resources', 'res', 'asset', 'assets', 'static', 'report', 'reports', 'log', 'logs', 'logging']],
+      ['folder-sync', 25, ['generator', 'generators', 'generated', 'cfn-gen', 'gen', 'gens', 'auto']],
+      ['folder-database', 25, ['class', 'classes', 'model', 'models', 'schema', 'schemas']],
+      ['folder-code', 243, ['dev', 'development']],
+      ['folder-terminal', 228, ['script', 'scripts', 'scripting', 'xtask']],
+      ['folder-cloud', 241, ['www', 'wwwroot', 'web', 'website', 'websites', 'site', 'browser', 'browsers', 'proxy']],
+      ['folder-type', 274, ['i18n', 'internationalization', 'lang', 'langs', 'language', 'languages', 'locale', 'locales', 'l10n', 'localization', 'translation', 'translate', 'translations', 'tx']],
+      ['folder-image', 38, ['view', 'views', 'screen', 'screens', 'page', 'pages', 'public_html', 'html']],
+      ['folder-hook', 298, ['hook', 'hooks']],
+      ['folder-benchmark', 251, ['benchmark', 'benchmarks', 'bench', 'benches', 'performance', 'perf', 'profiling', 'measure', 'measures', 'measurement']],
+      ['folder-theme', 251, ['theme', 'themes', 'color', 'colors', 'colour', 'colours', 'design', 'designs', 'palette', 'palettes', 'css', 'stylesheet', 'stylesheets', 'style', 'styles']],
+      ['folder-type', 243, ['typescript', 'ts', 'typings', '@types', 'types', 'cts', 'mts']],
+      ['folder-code', 321, ['kotlin']],
+      ['folder-code', 25, ['java']],
+      ['folder-code', 88, ['js', 'javascript', 'javascripts', 'cjs', 'mjs', 'amd']],
+      ['folder-code', 247, ['python', '.pytest_cache']],
+      ['folder-plus', 241, ['inc', 'include', 'includes', 'partial', 'partials', 'inc64']],
+      ['folder-cog', 85, ['controller', 'controllers', 'controls', 'service', 'services', 'provider', 'providers', 'handler', 'handlers', 'env', '.env', 'envs', 'environment', 'environments', '.venv']],
+      ['folder-plug', 210, ['connection', 'connections', 'integration', 'integrations', 'remote', 'remotes', 'middleware', 'middlewares']],
+      ['folder-play', 183, ['demo', 'demos', 'example', 'examples', 'sample', 'samples', 'sample-data']],
+      ['folder-text', 131, ['meta', 'metadata']],
+      ['folder-terminal', 239, ['command', 'commands', 'commandline', 'cmd', 'cli', 'clis']],
+      ['folder-sliders', 251, ['tools', 'toolkit', 'toolkits', 'toolbox', 'toolboxes', 'tooling', 'devtools', 'kit', 'kits']],
+      ['folder-shield', 25, ['rule', 'rules', 'validation', 'validations', 'validator', 'validators']],
+      ['folder-ai', 38, ['claude', '_claude', '__claude__']],
+      ['trash', 29, ['trash', 'Trash', '.Trash']],
+      ['folder-attachment', 321, ['attachment', 'attachments']],
     ];
     for (const [icon, tint, names] of cases) {
       for (const name of names) {
@@ -921,7 +987,7 @@ describe('v0.1.88 からの修正（拡張子の重なりと、名前のフォ�
     // 他のルールは、今の中身になる。並びは変わらない
     expect(byId(next, 'default-folder-config').look).toEqual({ icon: 'folder-cog', hue: 210 });
     expect(byId(next, 'default-settings')).toEqual(byId(defaultRules(), 'default-settings'));
-    expect(next.map((r) => r.id).filter((id) => !ADDED_FOLDERS.includes(id) && id !== 'default-docker-dir')).toEqual(list.map((r) => r.id));
+    expect(next.map((r) => r.id).filter((id) => !ADDED_FOLDERS.includes(id) && !NEW_RULES.includes(id) && id !== 'default-docker-dir')).toEqual(list.map((r) => r.id));
     expect(withAddedDefaults(next)).toBe(next);
   });
 
@@ -1054,7 +1120,7 @@ describe('利用者のフォルダは、ホームの直下だけ', () => {
   });
 
   it('利用者が変えたルールは、今までどおり優先', () => {
-    const change = (id: string, look: RuleLook): AppearanceRule[] => withAddedDefaults(parseRules(JSON.stringify(v0191().map((r) => (r.id === id ? { ...r, look } : r)))));
+    const change = (id: string, look: RuleLook): AppearanceRule[] => withAddedDefaults(parseRules(JSON.stringify(beta0191().map((r) => (r.id === id ? { ...r, look } : r)))));
     // 変えた利用者のフォルダのルールは、どの場所にも当たるまま
     const videos = change('default-videos', { icon: 'star' });
     expect(lookOf(e('videos', 'dir', 'home/me/dev/videos'), videos, HOME)).toEqual({ icon: 'star', hue: 104 });
@@ -1080,7 +1146,8 @@ describe('似た名前のフォルダは、同じアイコンと色', () => {
       ['folder-share', 'shared common share public'],
       ['folder-git', 'git .git githooks patch patches submodule submodules'],
       ['folder-key', 'keys .ssh .gnupg credential credentials'],
-      ['folder-terminal', 'console terminal cli'],
+      ['folder-terminal', 'console terminal'],
+      ['folder-terminal', 'command commands commandline cmd cli clis'],
       ['folder-check', 'test tests spec e2e integration-test integration-tests snapshot snapshots'],
       ['folder-kanban', 'tasks task tickets ticket todo todos'],
       ['folder-ban', 'deprecated legacy obsolete'],
@@ -1109,15 +1176,15 @@ describe('似た名前のフォルダは、同じアイコンと色', () => {
   });
 });
 
-describe('名前のフォルダと利用者のフォルダの変更（v0.1.91 のあと）', () => {
-  it('v0.1.91 の保存済みのルールは、初めのルールと同じになる', () => {
-    const next = withAddedDefaults(parseRules(JSON.stringify(v0191())));
+describe('changes to named and user folders (after v0.1.91-beta.2)', () => {
+  it('rules saved by v0.1.91-beta.2 become the defaults', () => {
+    const next = withAddedDefaults(parseRules(JSON.stringify(beta0191())));
     expect(next).toEqual(defaultRules());
     expect(withAddedDefaults(next)).toBe(next);
   });
 
   it('画像のフォルダのルールは保存済みのルールにも入り、変えた Pictures のルールには譲る', () => {
-    const saved = defaultRules().filter((r) => r.id !== 'default-folder-images');
+    const saved = v0191().filter((r) => r.id !== 'default-folder-images');
     expect(withAddedDefaults(parseRules(JSON.stringify(saved)))).toEqual(defaultRules());
     // 変えた利用者のフォルダのルールは、どの場所にも当たるまま
     const changed = saved.map((r) => (r.id === 'default-pictures' ? { ...r, conditions: r.conditions.filter((c) => c.field !== 'parent'), look: { icon: 'star' } } : r));
@@ -1128,9 +1195,141 @@ describe('名前のフォルダと利用者のフォルダの変更（v0.1.91 �
 
   it('足した Docker のフォルダのルールは、利用者のルールに譲る', () => {
     const mine = rule('mine', [{ field: 'stem', op: 'is', value: 'docker' }], { icon: 'star' });
-    const saved = [...v0191(), mine];
+    const saved = [...beta0191(), mine];
     const next = withAddedDefaults(parseRules(JSON.stringify(saved)));
     expect(lookOf(e('docker', 'dir'), next, HOME)).toEqual(lookOf(e('docker', 'dir'), saved, HOME));
+  });
+});
+
+describe('icons added to the defaults (after v0.1.91)', () => {
+  const d = defaultRules();
+  const saved = (change: (r: AppearanceRule) => AppearanceRule = (r) => r): AppearanceRule[] => parseRules(JSON.stringify(v0191().map(change)));
+  const byId = (list: AppearanceRule[], id: string): AppearanceRule => list.find((r) => r.id === id)!;
+  const dir = (name: string): Entry => e(name, 'dir', `home/me/dev/${name}`);
+
+  it('files get an icon by extension or name', () => {
+    const cases: [RuleLook, string[]][] = [
+      [{ icon: 'file-h', hue: 251 }, ['a.h', 'A.H']],
+      [{ icon: 'brand-java', hue: 63 }, ['Main.class']],
+      [{ icon: 'brand-android', hue: 154 }, ['classes.dex']],
+      [{ icon: 'brand-git', hue: 38 }, ['.gitignore', '.gitattributes', '.gitkeep', 'COMMIT_EDITMSG']],
+      [{ icon: 'code-xml' }, ['a.xml', 'pom.xml', 'a.tmx', 'a.xsd', 'a.xsl']],
+      [{ icon: 'type' }, ['a.woff', 'a.woff2', 'a.ttf', 'a.otf']],
+      [{ icon: 'binary' }, ['a.o', 'libc.so', 'a.a', 'a.bin', 'a.dat', 'a.hex', 'a.img', 'a.lib', 'a.elf']],
+      // The color is TypeScript's
+      [{ icon: 'flask-conical', hue: 253 }, ['a.test.ts', 'rules.spec.ts']],
+      [{ icon: 'file-text' }, ['a.txt', 'requirements.txt', 'index.rst']],
+      [{ icon: 'info' }, ['README', 'readme', 'README.rst', 'README.txt']],
+      [{ icon: 'info', color: 'var(--text)' }, ['README.md', 'Readme.md']],
+      [{ icon: 'award' }, ['LICENSE', 'LICENSE.txt', 'LICENCE', 'LICENSE-MIT', 'license-apache', 'COPYING', 'copyright']],
+      [{ icon: 'award', color: 'var(--text)' }, ['LICENSE.md', 'COPYING.md']],
+      [{ icon: 'file-cog' }, ['a.properties', 'a.ini', 'a.conf', '.editorconfig', '.nycrc', 'app.pro']],
+      [{ icon: 'terminal' }, ['a.bat', 'a.zsh', 'a.cmd', 'config.fish', 'pre-commit', 'pre-push']],
+      [{ icon: 'lock' }, ['a.lock', 'yarn.lock', 'poetry.lock']],
+      [{ icon: 'cpu' }, ['a.s', 'start.S']],
+      [{ icon: 'key-round' }, ['a.pem', 'a.key', 'id_ed25519.pub']],
+      [{ icon: 'scroll-text' }, ['a.log']],
+      [{ icon: 'file-key' }, ['server.crt']],
+      [{ icon: 'hammer' }, ['Makefile', 'makefile', 'rules.mk', 'meson.build', 'a.gyp', 'a.gypi']],
+      [{ icon: 'file-diff' }, ['a.patch']],
+      [{ icon: 'database' }, ['a.db', 'a.pdb']],
+      [{ icon: 'braces', hue: 109 }, ['tsconfig.tsbuildinfo']],
+      [{ icon: 'folder-archive', hue: 76 }, ['a.tar', 'a.whl', 'a.br']],
+    ];
+    for (const [look, names] of cases) {
+      for (const name of names) {
+        expect(lookOf(e(name), d), name).toEqual({ ...look, ...(name.startsWith('.') ? { opacity: true } : {}) });
+        expect(lookOf(e(name, 'dir'), d)!.icon, name).not.toBe(look.icon);
+      }
+    }
+    for (const name of cases.flatMap(([look]) => look.icon!)) expect(iconOf(name), name).toBeDefined();
+    // A name that tells the product keeps the product icon
+    const products: [string, string][] = [
+      ['Cargo.lock', 'brand-rust'], ['bun.lock', 'brand-bun'], ['flake.lock', 'brand-nix'], ['composer.lock', 'brand-php'], ['pubspec.lock', 'brand-dart'],
+      ['CMakeLists.txt', 'brand-cmake'], ['php.ini', 'brand-php'], ['tmux.conf', 'brand-tmux'], ['hyprland.conf', 'brand-hyprland'], ['gradle.properties', 'brand-gradle'], ['gradlew.bat', 'brand-gradle'],
+      ['phpunit.xml', 'brand-php'], ['AndroidManifest.xml', 'brand-android'], ['playwright.config.ts', 'brand-playwright'], ['Button.stories.tsx', 'brand-storybook'],
+      ['erlang.mk', 'brand-erlang'], ['Makefile.PL', 'brand-perl'], ['app.pro.user', 'brand-qt'], ['a.pkg.tar.zst', 'brand-archlinux'],
+    ];
+    for (const [name, icon] of products) expect(lookOf(e(name), d)!.icon, name).toBe(icon);
+    for (const name of ['README.ja.md', 'MY-LICENSE', 'a.test.js', 'test.ts', 'a.keys', 'a.so.1']) expect(['info', 'award', 'flask-conical', 'key-round', 'binary'], name).not.toContain(lookOf(e(name), d)!.icon);
+  });
+
+  it('.claude stays with the product rule, and a folder named claude gets the named folder icon', () => {
+    expect(lookOf(dir('.claude'), d, HOME)).toEqual({ icon: 'brand-claude', hue: 39, opacity: true });
+    const list = d.map((r) => (r.id === 'default-claude-dir' ? { ...r, enabled: false } : r));
+    expect(lookOf(dir('.claude'), list, HOME)).toEqual({ icon: 'folder', hue: 104, opacity: true });
+  });
+
+  it('a public folder stays with shared, not with web', () => {
+    expect(lookOf(dir('public'), d, HOME)).toEqual({ icon: 'folder-share', hue: 322 });
+    expect(lookOf(dir('web'), d, HOME)).toEqual({ icon: 'folder-cloud', hue: 241 });
+    expect(lookOf(e('Public', 'dir'), d, HOME)).toEqual({ icon: 'building', hue: 104 });
+    expect(lookOf(dir('Library'), d, HOME)).toEqual({ icon: 'folder-package', hue: 251 });
+  });
+
+  it('rules saved by v0.1.91 become the defaults', () => {
+    const next = withAddedDefaults(saved());
+    expect(next).toEqual(d);
+    expect(withAddedDefaults(next)).toBe(next);
+  });
+
+  it('changed rules stay, and keep the names and extensions they had', () => {
+    const changes: Record<string, RuleLook> = {
+      'default-settings': { icon: 'settings', hue: 5 },
+      'default-folder-console': { icon: 'folder-terminal', hue: 11 },
+      'default-java': { icon: 'brand-java', hue: 7 },
+      'default-markdown': { icon: 'brand-markdown', hue: 8 },
+      'default-typescript': { icon: 'brand-typescript', hue: 9 },
+    };
+    const list = saved((r) => (changes[r.id] ? { ...r, look: changes[r.id] } : r));
+    const next = withAddedDefaults(list);
+    for (const id of Object.keys(changes)) expect(byId(next, id), id).toEqual(byId(list, id));
+    for (const item of [e('a.ini'), e('a.conf'), e('a.bat'), dir('cli'), e('Main.class'), e('README.md'), e('a.test.ts')]) expect(lookOf(item, next, HOME), item.name).toEqual(lookOf(item, list, HOME));
+    // What the changed rules do not have gets the new icons
+    expect(lookOf(e('a.properties'), next)).toEqual({ icon: 'file-cog' });
+    expect(lookOf(e('a.zsh'), next)).toEqual({ icon: 'terminal' });
+    expect(lookOf(dir('web'), next, HOME)).toEqual({ icon: 'folder-cloud', hue: 241 });
+    expect(lookOf(dir('cmd'), next, HOME)).toEqual({ icon: 'folder-terminal', hue: 239 });
+    expect(withAddedDefaults(next)).toBe(next);
+  });
+
+  it('disabled rules stay as they are', () => {
+    const off = ['default-settings', 'default-folder-console', 'default-java'];
+    const list = saved((r) => (off.includes(r.id) ? { ...r, enabled: false } : r));
+    const next = withAddedDefaults(list);
+    for (const id of off) expect(byId(next, id), id).toEqual(byId(list, id));
+    expect(lookOf(e('a.ini'), next)).toEqual({ icon: 'file-cog' });
+    expect(lookOf(dir('cli'), next, HOME)).toEqual({ icon: 'folder-terminal', hue: 239 });
+    expect(lookOf(e('Main.class'), next)).toEqual({ icon: 'file' });
+  });
+
+  it('items matched by added rules keep their look', () => {
+    const mine = [
+      rule('mine-txt', [{ field: 'ext', op: 'regex', value: '^(txt|log|ini)$' }], { icon: 'star' }),
+      rule('mine-dir', [{ field: 'stem', op: 'regex', value: '^(api|web)$' }], { icon: 'heart', hue: 10 }),
+    ];
+    const list = [...mine, ...saved()];
+    const next = withAddedDefaults(parseRules(JSON.stringify(list)));
+    for (const item of [e('a.txt'), e('a.log'), e('a.ini'), dir('api'), dir('web')]) expect(lookOf(item, next, HOME), item.name).toEqual(lookOf(item, list, HOME));
+    expect(lookOf(e('a.xml'), next)).toEqual({ icon: 'code-xml' });
+  });
+
+  it('with a color-only rule in the list, new icons still apply while the older rule is unchanged', () => {
+    const red = rule('red', [{ field: 'basename', op: 'regex', value: '^(a\\.ini|a\\.bat|cli)$' }], { color: 'red' });
+    // The same icon with the rule above the defaults or below them
+    for (const list of [[red, ...saved()], [...saved(), red]]) {
+      const next = withAddedDefaults(parseRules(JSON.stringify(list)));
+      expect([e('a.ini'), e('a.bat'), dir('cli')].map((item) => lookOf(item, next, HOME)!.icon)).toEqual(['file-cog', 'terminal', 'folder-terminal']);
+      expect(withAddedDefaults(next)).toBe(next);
+    }
+  });
+
+  it('a reordered list gets them above Markdown and TypeScript, and above settings and images', () => {
+    const list = moveRule(saved(), 'default-css', 0);
+    const next = withAddedDefaults(parseRules(JSON.stringify(list)));
+    const cases: [string, string][] = [['README.md', 'info'], ['LICENSE', 'award'], ['a.test.ts', 'flask-conical'], ['a.ini', 'file-cog'], ['a.bat', 'terminal'], ['a.txt', 'file-text'], ['a.h', 'file-h']];
+    for (const [name, icon] of cases) expect(lookOf(e(name), next)!.icon, name).toBe(icon);
+    expect(next.filter((r) => list.some((s) => s.id === r.id)).map((r) => r.id)).toEqual(list.map((r) => r.id));
   });
 });
 
@@ -1151,7 +1350,7 @@ describe('シンボリックリンクと Android のフォルダ名', () => {
     expect(fieldValue({ ...e('x'), symlink: true, broken: true }, 'link')).toBe('broken');
     expect(fieldValue(e('x'), 'link')).toBe('');
     expect(lookOf({ ...e('proj', 'dir'), symlink: true }, d)).toEqual({ icon: 'folder-symlink', hue: 104 });
-    expect(lookOf({ ...e('a.txt'), symlink: true }, d)).toEqual({ icon: 'file-symlink' });
+    expect(lookOf({ ...e('a.unknown'), symlink: true }, d)).toEqual({ icon: 'file-symlink' });
     // 種類で決まるファイルは、そのアイコンのまま
     expect(lookOf({ ...e('a.json'), symlink: true }, d)).toEqual({ icon: 'braces', hue: 109 });
     expect(lookOf({ ...e('gone.json'), symlink: true, broken: true }, d)).toEqual({ icon: 'link-2-off', hue: 109 });

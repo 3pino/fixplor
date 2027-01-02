@@ -257,9 +257,12 @@ const NAMED_FOLDERS: NamedFolder[] = [
 ];
 
 /**
- * NAMED_FOLDERS の続き。色の無い形で保存されたことがないので、UNTIL_0188 には入れない（入れると、利用者が色を消したルールに色が戻る）。
- * 音声・動画は、同じ種類のファイルのルールと同じ色相。backup は、フォルダ版のアイコンが無いので、archive と同じアイコンと色相。
- * Material の名前のうち、アイコンに合わないもの（portable・portability は持ち運べるアプリ、media は画像なども入る、it はカバレッジではなく試験）は入れない
+ * More of NAMED_FOLDERS. These were never saved without a color, so they stay out of UNTIL_0188 (being there would bring back a color the user removed).
+ * audio and video use the hue of the file rule of the same kind. backup has no folder icon of its own, so it shares the icon and hue of archive.
+ * Names that would get the same icon share one rule, with the hue of the first name (ui has layout, utils helper, app core and components,
+ * resource log, theme css, controller environment, connection middleware). Languages (kotlin, java, javascript, python) are told apart by color, so each has its own rule.
+ * Rules such as resource, class and views use the icon of a rule above, and take their own Material color to be told apart.
+ * Material names that do not fit the icon are left out (portable and portability are portable apps, media also holds images, it is tests rather than coverage)
  */
 const MORE_NAMED_FOLDERS: NamedFolder[] = [
   ['link', 'folder-link', 298, ['link', 'links']],
@@ -278,6 +281,42 @@ const MORE_NAMED_FOLDERS: NamedFolder[] = [
   ['deprecated', 'folder-ban', 'var(--text-muted)', ['deprecated']],
   ['backup', 'folder-archive', 70, ['bkp', 'bkps', 'bak', 'baks', 'backup', 'backups', 'back-up', 'back-ups', 'history', 'histories']],
   ['images', 'folder-image', 183, ['images', 'image', 'imgs', 'img', 'icons', 'icon', 'icos', 'ico', 'figures', 'figure', 'figs', 'fig', 'screenshot', 'screenshots', 'screengrab', 'screengrabs', 'pic', 'pics', 'pix', 'picture', 'pictures', 'photo', 'photos', 'photograph', 'photographs', 'texture', 'textures', 'cam', 'camera']],
+  ['ui', 'folder-mouse-pointer', 322, ['presentation', 'gui', 'ui', 'ux', 'layout', 'layouts']],
+  ['utils', 'folder-sliders', 131, ['util', 'utils', 'utility', 'utilities', 'helper', 'helpers']],
+  ['app', 'folder-app', 25, ['app', 'apps', 'application', 'applications', 'core', 'components', 'widget', 'widgets', 'fragments']],
+  ['debug', 'folder-bug', 72, ['debug', 'debugger', 'debugging']],
+  ['api', 'folder-api', 84, ['api', 'apis', 'restapi']],
+  ['event', 'folder-event', 84, ['event', 'events']],
+  ['messages', 'folder-messages', 64, ['message', 'messages', 'messaging', 'forum', 'chat', 'chats', 'conversation', 'conversations', 'dialog', 'dialogs']],
+  ['resource', 'folder-text', 84, ['resource', 'resources', 'res', 'asset', 'assets', 'static', 'report', 'reports', 'log', 'logs', 'logging']],
+  ['generator', 'folder-sync', 25, ['generator', 'generators', 'generated', 'cfn-gen', 'gen', 'gens', 'auto']],
+  ['class', 'folder-database', 25, ['class', 'classes', 'model', 'models', 'schemas', 'schema']],
+  ['development', 'folder-code', 243, ['dev', 'development']],
+  ['scripts', 'folder-terminal', 228, ['script', 'scripts', 'scripting', 'xtask']],
+  // Material's names for folder-public, except public itself: that one stays in shared
+  ['web', 'folder-cloud', 241, ['www', 'wwwroot', 'web', 'website', 'websites', 'site', 'browser', 'browsers', 'proxy']],
+  ['i18n', 'folder-type', 274, ['i18n', 'internationalization', 'lang', 'langs', 'language', 'languages', 'locale', 'locales', 'l10n', 'localization', 'translation', 'translate', 'translations', 'tx']],
+  ['views', 'folder-image', 38, ['view', 'views', 'screen', 'screens', 'page', 'pages', 'public_html', 'html']],
+  ['hook', 'folder-hook', 298, ['hook', 'hooks']],
+  ['benchmark', 'folder-benchmark', 251, ['benchmark', 'benchmarks', 'bench', 'benches', 'performance', 'perf', 'profiling', 'measure', 'measures', 'measurement']],
+  ['theme', 'folder-theme', 251, ['themes', 'theme', 'color', 'colors', 'colour', 'colours', 'design', 'designs', 'palette', 'palettes', 'css', 'stylesheet', 'stylesheets', 'style', 'styles']],
+  ['typescript', 'folder-type', 243, ['typescript', 'ts', 'typings', '@types', 'types', 'cts', 'mts']],
+  ['kotlin', 'folder-code', 321, ['kotlin']],
+  ['java', 'folder-code', 25, ['java']],
+  ['javascript', 'folder-code', 88, ['js', 'javascript', 'javascripts', 'cjs', 'mjs', 'amd']],
+  ['python', 'folder-code', 247, ['python', 'pytest_cache']],
+  ['include', 'folder-plus', 241, ['inc', 'include', 'includes', 'partial', 'partials', 'inc64']],
+  ['controller', 'folder-cog', 85, ['controller', 'controllers', 'controls', 'service', 'services', 'provider', 'providers', 'handler', 'handlers', 'env', 'envs', 'environment', 'environments', 'venv']],
+  ['connection', 'folder-plug', 210, ['connection', 'connections', 'integration', 'integrations', 'remote', 'remotes', 'middleware', 'middlewares']],
+  ['examples', 'folder-play', 183, ['demo', 'demos', 'example', 'examples', 'sample', 'samples', 'sample-data']],
+  ['meta', 'folder-text', 131, ['meta', 'metadata']],
+  ['command', 'folder-terminal', 239, ['command', 'commands', 'commandline', 'cmd', 'cli', 'clis']],
+  ['tools', 'folder-sliders', 251, ['tools', 'toolkit', 'toolkits', 'toolbox', 'toolboxes', 'tooling', 'devtools', 'kit', 'kits']],
+  ['rules', 'folder-shield', 25, ['rule', 'rules', 'validation', 'validations', 'validator', 'validators']],
+  ['claude', 'folder-ai', 38, ['claude']],
+  // lucide's "trash-2" is an alias; its current name is trash
+  ['trash', 'trash', 29, ['trash']],
+  ['attachment', 'folder-attachment', 321, ['attachment', 'attachments']],
 ];
 
 /**
@@ -289,7 +328,7 @@ const SAME_AS: Record<string, string[]> = {
   dist: ['releases', 'target', 'artifact', 'artifacts'],
   packages: ['library', 'dependency', 'crate'],
   shared: ['share', 'public'],
-  console: ['terminal', 'cli'],
+  console: ['terminal'],
   database: ['seeder'],
   downloader: ['download', 'downloads'],
   container: ['devcontainers'],
@@ -298,7 +337,8 @@ const SAME_AS: Record<string, string[]> = {
   agents: ['ai'],
   git: ['patch', 'submodule'],
   keys: ['credential', 'credentials', 'ssh', 'gnupg'],
-  temp: ['caches'],
+  // Material files __pycache__ under python, but it is a cache
+  temp: ['caches', 'pycache'],
   video: ['videos', 'movies', 'film', 'films', 'clip', 'clips', 'footage'],
   audio: ['music', 'bgm', 'podcast', 'podcasts', 'recording'],
   routes: ['route'],
@@ -307,14 +347,14 @@ const SAME_AS: Record<string, string[]> = {
   backup: ['old'],
 };
 
-/** 名前のフォルダの「git」は、`.` が前に付く名前にも当たるが、`.git` は「.git」のルールのもの */
-const NOT_DOT_GIT: RuleCondition = { field: 'basename', op: 'is', value: '.git', not: true };
+/** Named folders also match names with a leading `.`, but these belong to a product rule */
+const PRODUCT_DOT_NAMES: Record<string, string> = { git: '.git', claude: '.claude' };
 
 /** `.`・`_`・`-` が前に付く名前と `__名前__` にも当てる（Material Icon Theme と同じ） */
 const folderConditions = (name: string, list: string[]): RuleCondition[] => [
   { field: 'kind', op: 'is', value: 'dir' },
   { field: 'basename', op: 'regex', value: `^(?:(__)|[._-])?(${list.join('|')})\\1$` },
-  ...(name === 'git' ? [NOT_DOT_GIT] : []),
+  ...(name in PRODUCT_DOT_NAMES ? [{ field: 'basename', op: 'is', value: PRODUCT_DOT_NAMES[name], not: true } satisfies RuleCondition] : []),
 ];
 
 /** 並べる順は defaultRules */
@@ -447,6 +487,11 @@ function ruleGroups() {
     kind('claude', 'Claude', exactly(['CLAUDE.md', 'CLAUDE.local.md', '.claude.json']), { icon: 'brand-claude', hue: 39 }),
     kind('agents', 'AGENTS.md', exactly(['AGENTS.md', 'CLAUDE.md', 'GEMINI.md', 'copilot-instructions.md', 'QWEN.md', 'CONVENTIONS.md']), { icon: 'bot' }),
     kind('playwright', 'Playwright', [{ field: 'basename', op: 'startsWith', value: 'playwright.config.' }], { icon: 'brand-playwright', hue: 143 }),
+    // Names from Material Icon Theme's readme and license. No color of their own: the rules below (Markdown and so on) give it
+    kind('readme', 'README', exactly(['README', 'README.md', 'README.rst', 'README.txt']), { icon: 'info' }),
+    kind('license', 'LICENSE', matching('^((licen[cs]e|copying|copyright)(\\.(md|rst|txt))?|licen[cs]e-(agpl|apache|bsd|mit|gpl|lgpl))$'), { icon: 'award' }),
+    // Same hue as the .git folder
+    kind('git', 'Git', exactly(['.gitignore', '.gitattributes', '.gitkeep', 'COMMIT_EDITMSG']), { icon: 'brand-git', hue: 38 }),
     kind('markdown', 'Markdown', ext(['md', 'mdx', 'markdown', 'rmd']), { icon: 'brand-markdown', color: 'var(--text)' }),
     kind('python', 'Python', endsWith(['py.typed', 'py', 'pyc', 'pyd', 'pyi', 'pyo', 'pyw', 'pyx', 'pxi', 'pxd']), { icon: 'brand-python', hue: 82 }),
     kind('docker', 'Docker', endsWith(['dockerfile', 'dockerignore']), { icon: 'brand-docker', hue: 254 }),
@@ -507,7 +552,7 @@ function ruleGroups() {
     kind('vite', 'Vite', [{ field: 'basename', op: 'startsWith', value: 'vite.config.' }], { icon: 'brand-vite', hue: 276 }),
     kind('tailwind', 'Tailwind CSS', [{ field: 'basename', op: 'startsWith', value: 'tailwind.config.' }], { icon: 'brand-tailwind', hue: 215 }),
     kind('gradle', 'Gradle', endsWith(['gradle', 'gradle.kts', 'gradlew', 'gradlew.bat', 'gradle.properties', 'gradle-wrapper.properties', 'gradle-wrapper.jar']), { icon: 'brand-gradle', hue: 217 }),
-    kind('android', 'Android', endsWith(['apk', 'apks', 'aab', 'aar', 'AndroidManifest.xml']), { icon: 'brand-android', hue: 154 }),
+    kind('android', 'Android', endsWith(['apk', 'apks', 'aab', 'aar', 'dex', 'AndroidManifest.xml']), { icon: 'brand-android', hue: 154 }),
     kind('eslint', 'ESLint', [{ field: 'basename', op: 'regex', value: '^(\\.eslintrc(\\.(js|cjs|mjs|json|yaml|yml))?|\\.eslintignore|eslint\\.config\\.[cm]?[jt]s)$' }], { icon: 'brand-eslint', hue: 282 }),
     kind('prettier', 'Prettier', [{ field: 'basename', op: 'regex', value: '^(\\.prettierrc(\\..+)?|\\.prettierignore|prettier\\.config\\.[cm]?[jt]s)$' }], { icon: 'brand-prettier', hue: 80 }),
     kind('vitest', 'Vitest', [{ field: 'basename', op: 'regex', value: '^vitest\\.(config|workspace)\\.' }], { icon: 'brand-vitest', hue: 129 }),
@@ -521,12 +566,12 @@ function ruleGroups() {
     kind('rust', 'Rust', [{ field: 'basename', op: 'regex', value: '\\.(rs|rlib)$|^(Cargo\\.(toml|lock)|rust-toolchain(\\.toml)?|\\.?rustfmt\\.toml|\\.?clippy\\.toml)$' }], { icon: 'brand-rust', hue: 50 }),
     kind('nodejs', 'Node.js', [{ field: 'basename', op: 'regex', value: '\\.node$|^\\.(nvmrc|node-version)$' }], { icon: 'brand-nodejs', hue: 139 }),
     // gradle-wrapper.jar は Gradle のまま（上にある）
-    kind('java', 'Java', ext(['java', 'jar']), { icon: 'brand-java', hue: 63 }),
+    kind('java', 'Java', ext(['java', 'jar', 'class']), { icon: 'brand-java', hue: 63 }),
     kind('kotlin', 'Kotlin', ext(['kt', 'kts']), { icon: 'brand-kotlin', hue: 289 }),
     kind('svelte', 'Svelte', endsWith(['svelte', 'svelte.js', 'svelte.ts', 'svelte.config.js', 'svelte.config.ts']), { icon: 'brand-svelte', hue: 34 }),
     kind('swift', 'Swift', ext(['swift']), { icon: 'brand-swift', hue: 32 }),
     kind('toml', 'TOML', ext(['toml']), { icon: 'brand-toml', hue: 39 }),
-    // .h は、C・C++・Objective-C のどれかを名前で区別できないので、入れない
+    // .h could be C, C++ or Objective-C, so it is not a product rule; the header rule below takes it
     kind('c', 'C', ext(['c']), { icon: 'brand-c', hue: 251 }),
     kind('cpp', 'C++', ext(['cpp', 'cc', 'cxx', 'hpp', 'hh', 'hxx']), { icon: 'brand-cpp', hue: 250 }),
     kind('csharp', 'C#', ext(['cs', 'csx', 'csproj']), { icon: 'brand-csharp', hue: 282 }),
@@ -561,29 +606,47 @@ function ruleGroups() {
     // .ts は動画（MPEG-TS）の名前でもあるが、TypeScript にする。.mts はビデオカメラの動画に多いので、.d.mts だけ
     kind('react', 'React', ext(['jsx', 'tsx']), { icon: 'brand-react', hue: 219 }),
     kind('vue', 'Vue', [{ field: 'basename', op: 'regex', value: '\\.vue$|^vue\\.config\\.[cm]?[jt]s$' }], { icon: 'brand-vue', hue: 161 }),
+    // No color of its own: the TypeScript rule below gives it
+    kind('test', 'TypeScript のテスト', matching('\\.(test|spec)\\.ts$'), { icon: 'flask-conical' }),
     kind('typescript', 'TypeScript', [{ field: 'basename', op: 'regex', value: '\\.(ts|cts|d\\.mts)$|^tsconfig(\\..+)?\\.json$' }], { icon: 'brand-typescript', hue: 253 }),
     kind('javascript', 'JavaScript', [{ field: 'basename', op: 'regex', value: '\\.(js|mjs|cjs)$|^jsconfig(\\..+)?\\.json$' }], { icon: 'brand-javascript', hue: 101 }),
     kind('html', 'HTML', ext(['html', 'htm', 'xhtml']), { icon: 'brand-html5', hue: 36 }),
     kind('css', 'CSS', ext(['css']), { icon: 'brand-css3', hue: 247 }),
   ].map((r) => ({ ...r, conditions: [FILE_ONLY, ...r.conditions] }));
   const others: AppearanceRule[] = [
+    kind('ini', 'INI, CONF, properties', matching('\\.(ini|conf|properties|pro)$|^\\.(editorconfig|nycrc)$'), { icon: 'file-cog' }),
+    kind('terminal', 'BAT, CMD, ZSH, fish', matching('\\.(bat|cmd|zsh|fish)$|^pre-(commit|push)$'), { icon: 'terminal' }),
     kind(
       'settings',
       '設定ファイル',
-      endsWith(['bash_profile', 'bashrc', 'clang-format', 'clang-tidy', 'ds_store', 'gitconfig', 'luacheckrc', 'luaurc', 'pylintrc', 'zprofile', 'zshenv', 'zshrc', 'config', 'Directory.Build.props', 'Directory.Build.targets', 'Directory.Packages.props', 'bat', 'cfg', 'conf', 'ini']),
+      endsWith(['bash_profile', 'bashrc', 'clang-format', 'clang-tidy', 'ds_store', 'gitconfig', 'luacheckrc', 'luaurc', 'pylintrc', 'zprofile', 'zshenv', 'zshrc', 'config', 'Directory.Build.props', 'Directory.Build.targets', 'Directory.Packages.props', 'cfg']),
       { icon: 'settings' },
     ),
     kind('video', '動画', ext(['3gp', 'cast', 'm4v', 'mkv', 'mov', 'mp4', 'ogv', 'ogx', 'webm', 'wmv']), { icon: 'film', hue: 62 }),
     kind('audio', '音声', ext(['aac', 'aif', 'aiff', 'ape', 'flac', 'm4a', 'mp3', 'oga', 'ogg', 'opus', 'pcm', 'spx', 'wav', 'wma', 'wv', 'wvc']), { icon: 'eighth-notes', hue: 240 }),
-    kind('archive', 'アーカイブ', ext(['7z', 'bz', 'bz2', 'bz3', 'gz', 'rar', 'tgz', 'txz', 'xz', 'zip', 'zst']), { icon: 'folder-archive', hue: 76 }),
-    kind('database', 'データベース', ext(['sql', 'sqlite', 'sqlite3']), { icon: 'database' }),
+    kind('archive', 'アーカイブ', ext(['7z', 'br', 'bz', 'bz2', 'bz3', 'gz', 'rar', 'tar', 'tgz', 'txz', 'whl', 'xz', 'zip', 'zst']), { icon: 'folder-archive', hue: 76 }),
+    kind('database', 'データベース', ext(['sql', 'sqlite', 'sqlite3', 'db', 'pdb']), { icon: 'database' }),
     kind('spreadsheet', '表計算', ext(['xlsm', 'xlsb', 'xltx', 'xltm', 'xlt', 'ods', 'fods']), { icon: 'file-spreadsheet', hue: 155 }),
     kind('table', 'CSV, TSV', ext(['csv', 'tsv']), { icon: 'table', hue: 145 }),
     kind('document', 'ワードプロセッサ', ext(['docm', 'dotx', 'dotm', 'dot', 'odt', 'fodt']), {icon: 'file-text', hue: 260}),
     kind('presentation', 'プレゼンテーション', ext(['pptm', 'potx', 'potm', 'pot', 'ppsx', 'ppsm', 'pps', 'odp', 'fodp']), {icon: 'file-chart-pie', hue: 227}),
-    kind('json', 'JSON', ext(['cson', 'json', 'jsonc', 'jsonl']), { icon: 'braces', hue: 109 }),
+    kind('json', 'JSON', ext(['cson', 'json', 'jsonc', 'jsonl', 'tsbuildinfo']), { icon: 'braces', hue: 109 }),
     kind('ebook', '電子書籍', ext(['ebook', 'epub', 'mobi']), { icon: 'book-open', hue: 70 }),
     kind('sha', 'sha', ext(['sha1', 'sha224', 'sha256', 'sha384', 'sha512']), {icon: 'shield-check'}),
+    kind('xml', 'XML', ext(['xml', 'tmx', 'xsd', 'xsl']), { icon: 'code-xml' }),
+    kind('font', 'フォント', ext(['woff', 'woff2', 'ttf', 'otf']), { icon: 'type' }),
+    kind('binary', 'バイナリ', ext(['o', 'so', 'a', 'bin', 'dat', 'hex', 'img', 'lib', 'elf']), { icon: 'binary' }),
+    // The hue of the C rule
+    kind('header', 'ヘッダー', ext(['h']), { icon: 'file-h', hue: 251 }),
+    // Lock files of a known product (Cargo.lock) are taken by the product rules above
+    kind('lock', 'ロックファイル', ext(['lock']), { icon: 'lock' }),
+    kind('assembly', 'アセンブリ', ext(['s']), { icon: 'cpu' }),
+    kind('key', '鍵', ext(['pem', 'key', 'pub']), { icon: 'key-round' }),
+    kind('certificate', '証明書', ext(['crt']), { icon: 'file-key' }),
+    kind('log', 'ログ', ext(['log']), { icon: 'scroll-text' }),
+    kind('text', 'テキスト', ext(['txt', 'rst']), { icon: 'file-text' }),
+    kind('build', 'Makefile, meson.build, GYP', matching('\\.(mk|gyp|gypi)$|^(Makefile|meson\\.build)$'), { icon: 'hammer' }),
+    kind('patch', 'パッチ', ext(['patch']), { icon: 'file-diff' }),
     { id: 'default-image', name: '画像', enabled: true, conditions: ext(['png', 'jpe?g', 'gif', 'webp', 'svgz?', 'bmp', 'avif', 'ico']), look: { icon: 'image' } },
     { id: 'default-pdf', name: 'PDF', enabled: true, conditions: [{ field: 'ext', op: 'is', value: 'pdf' }], look: { icon: 'file-pdf' } },
     kind('link-file', 'ファイルへのシンボリックリンク', [{ field: 'kind', op: 'is', value: 'file' }, { field: 'link', op: 'is', value: 'symlink' }], { icon: 'file-symlink' }),
@@ -637,10 +700,27 @@ const ADDED_LATER: [id: string, ...before: string[]][] = [
   ...['word', 'excel', 'powerpoint'].map((x): [string, ...string[]] => [`default-${x}`, 'default-adobe', 'default-settings', 'default-file']),
   ...ruleGroups().named.map((r): [string, ...string[]] => [r.id, 'default-folder', 'default-settings', 'default-file']),
   ['default-docker-dir', 'default-php', 'default-app-disnans', 'default-folder'],
+  // From here on: where each goes in saved rules that still have the current order, matching the order of the defaults
+  ['default-readme', 'default-markdown', 'default-settings', 'default-file'],
+  ['default-license', 'default-markdown', 'default-settings', 'default-file'],
+  ['default-git', 'default-markdown', 'default-settings', 'default-file'],
+  ['default-test', 'default-typescript', 'default-settings', 'default-file'],
+  ...['ini', 'terminal'].map((x): [string, ...string[]] => [`default-${x}`, 'default-settings', 'default-file']),
+  ...['xml', 'font', 'binary', 'header', 'lock', 'assembly', 'key', 'certificate', 'log', 'text', 'build', 'patch'].map((x): [string, ...string[]] => [`default-${x}`, 'default-image', 'default-file']),
 ];
 
 /** ADDED_LATER のうち、利用者のルールに譲らないもの。譲る仕組みより前の版で足して、画面にもう出ているので、並びの順のままにする（ここへは足さない） */
 const ADDED_BY_ORDER = new Set(['default-app-disnans', 'default-app-fixplor', 'default-app-kakiume', 'default-app-pinohub', 'default-app-offsave', 'default-link-broken', 'default-link-dir', 'default-link-file']);
+
+/**
+ * Rules that take over names or extensions from an older rule, and that rule. They give way only when the user changed the older rule.
+ * Giving way to every user rule would leave an item that the older rule no longer matches with a generic icon (e.g. in a list with a color-only rule)
+ */
+const TAKES_OVER: Record<string, string> = {
+  'default-ini': 'default-settings',
+  'default-terminal': 'default-settings',
+  'default-folder-command': 'default-folder-console',
+};
 
 /** v0.1.87-beta.2 の製品のフォルダのルール。名前が「〜 のフォルダ」で、色が無かった */
 const BETA2_DIRS = [
@@ -675,7 +755,8 @@ const GIT_UNTIL_0188: RuleCondition[] = [
   { field: 'kind', op: 'is', value: 'dir' },
   { field: 'basename', op: 'regex', value: '^(?:(__)|[._-])?(git|patches|githooks|submodules)\\1$' },
 ];
-const extUntil0188 = (value: string): Former[] => [{ conditions: [{ field: 'ext', op: 'regex', value }] }];
+const extFormer = (value: string): Former => ({ conditions: [{ field: 'ext', op: 'regex', value }] });
+const extUntil0188 = (value: string): Former[] => [extFormer(value)];
 
 /**
  * v0.1.88 の初めのルールのうち、そのあと中身を変えたもの（変える前の内容）。
@@ -692,7 +773,7 @@ const UNTIL_0188: Record<string, Former[]> = {
   'default-folder-git': [{ conditions: GIT_UNTIL_0188, look: { icon: 'folder-git' } }, { conditions: GIT_UNTIL_0188 }],
 };
 
-/** v0.1.91 の初めのルールのうち、そのあと中身を変えたもの（変える前の内容） */
+/** Defaults of v0.1.91-beta.2 whose content changed later (the content before the change) */
 const UNTIL_0191: Record<string, Former> = {
   // 利用者のフォルダは、どの場所でも当たっていた
   ...Object.fromEntries(ruleGroups().places.map((r) => [r.id, { conditions: r.conditions.filter((c) => c.field !== 'parent') }])),
@@ -701,17 +782,33 @@ const UNTIL_0191: Record<string, Former> = {
   'default-folder-workflows': { look: { icon: 'folder-play', hue: 228 } },
 };
 
-/** それより前の版で条件が今と同じだったものは、v0.1.91 の条件だった */
+/** Defaults of v0.1.91 whose content changed later (the content before the change) */
+const UNTIL_0191_STABLE: Record<string, Former> = {
+  'default-folder-console': { conditions: folderConditions('console', ['console', 'terminal', 'cli']) },
+  'default-folder-temp': { conditions: folderConditions('temp', ['temp', 'tmp', 'cached', 'cache', 'caches']) },
+  'default-java': { conditions: [FILE_ONLY, { field: 'ext', op: 'regex', value: '^(java|jar)$' }] },
+  'default-android': { conditions: [FILE_ONLY, { field: 'basename', op: 'regex', value: '(^|\\.)(apk|apks|aab|aar|AndroidManifest\\.xml)$' }] },
+  'default-archive': extFormer('^(7z|bz|bz2|bz3|gz|rar|tgz|txz|xz|zip|zst)$'),
+  'default-database': extFormer('^(sql|sqlite|sqlite3)$'),
+  'default-json': extFormer('^(cson|json|jsonc|jsonl)$'),
+  'default-settings': { conditions: [{ field: 'basename', op: 'regex', value: '(^|\\.)(bash_profile|bashrc|clang-format|clang-tidy|ds_store|gitconfig|luacheckrc|luaurc|pylintrc|zprofile|zshenv|zshrc|config|Directory\\.Build\\.props|Directory\\.Build\\.targets|Directory\\.Packages\\.props|bat|cfg|conf|ini)$' }] },
+};
+
+/** What an older version's content does not state was the same as in the version after it */
 const formersOf = (id: string): Former[] => {
-  const older = [...(FORMER[id] ? [FORMER[id]] : []), ...(UNTIL_0188[id] ?? [])];
-  const last = UNTIL_0191[id];
-  return last ? [last, ...older.map((former) => ({ ...last, ...former }))] : older;
+  let formers = [...(FORMER[id] ? [FORMER[id]] : []), ...(UNTIL_0188[id] ?? [])];
+  // From the older version to the newer
+  for (const last of [UNTIL_0191[id], UNTIL_0191_STABLE[id]]) {
+    if (last) formers = [last, ...formers.map((former) => ({ ...last, ...former }))];
+  }
+  return formers;
 };
 
 const example = (name: string, kind: 'file' | 'dir' = 'file'): RuleTarget => ({ name, path: name, kind });
 /** UNTIL_0188 から当たる対象を減らしたルールの、外した対象の例 */
 const NARROWED: Record<string, RuleTarget[]> = {
-  // 利用者のフォルダのルールは、ホームの外を外すことが目的なので、ここに足さない
+  // The user folder rules exist to stop matching outside home, so they are not listed here.
+  // Neither is what moved to another rule (cli from console, bat, conf and ini from settings): changing its look is the point
   'default-settings': [example('x.yaml'), example('x.yml')],
   'default-spreadsheet': [example('x.xls'), example('x.xlsx')],
   'default-document': [example('x.doc'), example('x.docx')],
@@ -742,7 +839,7 @@ function renewed(list: AppearanceRule[], byId: ReadonlyMap<string, AppearanceRul
   const out = [...list];
   for (const [i, r] of list.entries()) {
     const initial = byId.get(r.id);
-    if (!initial || !(UNTIL_0188[r.id] || UNTIL_0191[r.id]) || !r.enabled || r.name !== initial.name) continue;
+    if (!initial || !(UNTIL_0188[r.id] || UNTIL_0191[r.id] || UNTIL_0191_STABLE[r.id]) || !r.enabled || r.name !== initial.name) continue;
     const shape = shapeOf(r);
     if (formersOf(r.id).every((former) => shape !== shapeOf({ ...initial, ...former }))) continue;
     const full = givingWay({ ...r, look: initial.look, conditions: initial.conditions }, initial.givesWayTo ?? []);
@@ -880,7 +977,8 @@ export function withAddedDefaults(saved: AppearanceRule[]): AppearanceRule[] {
     const at = out.findIndex((r) => r.id === anchor);
     if (at < 0) continue;
     const rule = byId.get(id)!;
-    out = [...out.slice(0, at), ADDED_BY_ORDER.has(id) ? rule : givingWay(rule, usersRules), ...out.slice(at)];
+    const yieldsTo = TAKES_OVER[id] ? usersRules.filter((x) => x === TAKES_OVER[id]) : usersRules;
+    out = [...out.slice(0, at), ADDED_BY_ORDER.has(id) ? rule : givingWay(rule, yieldsTo), ...out.slice(at)];
   }
   out = renewed(regrouped(out, new Set(usersRules), added), byId);
   return out.length === saved.length && out.every((r, i) => r === saved[i]) ? saved : out;
