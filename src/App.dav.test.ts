@@ -916,6 +916,31 @@ describe('認証（Basic・認証情報は fixplor 独自の保管先）', () =>
     expect(credSets().at(-1)).toMatchObject({ user: 'taro', password: 'new-pass' });
   });
 
+  it('keeps the search index of a place saved with the same account, and drops it for another one', async () => {
+    const p = places.add('自宅', 'https://nas.example/dav/', true);
+    if (!p.ok) throw new Error('x');
+    fake.creds.set(p.place.id, { user: 'taro', base: 'https://nas.example/dav/', password: 'old-pass' });
+    app = mount(App, { target });
+    await settle();
+    button('「自宅」を編集').click();
+    await settle();
+    type('place-name', '実家');
+    submit();
+    await settle();
+    expect(places.list[0].name).toBe('実家');
+    expect(called('network_index_forget')).toEqual([]);
+    // never left out of the places searched, which would remove its index
+    const searched = called('network_index_sync').map((c) => (c as { targets: { id: string }[] }).targets.map((t) => t.id));
+    expect(searched.every((ids) => ids.includes(p.place.id))).toBe(true);
+    button('「実家」を編集').click();
+    await settle();
+    type('place-password', 'new-pass');
+    await settle();
+    submit();
+    await settle();
+    expect(called('network_index_forget')).toEqual([{ place: p.place.id }]);
+  });
+
   it('URL の頭（プロトコル）は選び。URL ごと貼り付けると、頭を選びに移す', async () => {
     app = mount(App, { target });
     await settle();

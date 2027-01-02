@@ -19,6 +19,13 @@ export type Creds = {
   all(places: string[]): Promise<CredSecret[]>;
 };
 
+/** Whether saving `next` (the dialog's values) over what is stored leaves the account as it is */
+export function sameAccount(stored: CredSecret | null, next: { user: string; password: string | null; key: string | null } | null): boolean {
+  if (stored === null || next === null) return stored === null && next === null;
+  // null keeps the stored password or key; the dialog trims a key and adds a line break
+  return next.user === stored.user && (next.password === null || next.password === stored.password) && (next.key === null || next.key.trim() === (stored.key ?? '').trim());
+}
+
 export function createCreds(call: Call = tauriCall): Creds {
   const run = runner(call);
   return {

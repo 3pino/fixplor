@@ -30,6 +30,7 @@ const idOf = (f: JumpFound): string => (f.dir === null ? f.key : `index:${f.dir}
 
 export function indexNote(state: IndexState, android: boolean): string {
   if (state === 'first') return 'インデックス作成中';
+  if (state === 'partial') return '一部インデックス作成中';
   // Android にはインデックスが無いので、案内は出さない
   if (state === 'none') return android ? '' : 'インデックス未作成';
   return '';
@@ -78,9 +79,11 @@ export function createJumpSearcher(deps: JumpDeps): Searcher {
         return e ? [e] : [];
       });
       const building = searching && deps.network?.building() === true;
-      const index = building ? 'first' : state;
+      // A place built for the first time does not stop the rest from being searched: the note says only a part is
+      // missing, and what was not found is said to be so
+      const index = building && state !== 'first' ? 'partial' : state;
       const note = searching && (mainDone || building) ? indexNote(index, deps.android) : '';
-      publish({ hits, note, done: mainDone && networkDone && !building });
+      publish({ hits, note, done: mainDone && networkDone });
     };
 
     void start((job) => fs.jumpSearch({ ...base, items, index: false }, job)).then((r) => {

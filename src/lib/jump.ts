@@ -31,8 +31,8 @@ export type JumpRequest = {
   limit: number;
 };
 
-/** 探すときのインデックスの様子: ready 使える / rebuilding 前のもので探している（再作成中）/ first 初めて作っている最中（読めた分だけ）/ none まだ無い（Android など） */
-export type IndexState = 'ready' | 'rebuilding' | 'first' | 'none';
+/** The index as searched: ready / rebuilding (the previous one is searched) / first (made for the first time, what is read so far) / partial (some drives or places are not in it yet, the others are searched) / none (there is none, as on Android) */
+export type IndexState = 'ready' | 'rebuilding' | 'first' | 'partial' | 'none';
 
 /** 結果の 1 件。候補なら key（dir は null）、このデバイスのインデックスで見つけたものなら dir（key は空）。点数は Rust のもの */
 export type JumpFound = { key: string; dir: string | null; file?: true; score: number };
