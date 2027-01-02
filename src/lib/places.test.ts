@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { checkUrl, places } from './places.svelte';
 
 describe('URL の確かめ', () => {
@@ -28,6 +28,33 @@ describe('URL の確かめ', () => {
     expect(checkUrl('smb://nas')).toEqual({ ok: true, url: 'smb://nas/' });
     expect(checkUrl('smb://nas/')).toEqual({ ok: true, url: 'smb://nas/' });
     expect(checkUrl('smb://me@nas/public/').ok).toBe(false);
+  });
+
+  it('「//」の後をパスとして読む古い WebView でも、smb・sftp・ftps のホスト名を読む', () => {
+    const Native = URL;
+    // Chromium 130 より前の読み方: 特別でないスキームは、ホストが空で、残りがパス
+    vi.stubGlobal(
+      'URL',
+      class {
+        constructor(text: string) {
+          const scheme = /^(smb|sftp|ftps):/i.exec(text)?.[1].toLowerCase();
+          if (!scheme) return new Native(text);
+          return { protocol: `${scheme}:`, hostname: '', host: '', username: '', password: '', pathname: text.slice(scheme.length + 1), search: '', hash: '' };
+        }
+      },
+    );
+    try {
+      expect(checkUrl('smb://nas.example:14445/share')).toEqual({ ok: true, url: 'smb://nas.example:14445/share/' });
+      expect(checkUrl('SFTP://nas.example/home/me')).toEqual({ ok: true, url: 'sftp://nas.example/home/me/' });
+      expect(checkUrl('ftps://nas.example')).toEqual({ ok: true, url: 'ftps://nas.example/' });
+      expect(checkUrl('smb://me@nas/public/').ok).toBe(false);
+      expect(checkUrl('smb:///share/').ok).toBe(false);
+      const added = places.add('', 'smb://nas.example:14445/share');
+      expect(added.ok && added.place.name).toBe('nas.example:14445');
+      if (added.ok) places.remove(added.place.id);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('空・読めない・別の種類・ホスト名なし・ユーザー名つきは理由つきで断る', () => {

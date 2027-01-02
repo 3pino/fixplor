@@ -19,13 +19,25 @@ export function checkUrl(raw: string): UrlCheck {
     return { ok: false, reason: '非対応のネットワークドライブ形式です' };
   }
   if (!PROTOCOLS.includes(u.protocol)) return { ok: false, reason: '対応していない URL です' };
+  // 古い Android の WebView（Chromium 130 より前）は、smb: などの「//」の後をホスト名ではなくパスとして読む。http: として読んで組み立てる
+  const scheme = u.hostname === '' && /^(smb|sftp|ftps):\/\/[^/]/i.test(text) ? u.protocol : null;
+  if (scheme) {
+    try {
+      u = new URL(`http:${text.slice(scheme.length)}`);
+    } catch {
+      return { ok: false, reason: '非対応のネットワークドライブ形式です' };
+    }
+  }
   if (u.hostname === '') return { ok: false, reason: 'URL にホスト名がありません' };
   if (u.username !== '' || u.password !== '') return { ok: false, reason: 'URL にユーザー名・パスワードは書けません' };
   u.search = '';
   u.hash = '';
   if (!u.pathname.endsWith('/')) u.pathname += '/';
-  return { ok: true, url: u.toString() };
+  return { ok: true, url: scheme ? `${scheme}//${u.host}${u.pathname}` : u.toString() };
 }
+
+/** `checkUrl` を通った URL のホスト名（ポートを含む） */
+const hostOf = (url: string): string => new URL(url).host || url.split('/')[2];
 
 const indexSetting = (enabled: unknown): Pick<DavPlace, 'jumpIndex'> => (typeof enabled === 'boolean' ? { jumpIndex: enabled } : {});
 
@@ -70,7 +82,7 @@ class Places {
   add(name: string, rawUrl: string, jumpIndex = false): { ok: true; place: DavPlace } | { ok: false; reason: string } {
     const c = checkUrl(rawUrl);
     if (!c.ok) return c;
-    const place: DavPlace = { id: newId(), name: name.trim() || new URL(c.url).host, url: c.url, ...indexSetting(jumpIndex || undefined) };
+    const place: DavPlace = { id: newId(), name: name.trim() || hostOf(c.url), url: c.url, ...indexSetting(jumpIndex || undefined) };
     this.save([...this.list, place]);
     return { ok: true, place };
   }
@@ -81,7 +93,7 @@ class Places {
     if (!old) return { ok: false, reason: 'ドライブが見つかりません' };
     const c = checkUrl(rawUrl);
     if (!c.ok) return c;
-    const place: DavPlace = { id, name: name.trim() || new URL(c.url).host, url: c.url, ...indexSetting(jumpIndex === undefined && old.url === c.url ? old.jumpIndex : jumpIndex) };
+    const place: DavPlace = { id, name: name.trim() || hostOf(c.url), url: c.url, ...indexSetting(jumpIndex === undefined && old.url === c.url ? old.jumpIndex : jumpIndex) };
     this.save(this.list.map((p) => (p.id === id ? place : p)));
     return { ok: true, place };
   }
