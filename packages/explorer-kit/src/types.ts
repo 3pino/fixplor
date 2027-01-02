@@ -455,6 +455,8 @@ export interface DirIndexLike {
   refresh?(dir: string): void;
   /** While held (a name is being typed), `refresh` leaves the lists as they are */
   hold?(on: boolean): void;
+  /** Keeps reading these folders again: their places tell of no change. Takes the place of those given before */
+  follow?(dirs: readonly string[]): void;
 }
 
 /** 項目のアイコン。アイコンの部品か、共通の登録簿（@3pino/ui-kit-web/icons）の名前（lucide・アプリのロゴなど）か、画像の URL */

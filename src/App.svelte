@@ -56,7 +56,7 @@
   import { placeLabel } from './lib/labels';
   import { entryStyleOf } from './lib/ruleStyle';
   import { viewShown } from './lib/views';
-  import { createFolderWatch, rustWatch, watchItem, type ShownFolder } from './lib/folderWatch';
+  import { createFolderWatch, rustUnnoticed, rustWatch, tellsNothing, watchItem, type ShownFolder } from './lib/folderWatch';
   import SidePane from './components/SidePane.svelte';
   import ParentView from '@3pino/explorer-kit/ParentView.svelte';
   import PreviewPane from '@3pino/explorer-kit/PreviewPane.svelte';
@@ -413,6 +413,8 @@
       rules: parts.rules,
       host: createHost(host, parts),
       isMissing: parts.isMissing,
+      // Asking again with a refused password can lock the account
+      isFinal: (e) => e instanceof FsError && ['auth', 'denied', 'tls', 'cert_changed', 'cert_expired', 'keychain'].includes(e.code),
       viewStore,
       defaultView: () => settings.defaultView,
       foldersFirst: (key) => settings.foldersFirst(key),
@@ -1699,7 +1701,7 @@
   const android = isAndroid();
   const sideViews = $derived(!android && !activeSettings && explorer !== null);
 
-  const folderWatch = createFolderWatch(rustWatch((key) => folderWatch.changed(key)));
+  const folderWatch = createFolderWatch(rustWatch((key) => folderWatch.changed(key)), rustUnnoticed);
   /** The folder whose contents the preview shows */
   let previewDir = $state<string | null>(null);
   // The folders on screen: the one open, and the ones the side views list
@@ -1717,7 +1719,7 @@
       folderWatch.show(
         dirs.map((dir): ShownFolder => {
           const key = `${tab}\n${b!.id}\n${dir}`;
-          return { key, dir, index: ex!.index, item: watchItem(key, dir, b!) };
+          return { key, dir, index: ex!.index, item: watchItem(key, dir, b!), silent: tellsNothing(b!) };
         }),
       ),
     );

@@ -19,6 +19,11 @@ impl Watch {
     }
 }
 
+/// inotify が伝えるのは、このデバイスを通った変更だけ。ネットワークのフォルダは、他のデバイスの変更が届かない
+pub fn unnoticed(dir: &Path) -> bool {
+    crate::fs::is_remote(dir)
+}
+
 pub fn watch(dir: &Path, changed: Changed) -> Option<Watch> {
     let alive = Arc::new(AtomicBool::new(true));
     let (own, flag) = (dir.to_path_buf(), alive.clone());

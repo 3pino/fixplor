@@ -1,7 +1,7 @@
 //! 画面に出ているフォルダを監視し、他のアプリの変更を一覧に届ける（画面の側は `src/lib/folderWatch.ts`）。
 //!
-//! 伝えるのは「どのフォルダが変わったか」だけで、中身は画面が読み直す。監視できない場所（WebDAV・SFTP・FTP・Android）は、
-//! 画面が戻ったときの再読み込みだけになる。
+//! 伝えるのは「どのフォルダが変わったか」だけで、中身は画面が読み直す。他のデバイスの変更が監視に届かない場所
+//! （WebDAV・SFTP・FTPと、`fs_unnoticed` が答えるマウント）は、見えているあいだ画面が読み直し続ける。
 
 use crate::webdav::commands::Conns;
 use std::collections::HashMap;
@@ -26,6 +26,9 @@ mod local {
     }
     pub fn watch(_dir: &std::path::Path, _changed: super::Changed) -> Option<Watch> {
         None
+    }
+    pub fn unnoticed(_dir: &std::path::Path) -> bool {
+        false
     }
 }
 
@@ -155,6 +158,13 @@ fn watch_smb(conns: Conns, place: String, base: String, path: String, changed: C
         flag.store(false, Ordering::Relaxed);
     });
     Smb { stop, task: Some(task), running }
+}
+
+/// このデバイスのパスで開くフォルダのうち、他のデバイスの変更が監視に届かないものか（ネットワークのマウントの一部）。
+/// 応答しないマウントで待たされうるので、別のスレッドで調べる
+#[tauri::command]
+pub async fn fs_unnoticed(path: String) -> bool {
+    tauri::async_runtime::spawn_blocking(move || crate::fs::abs(&path).is_ok_and(|dir| local::unnoticed(&dir))).await.unwrap_or(false)
 }
 
 /// このウィンドウで監視するフォルダを入れ替える。続けて呼んだ順に効くように、同期のコマンドにする（待つ処理は別のスレッドで行う）

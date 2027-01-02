@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { DirState } from '@3pino/explorer-kit';
-import { createFolderWatch, rustWatch, watchItem, type ShownFolder, type WatchItem } from './folderWatch';
+import { createFolderWatch, rustWatch, tellsNothing, watchItem, type ShownFolder, type WatchItem } from './folderWatch';
 
 const invoke = vi.hoisted(() => vi.fn(async (_cmd: string, _args: { items: unknown[]; onChange: { onmessage: (key: string) => void } }) => {}));
 vi.mock('@tauri-apps/api/core', () => ({
@@ -10,10 +10,11 @@ vi.mock('@tauri-apps/api/core', () => ({
   },
 }));
 
-const shown = (key: string, state: DirState | undefined, item: WatchItem | null = { key, path: `/${key}` }) => {
+const shown = (key: string, state: DirState | undefined, item: WatchItem | null = { key, path: `/${key}` }, silent = false) => {
   const refresh = vi.fn();
-  const folder: ShownFolder = { key, dir: key, index: { state: () => state, ensure: () => {}, invalidate: () => {}, refresh }, item };
-  return { folder, refresh };
+  const follow = vi.fn();
+  const folder: ShownFolder = { key, dir: key, index: { state: () => state, ensure: () => {}, invalidate: () => {}, refresh, follow }, item, silent };
+  return { folder, refresh, follow };
 };
 const ok: DirState = { kind: 'ok', entries: new Map() };
 
@@ -66,6 +67,34 @@ describe('folder watch', () => {
     watch.front();
     expect(send).toHaveBeenLastCalledWith([a.folder.item]);
     expect(a.refresh).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps reading the folders of servers which cannot tell, only while they are in sight', () => {
+    const watch = createFolderWatch(() => {});
+    const dav = shown('a', ok, null, true);
+    const local = shown('b', ok);
+    watch.show([dav.folder, local.folder]);
+    expect(dav.follow).toHaveBeenLastCalledWith(['a']);
+    expect(local.follow).not.toHaveBeenCalled();
+    watch.hidden();
+    expect(dav.follow).toHaveBeenLastCalledWith([]);
+    watch.front();
+    expect(dav.follow).toHaveBeenLastCalledWith(['a']);
+    // another tab comes into view: the one left is let go
+    watch.show([local.folder]);
+    expect(dav.follow).toHaveBeenLastCalledWith([]);
+    expect([tellsNothing({ dav: { base: 'https://h/' } }), tellsNothing({ dav: { base: 'sftp://h/' } }), tellsNothing({ dav: { base: 'smb://h/' } }), tellsNothing({})]).toEqual([true, true, false, false]);
+  });
+
+  it('keeps reading a folder of this device whose watch misses changes made elsewhere', async () => {
+    const unnoticed = vi.fn(async (path: string) => path === '/m');
+    const watch = createFolderWatch(() => {}, unnoticed);
+    const mount = shown('m', ok);
+    const home = shown('h', ok);
+    watch.show([mount.folder, home.folder]);
+    await vi.waitFor(() => expect(mount.follow).toHaveBeenLastCalledWith(['m']));
+    expect(unnoticed.mock.calls.map(([path]) => path)).toEqual(['/m', '/h']);
+    expect(home.follow).not.toHaveBeenCalled();
   });
 
   it('reads a folder whose change is told, also while it is being read', () => {

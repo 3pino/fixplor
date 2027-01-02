@@ -92,6 +92,8 @@ export type ExplorerOptions = {
   rankNameSearch?: RankNameSearch;
   /** 一覧の失敗が「そのフォルダが無い」か（index を省いたときだけ使う） */
   isMissing?(e: unknown): boolean;
+  /** 一覧の失敗が、読み直しても直らないものか（index を省いたときだけ使う） */
+  isFinal?(e: unknown): boolean;
   /** 他の置き場所のバッファ（いちばん新しいもの）。置き場所をまたいで貼り付けるときだけ渡す。リアクティブな状態を読んでよい */
   foreign?: () => ForeignPaste | null;
 };
@@ -103,7 +105,7 @@ const FIXED_SCOPE: ScopeSource = { key: () => '', onChange: () => () => {} };
  * （いちばん上へ戻し、選択・切り取りの控えを捨てる。ここで作った一覧のキャッシュも捨てる）。
  */
 export function createExplorer(options: ExplorerOptions): Explorer {
-  const own = options.index ? null : new DirIndex({ list: (dir) => options.api.list(dir), isMissing: options.isMissing });
+  const own = options.index ? null : new DirIndex({ list: (dir) => options.api.list(dir), isMissing: options.isMissing, isFinal: options.isFinal });
   const index = options.index ?? own!;
   const nav = new ExplorerNav(index);
   const buffer = options.buffer ?? new ExplorerBuffer();
