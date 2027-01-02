@@ -50,6 +50,8 @@ export type CertIssue = 'tls' | 'cert_changed' | 'cert_expired';
 
 /** Rust の FsError.code と同じ */
 export type FsErrorCode =
+  | 'place_changed'
+  | 'place_removed'
   | 'invalid'
   | 'not_found'
   | 'parent_missing'

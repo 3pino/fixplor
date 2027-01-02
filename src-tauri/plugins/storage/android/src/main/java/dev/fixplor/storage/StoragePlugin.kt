@@ -885,7 +885,9 @@ class StoragePlugin(private val activity: Activity) : Plugin(activity) {
       val ext = file.extension.lowercase()
       val apk = ext == "apk"
       val mime = if (apk) "application/vnd.android.package-archive" else MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "*/*"
-      val view = Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+      // 開いたアプリが保存できるように、書く許可も渡す。APK はインストーラーが読むだけ
+      val grant = if (apk) Intent.FLAG_GRANT_READ_URI_PERMISSION else Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+      val view = Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime).addFlags(grant)
       activity.startActivity(if (apk) Intent.createChooser(view, null) else view)
       invoke.resolve()
     } catch (e: Exception) {

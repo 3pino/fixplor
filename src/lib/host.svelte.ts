@@ -51,6 +51,11 @@ export class HostState {
     return this.shell.toast(text, kind, action);
   }
 
+  /** 閉じるまで消えない通知（利用者が他のアプリを使っている間に出るもの） */
+  toastUntilClosed(text: string, kind: ToastKind = 'info', action?: ToastAction): number {
+    return this.shell.toast(text, kind, action, null);
+  }
+
   dismiss(id: number): void {
     this.shell.dismiss(id);
   }

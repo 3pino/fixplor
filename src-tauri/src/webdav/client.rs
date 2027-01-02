@@ -113,7 +113,8 @@ pub fn net_error(e: &reqwest::Error) -> FsError {
 /// ETag を `If-Match` に書く形（引用符つき）にする。PROPFIND は引用符なしで返すサーバーがある
 pub fn quote_etag(etag: &str) -> String {
     let t = etag.trim();
-    if t.starts_with('"') || t.starts_with("W/") {
+    // `*` は、版を問わず「ある」ことだけを条件にする
+    if t == "*" || t.starts_with('"') || t.starts_with("W/") {
         t.to_string()
     } else {
         format!("\"{t}\"")
@@ -316,6 +317,11 @@ impl Dav {
 
     /// 本文を、組み立て済みの形（ストリーム）で受けて書く。`total` は本文の長さ（Content-Length）
     pub async fn put_body(&self, rel: &str, total: u64, body: reqwest::Body, if_match: Option<&str>) -> FsResult<DavEntry> {
+        Ok(self.put_body_tagged(rel, total, body, if_match).await?.0)
+    }
+
+    /// `put_body` と同じ。PUT の返事の ETag も返す（書いた内容の版。返さないサーバーもある）
+    pub async fn put_body_tagged(&self, rel: &str, total: u64, body: reqwest::Body, if_match: Option<&str>) -> FsResult<(DavEntry, Option<String>)> {
         if rel.is_empty() {
             return Err(FsError::new("invalid", "いちばん上へは書けません"));
         }
@@ -328,19 +334,17 @@ impl Dav {
         let res = self.send(rb.body(body), ctx).await?;
         let etag = res.headers().get(ETAG).and_then(|v| v.to_str().ok()).map(str::to_string);
         // 書いたあとの姿は、サーバーに聞く。聞けなければ、分かる範囲で返す
-        match self.stat(rel).await {
-            Ok(e) => Ok(e),
-            Err(_) => Ok(DavEntry {
-                name: rel.rsplit('/').next().unwrap_or("").to_string(),
-                path: rel.to_string(),
-                kind: Kind::File,
-                size: Some(total),
-                modified: None,
-                hidden: rel.rsplit('/').next().is_some_and(|n| n.starts_with('.')),
-                mime: None,
-                etag,
-            }),
-        }
+        let entry = self.stat(rel).await.unwrap_or_else(|_| DavEntry {
+            name: rel.rsplit('/').next().unwrap_or("").to_string(),
+            path: rel.to_string(),
+            kind: Kind::File,
+            size: Some(total),
+            modified: None,
+            hidden: rel.rsplit('/').next().is_some_and(|n| n.starts_with('.')),
+            mime: None,
+            etag: etag.clone(),
+        });
+        Ok((entry, etag))
     }
 
     async fn transfer(&self, verb: &str, from: &str, to: &str, overwrite: bool) -> FsResult<DavEntry> {

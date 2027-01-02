@@ -274,6 +274,65 @@ async fn finish_rename(sftp: &SftpSession, tmp: &str, dest: &str, overwrite: boo
     sftp.rename(bytes(tmp)?, bytes(dest)?).await.map_err(err)
 }
 
+/// `rel` がリンクなら、その先の（いちばん上, パス）。置き換えるとリンクが普通のファイルになるので、先へ書く
+pub async fn link_target(sftp: &SftpSession, root: &str, rel: &str) -> FsResult<(String, String)> {
+    let full = remote(root, rel)?;
+    match sftp.symlink_metadata(bytes(&full)?).await {
+        Ok(m) if m.file_type().is_symlink() => {
+            let real = sftp.canonicalize(bytes(&full)?).await.map_err(err)?;
+            Ok((String::new(), crate::fs::name::from_bytes(real.as_bytes()).trim_start_matches('/').to_string()))
+        }
+        _ => Ok((root.to_string(), rel.to_string())),
+    }
+}
+
+/// 使わなかった一時のファイルを消す（失敗しても、何もしない）
+pub async fn discard(sftp: &SftpSession, root: &str, tmp_rel: &str) {
+    if let Ok(path) = remote(root, tmp_rel).and_then(|p| bytes(&p)) {
+        let _ = sftp.remove_file(path).await;
+    }
+}
+
+/// 書き終えた `tmp_rel` を、新しいファイル `rel` にする。同じ名前があれば上書きせず `exists`
+pub async fn rename_new(sftp: &SftpSession, root: &str, tmp_rel: &str, rel: &str) -> FsResult<()> {
+    let (tmp, dest) = (remote(root, tmp_rel)?, remote(root, rel)?);
+    // `posix-rename` の無い付け替えは、同じ名前があれば失敗する
+    let Err(e) = sftp.rename(bytes(&tmp)?, bytes(&dest)?).await else { return Ok(()) };
+    match exists(sftp, &dest).await? {
+        true => Err(FsError::new("exists", "同じ名前があります")),
+        false => Err(err(e)),
+    }
+}
+
+/// 書き終えた `tmp_rel` を `rel` にする。元のファイルの権限（実行の印など）は引き継ぐ。失敗したら `rel` は元のまま
+pub async fn replace(sftp: &SftpSession, root: &str, tmp_rel: &str, rel: &str) -> FsResult<()> {
+    let (tmp, dest) = (remote(root, tmp_rel)?, remote(root, rel)?);
+    let Ok(old) = sftp.metadata(bytes(&dest)?).await else {
+        return sftp.rename(bytes(&tmp)?, bytes(&dest)?).await.map_err(err);
+    };
+    if old.permissions.is_some() {
+        let mut keep = russh_sftp::protocol::FileAttributes::empty();
+        keep.permissions = old.permissions;
+        // 権限を変えられないサーバーでも、中身は送る
+        let _ = sftp.set_metadata(bytes(&tmp)?, keep).await;
+    }
+    if matches!(sftp.posix_rename(bytes(&tmp)?, bytes(&dest)?).await, Ok(true)) {
+        return Ok(());
+    }
+    // 上書きの rename が無いサーバーでは、元を脇へ退けてから付け替える
+    let aside = staging_name(&dest);
+    sftp.rename(bytes(&dest)?, bytes(&aside)?).await.map_err(err)?;
+    if let Err(e) = sftp.rename(bytes(&tmp)?, bytes(&dest)?).await {
+        let mut e = err(e);
+        if sftp.rename(bytes(&aside)?, bytes(&dest)?).await.is_err() {
+            e.message.push_str(&format!("（元のファイルは {aside} にあります）"));
+        }
+        return Err(e);
+    }
+    let _ = sftp.remove_file(bytes(&aside)?).await;
+    Ok(())
+}
+
 /// 書く前の確認。`if_match` が無ければ作成（同名があれば `exists`）、あれば上書き（版が変わっていたら `precondition`）
 async fn check_precondition(sftp: &SftpSession, dest: &str, if_match: Option<&str>) -> FsResult<()> {
     let current = match sftp.metadata(bytes(dest)?).await {
