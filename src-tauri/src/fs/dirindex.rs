@@ -485,7 +485,7 @@ impl DirIndex {
     #[cfg(all(test, windows))]
     pub fn knowing(folders: &[PathBuf]) -> Self {
         let index = Self::load(None);
-        let mut list: Vec<String> = folders.iter().map(|d| names::wire(d)).collect();
+        let mut list: Vec<String> = folders.iter().map(names::wire).collect();
         list.sort();
         *index.dirs.write().unwrap() = Arc::new(list);
         index.updated.store(now_ms(), Ordering::Relaxed);
