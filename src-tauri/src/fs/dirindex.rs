@@ -263,7 +263,20 @@ impl DirIndex {
 
     /// `file` から読む。無ければ `other`（キャッシュのフォルダに置いていたころの保存）から読む。保存は、いつも `file` へ
     pub fn load_from(file: Option<PathBuf>, other: Option<PathBuf>) -> Self {
-        let (dirs, files, updated, sig) = file.as_deref().and_then(read_saved).or_else(|| other.as_deref().and_then(read_saved)).unwrap_or_default();
+        let (dirs, files, updated, sig) = file
+            .as_deref()
+            .and_then(read_saved)
+            .or_else(|| {
+                let old = other?;
+                let saved = read_saved(&old)?;
+                // With every drive left to the index service nothing else may save under the new name, and the old file
+                // stays until the new one is there
+                if let Some(new) = &file {
+                    copy_whole(&old, new);
+                }
+                Some(saved)
+            })
+            .unwrap_or_default();
         Self {
             #[cfg(any(test, windows, target_os = "linux"))]
             file,
@@ -734,6 +747,22 @@ fn retain_unread(old: &[String], mut new: Vec<String>, failed: &HashSet<PathBuf>
 }
 
 type Saved = (Vec<String>, Option<Files>, u64, u64);
+
+/// Copies through a temporary file, so a run which is ended meanwhile leaves no part of it (a failure leaves things as
+/// they are: the old file is still read)
+fn copy_whole(from: &Path, to: &Path) {
+    let copy = || -> std::io::Result<()> {
+        if let Some(dir) = to.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        let tmp = to.with_extension("txt.tmp");
+        std::fs::copy(from, &tmp)?;
+        std::fs::rename(&tmp, to)
+    };
+    if let Err(e) = copy() {
+        eprintln!("Fixplor: could not copy the folder index: {}", e.kind());
+    }
+}
 
 fn read_saved(path: &Path) -> Option<Saved> {
     let text = std::fs::read_to_string(path).ok()?;
@@ -1245,8 +1274,10 @@ mod tests {
         let new = t.path().join("data").join("dir-index.txt");
         let first = DirIndex::load(Some(old.clone()));
         first.rebuild(&[t.path().join("one")], &HashSet::new(), Throttle::NONE);
-        let moved = DirIndex::load_from(Some(new.clone()), Some(old));
+        let moved = DirIndex::load_from(Some(new.clone()), Some(old.clone()));
         assert_eq!(moved.status().count, 2);
+        // written under the new name as it was read
+        assert_eq!(std::fs::read(&new).unwrap(), std::fs::read(&old).unwrap());
         // 読めない根（何も見つからない）: 今あるものを残す
         moved.rebuild(&[t.path().join("no-such-root")], &HashSet::new(), Throttle::NONE);
         assert_eq!(moved.status().count, 2);
