@@ -81,10 +81,14 @@ fn under(root: &At, rel: &str) -> At {
 // Relative name -> directory flag, length and last write time.
 type Tree = BTreeMap<String, (bool, u64, i64)>;
 
-async fn scan(conn: &Conn, root: &At) -> FsResult<Tree> {
+/// With `stoppable`, a job that is to stop ends the scan
+async fn scan(conn: &Conn, root: &At, job: &Job, stoppable: bool) -> FsResult<Tree> {
     let mut tree = Tree::new();
     let mut todo = vec![String::new()];
     while let Some(rel) = todo.pop() {
+        if stoppable {
+            job.check()?;
+        }
         let at = under(root, &rel);
         reject_link(conn, &at).await?;
         let r = open(conn, &at, &read_attrs()).await?;
@@ -102,11 +106,12 @@ async fn scan(conn: &Conn, root: &At) -> FsResult<Tree> {
             }
         }
         tree.insert(rel, item);
+        job.step();
     }
     Ok(tree)
 }
 
-async fn compare(conn: &Conn, a: &At, b: &At, size: u64) -> FsResult<()> {
+async fn compare(conn: &Conn, a: &At, b: &At, size: u64, job: &Job) -> FsResult<()> {
     let x = open(conn, a, &read_data()).await?;
     let result = async {
         let y = open(conn, b, &read_data()).await?;
@@ -116,6 +121,7 @@ async fn compare(conn: &Conn, a: &At, b: &At, size: u64) -> FsResult<()> {
             let (mut left, mut right) = (vec![0; len], vec![0; len]);
             let mut pos = 0;
             while pos < size {
+                job.check()?;
                 let n = (size - pos).min(BLOCK as u64) as usize;
                 futures_util::try_join!(read_exact_at(l, &mut left[..n], pos), read_exact_at(r, &mut right[..n], pos))?;
                 if left[..n] != right[..n] { return Err(changed()); }
@@ -134,21 +140,24 @@ fn changed() -> FsError {
     FsError::new("partial", "移動中に内容が変わったため、元を残しました")
 }
 
-async fn independent(conn: &Conn, from: &At, dest: &At) -> FsResult<()> {
+async fn independent(conn: &Conn, from: &At, dest: &At, job: &Job) -> FsResult<()> {
     let probe = staging_at(dest);
+    job.temp(&probe);
     make_dir(conn, &probe).await?;
     let name = probe.path.rsplit('\\').next().unwrap();
     let path = from.path.rsplit_once('\\').map_or_else(|| name.to_owned(), |(p, _)| format!("{p}\\{name}"));
     let seen = exists(conn, &At { share: from.share.clone(), path }).await;
     // Remove only our empty probe, never its children.
     delete_one(conn, &probe, true).await?;
+    job.gone(&probe);
     if seen? { return Err(FsError::new("same_path", "二つの共有が同じフォルダを指しています")); }
     Ok(())
 }
 
-pub(super) async fn across(conn: &Conn, from: &At, to: &At, overwrite: bool, stop: Stop) -> FsResult<()> {
-    independent(conn, from, to).await?;
-    let before = scan(conn, from).await?;
+pub(super) async fn across(conn: &Conn, from: &At, to: &At, overwrite: bool, job: &Job) -> FsResult<()> {
+    independent(conn, from, to, job).await?;
+    let before = scan(conn, from, job, true).await?;
+    job.expects(before.values().filter(|item| !item.0).map(|item| item.1).sum());
     let dir = before[""].0;
     if overwrite && exists(conn, to).await? && (dir || is_dir(conn, to).await?) {
         return Err(FsError::new("exists", "フォルダは上書きできません"));
@@ -157,41 +166,57 @@ pub(super) async fn across(conn: &Conn, from: &At, to: &At, overwrite: bool, sto
     let prepare = async {
         // Walk the original manifest, not a growing tree under an aliased mount.
         for (rel, &(folder, _, _)) in &before {
+            job.check()?;
             let (src, dst) = (under(from, rel), under(&tmp, rel));
             let zone = streams(conn, &src).await?;
-            if folder { make_dir(conn, &dst).await?; } else { copy_file(conn, &src, &dst).await?; }
+            // The staging folder is there from its first step on; a single file has this name only once it is whole
+            let root = rel.is_empty();
+            if root && folder { job.temp(&tmp); }
+            if folder { make_dir(conn, &dst).await?; } else { copy_file(conn, &src, conn, &dst, job).await?; }
+            if root && !folder { job.temp(&tmp); }
+            job.made(dst.clone(), folder);
             if let Some(data) = zone { let _ = write_zone(conn, &dst, &data).await; }
         }
-        let made = scan(conn, &tmp).await?;
+        let made = scan(conn, &tmp, job, true).await?;
         if before.len() != made.len() { return Err(changed()); }
         for (rel, &(folder, size, _)) in &before {
             if made.get(rel).map(|m| (m.0, m.1)) != Some((folder, size)) { return Err(changed()); }
-            if !folder { compare(conn, &under(from, rel), &under(&tmp, rel), size).await?; }
+            if !folder { compare(conn, &under(from, rel), &under(&tmp, rel), size, job).await?; }
         }
-        if before != scan(conn, from).await? || made != scan(conn, &tmp).await? { return Err(changed()); }
+        if before != scan(conn, from, job, true).await? || made != scan(conn, &tmp, job, true).await? { return Err(changed()); }
         Ok(made)
     };
-    let made = match select(stop, Box::pin(prepare)).await {
-        Either::Left(_) => Err(aborted()),
-        Either::Right((r, _)) => r,
-    }.map_err(|mut e| {
+    let made = match prepare.await {
+        Ok(made) => made,
+        Err(_) if job.stopped() => return Err(job.give_up(conn, &tmp).await),
+        Err(mut e) => {
+            e.message.push_str(&format!("（一時項目が残っている場合があります: {}）", tmp.path));
+            return Err(e);
+        }
+    };
+    rename_known(conn, &tmp, to, overwrite && !dir, dir).await.map_err(|mut e| {
         e.message.push_str(&format!("（一時項目が残っている場合があります: {}）", tmp.path));
         e
     })?;
-    rename_known(conn, &tmp, to, overwrite && !dir, dir).await?;
+    job.gone(&tmp);
+    job.arrived();
+    job.if_given_up("サーバーが応答しないため、元を削除できず残っています");
     let finish = async {
-        for rel in before.keys() { streams(conn, &under(from, rel)).await?; }
-        let mut published = scan(conn, to).await?;
+        for rel in before.keys() { streams(conn, &under(from, rel)).await?; job.step(); }
+        let mut published = scan(conn, to, job, false).await?;
         // Some servers change the root directory timestamp on rename.
         if dir { published.get_mut("").ok_or_else(changed)?.2 = made[""].2; }
-        if made != published || before != scan(conn, from).await? { return Err(changed()); }
+        if made != published || before != scan(conn, from, job, false).await? { return Err(changed()); }
         for (rel, &(folder, ..)) in before.iter().rev() {
             let at = under(from, rel);
             check_parents(conn, &at).await?;
             reject_link(conn, &at).await?;
             delete_one(conn, &at, folder).await?;
+            job.step();
         }
         Ok(())
     };
-    finish.await.map_err(|e: FsError| FsError::new("partial", format!("元を削除できず残っています: {}", e.message)))
+    finish.await.map_err(|e: FsError| FsError::new("partial", format!("元を削除できず残っています: {}", e.message)))?;
+    job.if_given_up("移動しましたが、サーバーが応答しないため結果を確認できません");
+    Ok(())
 }
