@@ -279,15 +279,14 @@ async fn session(sock: TcpStream, store: Shared, features: Features) {
                     reply(&mut w, "425 Use PASV first").await;
                     continue;
                 };
-                // 本物のサーバーと同じく、受け始めるときに作る（受けているあいだに消されたものは、終わっても戻らない）
+                // 受け始めるときに作り、受け終えてから遅れて書く。書く前に消したものは、また現れる（rclone と同じ）
                 store.lock().unwrap().files.insert(p.clone(), Vec::new());
                 reply(&mut w, "150 receiving").await;
                 let (mut data, _) = l.accept().await.unwrap();
                 let mut body = Vec::new();
                 data.read_to_end(&mut body).await.unwrap();
-                if let Some(file) = store.lock().unwrap().files.get_mut(&p) {
-                    *file = body;
-                }
+                tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+                store.lock().unwrap().files.insert(p, body);
                 reply(&mut w, "226 done").await;
             }
             "MKD" => {
