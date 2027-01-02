@@ -29,6 +29,8 @@ export type DavOptions = {
   proxySrc?: (path: string) => string;
   /** The same for thumbnails */
   thumbSrc?: (path: string) => string;
+  /** Where a server gives the thumbnail of a file of this place, so that the file is not read. null: it does not */
+  serverThumb?: (path: string) => string | null;
   call?: Call;
   showHidden?: () => boolean;
   /** Rust のコマンドの接頭辞。省くと、接続先の URL から決める */
@@ -321,16 +323,24 @@ export function createDavFs(options: DavOptions): DavFs {
     );
 
   const read = (e: Entry): string => sources.note(davProxyUrl(id, base, e.path, `${e.modified}-${e.size}`, proxySrc), e.path);
+  /** A small copy made or fetched by Rust (`fixthumb`); `from` is where a server gives it */
+  const small = (e: Entry, side: number, from: string | null | undefined): string =>
+    `${davProxyUrl(id, base, e.path, `${e.modified}-${e.size}`, thumbSrc)}&s=${side}${from ? `&from=${encodeURIComponent(from)}` : ''}`;
   const urls: EntryUrls = {
     href: (e) => openHref(e.path),
     readUrl: (e) => read(e),
     thumbUrl: (e, side) => {
       if (e.kind !== 'file' || !isImageName(e.name, e.mime)) return null;
       if (!side || !hasThumbnail(e.name)) return read(e);
-      return `${davProxyUrl(id, base, e.path, `${e.modified}-${e.size}`, thumbSrc)}&s=${side}`;
+      return small(e, side, options.serverThumb?.(e.path));
     },
     thumbFallback: read,
-    pdfSource: (e) => (e.kind === 'file' && isPdfName(e.name, e.mime) && e.size <= PDF_THUMB_MAX_BYTES ? { url: read(e), key: `${id}:${e.path}:${e.modified}:${e.size}` } : null),
+    pdfSource: (e) => {
+      if (e.kind !== 'file' || !isPdfName(e.name, e.mime) || e.size > PDF_THUMB_MAX_BYTES) return null;
+      const from = options.serverThumb?.(e.path);
+      // The server's thumbnails are 480 px at most: the largest side covers them
+      return { url: read(e), key: `${id}:${e.path}:${e.modified}:${e.size}`, ...(from ? { thumb: small(e, 512, from) } : {}) };
+    },
     remote: true,
   };
 

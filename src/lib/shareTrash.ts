@@ -14,7 +14,7 @@ const inTrash = (path: string): boolean => path === TRASH || path.startsWith(TRA
 /** 利用者が変えられる項目（`public/` の中） */
 const writable = (path: string): boolean => path.startsWith('public/');
 
-const toServer = (path: string): string => (writable(path) ? path.slice('public/'.length) : path.replace(/^disnans-attachments(?=\/|$)/, 'attachments'));
+export const toServer = (path: string): string => (writable(path) ? path.slice('public/'.length) : path.replace(/^disnans-attachments(?=\/|$)/, 'attachments'));
 const fromServer = (path: string): string => (/^attachments(\/|$)/.test(path) ? `disnans-${path}` : `public/${path}`);
 
 /** サーバーの `SharedEntry`（使う分） */

@@ -2,7 +2,7 @@
   import FileText from '@lucide/svelte/icons/file-text';
   import { fixplorPdfThumb } from '../lib/pdfViewer';
 
-  let { url, key }: { url: string; key: string } = $props();
+  let { url, key, thumb }: { url: string; key: string; thumb?: string } = $props();
 
   let el: HTMLSpanElement | undefined = $state();
   let src = $state<string | null>(null);
@@ -11,16 +11,29 @@
     const target = el;
     const u = url;
     const k = key;
+    const ready = thumb;
     src = null;
     if (!target || typeof IntersectionObserver === 'undefined') return;
     let alive = true;
     const io = new IntersectionObserver((entries) => {
       if (!entries.some((e) => e.isIntersecting)) return;
       io.disconnect();
-      const px = Math.round(240 * Math.min(2, window.devicePixelRatio || 1));
-      void fixplorPdfThumb(u, k, px).then((made) => {
-        if (alive) src = made;
-      });
+      const draw = (): void => {
+        const px = Math.round(240 * Math.min(2, window.devicePixelRatio || 1));
+        void fixplorPdfThumb(u, k, px).then((made) => {
+          if (alive) src = made;
+        });
+      };
+      if (!ready) return draw();
+      // Drawn here only when the ready picture cannot be read
+      const picture = new Image();
+      picture.onload = () => {
+        if (alive) src = ready;
+      };
+      picture.onerror = () => {
+        if (alive) draw();
+      };
+      picture.src = ready;
     }, { rootMargin: '200px' });
     io.observe(target);
     return () => {
