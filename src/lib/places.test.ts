@@ -93,19 +93,20 @@ describe('置き場所の保存', () => {
     expect(places.update('missing', 'x', 'https://h/').ok).toBe(false);
   });
 
-  it('検索対象は場所ごとに保存し、SMB は共有名が無くても対象にできる', () => {
-    const a = places.add('ホスト', 'smb://nas.example/', true);
-    places.add('共有', 'smb://nas.example/share/folder', true);
-    places.add('手動', 'https://nas.example/dav');
+  it('検索対象から外したことだけを、場所ごとに保存する', () => {
+    const a = places.add('ホスト', 'smb://nas.example/');
+    places.add('共有', 'smb://nas.example/share/folder', false);
+    places.add('手動', 'https://nas.example/dav', true);
     places.reload();
-    expect(places.list.map((p) => p.jumpIndex)).toEqual([true, true, undefined]);
+    expect(places.list.map((p) => p.jumpIndex)).toEqual([undefined, false, undefined]);
     if (!a.ok) throw new Error(a.reason);
     places.update(a.place.id, a.place.name, a.place.url, false);
+    places.update(a.place.id, '名前', a.place.url);
     places.reload();
-    expect(places.list.map((p) => p.jumpIndex)).toEqual([false, true, undefined]);
+    expect(places.list.map((p) => p.jumpIndex)).toEqual([false, false, undefined]);
     places.update(a.place.id, a.place.name, a.place.url, null);
     places.reload();
-    expect(places.list.map((p) => p.jumpIndex)).toEqual([undefined, true, undefined]);
+    expect(places.list.map((p) => p.jumpIndex)).toEqual([undefined, false, undefined]);
   });
 
   it('資格情報は保存しない（保存する値に、URL の名前・パスワード以外が無い）', () => {

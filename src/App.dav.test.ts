@@ -9,7 +9,7 @@ const fake = vi.hoisted(() => {
   const calls: [string, unknown, Record<string, string> | undefined][] = [];
   // What Pinohub says (null: no answer yet), the listeners of its changes, and how often it was opened
   const pinohub = { server: null as null | Record<string, unknown>, listeners: [] as ((s: never) => void)[], opened: 0 };
-  const state = { offline: false, auth: false, credFail: false, cert: null as { fingerprint: string; not_after: string | null } | null, probeFail: false, smbFail: false };
+  const state = { offline: false, auth: false, credFail: false, cert: null as { fingerprint: string; not_after: string | null } | null, probeFail: false, smbFail: false, mounts: [] as { path: string }[] };
   const pins = new Map<string, { base: string; fingerprint: string }>();
   const creds = new Map<string, { user: string; base: string; password?: string; key?: string | null }>();
   const rawOf = (path: string) => ({
@@ -45,6 +45,7 @@ const fake = vi.hoisted(() => {
       case 'network_index_forget':
       case 'network_index_unshare': return null;
       case 'network_jump_search': return { hits: search((args as unknown as { req: Search }).req), more: false };
+      case 'network_mounts': return state.mounts;
       case 'fs_places': return [{ kind: 'home', path: '/home/me', name: '' }];
       case 'fs_list': return [{ name: 'local.txt', path: '/home/me/local.txt', kind: 'file', size: 1, modified: 0, hidden: false, readonly: false, symlink: false }];
       case 'dav_cred_info':
@@ -151,6 +152,7 @@ beforeEach(() => {
   fake.state.cert = null;
   fake.state.probeFail = false;
   fake.state.smbFail = false;
+  fake.state.mounts = [];
   fake.dav.clear();
   for (const [p, k] of [['docs', 'dir'], ['docs/in.txt', 'file'], ['a.txt', 'file']] as const) fake.dav.set(p, { kind: k, etag: `e-${p}` });
   target = document.createElement('div');
@@ -222,21 +224,40 @@ describe('ネットワークの場所（WebDAV）', () => {
     expect(JSON.parse(localStorage.getItem('fixplor.places')!)).toEqual([{ id: places.list[0].id, name: '自宅', url: 'https://nas.example/dav/' }]);
   });
 
-  it('編集で検索対象にした場所だけ、訪れていないフォルダを Ctrl+J で開ける', async () => {
+  it('割り当てドライブとマウントの中も探し、このデバイスのフォルダとして開く', async () => {
+    fake.state.mounts = [{ path: '/mnt/nas' }];
+    fake.dav.set('reports', { kind: 'dir', etag: 'folder' });
+    fake.dav.set('reports/q1.txt', { kind: 'file', etag: 'file' });
+    app = mount(App, { target });
+    await settle();
+    openJump();
+    await settle();
+    const input = query('q1');
+    await vi.waitFor(() => expect(document.querySelector('.bookmark-search-list')?.textContent).toContain('q1.txt'));
+    expect(called('network_index_sync').at(-1)).toMatchObject({ targets: [{ id: 'mount:/mnt/nas', url: '/mnt/nas', held: false, share: null }] });
+    expect(called('network_jump_search').at(-1)).toMatchObject({ req: { places: [{ id: 'mount:/mnt/nas', label: '/mnt/nas' }] } });
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    await settle();
+    expect(called('fs_list')).toContainEqual(expect.objectContaining({ path: '/mnt/nas/reports' }));
+  });
+
+  it('編集で検索対象から外した場所の他は、訪れていないフォルダを Ctrl+J で開ける', async () => {
     places.add('自宅', 'https://nas.example/dav/');
     places.add('職場', 'https://work.example/dav/');
     fake.dav.set('docs/project', { kind: 'dir', etag: 'folder' });
     fake.dav.set('docs/project/found.txt', { kind: 'file', etag: 'file' });
     app = mount(App, { target });
     await settle();
-    button('「自宅」を編集').click();
+    button('「職場」を編集').click();
     await settle();
     const opt = document.querySelector<HTMLInputElement>('.place-index input')!;
-    expect(opt.checked).toBe(false);
+    expect(opt.checked).toBe(true);
     opt.click();
     submit();
     await settle();
-    expect(places.list.map((p) => p.jumpIndex)).toEqual([true, undefined]);
+    // 外したことは、再起動の後も残る
+    places.reload();
+    expect(places.list.map((p) => p.jumpIndex)).toEqual([undefined, false]);
     expect(called('dav_list')).toEqual([]);
 
     openJump();
@@ -480,7 +501,8 @@ describe('Pinohub Share の場所', () => {
     query('in.txt');
     await vi.waitFor(() => expect(document.querySelector('.bookmark-search-list')?.textContent).toContain('Pinohub Share: docs/in.txt'));
     // サーバーの一覧を受け取れるように、共有の中のフォルダとサーバーを伝える
-    expect(called('network_index_sync').at(-1)).toEqual({ targets: [{ id: places.list[0].id, url: places.list[0].url, held: false, share: '' }], config: { server: 'http://100.1.2.3:8100', rebuild: 'on' } });
+    const targets = [{ id: places.list[0].id, url: places.list[0].url, held: false, share: '' }, { id: places.list[1].id, url: places.list[1].url, held: false, share: null }];
+    expect(called('network_index_sync').at(-1)).toEqual({ targets, config: { server: 'http://100.1.2.3:8100', rebuild: 'on' } });
     expect(called('dav_list')).toEqual([]);
   });
 
@@ -531,7 +553,7 @@ describe('Pinohub Share の場所', () => {
     tell(server('stopped'));
     await settle();
     expect(hits()).toContain('Pinohub Share: docs/in.txt');
-    expect(called('network_index_sync').at(-1)).toMatchObject({ targets: [{ id: places.list[0].id, held: true }] });
+    expect(called('network_index_sync').at(-1)).toMatchObject({ targets: [{ id: places.list[0].id, held: true }, { id: places.list[1].id, held: true }] });
     expect(called('network_index_forget')).toEqual([]);
     expect(shareLists()).toEqual([]);
   });
@@ -793,18 +815,12 @@ describe('ネットワークの場所（SMB：アプリの中でつないで開�
     expect(names()).toEqual(['public']);
   });
 
-  it('共有名の無い SMB を検索対象にし、見つけたファイルを選べる', async () => {
+  it('共有名の無い SMB も検索対象になり、見つけたファイルを選べる', async () => {
     places.add('ホスト', 'smb://nas');
     fake.dav.set('public/indexed.txt', { kind: 'file', etag: 'smb-file' });
     app = mount(App, { target });
     await settle();
-    button('「ホスト」を編集').click();
-    await settle();
-    document.querySelector<HTMLInputElement>('.place-index input')!.click();
-    submit();
-    await settle();
     const [place] = places.list;
-    expect(place.jumpIndex).toBe(true);
     openJump();
     await settle();
     const input = query('indexed.txt');

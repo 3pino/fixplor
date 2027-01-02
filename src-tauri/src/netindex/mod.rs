@@ -6,29 +6,34 @@
 //!   everything is sent there.
 
 mod entries;
+pub mod mounts;
 mod power;
 mod remote;
 #[cfg(test)]
 mod tests;
 
+use std::collections::hash_map::DefaultHasher;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use futures_util::future::BoxFuture;
+use percent_encoding::percent_decode_str;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tauri::{AppHandle, Emitter, Manager, State};
 use tokio::sync::Notify;
 
 pub use entries::Entries;
-use entries::{child_of, Walk};
+use entries::{child_of, skips, Walk};
 use remote::{Fetched, Server};
 
+use crate::fs::dirindex::{DirIndex, Ignore};
 use crate::fs::jump::{self, Anchor, NetworkHit};
-use crate::fs::{FsResult, Kind};
+use crate::fs::{name, FsResult, Kind};
 use crate::webdav::commands::Conns;
 use crate::webdav::DavEntry;
 
@@ -107,25 +112,61 @@ impl Limits {
     }
 }
 
+/// A listing as the index takes it
+#[derive(Debug, Default)]
+pub struct Listing {
+    pub dirs: Vec<String>,
+    pub files: Vec<String>,
+    /// What the folder looks like: the names, sizes and times of everything in it, the hidden ones too
+    pub stamp: u64,
+}
+
 /// What the index asks of the app
 pub trait Env: Send + Sync + 'static {
-    /// The folders and files directly in `dir` of a place, without the hidden ones
-    fn list<'a>(&'a self, place: &'a str, url: &'a str, dir: &'a str) -> BoxFuture<'a, FsResult<(Vec<String>, Vec<String>)>>;
+    /// The folders and files directly in `dir` of a place, without the hidden ones. A `url` without a scheme is
+    /// the folder of a mount
+    fn list<'a>(&'a self, place: &'a str, url: &'a str, dir: &'a str) -> BoxFuture<'a, FsResult<Listing>>;
+    /// The exclusions of the local index
+    fn ignored(&self) -> Vec<String>;
     /// Whether the OS saves power
     fn saving(&self) -> BoxFuture<'_, bool>;
     fn changed(&self, status: Status);
 }
 
-/// The names of a listing which belong to the index: folders and files
-pub fn split(listing: &[DavEntry]) -> (Vec<String>, Vec<String>) {
-    let (mut dirs, mut files) = (Vec::new(), Vec::new());
+/// The names of a listing which belong to the index, and what the folder looks like
+pub fn split(listing: &[DavEntry]) -> Listing {
+    let mut out = Listing::default();
     for entry in listing.iter().filter(|e| !e.hidden && !e.name.starts_with('.')) {
         match entry.kind {
-            Kind::Dir => dirs.push(entry.path.clone()),
-            Kind::File => files.push(entry.path.clone()),
+            Kind::Dir => out.dirs.push(entry.path.clone()),
+            Kind::File => out.files.push(entry.path.clone()),
         }
     }
-    (dirs, files)
+    let mut all: Vec<&DavEntry> = listing.iter().collect();
+    all.sort_by(|a, b| a.name.cmp(&b.name));
+    let mut stamp = DefaultHasher::new();
+    for entry in all {
+        (&entry.name, matches!(entry.kind, Kind::Dir), entry.size, entry.modified).hash(&mut stamp);
+    }
+    out.stamp = stamp.finish();
+    out
+}
+
+/// Where a place is, for the exclusions which are paths: the path of its address, or the folder of a mount
+fn base_of(url: &str) -> &str {
+    match url.split_once("://") {
+        Some((_, rest)) => rest.find('/').map_or("", |at| &rest[at..]),
+        None => url,
+    }
+}
+
+/// The exclusions for what is inside a place. Those which name the place itself are left out: `/run` is not
+/// meant for a share which is mounted below it
+fn ignore_inside(patterns: &[String], base: &str) -> Ignore {
+    let base = base.trim_end_matches(['/', '\\']);
+    let name = base.rsplit(['/', '\\']).next().unwrap_or(base);
+    let inside: Vec<String> = patterns.iter().filter(|p| base.is_empty() || !Ignore::new(std::slice::from_ref(p)).skips(name, base)).cloned().collect();
+    Ignore::new(&inside)
 }
 
 #[derive(Default)]
@@ -440,9 +481,26 @@ impl NetworkIndex {
         self.start(&mut inner)
     }
 
+    /// The exclusions changed: every place is read again when it is next looked at
+    pub fn reconfigured(&self) {
+        for place in self.lock().places.values_mut() {
+            place.until = 0;
+            place.etag = None;
+        }
+    }
+
+    /// The exclusions for a place, and where the place is
+    fn exclusions<'a>(&self, url: &'a str) -> (Ignore, &'a str) {
+        let base = base_of(url);
+        (ignore_inside(&self.env.ignored(), base), base)
+    }
+
     /// A folder was opened: what is directly in it is so now
     pub fn opened(&self, id: &str, url: &str, dir: &str, listing: &[DavEntry]) {
-        let (dirs, files) = split(listing);
+        let Listing { mut dirs, mut files, .. } = split(listing);
+        let (ignore, base) = self.exclusions(url);
+        dirs.retain(|path| !skips(&ignore, base, path));
+        files.retain(|path| !skips(&ignore, base, path));
         {
             let mut inner = self.lock();
             let Some(place) = inner.places.get_mut(id).filter(|p| p.url == url) else { return };
@@ -542,7 +600,10 @@ impl NetworkIndex {
                 }
                 match fetched {
                     Fetched::Got { entries, etag, .. } => {
-                        let entries = Arc::new(entries.under(prefix));
+                        let (ignore, base) = self.exclusions(&url);
+                        let mut entries = entries.under(prefix);
+                        entries.retain_wanted(&ignore, base);
+                        let entries = Arc::new(entries);
                         self.change(id, generation, |p| {
                             let now = now_ms();
                             (p.entries, p.built, p.until, p.partial, p.from_share, p.etag, p.paused) = (entries, now, now + FRESH, false, true, etag, false);
@@ -567,7 +628,9 @@ impl NetworkIndex {
                 if matches!(fetched, Fetched::Unreachable) {
                     self.server_down();
                 }
-                if let Fetched::Got { entries, etag, age_ms } = fetched {
+                if let Fetched::Got { mut entries, etag, age_ms } = fetched {
+                    let (ignore, base) = self.exclusions(&url);
+                    entries.retain_wanted(&ignore, base);
                     let newer = self.change(id, generation, |p| {
                         let began = now_ms().saturating_sub(age_ms);
                         p.etag = etag;
@@ -613,6 +676,7 @@ impl NetworkIndex {
         });
         let began = Instant::now();
         let (mut saved, mut published) = (Instant::now(), Instant::now());
+        let (ignore, base) = self.exclusions(&url);
         let end = loop {
             let now = {
                 let inner = self.lock();
@@ -633,8 +697,10 @@ impl NetworkIndex {
             let Some(dir) = walk.next_dir() else { break End::Walked };
             let listed = self.env.list(id, &url, &dir).await;
             match listed {
-                Ok((dirs, files)) => {
-                    walk.add(&dir, &dirs, &files);
+                Ok(Listing { mut dirs, mut files, stamp }) => {
+                    dirs.retain(|path| !skips(&ignore, base, path));
+                    files.retain(|path| !skips(&ignore, base, path));
+                    let taken = walk.add(&dir, &dirs, &files, stamp);
                     // what a first walk finds can be searched while it goes on
                     if first {
                         self.change(id, generation, |p| {
@@ -642,7 +708,9 @@ impl NetworkIndex {
                             if !dir.is_empty() {
                                 entries.dirs.insert(dir.clone());
                             }
-                            entries.files.extend(files.into_iter().filter(|file| child_of(&dir, file)));
+                            if taken {
+                                entries.files.extend(files.into_iter().filter(|file| child_of(&dir, file)));
+                            }
                         });
                         if published.elapsed() >= PUBLISH {
                             self.publish();
@@ -691,7 +759,7 @@ impl NetworkIndex {
                         }
                     }
                     p.entries = Arc::new(entries);
-                    (p.built, p.partial, p.from_share, p.walking) = (walk.started, walk.deep || walk.cut, false, false);
+                    (p.built, p.partial, p.from_share, p.walking) = (walk.started, walk.cut, false, false);
                     p.until = now_ms() + if walk.failed { RETRY } else { FRESH };
                 });
                 self.delete_walk(id);
@@ -746,14 +814,35 @@ impl NetworkIndex {
     }
 
     pub fn search(&self, req: &SearchRequest, cancel: &AtomicBool) -> SearchResponse {
-        let places: Vec<(String, String, Arc<Entries>)> = {
+        let places: Vec<(String, String, String, Arc<Entries>)> = {
             let inner = self.lock();
-            req.places.iter().filter_map(|label| inner.places.get(&label.id).map(|p| (label.id.clone(), label.label.clone(), p.entries.clone()))).collect()
+            req.places.iter().filter_map(|label| inner.places.get(&label.id).map(|p| (label.id.clone(), label.label.clone(), p.url.clone(), p.entries.clone()))).collect()
         };
-        let places: Vec<jump::NetworkPlace<'_>> = places.iter().map(|(id, label, e)| jump::NetworkPlace { id, label, dirs: &e.dirs, files: &e.files }).collect();
+        let places: Vec<jump::NetworkPlace<'_>> = places
+            .iter()
+            .map(|(id, label, url, e)| {
+                let nested = places.iter().enumerate().filter_map(|(at, other)| Some((path_within(url, &other.2)?, at))).collect();
+                jump::NetworkPlace { id, label, dirs: &e.dirs, files: &e.files, nested }
+            })
+            .collect();
         let (hits, more) = jump::search_network(&req.words, &req.anchors, &places, req.dirs_only, &req.exclude, req.limit, cancel);
         SearchResponse { hits, more }
     }
+}
+
+/// The way from the place at `outer` to the one at `inner`, as the start of the paths of `outer` (none: not inside it)
+fn path_within(outer: &str, inner: &str) -> Option<String> {
+    let rest = inner.strip_prefix(outer)?;
+    if !(outer.ends_with('/') || rest.starts_with('/')) {
+        return None;
+    }
+    let rest = rest.trim_matches('/');
+    if rest.is_empty() {
+        return None;
+    }
+    // an address is written with escapes, the folder of a mount is not
+    let names = rest.split('/').map(|part| if outer.contains("://") { name::from_bytes(&percent_decode_str(part).collect::<Vec<u8>>()) } else { part.to_string() });
+    Some(names.map(|part| part + "/").collect())
 }
 
 /// The name a place is found by
@@ -787,17 +876,22 @@ pub struct SearchResponse {
 struct App(AppHandle);
 
 impl Env for App {
-    fn list<'a>(&'a self, place: &'a str, url: &'a str, dir: &'a str) -> BoxFuture<'a, FsResult<(Vec<String>, Vec<String>)>> {
+    fn list<'a>(&'a self, place: &'a str, url: &'a str, dir: &'a str) -> BoxFuture<'a, FsResult<Listing>> {
         Box::pin(async move {
             let conns = self.0.state::<Conns>().inner().clone();
             let listing = match url.split_once("://").map(|(scheme, _)| scheme) {
                 Some("sftp") => crate::sftp::commands::index_list(&conns, place, url, dir).await?,
                 Some("ftp" | "ftps") => crate::ftp::commands::index_list(&conns, place, url, dir).await?,
                 Some("smb") => crate::smbnet::commands::index_list(&conns, place, url, dir).await?,
-                _ => conns.dav(place, url).await?.list(dir).await?,
+                Some(_) => conns.dav(place, url).await?.list(dir).await?,
+                None => mounts::list(url, dir).await?,
             };
             Ok(split(&listing))
         })
+    }
+
+    fn ignored(&self) -> Vec<String> {
+        self.0.try_state::<Arc<DirIndex>>().map(|index| index.ignore_patterns()).unwrap_or_default()
     }
 
     fn saving(&self) -> BoxFuture<'_, bool> {
@@ -830,6 +924,13 @@ pub async fn network_index_sync(index: State<'_, Shared>, targets: Vec<Target>, 
         spawn(index.clone());
     }
     Ok(index.status())
+}
+
+/// The mapped drives and network mounts, which are searched as places are
+#[tauri::command]
+pub async fn network_mounts(index: State<'_, Arc<DirIndex>>) -> Result<Vec<mounts::Mount>, String> {
+    let ignored = index.ignore_patterns();
+    tauri::async_runtime::spawn_blocking(move || mounts::found(&ignored)).await.map_err(|e| e.to_string())
 }
 
 #[tauri::command]

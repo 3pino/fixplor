@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import type { JumpAnchor } from './jump';
+import type { Mount } from './mounts';
 
 // ネットワークの場所のインデックスの作成・受け取り・保存・探索は、Rust（src-tauri/src/netindex/）がする。
 
@@ -51,6 +52,8 @@ export function createNetworkJumpIndex() {
   );
 
   return {
+    /** 割り当てドライブとネットワークのマウント（PC。Android は無い） */
+    mounts: (): Promise<Mount[]> => invoke<Mount[]>('network_mounts').then((found) => found ?? [], () => []),
     sync(targets: NetworkJumpTarget[], config: NetworkIndexConfig): void {
       void send<NetworkStatus>('network_index_sync', { targets, config }).then((next) => {
         if (next && !stopped) notify(next);

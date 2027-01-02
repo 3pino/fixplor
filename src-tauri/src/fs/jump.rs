@@ -253,6 +253,8 @@ pub struct NetworkPlace<'a> {
     pub label: &'a str,
     pub dirs: &'a BTreeSet<String>,
     pub files: &'a BTreeSet<String>,
+    /// この場所の中にある他の場所（そこまでのパスと、その場所の番号）。同じ項目は、中の場所のものとして出す
+    pub nested: Vec<(String, usize)>,
 }
 
 /// ネットワークの場所で見つけた 1 件。`path` は場所の中のパス
@@ -288,6 +290,17 @@ pub fn search_network(words: &[String], anchors: &[Anchor], places: &[NetworkPla
             text.push_str(": ");
             text.push_str(path);
             if !matches_path(&text, &q) {
+                continue;
+            }
+            // 中の場所で語が合わなければ、こちらで出す
+            let shown_inside = place.nested.iter().any(|(prefix, at)| {
+                path.strip_prefix(prefix.as_str()).is_some_and(|rest| {
+                    let inner = &places[*at];
+                    let set = if file { inner.files } else { inner.dirs };
+                    set.contains(rest) && matches_path(&format!("{}: {rest}", inner.label), &q)
+                })
+            });
+            if shown_inside {
                 continue;
             }
             let leaf = segments(path).last().unwrap_or("");

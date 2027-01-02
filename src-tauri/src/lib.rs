@@ -664,9 +664,10 @@ fn fs_dir_index_save(file: tauri::State<'_, std::sync::Arc<settings::IndexIgnore
 
 /// 除外設定を更新する。`rebuild` が真なら、保存の状態にかかわらず作り直す。
 #[tauri::command]
-fn fs_dir_index_configure(index: tauri::State<'_, std::sync::Arc<fs::dirindex::DirIndex>>, wsl: tauri::State<'_, std::sync::Arc<fs::wsl_index::WslIndex>>, ignore: Vec<String>, rebuild: bool) {
+fn fs_dir_index_configure(index: tauri::State<'_, std::sync::Arc<fs::dirindex::DirIndex>>, wsl: tauri::State<'_, std::sync::Arc<fs::wsl_index::WslIndex>>, network: tauri::State<'_, netindex::Shared>, ignore: Vec<String>, rebuild: bool) {
     index.configure(&ignore);
     wsl.configure(&ignore);
+    network.reconfigured();
     if rebuild {
         index.request_rebuild();
         wsl.forget_listed();
@@ -1157,6 +1158,7 @@ pub fn run() {
             netindex::network_index_suspend,
             netindex::network_index_forget,
             netindex::network_index_unshare,
+            netindex::network_mounts,
             network_jump_search,
             #[cfg(any(windows, target_os = "linux"))]
             desktop::fs_launch_dirs,

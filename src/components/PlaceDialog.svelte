@@ -49,7 +49,7 @@
   // svelte-ignore state_referenced_locally
   const first = split(place?.url ?? '');
   // svelte-ignore state_referenced_locally
-  let jumpIndex = $state(place?.jumpIndex === true);
+  let jumpIndex = $state(place?.jumpIndex !== false);
   let scheme = $state(first.scheme);
   let rest = $state(first.rest);
   // URL ごと貼り付けたとき、プロトコルを選択欄に移す
