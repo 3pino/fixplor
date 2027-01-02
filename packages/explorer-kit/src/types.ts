@@ -202,6 +202,11 @@ export interface ExplorerApi {
   copy(from: string, to: string, overwrite?: boolean, signal?: AbortSignal, onBytes?: ByteProgress): Promise<Entry>;
   /** `copy`, `move`, `copyLocalFile`, `putNative`, `getNative` and `putFrom` call their `onBytes` with the bytes they carry */
   carriesBytes?: boolean;
+  /**
+   * Only the calls that carry a file in or out of the place (`copyLocalFile`, `putNative`, `getNative`, `putFrom`) call
+   * their `onBytes`. Items are not counted ahead for a copy inside the place, which could not show the count
+   */
+  carriesBytesAcross?: boolean;
   /** Copies a local OS file (outside this place's root, e.g. Android DnD cache) to `path`. */
   copyLocalFile?(
     fromAbs: string,

@@ -440,6 +440,18 @@ impl Dav {
         Ok((size, files, dirs, false))
     }
 
+    /// ファイルの中身を、先頭から順に `tx` へ渡す。受け取る側がやめたら、そこで終わる
+    pub async fn stream_to(&self, rel: &str, tx: tokio::sync::mpsc::Sender<Bytes>) -> FsResult<()> {
+        let rb = self.req(Method::GET, join(&self.base, rel, false)?);
+        let mut res = self.send(rb, Ctx::Read).await?;
+        while let Some(chunk) = res.chunk().await.map_err(|e| net_error(&e))? {
+            if tx.send(chunk).await.is_err() {
+                break;
+            }
+        }
+        Ok(())
+    }
+
     /// ファイルの中身を、そのまま取りに行く。`range` はそのまま渡す。200・206 の他の成功（416 など）も、応答のまま返す
     pub async fn get_raw(&self, rel: &str, range: Option<&str>) -> FsResult<Response> {
         let mut rb = self.req(Method::GET, join(&self.base, rel, false)?);

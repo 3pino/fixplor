@@ -17,6 +17,7 @@ Fixplor は「このデバイス」を置き場所として渡しています（
 | `src-tauri/src/diagnostics.rs`・`src/lib/uiTrace.ts` | 診断ログに書いてよい行と、画面からの記録（画面・レポート・送信は共通の `tauri-plugin-diag` と app-kit-web の `diag`） |
 | `src-tauri/src/other_apps.rs`・`src/lib/openLink.ts` | ファイルと Web ページを他のアプリで開く（Linux は、Fixplor の WebView 用の環境変数を渡さない） |
 | `src-tauri/src/sftp/`・`ftp/`・`smbnet/` | SFTP・FTP／FTPS・SMB の操作とコマンド |
+| `src-tauri/src/netcopy.rs` | ネットワークの場所と、デバイス・別の場所との間のコピー（画面を通さない） |
 | `src-tauri/src/netindex/`・`src/lib/networkJumpIndex.ts` | ジャンプの、ネットワークの場所のインデックス（作成・受け取り・保存・探索は Rust。画面は依頼する） |
 | `windows/index/`・`src-tauri/src/fs/ntfs_service/` | Windows の NTFS インデックスサービス（C++ と MSI。任意）と、そのクライアント・インストール。通信の形は `protocol.hpp` と `ntfs_service.rs` |
 | `src-tauri/src/clipboard/` | OS のクリップボードへのファイルの受け渡し（Windows・Linux） |

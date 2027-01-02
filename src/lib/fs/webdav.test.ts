@@ -182,6 +182,24 @@ describe('SFTP（接続先が sftp:// なら、sftp_* のコマンド。書き�
     expect(calls[3].args).not.toHaveProperty('job');
   });
 
+  it('WebDAV・SFTP・FTP は、デバイスや別の置き場所との間を net_* で運ぶ', async () => {
+    for (const [base, proto] of [['https://nas.example/dav/', 'dav'], ['sftp://nas.example/home/', 'sftp'], ['ftp://nas.example/pub/', 'ftp']]) {
+      const { fs, calls } = make(() => raw('b', { path: 'b' }), { base });
+      await fs.api.putNative!('b', '/tmp/a');
+      await fs.api.getNative!('b', '/tmp/c');
+      await fs.api.putFrom!('b', { proto: 'smbnet', place: 'other', base: 'smb://nas.local/public/', path: 'x' });
+      const to = { proto, place: ID, base, path: 'b' };
+      expect(calls.map((c) => [c.cmd, c.args]), base).toMatchObject([
+        ['net_put_local', { to, local: '/tmp/a' }],
+        ['net_get_local', { from: to, dest: '/tmp/c' }],
+        ['net_put_from', { to, from: { proto: 'smbnet', place: 'other', path: 'x' } }],
+      ]);
+      expect(fs.api.serverRef!('b'), base).toEqual(to);
+      // 置き場所の中のコピー・移動は進み具合を伝えないので、大きさを先に数えない
+      expect([fs.api.carriesBytes, fs.api.carriesBytesAcross], base).toEqual([undefined, true]);
+    }
+  });
+
   it('FTP（ftp://・ftps://）は ftp_*。書き込みの続き・中止は共通', async () => {
     for (const base of ['ftp://nas.example/pub/', 'ftps://nas.example/']) {
       const { fs, calls } = make((cmd) => (cmd === 'dav_put_finish' ? raw('n.txt', { path: 'n.txt' }) : [raw('a.txt')]), { base });

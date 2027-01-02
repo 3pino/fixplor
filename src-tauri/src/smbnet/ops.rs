@@ -1152,6 +1152,32 @@ async fn receive(conn: &Conn, rel: &str, path: &Path, fresh: bool, progress: &Op
     res
 }
 
+/// `rel` の中身を、先頭から順に `tx` へ渡す。受け取る側がやめたら、そこで終わる
+pub async fn stream_to(conn: &Conn, rel: &str, tx: tokio::sync::mpsc::Sender<Bytes>) -> FsResult<()> {
+    let at = need(&conn.root, rel)?;
+    let r = open(conn, &at, &read_data()).await?;
+    let Resource::File(file) = r else {
+        close(&r).await;
+        return Err(FsError::new("not_found", "ファイルではありません"));
+    };
+    let res: FsResult<()> = async {
+        let total = file.get_len().await.map_err(err)?;
+        let mut pos = 0u64;
+        while pos < total {
+            let mut buf = vec![0u8; (total - pos).min(4 * BLOCK as u64) as usize];
+            read_full_range(&file, &mut buf, pos).await?;
+            pos += buf.len() as u64;
+            if tx.send(Bytes::from(buf)).await.is_err() {
+                break;
+            }
+        }
+        Ok(())
+    }
+    .await;
+    let _ = file.handle().close().await;
+    res
+}
+
 /// SMB のファイルを、このデバイスの `dest` へ新しく受け取る（同名があれば `exists`）。
 /// 一時の名前へ書いてから付け替える
 pub async fn get_local(conn: &Conn, rel: &str, dest: &Path, progress: Option<Progress>) -> FsResult<crate::fs::Entry> {

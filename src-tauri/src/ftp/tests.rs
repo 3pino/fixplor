@@ -279,10 +279,13 @@ async fn session(sock: TcpStream, store: Shared, features: Features) {
                     reply(&mut w, "425 Use PASV first").await;
                     continue;
                 };
+                // 受け始めるときに作り、受け終えてから遅れて書く。書く前に消したものは、また現れる（rclone と同じ）
+                store.lock().unwrap().files.insert(p.clone(), Vec::new());
                 reply(&mut w, "150 receiving").await;
                 let (mut data, _) = l.accept().await.unwrap();
                 let mut body = Vec::new();
                 data.read_to_end(&mut body).await.unwrap();
+                tokio::time::sleep(std::time::Duration::from_millis(200)).await;
                 store.lock().unwrap().files.insert(p, body);
                 reply(&mut w, "226 done").await;
             }
@@ -523,6 +526,54 @@ async fn 書き込み_作成_上書き_版が変わっていれば断る() {
     drop(tx);
     assert!(task.await.unwrap().is_err());
     assert!(fake.file("/pub/short.txt").is_none());
+}
+
+#[tokio::test]
+async fn 画面を通さずに運ぶ_途中で中止しても_元が残り_書きかけは残らない() {
+    use crate::netcopy::{get_local, put_from, put_local, Proto, Remote};
+    use crate::webdav::commands::{run_stoppable, Jobs};
+    let fake = start(FULL).await;
+    let conns = conns_with(&fake.base(), None);
+    let big: Vec<u8> = (0..3_000_000u32).map(|i| (i % 251) as u8).collect();
+    let dir = tempfile::tempdir().unwrap();
+    let src = dir.path().join("big.bin");
+    std::fs::write(&src, &big).unwrap();
+    let remote = |path: &str| Remote { proto: Proto::Ftp, place: "p".into(), base: fake.base(), path: path.into() };
+
+    put_local(&conns, &src, &remote("pub/big.bin"), never(), None).await.unwrap();
+    assert_eq!(fake.file("/pub/big.bin").unwrap(), big);
+    put_from(&conns, &remote("pub/b.txt"), &remote("c.txt"), never(), None).await.unwrap();
+    assert_eq!(fake.file("/c.txt").unwrap(), b"hello");
+    // 同名があれば断り、相手のファイルはそのまま
+    let e = put_local(&conns, &src, &remote("pub/b.txt"), never(), None).await.unwrap_err();
+    assert_eq!(e.code, "exists");
+    assert_eq!(fake.file("/pub/b.txt").unwrap(), b"hello");
+    let out = dir.path().join("out.bin");
+    get_local(&conns, &remote("pub/big.bin"), &out, never(), None).await.unwrap();
+    assert_eq!(std::fs::read(&out).unwrap(), big);
+
+    // 最初の進み具合で中止する
+    let jobs = Arc::new(Jobs::default());
+    let cancel = |job: &'static str| {
+        let jobs = jobs.clone();
+        let progress: crate::webdav::Progress = Arc::new(move |_, _| {
+            jobs.cancel(job);
+        });
+        Some(progress)
+    };
+    let to = remote("pub/half.bin");
+    let e = run_stoppable(&jobs, Some("up"), |stop| put_local(&conns, &src, &to, stop, cancel("up"))).await.unwrap_err();
+    assert_eq!(e.code, "aborted");
+    // 遅れて書くサーバーが、書き終えるのを待つ
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    assert!(!fake.names().iter().any(|n| n.contains("half.bin") || n.contains(".fixplor-")), "{:?}", fake.names());
+    assert_eq!(std::fs::read(&src).unwrap(), big);
+    let (from, half) = (remote("pub/big.bin"), dir.path().join("half.bin"));
+    let e = run_stoppable(&jobs, Some("dl"), |stop| get_local(&conns, &from, &half, stop, cancel("dl"))).await.unwrap_err();
+    assert_eq!(e.code, "aborted");
+    // 元のファイルと、先に受け取ったものだけ
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 2);
+    assert_eq!(fake.file("/pub/big.bin").unwrap(), big);
 }
 
 #[tokio::test]

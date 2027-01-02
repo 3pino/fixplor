@@ -301,19 +301,34 @@ export function createDavFs(options: DavOptions): DavFs {
     // 同じ置き場所の中のコピー・移動は、何件かを同時に送る（コピーは、サーバーの中で済む）
     api.transferConcurrency = 4;
     api.carriesBytes = true;
-    // このデバイスや別の SMB の置き場所との間は、中身を画面に通さず、Rust の中で流す（大きいファイルも、メモリに載せない）
-    const carry = <T,>(kind: string, cmd: string, args: Record<string, unknown>, signal: AbortSignal | undefined, onBytes: ByteProgress | undefined): Promise<T> => {
-      const job = newJob(kind);
-      return carrying(job, onBytes, () => runCancellable(signal, () => run<boolean>('dav_cancel', { job }), () => run<T>(cmd, { ...at, ...args, job })));
-    };
-    api.putNative = async (path, native, signal, onBytes) => entry(await carry<DavEntry>('up', 'smbnet_put_local', { path, local: native }, signal, onBytes));
-    api.getNative = async (path, native, signal, onBytes) => {
-      await carry<unknown>('dl', 'smbnet_get_local', { path, dest: native }, signal, onBytes);
-    };
-    api.serverRef = (path) => ({ protocol: 'smb', place: id, base, path });
-    api.putFrom = async (path, source, signal, onBytes) =>
-      entry(await carry<DavEntry>('cp', 'smbnet_put_from', { path, fromPlace: source.place, fromBase: source.base, fromPath: source.path }, signal, onBytes));
+  } else {
+    api.carriesBytesAcross = true;
   }
+  // このデバイスや別の置き場所との間は、中身を画面に通さず、Rust の中で流す（大きいファイルも、メモリに載せない）
+  const carry = <T,>(kind: string, cmd: string, args: Record<string, unknown>, signal: AbortSignal | undefined, onBytes: ByteProgress | undefined): Promise<T> => {
+    const job = newJob(kind);
+    return carrying(job, onBytes, () => runCancellable(signal, () => run<boolean>('dav_cancel', { job }), () => run<T>(cmd, { ...args, job })));
+  };
+  /** `net_*` のコマンドが受け取る、置き場所の中の 1 つのファイル */
+  const remote = (path: string) => ({ proto, place: id, base, path });
+  api.putNative = async (path, native, signal, onBytes) =>
+    entry(
+      proto === 'smbnet'
+        ? await carry<DavEntry>('up', 'smbnet_put_local', { ...at, path, local: native }, signal, onBytes)
+        : await carry<DavEntry>('up', 'net_put_local', { to: remote(path), local: native }, signal, onBytes),
+    );
+  api.getNative = async (path, native, signal, onBytes) => {
+    if (proto === 'smbnet') await carry<unknown>('dl', 'smbnet_get_local', { ...at, path, dest: native }, signal, onBytes);
+    else await carry<unknown>('dl', 'net_get_local', { from: remote(path), dest: native }, signal, onBytes);
+  };
+  api.serverRef = (path) => remote(path);
+  api.putFrom = async (path, source, signal, onBytes) =>
+    entry(
+      // SMB どうしは、サーバーの中でコピーできることがある
+      proto === 'smbnet' && source.proto === 'smbnet'
+        ? await carry<DavEntry>('cp', 'smbnet_put_from', { ...at, path, fromPlace: source.place, fromBase: source.base, fromPath: source.path }, signal, onBytes)
+        : await carry<DavEntry>('cp', 'net_put_from', { to: remote(path), from: source }, signal, onBytes),
+    );
 
   const read = (e: Entry): string => sources.note(davProxyUrl(id, base, e.path, `${e.modified}-${e.size}`, proxySrc), e.path);
   const urls: EntryUrls = {

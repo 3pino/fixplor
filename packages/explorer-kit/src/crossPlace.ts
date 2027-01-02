@@ -119,10 +119,12 @@ export type CrossOptions = {
 
 const CROSS_CONCURRENCY = 4;
 
+const tellsAcross = (api: ExplorerApi): boolean => !!api.carriesBytes || !!api.carriesBytesAcross;
+
 /** Whether every file of a transfer between the two is carried by a call that tells its bytes */
 const tellsBytes = (from: ExplorerApi, to: ExplorerApi): boolean =>
-  (!!to.carriesBytes && ((!!to.putNative && !!from.nativePath) || (!!to.putFrom && !!from.serverRef))) ||
-  (!!from.carriesBytes && !!from.getNative && !!to.nativePath);
+  (tellsAcross(to) && ((!!to.putNative && !!from.nativePath) || (!!to.putFrom && !!from.serverRef))) ||
+  (tellsAcross(from) && !!from.getNative && !!to.nativePath);
 
 async function fetchBlob(url: string, signal?: AbortSignal): Promise<Blob> {
   const res = await fetch(url, { signal, cache: 'no-store' });
