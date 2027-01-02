@@ -166,9 +166,14 @@ pub struct Walk {
 
 impl Walk {
     pub fn new(started: u64) -> Self {
+        Self::below(started, "")
+    }
+
+    /// A walk of what is in the folder `top` of the place
+    pub fn below(started: u64, top: &str) -> Self {
         Self {
             started,
-            todo: VecDeque::from([String::new()]),
+            todo: VecDeque::from([top.to_string()]),
             listed: HashSet::new(),
             seen: HashSet::new(),
             stamps: HashMap::new(),

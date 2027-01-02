@@ -45,7 +45,7 @@ Fixplor は「このデバイス」を置き場所として渡しています（
 | `src/lib/fs/pins.ts`・`src-tauri/src/webdav/pin.rs` | 証明書の指紋の固定（Rust の検証器と、確認・信頼の画面 `CertDialog.svelte`）。保管は保存先の `local/dav-pins.json` |
 | `src/lib/tabs.ts`・`src/components/TabBar.svelte`・`WindowControls.svelte`・`src/lib/windowControls.ts` | タブ（保存・復元の決まりと、タブの欄。デスクトップはタイトルバーを兼ねる。別のウィンドウで開く） |
 | `src/components/SettingsView.svelte`・`HotkeySettings.svelte`・`src/lib/hotkeys.ts` | 設定のタブ（ホットキーの一覧・バージョンと更新）。ホットキーの画面・決まりは、土台 `@3pino/app-kit-web`（`settings/HotkeySettings.svelte`・`core/hotkeyBook`） |
-| `src/lib/fs/search.ts`・`src-tauri/src/fs/search.rs` | 検索（ネットワークの場所は手元で上限つき、このデバイスは Rust で流して返す） |
+| `src-tauri/src/fs/search.rs`・`src-tauri/src/netsearch.rs` | 検索（このデバイスとネットワークの場所。どちらも Rust で流して返す） |
 | `src/lib/updateBackend.ts`・`stores/updater.svelte.ts` | アプリの更新（土台 `@3pino/app-kit-web` の Updater）。Android は tauri-kit の `apk-updater` で APK を取って渡す |
 | `src-tauri/src/work.rs`・`src-tauri/plugins/storage/`（`FileOperationService.kt`） | 更新（tauri-kit の `tauri-plugin-update-restart`）。ファイル操作は Rust で作業に登録し、終了の前に中止して片付けを待つ（Android は前景サービスも動かす）。取り込みの途中のフォルダ（WebDAV を除く）と解凍は、一時の名前（`.fixplor-*.part`）に書いてから最後の名前にする。画面の作業の一覧に実行中のものがある間は、画面からも作業に登録する（`App.svelte`）。再起動した後は、ウィンドウ（`desktop.rs`）とタブ（`App.svelte`）を戻す |
 | `plugins/fixplor/` | Disnans のプラグイン（`plugins/fixplor/README.md`） |
