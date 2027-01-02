@@ -5,7 +5,8 @@
 
 mod device;
 mod old;
-mod server;
+// 各方式の試験から、書き戻しを確認する
+pub(crate) mod server;
 mod store;
 mod sync;
 mod watch;

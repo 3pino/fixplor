@@ -724,6 +724,31 @@ async fn つないだ接続は_使い回す() {
     assert_eq!(pool_idle, 0);
 }
 
+/// 開いて編集の書き戻し: 開いた版のままなら置き換え、変わっていれば元を残す。新しく作るときは上書きしない。書きかけは残らない
+#[tokio::test]
+async fn an_edit_replaces_only_the_version_it_was_made_from() {
+    use crate::edits::server::{Network, Proto, Server, Target};
+    let fake = start(FULL).await;
+    let base = fake.base();
+    let net = Network(conns_with(&base, None));
+    let target = Target { proto: Proto::Ftp, place: "p".into(), base };
+    let dir = tempfile::tempdir().unwrap();
+    let src = dir.path().join("src");
+    std::fs::write(&src, "mine, longer than before").unwrap();
+    let read = |p: &str| fake.store.lock().unwrap().files.get(p).map(|b| String::from_utf8_lossy(b).into_owned());
+
+    let version = net.stat(&target, "pub/b.txt").await.unwrap().unwrap();
+    net.put(&target, "pub/b.txt", &src, Some(&version), None, never()).await.unwrap();
+    assert_eq!(read("/pub/b.txt").as_deref(), Some("mine, longer than before"));
+
+    fake.store.lock().unwrap().files.insert("/pub/b.txt".into(), b"theirs".to_vec());
+    assert_eq!(net.put(&target, "pub/b.txt", &src, Some(&version), None, never()).await.unwrap_err().code, "precondition");
+    assert_eq!(net.put(&target, "pub/b.txt", &src, None, None, never()).await.unwrap_err().code, "exists");
+    assert_eq!(read("/pub/b.txt").as_deref(), Some("theirs"));
+    let store = fake.store.lock().unwrap();
+    assert!(!store.files.keys().chain(store.dirs.iter()).any(|p| p.contains(".fixplor-")), "{:?}", store.dirs);
+}
+
 #[test]
 fn サーバーの返事は_画面が分岐に使う名前になる() {
     let reply = |status: Status, text: &str| err(FtpError::UnexpectedResponse(Response::new(status, text.as_bytes().to_vec())));
