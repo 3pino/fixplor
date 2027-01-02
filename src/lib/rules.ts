@@ -277,6 +277,7 @@ const MORE_NAMED_FOLDERS: NamedFolder[] = [
   // Material では灰色で、色相では表せない
   ['deprecated', 'folder-ban', 'var(--text-muted)', ['deprecated']],
   ['backup', 'folder-archive', 70, ['bkp', 'bkps', 'bak', 'baks', 'backup', 'backups', 'back-up', 'back-ups', 'history', 'histories']],
+  ['images', 'folder-image', 183, ['images', 'image', 'imgs', 'img', 'icons', 'icon', 'icos', 'ico', 'figures', 'figure', 'figs', 'fig', 'screenshot', 'screenshots', 'screengrab', 'screengrabs', 'pic', 'pics', 'pix', 'picture', 'pictures', 'photo', 'photos', 'photograph', 'photographs', 'texture', 'textures', 'cam', 'camera']],
 ];
 
 /**
