@@ -481,11 +481,16 @@ impl DirIndex {
         }
     }
 
-    /// `root` の下を（作っている途中の分も含めて）1 つでも読んだか
+    /// An index as left by an earlier run which knows only these folders
     #[cfg(all(test, windows))]
-    pub fn has_read_under(&self, root: &Path) -> bool {
-        let under = |list: &[String]| list.iter().any(|p| Path::new(p).starts_with(root));
-        under(&self.dirs.read().unwrap()) || self.partial.read().unwrap().iter().any(|c| under(c))
+    pub fn knowing(folders: &[PathBuf]) -> Self {
+        let index = Self::load(None);
+        let mut list: Vec<String> = folders.iter().map(|d| names::wire(d)).collect();
+        list.sort();
+        *index.dirs.write().unwrap() = Arc::new(list);
+        index.updated.store(now_ms(), Ordering::Relaxed);
+        index.built_sig.store(signature(&index.ignore.read().unwrap()), Ordering::Relaxed);
+        index
     }
 
     #[cfg(all(test, windows))]
