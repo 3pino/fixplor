@@ -11,9 +11,9 @@ use std::sync::Arc;
 use windows::core::{HSTRING, PCWSTR};
 use windows::Win32::Foundation::{CloseHandle, ERROR_IO_PENDING, HANDLE, WAIT_OBJECT_0};
 use windows::Win32::Storage::FileSystem::{
-    BusTypeMmc, BusTypeSd, BusTypeUsb, CreateFileW, FindCloseChangeNotification, FindFirstChangeNotificationW, FindNextChangeNotification, GetDriveTypeW, GetVolumePathNameW, FILE_FLAGS_AND_ATTRIBUTES,
-    FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OVERLAPPED, FILE_LIST_DIRECTORY, FILE_NOTIFY_CHANGE_ATTRIBUTES, FILE_NOTIFY_CHANGE_CREATION, FILE_NOTIFY_CHANGE_DIR_NAME, FILE_NOTIFY_CHANGE_FILE_NAME,
-    FILE_NOTIFY_CHANGE_LAST_WRITE, FILE_NOTIFY_CHANGE_SIZE, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
+    BusTypeMmc, BusTypeSd, BusTypeUsb, CreateFileW, FileRemoteProtocolInfo, FindCloseChangeNotification, FindFirstChangeNotificationW, FindNextChangeNotification, GetDriveTypeW, GetFileInformationByHandleEx,
+    GetVolumePathNameW, FILE_FLAGS_AND_ATTRIBUTES, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OVERLAPPED, FILE_LIST_DIRECTORY, FILE_NOTIFY_CHANGE_ATTRIBUTES, FILE_NOTIFY_CHANGE_CREATION, FILE_NOTIFY_CHANGE_DIR_NAME,
+    FILE_NOTIFY_CHANGE_FILE_NAME, FILE_NOTIFY_CHANGE_LAST_WRITE, FILE_NOTIFY_CHANGE_SIZE, FILE_READ_ATTRIBUTES, FILE_REMOTE_PROTOCOL_INFO, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
 };
 use windows::Win32::System::Ioctl::{
     PropertyStandardQuery, StorageDeviceProperty, FSCTL_REQUEST_OPLOCK, IOCTL_STORAGE_QUERY_PROPERTY, OPLOCK_LEVEL_CACHE_HANDLE, OPLOCK_LEVEL_CACHE_READ, REQUEST_OPLOCK_CURRENT_VERSION, REQUEST_OPLOCK_INPUT_BUFFER,
@@ -25,6 +25,8 @@ use windows::Win32::System::IO::{CancelIoEx, DeviceIoControl, GetOverlappedResul
 const DRIVE_REMOVABLE: u32 = 2;
 const DRIVE_FIXED: u32 = 3;
 const DRIVE_CDROM: u32 = 5;
+/// `WNNC_NET_SMB`
+const SMB: u32 = 0x0002_0000;
 
 struct Event(HANDLE);
 
@@ -59,6 +61,22 @@ impl Drop for Watch {
     fn drop(&mut self) {
         let _ = unsafe { SetEvent(self.stop.0) };
     }
+}
+
+/// 他のデバイスの変更が届くのは SMB の共有だけ。WebDAV のドライブや WSL などには届かない
+pub fn unnoticed(dir: &Path) -> bool {
+    let text = dir.to_string_lossy().to_ascii_lowercase();
+    text.starts_with(r"\\wsl$\") || text.starts_with(r"\\wsl.localhost\") || protocol(dir).is_some_and(|p| p != SMB)
+}
+
+/// ネットワークの場所にあるフォルダの通信の方式（`WNNC_NET_*`）。このデバイスの中のもの・開けないものは None
+fn protocol(dir: &Path) -> Option<u32> {
+    let name = HSTRING::from(dir.as_os_str());
+    let handle = unsafe { CreateFileW(&name, FILE_READ_ATTRIBUTES.0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, None, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, None) }.ok()?;
+    let mut info = FILE_REMOTE_PROTOCOL_INFO::default();
+    let asked = unsafe { GetFileInformationByHandleEx(handle, FileRemoteProtocolInfo, (&mut info as *mut FILE_REMOTE_PROTOCOL_INFO).cast(), size_of::<FILE_REMOTE_PROTOCOL_INFO>() as u32) };
+    let _ = unsafe { CloseHandle(handle) };
+    asked.is_ok().then_some(info.Protocol)
 }
 
 pub fn watch(dir: &Path, changed: Changed) -> Option<Watch> {
@@ -260,6 +278,18 @@ mod tests {
             std::thread::sleep(Duration::from_millis(20));
         }
         !watch.alive()
+    }
+
+    #[test]
+    fn only_network_folders_other_than_smb_shares_miss_changes_made_elsewhere() {
+        let tmp = tempfile::tempdir().unwrap();
+        assert_eq!(protocol(tmp.path()), None);
+        assert!(!unnoticed(tmp.path()));
+        // the administrative share of this system
+        let shared = std::path::PathBuf::from(tmp.path().to_str().unwrap().replacen("C:", r"\\localhost\C$", 1));
+        assert_eq!(protocol(&shared), Some(SMB));
+        assert!(!unnoticed(&shared));
+        assert!(unnoticed(Path::new(r"\\wsl.localhost\Any\home")));
     }
 
     #[test]

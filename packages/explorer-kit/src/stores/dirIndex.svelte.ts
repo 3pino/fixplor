@@ -4,6 +4,11 @@ import type { DirIndexLike, DirState, Entry } from '../types';
 
 /** 読めなかった一覧を読み直すまでの時間（ms） */
 const RETRY_MS = 5_000;
+/**
+ * How long after a read of a followed folder ends the next one starts. Nothing says when such a folder changes, so
+ * there is no signal to wait for; the pause is what keeps the place from being asked without end
+ */
+export const FOLLOW_MS = 5_000;
 
 export function affects(dir: string, changed: string): boolean {
   if (dir === changed || dir === parentOf(changed)) return true;
@@ -26,6 +31,8 @@ export type DirIndexOptions = {
   list(dir: string): Promise<Entry[]>;
   /** 失敗が「そのフォルダが無い」か。省くと、どの失敗も error */
   isMissing?(e: unknown): boolean;
+  /** Whether reading again cannot help (a refused password): a followed folder is then left alone */
+  isFinal?(e: unknown): boolean;
 };
 
 /**
@@ -44,6 +51,10 @@ export class DirIndex implements DirIndexLike {
   private reads = new Map<string, { took: number; end: number }>();
   private waits = new Map<string, ReturnType<typeof setTimeout>>();
   private held = false;
+  private followed = new Set<string>();
+  private follows = new Map<string, ReturnType<typeof setTimeout>>();
+  /** Folders whose last read failed in a way that reading again cannot help */
+  private refused = new Set<string>();
 
   constructor(private readonly options: DirIndexOptions) {}
 
@@ -87,6 +98,31 @@ export class DirIndex implements DirIndexLike {
     this.load(dir, 'refresh');
   }
 
+  /**
+   * Keeps reading these folders, whose places tell of no change, each `FOLLOW_MS` after its last read ended. Takes
+   * the place of the folders given before
+   */
+  follow(dirs: readonly string[]): void {
+    this.followed = new Set(dirs);
+    for (const dir of [...this.follows.keys()]) if (!this.followed.has(dir)) this.unschedule(dir);
+    for (const dir of this.followed) this.schedule(dir);
+  }
+
+  /** The next read of a followed folder. Not while one is running or waiting: its end comes here again */
+  private schedule(dir: string): void {
+    if (!this.followed.has(dir) || this.follows.has(dir) || this.waits.has(dir) || this.refreshing.has(dir) || this.refused.has(dir)) return;
+    if (this.dirs.get(dir)?.kind !== 'ok') return;
+    this.follows.set(dir, setTimeout(() => {
+      this.follows.delete(dir);
+      this.refresh(dir);
+    }, FOLLOW_MS));
+  }
+
+  private unschedule(dir: string): void {
+    clearTimeout(this.follows.get(dir));
+    this.follows.delete(dir);
+  }
+
   /** While held (a name is being typed in a list), `refresh` leaves the lists as they are */
   hold(on: boolean): void {
     this.held = on;
@@ -101,6 +137,7 @@ export class DirIndex implements DirIndexLike {
   private load(dir: string, mode: LoadMode): void {
     const g = this.gen.get(dir) ?? 0;
     const started = Date.now();
+    this.unschedule(dir);
     if (mode === 'first') this.dirs.set(dir, { kind: 'loading' });
     else this.refreshing.add(dir);
     const done = (apply: () => void): void => {
@@ -115,9 +152,11 @@ export class DirIndex implements DirIndexLike {
       }
       apply();
       if (this.later.delete(dir)) this.refresh(dir);
+      else this.schedule(dir);
     };
     this.options.list(dir).then(
       (list) => done(() => {
+        this.refused.delete(dir);
         const entries = new Map(list.map((e) => [e.name, e]));
         const old = this.dirs.get(dir);
         if (mode === 'refresh' && old?.kind === 'ok' && !old.stale && sameEntries(old.entries, entries)) return;
@@ -125,6 +164,7 @@ export class DirIndex implements DirIndexLike {
         this.loaded(dir, entries);
       }),
       (e: unknown) => done(() => {
+        if (this.options.isFinal?.(e)) this.refused.add(dir);
         const missing = this.options.isMissing?.(e) ?? false;
         // Nobody asked for this read: a place that does not answer keeps showing what it had
         if (mode === 'refresh' && !missing && this.dirs.get(dir)?.kind === 'ok') return;
@@ -145,6 +185,8 @@ export class DirIndex implements DirIndexLike {
     this.reads.clear();
     for (const timer of this.waits.values()) clearTimeout(timer);
     this.waits.clear();
+    for (const dir of [...this.follows.keys()]) this.unschedule(dir);
+    this.refused.clear();
   }
 
   /**

@@ -1109,6 +1109,7 @@ pub fn run() {
             tauri_kit::commands::open_devtools,
             fs_list,
             watch::fs_watch,
+            watch::fs_unnoticed,
             thumbs::thumbs_forget,
             thumbs::thumbs_keep,
             fs_stat,

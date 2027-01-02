@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { DirIndex, affects } from './dirIndex.svelte';
+import { DirIndex, FOLLOW_MS, affects } from './dirIndex.svelte';
 import { file } from '../test-support/fakes';
 
 const tick = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
@@ -102,6 +102,72 @@ describe('一覧の手元の写し', () => {
       releases[1]();
       await vi.advanceTimersByTimeAsync(0);
       expect(releases).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('a followed folder is read again a pause after each read ends, and no longer once let go', async () => {
+    vi.useFakeTimers();
+    try {
+      const releases: (() => void)[] = [];
+      const index = new DirIndex({ list: () => new Promise((r) => releases.push(() => r([]))) });
+      index.follow(['d']);
+      index.ensure('d');
+      // the read takes long: nothing else is asked meanwhile
+      await vi.advanceTimersByTimeAsync(FOLLOW_MS * 3);
+      expect(releases).toHaveLength(1);
+      releases[0]();
+      await vi.advanceTimersByTimeAsync(0);
+      await vi.advanceTimersByTimeAsync(FOLLOW_MS * 3 - 1);
+      // 15 s of reading are rested as long before the next read
+      expect(releases).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(releases).toHaveLength(2);
+      releases[1]();
+      await vi.advanceTimersByTimeAsync(FOLLOW_MS - 1);
+      expect(releases).toHaveLength(2);
+      // following the same folder again does not start the pause over
+      index.follow(['d']);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(releases).toHaveLength(3);
+      releases[2]();
+      await vi.advanceTimersByTimeAsync(0);
+      index.follow([]);
+      await vi.advanceTimersByTimeAsync(FOLLOW_MS * 3);
+      expect(releases).toHaveLength(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('a followed folder is left alone after a failure which reading again cannot help, until a read succeeds', async () => {
+    vi.useFakeTimers();
+    try {
+      let failure: string | null = null;
+      const list = vi.fn(async () => {
+        if (failure) throw new Error(failure);
+        return [file('d/a.txt', 1)];
+      });
+      const index = new DirIndex({ list, isFinal: (e) => e instanceof Error && e.message === 'auth' });
+      index.ensure('d');
+      await vi.advanceTimersByTimeAsync(0);
+      index.follow(['d']);
+      failure = 'offline';
+      await vi.advanceTimersByTimeAsync(FOLLOW_MS * 2);
+      expect(list).toHaveBeenCalledTimes(3);
+      failure = 'auth';
+      await vi.advanceTimersByTimeAsync(FOLLOW_MS * 4);
+      expect(list).toHaveBeenCalledTimes(4);
+      index.follow(['d']);
+      await vi.advanceTimersByTimeAsync(FOLLOW_MS * 4);
+      expect(list).toHaveBeenCalledTimes(4);
+      // the list read before stays, and coming back to it reads it again
+      expect(index.state('d')?.kind).toBe('ok');
+      failure = null;
+      index.refresh('d');
+      await vi.advanceTimersByTimeAsync(FOLLOW_MS);
+      expect(list).toHaveBeenCalledTimes(6);
     } finally {
       vi.useRealTimers();
     }
