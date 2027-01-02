@@ -259,6 +259,8 @@ const NAMED_FOLDERS: NamedFolder[] = [
 /**
  * NAMED_FOLDERS の続き。色の無い形で保存されたことがないので、UNTIL_0188 には入れない（入れると、利用者が色を消したルールに色が戻る）。
  * 音声・動画は、同じ種類のファイルのルールと同じ色相。backup は、フォルダ版のアイコンが無いので、archive と同じアイコンと色相。
+ * ui は layout、utils は helper、app は core と components、resource は log の名前も持つ（同じアイコンなので 1 つのルールにし、色相は先の名前のもの）。
+ * resource・class・views などは、上のルールとアイコンが同じなので、色相はそれぞれの Material の色にして見分ける。
  * Material の名前のうち、アイコンに合わないもの（portable・portability は持ち運べるアプリ、media は画像なども入る、it はカバレッジではなく試験）は入れない
  */
 const MORE_NAMED_FOLDERS: NamedFolder[] = [
@@ -278,6 +280,22 @@ const MORE_NAMED_FOLDERS: NamedFolder[] = [
   ['deprecated', 'folder-ban', 'var(--text-muted)', ['deprecated']],
   ['backup', 'folder-archive', 70, ['bkp', 'bkps', 'bak', 'baks', 'backup', 'backups', 'back-up', 'back-ups', 'history', 'histories']],
   ['images', 'folder-image', 183, ['images', 'image', 'imgs', 'img', 'icons', 'icon', 'icos', 'ico', 'figures', 'figure', 'figs', 'fig', 'screenshot', 'screenshots', 'screengrab', 'screengrabs', 'pic', 'pics', 'pix', 'picture', 'pictures', 'photo', 'photos', 'photograph', 'photographs', 'texture', 'textures', 'cam', 'camera']],
+  ['ui', 'folder-mouse-pointer', 322, ['presentation', 'gui', 'ui', 'ux', 'layout', 'layouts']],
+  ['utils', 'folder-sliders', 131, ['util', 'utils', 'utility', 'utilities', 'helper', 'helpers']],
+  ['app', 'folder-app', 25, ['app', 'apps', 'application', 'applications', 'core', 'components', 'widget', 'widgets', 'fragments']],
+  ['debug', 'folder-bug', 72, ['debug', 'debugger', 'debugging']],
+  ['api', 'folder-api', 84, ['api', 'apis', 'restapi']],
+  ['event', 'folder-event', 84, ['event', 'events']],
+  ['messages', 'folder-messages', 64, ['message', 'messages', 'messaging', 'forum', 'chat', 'chats', 'conversation', 'conversations', 'dialog', 'dialogs']],
+  ['resource', 'folder-text', 84, ['resource', 'resources', 'res', 'asset', 'assets', 'static', 'report', 'reports', 'log', 'logs', 'logging']],
+  ['generator', 'folder-sync', 25, ['generator', 'generators', 'generated', 'cfn-gen', 'gen', 'gens', 'auto']],
+  ['class', 'folder-database', 25, ['class', 'classes', 'model', 'models', 'schemas', 'schema']],
+  ['development', 'folder-code', 243, ['dev', 'development']],
+  ['scripts', 'folder-terminal', 228, ['script', 'scripts', 'scripting', 'xtask']],
+  // web のフォルダ。Material での名前は public
+  ['public', 'folder-cloud', 241, ['public', 'www', 'wwwroot', 'web', 'website', 'websites', 'site', 'browser', 'browsers', 'proxy']],
+  ['i18n', 'folder-type', 274, ['i18n', 'internationalization', 'lang', 'langs', 'language', 'languages', 'locale', 'locales', 'l10n', 'localization', 'translation', 'translate', 'translations', 'tx']],
+  ['views', 'folder-image', 38, ['view', 'views', 'screen', 'screens', 'page', 'pages', 'public_html', 'html']],
 ];
 
 /**
@@ -288,7 +306,7 @@ const SAME_AS: Record<string, string[]> = {
   test: ['snapshot', 'e2e', 'integration-test', 'integration-tests'],
   dist: ['releases', 'target', 'artifact', 'artifacts'],
   packages: ['library', 'dependency', 'crate'],
-  shared: ['share', 'public'],
+  shared: ['share'],
   console: ['terminal', 'cli'],
   database: ['seeder'],
   downloader: ['download', 'downloads'],
@@ -447,6 +465,9 @@ function ruleGroups() {
     kind('claude', 'Claude', exactly(['CLAUDE.md', 'CLAUDE.local.md', '.claude.json']), { icon: 'brand-claude', hue: 39 }),
     kind('agents', 'AGENTS.md', exactly(['AGENTS.md', 'CLAUDE.md', 'GEMINI.md', 'copilot-instructions.md', 'QWEN.md', 'CONVENTIONS.md']), { icon: 'bot' }),
     kind('playwright', 'Playwright', [{ field: 'basename', op: 'startsWith', value: 'playwright.config.' }], { icon: 'brand-playwright', hue: 143 }),
+    // 名前は Material Icon Theme の readme と license。色は持たず、Markdown などの下のルールのもの
+    kind('readme', 'README', exactly(['README', 'README.md', 'README.rst', 'README.txt']), { icon: 'info' }),
+    kind('license', 'LICENSE', matching('^((licen[cs]e|copying|copyright)(\\.(md|rst|txt))?|licen[cs]e-(agpl|apache|bsd|mit|gpl|lgpl))$'), { icon: 'award' }),
     kind('markdown', 'Markdown', ext(['md', 'mdx', 'markdown', 'rmd']), { icon: 'brand-markdown', color: 'var(--text)' }),
     kind('python', 'Python', endsWith(['py.typed', 'py', 'pyc', 'pyd', 'pyi', 'pyo', 'pyw', 'pyx', 'pxi', 'pxd']), { icon: 'brand-python', hue: 82 }),
     kind('docker', 'Docker', endsWith(['dockerfile', 'dockerignore']), { icon: 'brand-docker', hue: 254 }),
@@ -521,12 +542,12 @@ function ruleGroups() {
     kind('rust', 'Rust', [{ field: 'basename', op: 'regex', value: '\\.(rs|rlib)$|^(Cargo\\.(toml|lock)|rust-toolchain(\\.toml)?|\\.?rustfmt\\.toml|\\.?clippy\\.toml)$' }], { icon: 'brand-rust', hue: 50 }),
     kind('nodejs', 'Node.js', [{ field: 'basename', op: 'regex', value: '\\.node$|^\\.(nvmrc|node-version)$' }], { icon: 'brand-nodejs', hue: 139 }),
     // gradle-wrapper.jar は Gradle のまま（上にある）
-    kind('java', 'Java', ext(['java', 'jar']), { icon: 'brand-java', hue: 63 }),
+    kind('java', 'Java', ext(['java', 'jar', 'class']), { icon: 'brand-java', hue: 63 }),
     kind('kotlin', 'Kotlin', ext(['kt', 'kts']), { icon: 'brand-kotlin', hue: 289 }),
     kind('svelte', 'Svelte', endsWith(['svelte', 'svelte.js', 'svelte.ts', 'svelte.config.js', 'svelte.config.ts']), { icon: 'brand-svelte', hue: 34 }),
     kind('swift', 'Swift', ext(['swift']), { icon: 'brand-swift', hue: 32 }),
     kind('toml', 'TOML', ext(['toml']), { icon: 'brand-toml', hue: 39 }),
-    // .h は、C・C++・Objective-C のどれかを名前で区別できないので、入れない
+    // .h は、C・C++・Objective-C のどれかを名前で区別できないので、製品のルールにせず、下の「ヘッダー」のルールにする
     kind('c', 'C', ext(['c']), { icon: 'brand-c', hue: 251 }),
     kind('cpp', 'C++', ext(['cpp', 'cc', 'cxx', 'hpp', 'hh', 'hxx']), { icon: 'brand-cpp', hue: 250 }),
     kind('csharp', 'C#', ext(['cs', 'csx', 'csproj']), { icon: 'brand-csharp', hue: 282 }),
@@ -561,16 +582,20 @@ function ruleGroups() {
     // .ts は動画（MPEG-TS）の名前でもあるが、TypeScript にする。.mts はビデオカメラの動画に多いので、.d.mts だけ
     kind('react', 'React', ext(['jsx', 'tsx']), { icon: 'brand-react', hue: 219 }),
     kind('vue', 'Vue', [{ field: 'basename', op: 'regex', value: '\\.vue$|^vue\\.config\\.[cm]?[jt]s$' }], { icon: 'brand-vue', hue: 161 }),
+    // 色は持たず、下の TypeScript のもの
+    kind('test', 'TypeScript のテスト', matching('\\.(test|spec)\\.ts$'), { icon: 'flask-conical' }),
     kind('typescript', 'TypeScript', [{ field: 'basename', op: 'regex', value: '\\.(ts|cts|d\\.mts)$|^tsconfig(\\..+)?\\.json$' }], { icon: 'brand-typescript', hue: 253 }),
     kind('javascript', 'JavaScript', [{ field: 'basename', op: 'regex', value: '\\.(js|mjs|cjs)$|^jsconfig(\\..+)?\\.json$' }], { icon: 'brand-javascript', hue: 101 }),
     kind('html', 'HTML', ext(['html', 'htm', 'xhtml']), { icon: 'brand-html5', hue: 36 }),
     kind('css', 'CSS', ext(['css']), { icon: 'brand-css3', hue: 247 }),
   ].map((r) => ({ ...r, conditions: [FILE_ONLY, ...r.conditions] }));
   const others: AppearanceRule[] = [
+    kind('ini', 'INI, CONF, properties', ext(['ini', 'conf', 'properties']), { icon: 'file-cog' }),
+    kind('terminal', 'BAT, ZSH', ext(['bat', 'zsh']), { icon: 'terminal' }),
     kind(
       'settings',
       '設定ファイル',
-      endsWith(['bash_profile', 'bashrc', 'clang-format', 'clang-tidy', 'ds_store', 'gitconfig', 'luacheckrc', 'luaurc', 'pylintrc', 'zprofile', 'zshenv', 'zshrc', 'config', 'Directory.Build.props', 'Directory.Build.targets', 'Directory.Packages.props', 'bat', 'cfg', 'conf', 'ini']),
+      endsWith(['bash_profile', 'bashrc', 'clang-format', 'clang-tidy', 'ds_store', 'gitconfig', 'luacheckrc', 'luaurc', 'pylintrc', 'zprofile', 'zshenv', 'zshrc', 'config', 'Directory.Build.props', 'Directory.Build.targets', 'Directory.Packages.props', 'cfg']),
       { icon: 'settings' },
     ),
     kind('video', '動画', ext(['3gp', 'cast', 'm4v', 'mkv', 'mov', 'mp4', 'ogv', 'ogx', 'webm', 'wmv']), { icon: 'film', hue: 62 }),
@@ -584,6 +609,17 @@ function ruleGroups() {
     kind('json', 'JSON', ext(['cson', 'json', 'jsonc', 'jsonl']), { icon: 'braces', hue: 109 }),
     kind('ebook', '電子書籍', ext(['ebook', 'epub', 'mobi']), { icon: 'book-open', hue: 70 }),
     kind('sha', 'sha', ext(['sha1', 'sha224', 'sha256', 'sha384', 'sha512']), {icon: 'shield-check'}),
+    kind('xml', 'XML', ext(['xml']), { icon: 'code-xml' }),
+    kind('font', 'フォント', ext(['woff', 'woff2', 'ttf', 'otf']), { icon: 'type' }),
+    kind('binary', 'バイナリ', ext(['o', 'so', 'a']), { icon: 'binary' }),
+    // 色相は C のルールのもの
+    kind('header', 'ヘッダー', ext(['h']), { icon: 'file-h', hue: 251 }),
+    // Cargo.lock のように製品が決まるものは、上の製品のルール
+    kind('lock', 'ロックファイル', ext(['lock']), { icon: 'lock' }),
+    kind('assembly', 'アセンブリ', ext(['s']), { icon: 'cpu' }),
+    kind('key', '鍵', ext(['pem', 'key', 'pub']), { icon: 'key-round' }),
+    kind('log', 'ログ', ext(['log']), { icon: 'scroll-text' }),
+    kind('text', 'テキスト', ext(['txt']), { icon: 'file-text' }),
     { id: 'default-image', name: '画像', enabled: true, conditions: ext(['png', 'jpe?g', 'gif', 'webp', 'svgz?', 'bmp', 'avif', 'ico']), look: { icon: 'image' } },
     { id: 'default-pdf', name: 'PDF', enabled: true, conditions: [{ field: 'ext', op: 'is', value: 'pdf' }], look: { icon: 'file-pdf' } },
     kind('link-file', 'ファイルへのシンボリックリンク', [{ field: 'kind', op: 'is', value: 'file' }, { field: 'link', op: 'is', value: 'symlink' }], { icon: 'file-symlink' }),
@@ -637,10 +673,22 @@ const ADDED_LATER: [id: string, ...before: string[]][] = [
   ...['word', 'excel', 'powerpoint'].map((x): [string, ...string[]] => [`default-${x}`, 'default-adobe', 'default-settings', 'default-file']),
   ...ruleGroups().named.map((r): [string, ...string[]] => [r.id, 'default-folder', 'default-settings', 'default-file']),
   ['default-docker-dir', 'default-php', 'default-app-disnans', 'default-folder'],
+  // ここから下は、並びが今の形のままの保存済みのルールに、初めのルールと同じ順で入る場所
+  ['default-readme', 'default-markdown', 'default-settings', 'default-file'],
+  ['default-license', 'default-markdown', 'default-settings', 'default-file'],
+  ['default-test', 'default-typescript', 'default-settings', 'default-file'],
+  ...['ini', 'terminal'].map((x): [string, ...string[]] => [`default-${x}`, 'default-settings', 'default-file']),
+  ...['xml', 'font', 'binary', 'header', 'lock', 'assembly', 'key', 'log', 'text'].map((x): [string, ...string[]] => [`default-${x}`, 'default-image', 'default-file']),
 ];
 
 /** ADDED_LATER のうち、利用者のルールに譲らないもの。譲る仕組みより前の版で足して、画面にもう出ているので、並びの順のままにする（ここへは足さない） */
 const ADDED_BY_ORDER = new Set(['default-app-disnans', 'default-app-fixplor', 'default-app-kakiume', 'default-app-pinohub', 'default-app-offsave', 'default-link-broken', 'default-link-dir', 'default-link-file']);
+
+/**
+ * 前からあるルールの名前・拡張子を引き継ぐルールと、引き継ぎ元。これらは、引き継ぎ元を利用者が変えているときだけ譲る。
+ * 他の利用者のルールにも譲ると、色だけのルールがある一覧で、引き継ぎ元にも当たらなくなった項目が、汎用のアイコンになる
+ */
+const TAKES_OVER: Record<string, string> = { 'default-ini': 'default-settings', 'default-terminal': 'default-settings', 'default-folder-public': 'default-folder-shared' };
 
 /** v0.1.87-beta.2 の製品のフォルダのルール。名前が「〜 のフォルダ」で、色が無かった */
 const BETA2_DIRS = [
@@ -692,7 +740,7 @@ const UNTIL_0188: Record<string, Former[]> = {
   'default-folder-git': [{ conditions: GIT_UNTIL_0188, look: { icon: 'folder-git' } }, { conditions: GIT_UNTIL_0188 }],
 };
 
-/** v0.1.91 の初めのルールのうち、そのあと中身を変えたもの（変える前の内容） */
+/** v0.1.91-beta.2 の初めのルールのうち、そのあと中身を変えたもの（変える前の内容） */
 const UNTIL_0191: Record<string, Former> = {
   // 利用者のフォルダは、どの場所でも当たっていた
   ...Object.fromEntries(ruleGroups().places.map((r) => [r.id, { conditions: r.conditions.filter((c) => c.field !== 'parent') }])),
@@ -701,17 +749,31 @@ const UNTIL_0191: Record<string, Former> = {
   'default-folder-workflows': { look: { icon: 'folder-play', hue: 228 } },
 };
 
-/** それより前の版で条件が今と同じだったものは、v0.1.91 の条件だった */
+/** v0.1.91 の初めのルールのうち、そのあと中身を変えたもの（変える前の内容） */
+const UNTIL_0191_STABLE: Record<string, Former> = {
+  'default-folder-shared': { conditions: folderConditions('shared', ['shared', 'common', 'share', 'public']) },
+  'default-java': { conditions: [FILE_ONLY, { field: 'ext', op: 'regex', value: '^(java|jar)$' }] },
+  'default-settings': { conditions: [{ field: 'basename', op: 'regex', value: '(^|\\.)(bash_profile|bashrc|clang-format|clang-tidy|ds_store|gitconfig|luacheckrc|luaurc|pylintrc|zprofile|zshenv|zshrc|config|Directory\\.Build\\.props|Directory\\.Build\\.targets|Directory\\.Packages\\.props|bat|cfg|conf|ini)$' }] },
+};
+
+/** 利用者のフォルダの名前を持たなくなったルールは、そのフォルダのルールに譲らなくてよい */
+const NO_LONGER_YIELDS: Record<string, string> = { 'default-folder-shared': 'default-public' };
+
+/** 古い版の内容に書いていない項目は、その次の版の内容と同じだった */
 const formersOf = (id: string): Former[] => {
-  const older = [...(FORMER[id] ? [FORMER[id]] : []), ...(UNTIL_0188[id] ?? [])];
-  const last = UNTIL_0191[id];
-  return last ? [last, ...older.map((former) => ({ ...last, ...former }))] : older;
+  let formers = [...(FORMER[id] ? [FORMER[id]] : []), ...(UNTIL_0188[id] ?? [])];
+  // 古い版から順に重ねる
+  for (const last of [UNTIL_0191[id], UNTIL_0191_STABLE[id]]) {
+    if (last) formers = [last, ...formers.map((former) => ({ ...last, ...former }))];
+  }
+  return formers;
 };
 
 const example = (name: string, kind: 'file' | 'dir' = 'file'): RuleTarget => ({ name, path: name, kind });
 /** UNTIL_0188 から当たる対象を減らしたルールの、外した対象の例 */
 const NARROWED: Record<string, RuleTarget[]> = {
-  // 利用者のフォルダのルールは、ホームの外を外すことが目的なので、ここに足さない
+  // 利用者のフォルダのルールは、ホームの外を外すことが目的なので、ここに足さない。
+  // 別のルールに移したもの（shared の public、設定ファイルの bat・conf・ini）も、見た目を変えるのが目的なので足さない
   'default-settings': [example('x.yaml'), example('x.yml')],
   'default-spreadsheet': [example('x.xls'), example('x.xlsx')],
   'default-document': [example('x.doc'), example('x.docx')],
@@ -742,10 +804,11 @@ function renewed(list: AppearanceRule[], byId: ReadonlyMap<string, AppearanceRul
   const out = [...list];
   for (const [i, r] of list.entries()) {
     const initial = byId.get(r.id);
-    if (!initial || !(UNTIL_0188[r.id] || UNTIL_0191[r.id]) || !r.enabled || r.name !== initial.name) continue;
+    if (!initial || !(UNTIL_0188[r.id] || UNTIL_0191[r.id] || UNTIL_0191_STABLE[r.id]) || !r.enabled || r.name !== initial.name) continue;
     const shape = shapeOf(r);
     if (formersOf(r.id).every((former) => shape !== shapeOf({ ...initial, ...former }))) continue;
-    const full = givingWay({ ...r, look: initial.look, conditions: initial.conditions }, initial.givesWayTo ?? []);
+    const stale = NO_LONGER_YIELDS[r.id];
+    const full = givingWay({ ...(stale ? noLongerGivesWay(r, stale) : r), look: initial.look, conditions: initial.conditions }, initial.givesWayTo ?? []);
     const narrowed = out.map((x, k) => (k === i ? full : x));
     const next = (NARROWED[r.id] ?? []).every((item) => sameLook(lookOf(item, out), lookOf(item, narrowed))) ? full : { ...r, look: initial.look };
     if (shapeOf(next) !== shape) out[i] = next;
@@ -880,7 +943,8 @@ export function withAddedDefaults(saved: AppearanceRule[]): AppearanceRule[] {
     const at = out.findIndex((r) => r.id === anchor);
     if (at < 0) continue;
     const rule = byId.get(id)!;
-    out = [...out.slice(0, at), ADDED_BY_ORDER.has(id) ? rule : givingWay(rule, usersRules), ...out.slice(at)];
+    const yieldsTo = TAKES_OVER[id] ? usersRules.filter((x) => x === TAKES_OVER[id]) : usersRules;
+    out = [...out.slice(0, at), ADDED_BY_ORDER.has(id) ? rule : givingWay(rule, yieldsTo), ...out.slice(at)];
   }
   out = renewed(regrouped(out, new Set(usersRules), added), byId);
   return out.length === saved.length && out.every((r, i) => r === saved[i]) ? saved : out;
