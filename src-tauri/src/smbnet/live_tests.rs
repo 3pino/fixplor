@@ -10,7 +10,7 @@ use bytes::Bytes;
 use std::sync::atomic::{AtomicBool, Ordering};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const MIB: usize = 1024 * 1024;
 
@@ -439,14 +439,25 @@ async fn cancelling_ends_when_the_server_stops_answering() {
         while !stalled.load(Ordering::SeqCst) {
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
-        // A person notices that nothing moves, after the requests in flight have run out of time
-        tokio::time::sleep(Duration::from_secs(15)).await;
+        tokio::time::sleep(Duration::from_secs(2)).await;
         jobs.cancel("cp");
+        Instant::now()
     };
     let (src, dst) = (format!("{dir}/src"), format!("{dir}/dst"));
-    let copy = tokio::time::timeout(Duration::from_secs(90), ops::copy(&c, &src, &dst, false, stop, Some(progress)));
-    let (ended, ()) = futures_util::join!(copy, cancel);
-    assert!(ended.is_err(), "cancelling ended");
+    let copy = async {
+        let ended = tokio::time::timeout(Duration::from_secs(90), ops::copy(&c, &src, &dst, false, stop, Some(progress))).await;
+        (ended, Instant::now())
+    };
+    let ((ended, ended_at), cancelled_at) = futures_util::join!(copy, cancel);
+    let e = ended.expect("cancelling did not end").unwrap_err();
+    assert_eq!(e.code, "partial", "{}", e.message);
+    assert!(e.message.contains(".part"), "{}", e.message);
+    // Given up like other cancelled work, not after each request of the clean-up has run out of time in turn
+    let took = ended_at - cancelled_at;
+    assert!(took < Duration::from_secs(30), "{took:?}");
+    assert!(c.abandoned.load(Ordering::Relaxed));
+    assert!(!names(&direct, &dir).await.contains(&"dst".to_string()));
+    let _ = ops::remove(&direct, &dir).await;
 }
 
 /// `len` bytes of the pattern from `start` on

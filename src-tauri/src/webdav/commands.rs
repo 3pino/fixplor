@@ -115,7 +115,7 @@ pub fn until_stopped(mut stop: Stop, mut rx: tokio::sync::mpsc::Receiver<Bytes>)
 }
 
 /// How long cancelled work may take to clean up (a dead connection must not make the caller wait for ever)
-const CLEAN_UP: std::time::Duration = std::time::Duration::from_secs(20);
+pub(crate) const CLEAN_UP: std::time::Duration = std::time::Duration::from_secs(20);
 
 /// Waits for work that stops by itself. When it was cancelled, any failure is reported as `aborted`; work that had already finished stays a success
 pub async fn settle<T>(stop: Stop, work: impl Future<Output = FsResult<T>>) -> FsResult<T> {

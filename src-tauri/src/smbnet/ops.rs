@@ -776,6 +776,7 @@ async fn copy_file(source: &Conn, src: &At, conn: &Conn, dst: &At, job: &Job) ->
         return Err(FsError::new("is_dir", "ファイルではありません"));
     };
     let tmp = part_at(dst);
+    job.temp(&tmp);
     // 書くだけの権限の共有では、読む権限を付けて開けない（そのときは server-side copy を使わない）
     let w = match open(conn, &tmp, &copy_dest_args()).await {
         Err(e) if e.code == "denied" => open(conn, &tmp, &new_file_args()).await,
@@ -819,16 +820,22 @@ async fn copy_file(source: &Conn, src: &At, conn: &Conn, dst: &At, job: &Job) ->
         copy_by_client(&from, &to, total, job).await
     }
     .await;
-    let _ = from.handle().close().await;
+    if from.handle().close().await.is_ok() {
+        job.step();
+    }
     // A server may only say when the file is closed that it could not write it all
     let closed = to.handle().close().await.map_err(err);
+    if closed.is_ok() {
+        job.step();
+    }
     let put = match copied.and(closed) {
         Ok(()) => rename_known(conn, &tmp, dst, false, false).await,
         Err(e) => Err(e),
     };
-    // The source is whole, so nothing is lost with the temporary file
-    if put.is_err() {
-        job.discard(conn, &tmp).await;
+    match put {
+        Ok(()) => job.gone(&tmp),
+        // The source is whole, so nothing is lost with the temporary file
+        Err(_) => job.discard(conn, &tmp).await,
     }
     put
 }
@@ -873,6 +880,10 @@ fn staging_at(dest: &At) -> At {
 /// cancelled one removes what it made at the staging name. `overwrite` replaces what is at `to` only after the copy is complete
 async fn copy_into_place(conn: &Conn, from: &At, to: &At, dir: bool, overwrite: bool, job: &Job) -> FsResult<()> {
     let tmp = staging_at(to);
+    // A folder is there from the first step on. A file has this name only once it is whole
+    if dir {
+        job.temp(&tmp);
+    }
     let gate = Semaphore::new(FILES_AT_ONCE);
     if let Err(mut e) = copy_path(conn, from.clone(), tmp.clone(), dir, &gate, job).await {
         if job.stopped() {
@@ -882,10 +893,15 @@ async fn copy_into_place(conn: &Conn, from: &At, to: &At, dir: bool, overwrite: 
         e.message.push_str(&format!("（一時項目が残っている場合があります: {}）", tmp.path));
         return Err(e);
     }
+    if !dir {
+        job.temp(&tmp);
+    }
     rename_known(conn, &tmp, to, overwrite && !dir, dir).await.map_err(|mut e| {
         e.message.push_str(&format!("（一時項目が残っている場合があります: {}）", tmp.path));
         e
-    })
+    })?;
+    job.gone(&tmp);
+    Ok(())
 }
 
 /// The transfer itself is done, but its result could not be read. `partial` keeps it from being taken for a plain failure (and from being repeated)
@@ -930,15 +946,20 @@ pub async fn mv(conn: &Conn, from: &str, to: &str, overwrite: bool, stop: Stop, 
         return Err(FsError::new("invalid", "いちばん上は動かせません"));
     }
     let (f, t) = (need_path(&conn.root, from)?, need_path(&conn.root, to)?);
-    check_transfer(conn, &f, &t, overwrite, true).await?;
-    check_parents(conn, &f).await?;
-    check_parents(conn, &t).await?;
-    if f.same_share(&t) {
-        rename(conn, &f, &t, overwrite).await?;
-    } else {
-        moves::across(conn, &f, &t, overwrite, &Job::new(stop, progress)).await?;
-    }
-    stat_done(conn, to).await
+    let job = Job::new(stop, progress);
+    job.bounded(&[conn], async {
+        check_transfer(conn, &f, &t, overwrite, true).await?;
+        check_parents(conn, &f).await?;
+        check_parents(conn, &t).await?;
+        if f.same_share(&t) {
+            job.if_given_up("サーバーが応答しないため、移動できたか確認できません");
+            rename(conn, &f, &t, overwrite).await?;
+        } else {
+            moves::across(conn, &f, &t, overwrite, &job).await?;
+        }
+        stat_done(conn, to).await
+    })
+    .await
 }
 
 pub async fn copy(conn: &Conn, from: &str, to: &str, overwrite: bool, stop: Stop, progress: Option<Progress>) -> FsResult<DavEntry> {
@@ -946,15 +967,19 @@ pub async fn copy(conn: &Conn, from: &str, to: &str, overwrite: bool, stop: Stop
         return Err(FsError::new("invalid", "いちばん上はコピーできません"));
     }
     let (f, t) = (need_path(&conn.root, from)?, need_path(&conn.root, to)?);
-    check_transfer(conn, &f, &t, overwrite, false).await?;
-    let dir = is_dir(conn, &f).await?;
     let job = Job::new(stop, progress);
-    if dir {
-        reject_link(conn, &f).await?;
-        job.expects(check_links(conn, f.clone(), Some(&job)).await?);
-    }
-    copy_into_place(conn, &f, &t, dir, overwrite, &job).await?;
-    stat_done(conn, to).await
+    job.bounded(&[conn], async {
+        check_transfer(conn, &f, &t, overwrite, false).await?;
+        let dir = is_dir(conn, &f).await?;
+        if dir {
+            reject_link(conn, &f).await?;
+            job.expects(check_links(conn, f.clone(), Some(&job)).await?);
+        }
+        copy_into_place(conn, &f, &t, dir, overwrite, &job).await?;
+        job.if_given_up("コピーしましたが、サーバーが応答しないため結果を確認できません");
+        stat_done(conn, to).await
+    })
+    .await
 }
 
 /// Copies one file of another place to `to_rel`, which must not exist. The bytes pass neither the screen nor a local
@@ -962,17 +987,27 @@ pub async fn copy(conn: &Conn, from: &str, to: &str, overwrite: bool, stop: Stop
 pub async fn copy_between(source: &Conn, from_rel: &str, conn: &Conn, to_rel: &str, stop: Stop, progress: Option<Progress>) -> FsResult<DavEntry> {
     let (f, t) = (need_path(&source.root, from_rel)?, need_path(&conn.root, to_rel)?);
     let reader = if conn.same_login(source) { conn } else { source };
-    check_parents(reader, &f).await?;
-    check_parents(conn, &t).await?;
-    reject_link(reader, &f).await?;
-    if exists(conn, &t).await? {
-        return Err(FsError::new("exists", "宛先に同じ名前があります"));
-    }
     let job = Job::new(stop, progress);
-    if let Err(e) = copy_file(reader, &f, conn, &t, &job).await {
-        return Err(if job.stopped() { job.give_up(conn, &t).await } else { e });
-    }
-    stat_done(conn, to_rel).await
+    job.bounded(&[conn, source], async {
+        check_parents(reader, &f).await?;
+        check_parents(conn, &t).await?;
+        reject_link(reader, &f).await?;
+        if exists(conn, &t).await? {
+            return Err(FsError::new("exists", "宛先に同じ名前があります"));
+        }
+        if let Err(mut e) = copy_file(reader, &f, conn, &t, &job).await {
+            if job.stopped() {
+                return Err(job.give_up(conn, &t).await);
+            }
+            if let Some(path) = job.stuck() {
+                e.message.push_str(&format!("（一時項目が残っている場合があります: {path}）"));
+            }
+            return Err(e);
+        }
+        job.if_given_up("コピーしましたが、サーバーが応答しないため結果を確認できません");
+        stat_done(conn, to_rel).await
+    })
+    .await
 }
 
 /// ファイルの大きさ（フォルダは `not_found`）

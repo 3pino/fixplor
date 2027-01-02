@@ -7,7 +7,7 @@ use percent_encoding::percent_decode_str;
 use smbrs::{Client, ClientConfig, UncPath};
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -34,6 +34,8 @@ pub struct Conn {
     pub srv_copy_off_same: AtomicBool,
     /// 同じく、共有をまたいで使えなかった
     pub srv_copy_off_cross: AtomicBool,
+    /// A job gave up waiting on it. It may have no credits left, so that every request on it would wait for ever
+    pub abandoned: AtomicBool,
 }
 
 /// 認証の資格情報が無いときの名前
@@ -90,7 +92,7 @@ pub struct Pool {
 
 impl Pool {
     fn cached(&self, place: &str, base: &str) -> Option<Arc<Conn>> {
-        self.conns.lock().unwrap().get(place).filter(|c| c.base == base).cloned()
+        self.conns.lock().unwrap().get(place).filter(|c| c.base == base && !c.abandoned.load(Ordering::Relaxed)).cloned()
     }
 
     fn put(&self, place: &str, conn: Arc<Conn>) {
@@ -188,6 +190,7 @@ fn new_conn(mut cfg: ClientConfig, base: String, host: String, root: Vec<String>
         ipc: Default::default(),
         srv_copy_off_same: AtomicBool::new(false),
         srv_copy_off_cross: AtomicBool::new(false),
+        abandoned: AtomicBool::new(false),
     }
 }
 
