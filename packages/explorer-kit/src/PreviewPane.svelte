@@ -255,7 +255,7 @@
           />
         </div>
       {:else if pdf && PdfThumb}
-        <div class="preview-pdf"><PdfThumb url={pdf.url} key={pdf.key} /></div>
+        <div class="preview-pdf"><PdfThumb url={pdf.url} key={pdf.key} thumb={pdf.thumb} /></div>
       {:else if isAudio}
         <div class="preview-media">
           {#if audioCover}

@@ -422,6 +422,18 @@ describe('見る・開く', () => {
     expect(fs.urls.pdfSource(img)).toBeNull();
   });
 
+  it('tells Rust where the server gives the thumbnail, for images and PDFs', () => {
+    const { fs } = make(undefined, { serverThumb: (p) => (p.startsWith('s/') ? `http://h/api/shared/${p}?thumb=1` : null) });
+    const img = { name: 'a.png', path: 's/a.png', kind: 'file' as const, size: 1, modified: 7, mime: 'image/png' };
+    const from = (p: string): string => `&from=${encodeURIComponent(`http://h/api/shared/${p}?thumb=1`)}`;
+    expect(fs.urls.thumbUrl(img, 256)).toBe(`thumb://x/${ID}/${encodeURIComponent(BASE)}/s/a.png?v=7-1&s=256${from('s/a.png')}`);
+    // without a side, and what is shown when no small copy can be made, are the file itself
+    expect(fs.urls.thumbUrl(img)).toBe(fs.urls.readUrl(img));
+    const pdf = { ...img, name: 'd.pdf', path: 's/d.pdf', mime: 'application/pdf' };
+    expect(fs.urls.pdfSource(pdf)?.thumb).toBe(`thumb://x/${ID}/${encodeURIComponent(BASE)}/s/d.pdf?v=7-1&s=512${from('s/d.pdf')}`);
+    expect(fs.urls.pdfSource({ ...pdf, path: 'o/d.pdf' })?.thumb).toBeUndefined();
+  });
+
   it('表示の URL から、元のパスをたどれる（拡大表示の「保存」で、既定のアプリで開く）。作っていない URL は分からない', () => {
     const { fs } = make();
     const url = fs.urls.readUrl({ name: 'a.png', path: 'x/a.png', kind: 'file', size: 1, modified: 0, mime: null })!;

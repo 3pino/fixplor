@@ -2,6 +2,7 @@ import { blockedView, causeView, type ConnectionView, type PinohubServer } from 
 import type { DirState } from '@3pino/explorer-kit';
 import type { Creds } from './fs/creds';
 import type { DavPlace } from './places.svelte';
+import { toServer } from './shareTrash';
 
 // Pinohub Share（サーバー機の共有フォルダ。SMB）を、ネットワークの場所として自動で足す。
 // 接続先は、Pinohub が持つサーバーの `/disnans`（Android も PC も `plugin:pinohub|server`）。共有フォルダは、その URL と同じホストの `smb://<ホスト>/pinohub-share/`。アカウントは決まっている（ユーザー名とパスワードが `pinohub`）ので、Fixplor が入れる。
@@ -55,6 +56,29 @@ export function shareFolderOf(url: string, roots: readonly (string | null | unde
     }
   };
   return url.slice(root.length).split('/').filter(Boolean).map(decode).join('/');
+}
+
+/**
+ * Where the server gives the thumbnail of a file of Pinohub Share (`path` under the place at `base`), so that the file
+ * is not read over SMB; null for a file elsewhere. `server` is the server's `/disnans` URL, `roots` the addresses of
+ * the share
+ */
+export function shareThumbUrl(server: string | null, roots: readonly (string | null | undefined)[], base: string, path: string): string | null {
+  if (!server) return null;
+  let inShare = shareFolderOf(base, roots);
+  if (inShare !== null) {
+    inShare = inShare ? `${inShare}/${path}` : path;
+  } else {
+    // `base` may list the shares of the host (the file server's place), with this share as one of its folders
+    const [share, ...rest] = path.split('/');
+    if (!roots.includes(`${base}${share}/`)) return null;
+    inShare = rest.join('/');
+  }
+  // The two folders which the server knows. To it, `attachments` and `.trash` are not folders of `public/`
+  const [top, second] = inShare.split('/');
+  const inPublic = top === 'public' && second !== undefined && second !== 'attachments' && second.toLowerCase() !== '.trash';
+  if (!inPublic && top !== 'disnans-attachments') return null;
+  return `${server}/api/shared/${toServer(inShare).split('/').map(encodeURIComponent).join('/')}?thumb=1`;
 }
 
 /**
