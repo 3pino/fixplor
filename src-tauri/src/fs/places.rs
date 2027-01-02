@@ -151,22 +151,15 @@ fn volumes() -> Vec<Place> {
 /// `wsl.exe -l -q` で名前を読む（ディストリは起動しない）。WSL が無い・遅いときは、何も出さない
 #[cfg(windows)]
 fn wsl_places() -> Vec<Place> {
-    use std::os::windows::process::CommandExt;
     use std::time::Duration;
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
-        // Not started while the Windows session ends
-        let out = tauri_kit::session_end::output(std::process::Command::new("wsl.exe").args(["-l", "-q"]).creation_flags(CREATE_NO_WINDOW));
-        let _ = tx.send(out);
+        let _ = tx.send(wsl_list(&[]));
     });
-    let Ok(Ok(out)) = rx.recv_timeout(Duration::from_secs(2)) else {
+    let Ok(Some(names)) = rx.recv_timeout(Duration::from_secs(2)) else {
         return Vec::new();
     };
-    if !out.status.success() {
-        return Vec::new();
-    }
-    wsl_distros(&out.stdout)
+    names
         .into_iter()
         .map(|name| Place {
             kind: "volume",
@@ -174,6 +167,25 @@ fn wsl_places() -> Vec<Place> {
             name: format!("WSL: {name}"),
         })
         .collect()
+}
+
+/// `wsl.exe` without a console window
+#[cfg(windows)]
+pub(super) fn wsl_command() -> std::process::Command {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let mut command = std::process::Command::new("wsl.exe");
+    // `wsl_distros` reads the UTF-16 it writes by default, which a `WSL_UTF8` of the user would change
+    command.creation_flags(CREATE_NO_WINDOW).env_remove("WSL_UTF8");
+    command
+}
+
+/// The names of the distributions: all installed ones, or with `--running` those which run. Starts none
+#[cfg(windows)]
+pub(super) fn wsl_list(filter: &[&str]) -> Option<Vec<String>> {
+    // Not started while the Windows session ends
+    let out = tauri_kit::session_end::output(wsl_command().args(["-l", "-q"]).args(filter)).ok()?;
+    out.status.success().then(|| wsl_distros(&out.stdout))
 }
 
 /// `wsl.exe -l -q` の出力（UTF-16LE。先頭に BOM が付くことがある。1 行に 1 つの名前）から、ディストリビューションの名前を取り出す。

@@ -418,6 +418,42 @@ impl DirIndex {
         top(found, limit)
     }
 
+    /// Puts a listing made elsewhere (inside WSL) in place of what was known at and below `root`, and saves
+    #[cfg(any(test, windows))]
+    pub(super) fn replace_root(&self, root: &str, folders: Vec<String>, files: std::collections::BTreeMap<String, Vec<String>>) {
+        self.splice(|p| !at_or_below(p, root), folders, files);
+    }
+
+    /// Forgets what is not at or below one of `roots`
+    #[cfg(any(test, windows))]
+    pub(super) fn retain_roots(&self, roots: &[String]) {
+        let kept = |p: &str| roots.iter().any(|root| at_or_below(p, root));
+        let all = self.dirs.read().unwrap().clone();
+        if !all.iter().all(|p| kept(p)) {
+            self.splice(kept, Vec::new(), Default::default());
+        }
+    }
+
+    #[cfg(any(test, windows))]
+    fn splice(&self, kept: impl Fn(&str) -> bool, folders: Vec<String>, files: std::collections::BTreeMap<String, Vec<String>>) {
+        let mut next: Vec<String> = self.dirs.read().unwrap().iter().filter(|p| kept(p)).cloned().collect();
+        let mut all = Files::clone(&self.files.read().unwrap());
+        all.prune(&next);
+        next.extend(folders);
+        next.sort_unstable();
+        next.dedup();
+        for (parent, mut names) in files {
+            names.sort_unstable();
+            all.read(&next, &parent, &names.join("/"));
+        }
+        *self.dirs.write().unwrap() = Arc::new(next);
+        *self.files.write().unwrap() = Arc::new(all);
+        self.files_ready.store(true, Ordering::Relaxed);
+        self.updated.store(now_ms(), Ordering::Relaxed);
+        self.built_sig.store(signature(&self.ignore.read().unwrap()), Ordering::Relaxed);
+        self.save();
+    }
+
     /// Drops what is known of a root: another volume is there now
     #[cfg(any(test, windows, target_os = "linux"))]
     fn forget_root(&self, root: &Path) {
@@ -730,6 +766,11 @@ fn under<'a>(list: &'a [String], root: &str) -> &'a [String] {
     // 根自身（`C:\\` や `/`）は、下に数えない
     let skip = slice.iter().take_while(|p| p.len() == prefix.len()).count();
     &slice[skip..]
+}
+
+#[cfg(any(test, windows))]
+fn at_or_below(path: &str, root: &str) -> bool {
+    path.strip_prefix(root).is_some_and(|rest| rest.is_empty() || rest.starts_with('\\'))
 }
 
 /// Folders which were not read keep what was known of them and below them. The new exclusions apply
