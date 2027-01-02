@@ -17,6 +17,10 @@ struct Fake {
     lose_reply: Mutex<bool>,
     /// 送っている途中で切れて、このバイト数までがファイルに残る
     cut_after: Mutex<Option<usize>>,
+    /// 切れるのは、このパスへの書き込みのみ
+    cut_only: Mutex<Option<&'static str>>,
+    /// `If-None-Match` を無視する（同じ名前があっても上書きする）
+    overwrites: bool,
     /// 書く前に、この理由で断る
     refuse: Mutex<Option<&'static str>>,
     /// 次の書き込みの直前に、他の人がこの内容を書く
@@ -74,7 +78,7 @@ impl Server for Fake {
             }
             let now = self.version(path);
             match (over, &now) {
-                (None, Some(_)) => return Err(FsError::new("exists", "ある")),
+                (None, Some(_)) if !self.overwrites => return Err(FsError::new("exists", "ある")),
                 (Some(want), now) if now.as_ref() != Some(want) => return Err(FsError::new("precondition", "変わった")),
                 _ => {}
             }
@@ -83,7 +87,8 @@ impl Server for Fake {
             if let Some(code) = *self.refuse.lock().unwrap() {
                 return Err(FsError::new(code, "断られた"));
             }
-            if let Some(n) = *self.cut_after.lock().unwrap() {
+            let cut = self.cut_only.lock().unwrap().is_none_or(|only| only == path);
+            if let Some(n) = self.cut_after.lock().unwrap().filter(|_| cut) {
                 self.write(path, &body[..n.min(body.len())]);
                 return Err(FsError::new("offline", "切れた"));
             }
@@ -367,7 +372,11 @@ async fn a_change_by_someone_else_after_an_interrupted_send_still_stays() {
 
 /// 送信が `first line` の書き込みの途中で切れた後、他の人が `theirs` にした
 async fn cut_short_by_someone_else(theirs: &str) -> Case {
-    let case = Case::open(Fake::default());
+    cut_short_on(Fake::default(), theirs).await
+}
+
+async fn cut_short_on(server: Fake, theirs: &str) -> Case {
+    let case = Case::open(server);
     case.edit("note.txt", "line 1\nline 2\nline 3\n");
     *case.server.cut_after.lock().unwrap() = Some(3);
     assert!(case.send().await.is_err());
@@ -388,6 +397,21 @@ async fn a_file_someone_else_emptied_or_cut_short_is_kept_beside_before_we_write
         assert_eq!(kept(&case), 0);
         assert!(!case.store.dir(&case.id).join("aside").exists());
     }
+}
+
+#[tokio::test]
+async fn what_was_kept_beside_stays_on_a_server_which_overwrites_a_name_it_has() {
+    let case = cut_short_on(Fake { overwrites: true, ..Fake::default() }, "line 1\n").await;
+    // 送り直しが、同じ 1 分の間に 2 回とも切れる
+    *case.server.cut_after.lock().unwrap() = Some(3);
+    *case.server.cut_only.lock().unwrap() = Some("docs/note.txt");
+    assert!(case.send().await.is_err());
+    assert!(case.send().await.is_err());
+    assert_eq!(case.server.read(ASIDE).as_deref(), Some("line 1\n"));
+    *case.server.cut_after.lock().unwrap() = None;
+    case.send().await.unwrap();
+    assert_eq!(case.server.read(ASIDE).as_deref(), Some("line 1\n"));
+    assert_eq!(case.server.read("docs/note.txt").as_deref(), Some("line 1\nline 2\nline 3\n"));
 }
 
 #[tokio::test]
