@@ -952,7 +952,7 @@ pub fn run() {
             let operations = register_operations(app.handle());
             #[cfg(target_os = "android")]
             webdav::commands::set_temp_root(app.path().app_cache_dir()?.join("fixplor-dav"));
-            let edits = locations.as_ref().map(|l| edits::Edits::new(app.handle().clone(), l.edits.clone(), l.edits.with_file_name("edits-old"), conns.clone()));
+            let edits = locations.as_ref().map(|l| edits::Edits::new(app.handle().clone(), l.edits.clone(), l.edits.with_file_name("edits-old"), conns.clone(), config.clone()));
             if let Some(edits) = &edits {
                 app.manage(edits.clone());
             }
@@ -1236,6 +1236,7 @@ pub fn run() {
             edits::edits_status,
             edits::edits_front,
             edits::edits_retry,
+            edits::edits_send,
             edits::edits_save,
             edits::edits_discard,
             edits::edits_old,

@@ -68,6 +68,14 @@ async fn piped<T>(feed: impl Future<Output = FsResult<()>>, take: impl Future<Ou
     }
 }
 
+/// WebDAV の通信の失敗（送っている途中の切断など）。つながったときに送り直す
+fn lost_connection(mut e: FsError) -> FsError {
+    if e.code == "io" {
+        e.code = "offline";
+    }
+    e
+}
+
 /// `src` を順に `tx` へ流す。受け取る側が先に終わったら、やめる（理由は受け取る側が返す）
 async fn feed(src: &Path, tx: Sender<Bytes>, progress: Option<Progress>) -> FsResult<()> {
     let mut file = tokio::fs::File::open(src).await.map_err(|e| FsError::io(&e, src))?;
@@ -165,11 +173,20 @@ impl Network {
                 let dav = conns.dav(place, base).await?;
                 let (tx, rx) = channel::<Bytes>(2);
                 let body = futures_util::stream::unfold(rx, |mut rx| async move { rx.recv().await.map(|c| (Ok::<_, std::convert::Infallible>(c), rx)) });
-                // 版が弱いサーバーには、版を指定できない（中身は、呼ぶ前に比べてある）
+                // 版が弱いときは、版を指定できない。中身を比べた後に他の人が書いていないか、送る直前にも聞く
+                if let Some(want) = over.filter(|v| !v.strong) {
+                    if self.version(t, path).await?.is_none_or(|now| now.tag != want.tag) {
+                        return Err(changed());
+                    }
+                }
                 let if_match = over.map(|v| if v.strong { v.tag.clone() } else { "*".to_string() });
-                let put = stoppable(stop, dav.put_body(path, size, reqwest::Body::wrap_stream(body), if_match.as_deref()));
-                let entry = piped(feed(src, tx, progress), put).await?;
-                Ok(version_of(t.proto, &entry))
+                let put = stoppable(stop, dav.put_body_tagged(path, size, reqwest::Body::wrap_stream(body), if_match.as_deref()));
+                let put = async { put.await.map_err(lost_connection) };
+                let (entry, written) = piped(feed(src, tx, progress), put).await?;
+                let mut version = version_of(t.proto, &entry);
+                // 書いた後に聞いた版は、他の人が続けて書いたものかもしれない。書いた返事の版と同じときだけ、版で見分ける
+                version.strong &= written.is_some_and(|tag| tag.trim_matches('"') == version.tag);
+                Ok(version)
             }
             Proto::Smbnet => {
                 let entry = crate::smbnet::pool::with(conns, place, base, |c| {
@@ -182,7 +199,8 @@ impl Network {
                     }
                 })
                 .await?;
-                Ok(version_of(t.proto, &entry))
+                // 付け替えた後に聞いた版は、他の人が続けて書いたものかもしれない。次に送る前に中身を比べる
+                Ok(Version { strong: false, ..version_of(t.proto, &entry) })
             }
             Proto::Sftp => {
                 crate::sftp::pool::with(conns, place, base, |c| {
@@ -206,7 +224,11 @@ impl Network {
                                 Err(e) => return Err(e),
                             };
                             check(over, now.as_ref())?;
-                            ops::replace(&c.sftp, &root, &tmp, &rel).await
+                            match over {
+                                Some(_) => ops::replace(&c.sftp, &root, &tmp, &rel).await,
+                                // 確認の直後に同じ名前ができても、上書きしない
+                                None => ops::rename_new(&c.sftp, &root, &tmp, &rel).await,
+                            }
                         }
                         .await;
                         if let Err(e) = done {
@@ -223,16 +245,20 @@ impl Network {
                     let (stop, progress) = (stop.clone(), progress.clone());
                     async move {
                         use crate::ftp::ops;
-                        let tmp = match stoppable(stop, ops::upload_aside(&c, path, src, progress)).await {
-                            Ok(tmp) => tmp,
-                            Err(e) => {
-                                // 途中で止めた転送の接続は、使い回さない
-                                if e.code == "aborted" {
-                                    c.broken.store(true, std::sync::atomic::Ordering::Relaxed);
+                        let tmp = ops::reserve(&c, path).await?;
+                        if let Err(e) = stoppable(stop, ops::upload_to(&c, &tmp, src, progress)).await {
+                            // 途中で止めた転送の接続は使い回さない。書きかけは、別の接続で消す
+                            c.broken.store(true, std::sync::atomic::Ordering::Relaxed);
+                            let _ = crate::ftp::pool::with(conns, place, base, |c| {
+                                let tmp = tmp.clone();
+                                async move {
+                                    ops::discard_upload(&c, &tmp).await;
+                                    Ok(())
                                 }
-                                return Err(e);
-                            }
-                        };
+                            })
+                            .await;
+                            return Err(e);
+                        }
                         let done = async {
                             let now = match ops::stat(&c, path).await {
                                 Ok(e) => Some(version_of(Proto::Ftp, &e)),

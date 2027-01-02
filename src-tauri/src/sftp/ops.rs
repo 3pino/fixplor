@@ -293,6 +293,17 @@ pub async fn discard(sftp: &SftpSession, root: &str, tmp_rel: &str) {
     }
 }
 
+/// 書き終えた `tmp_rel` を、新しいファイル `rel` にする。同じ名前があれば上書きせず `exists`
+pub async fn rename_new(sftp: &SftpSession, root: &str, tmp_rel: &str, rel: &str) -> FsResult<()> {
+    let (tmp, dest) = (remote(root, tmp_rel)?, remote(root, rel)?);
+    // `posix-rename` の無い付け替えは、同じ名前があれば失敗する
+    let Err(e) = sftp.rename(bytes(&tmp)?, bytes(&dest)?).await else { return Ok(()) };
+    match exists(sftp, &dest).await? {
+        true => Err(FsError::new("exists", "同じ名前があります")),
+        false => Err(err(e)),
+    }
+}
+
 /// 書き終えた `tmp_rel` を `rel` にする。元のファイルの権限（実行の印など）は引き継ぐ。失敗したら `rel` は元のまま
 pub async fn replace(sftp: &SftpSession, root: &str, tmp_rel: &str, rel: &str) -> FsResult<()> {
     let (tmp, dest) = (remote(root, tmp_rel)?, remote(root, rel)?);

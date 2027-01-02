@@ -1,6 +1,7 @@
 //! ネットワークの場所のファイルを開いて編集する。コピーをアプリのデータに置いて開き、保存されたらサーバーへ戻す。
 //!  - コピーは、場所とパスごと。サーバーの版が開いた時と違えば、新しいコピーにする（開いたままのアプリのコピーは、そのまま）。
 //!  - 送れていないコピーは消さない。送り終えたコピーは、デバイスを起動し直した後の起動で消す。
+//!  - 書き込み中のファイルと、一時や控えかもしれない名前のファイルは、勝手には送らない。
 
 mod device;
 mod old;
@@ -12,10 +13,12 @@ mod watch;
 pub use server::{Proto, Target};
 
 use crate::fs::{FsError, FsResult};
+use crate::settings::SettingsFile;
 use crate::webdav::commands::{local_file_name, reporter, run_job, stop_signal, Conns, Jobs};
 use crate::webdav::Progress;
+use futures_util::future::BoxFuture;
 use serde::Serialize;
-use server::{Network, Server};
+use server::{Network, Server, Version};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -26,7 +29,7 @@ use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_update_restart::WorkKind;
 
 /// 送れていないか、送っている最中のファイル
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Shown {
     id: String,
@@ -36,11 +39,43 @@ pub struct Shown {
     /// 開いたファイルなら、開いた時のパス（一覧の印を付ける所）。別名で保存されたものは、送信先
     path: String,
     name: String,
+    /// コピーの中の名前（1 つのファイルを指す）
+    file: String,
     sending: bool,
+    /// 他のアプリが書き込んでいる。書き終えたら送る
+    editing: bool,
+    /// 一時や控えかもしれない名前。「送る」を押すまで送らない
+    manual: bool,
+    /// 記録が壊れていて、送信先が分からない
+    broken: bool,
     code: Option<String>,
     message: Option<String>,
     done: u64,
     total: u64,
+}
+
+/// 送らない理由（理由の種類, 文）。サーバーへの操作は、すべてこの失敗になる
+struct Blocked(&'static str, &'static str);
+
+impl Blocked {
+    fn fail<'a, T: Send + 'a>(&self) -> BoxFuture<'a, FsResult<T>> {
+        let error = FsError::new(self.0, self.1);
+        Box::pin(async move { Err(error) })
+    }
+}
+
+impl Server for Blocked {
+    fn stat<'a>(&'a self, _: &'a Target, _: &'a str) -> BoxFuture<'a, FsResult<Option<Version>>> {
+        self.fail()
+    }
+
+    fn fetch<'a>(&'a self, _: &'a Target, _: &'a str, _: &'a Path, _: Option<Progress>) -> BoxFuture<'a, FsResult<()>> {
+        self.fail()
+    }
+
+    fn put<'a>(&'a self, _: &'a Target, _: &'a str, _: &'a Path, _: Option<&'a Version>, _: Option<Progress>, _: crate::webdav::commands::Stop) -> BoxFuture<'a, FsResult<Version>> {
+        self.fail()
+    }
 }
 
 /// 送れたファイルのあるフォルダ（一覧を読み直す）
@@ -73,6 +108,7 @@ struct Inner {
     store: Store,
     old: PathBuf,
     server: Network,
+    config: Arc<SettingsFile>,
     watcher: watch::Watcher,
     /// コピーごと・開く先ごとに、1 つずつ扱う
     locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
@@ -116,7 +152,7 @@ impl Drop for Unfinished<'_> {
 }
 
 impl Edits {
-    pub fn new(app: AppHandle, root: PathBuf, old: PathBuf, conns: Conns) -> Self {
+    pub fn new(app: AppHandle, root: PathBuf, old: PathBuf, conns: Conns, config: Arc<SettingsFile>) -> Self {
         let slot: Arc<std::sync::OnceLock<std::sync::Weak<Inner>>> = Arc::default();
         let fired = slot.clone();
         let watcher = watch::Watcher::start(root.clone(), move |id| {
@@ -129,6 +165,7 @@ impl Edits {
             store: Store { root },
             old,
             server: Network(conns),
+            config,
             watcher,
             locks: Mutex::default(),
             queued: Mutex::default(),
@@ -175,7 +212,7 @@ impl Edits {
     }
 
     /// コピーに送るものがあれば、送る
-    pub fn fire(&self, id: String) {
+    fn fire(&self, id: String) {
         if !self.0.queued.lock().unwrap().insert(id.clone()) {
             return;
         }
@@ -184,35 +221,64 @@ impl Edits {
             let lock = edits.lock_of(&id);
             let _one = lock.lock().await;
             edits.0.queued.lock().unwrap().remove(&id);
-            edits.send(&id).await;
+            edits.send(&id, None).await;
             edits.idle();
         });
     }
 
     /// 送るもの（中身がサーバーと違うファイル）の表示
     async fn unsent(&self, id: &str) -> Vec<Shown> {
-        let (store, id) = (self.0.store.clone(), id.to_string());
-        tokio::task::spawn_blocking(move || {
-            let Ok(mut record) = store.load(&id) else { return Vec::new() };
-            sync::unsent(&store, &id, &mut record)
-                .into_iter()
-                .map(|(index, item)| Shown {
-                    id: id.clone(),
+        let (edits, id) = (self.clone(), id.to_string());
+        tokio::task::spawn_blocking(move || edits.listed(&id)).await.unwrap_or_default()
+    }
+
+    fn listed(&self, id: &str) -> Vec<Shown> {
+        let store = &self.0.store;
+        let Ok(mut record) = store.load(id) else {
+            // 記録が壊れたコピーは、取り出せるようにファイルを出す
+            if !store.has_record(id) {
+                return Vec::new();
+            }
+            return sync::files(store, id).into_iter().map(|file| Shown { id: id.to_string(), name: crate::fs::name::shown(&file), file, broken: true, ..Shown::default() }).collect();
+        };
+        sync::unsent(store, id, &mut record)
+            .into_iter()
+            .filter_map(|(index, item)| {
+                let manual = !sync::automatic(&record, index);
+                let editing = self.0.watcher.held(id, &item.local);
+                // 一時の名前で書き込み中のものは、保存の途中
+                (!manual || !editing).then(|| Shown {
+                    id: id.to_string(),
                     place: record.target.place.clone(),
                     place_name: record.place_name.clone(),
                     base: record.target.base.clone(),
                     path: record.shown_path(index).to_string(),
                     name: crate::fs::name::shown(&item.local),
-                    sending: false,
+                    editing,
+                    manual,
                     code: item.error.as_ref().map(|e| e.code.clone()),
-                    message: item.error.map(|e| e.message),
-                    done: 0,
-                    total: 0,
+                    message: item.error.as_ref().map(|e| e.message.clone()),
+                    file: item.local,
+                    ..Shown::default()
                 })
-                .collect()
-        })
-        .await
-        .unwrap_or_default()
+            })
+            .collect()
+    }
+
+    /// 開いた場所が今の設定で使えなければ、送らない理由
+    fn place_problem(&self, id: &str) -> Option<Blocked> {
+        let mut record = self.0.store.load(id).ok()?;
+        let settings = self.0.config.read().ok()??;
+        match sync::place_of(settings.get("places").unwrap_or(&serde_json::Value::Null), &record.target) {
+            sync::Place::Same => None,
+            sync::Place::Now(place) => {
+                record.target.place = place;
+                let _ = self.0.store.save(id, &record);
+                None
+            }
+            sync::Place::Changed => Some(Blocked("place_changed", "接続先が変わっています")),
+            sync::Place::Removed => Some(Blocked("place_removed", "一覧から外した場所です")),
+        }
     }
 
     fn set_status(&self, id: &str, shown: Vec<Shown>) {
@@ -228,13 +294,22 @@ impl Edits {
         }
     }
 
-    /// `lock_of(id)` を持って呼ぶ
-    async fn send(&self, id: &str) {
+    /// 書き込み中で送らないファイルは、書き終えたらもう一度来るようにする
+    fn wait_for<'a>(&self, id: &str, files: impl IntoIterator<Item = &'a str>) {
+        for file in files {
+            self.0.watcher.wait(id, file);
+        }
+    }
+
+    /// `lock_of(id)` を持って呼ぶ。`asked` は、利用者が「送る」を押したファイル
+    async fn send(&self, id: &str, asked: Option<&str>) {
         // 比べる前の姿を覚える（比べている間の変更は、次に見つかる）
         let now = look(&self.0.store.files(id));
         self.0.seen.lock().unwrap().insert(id.to_string(), now);
         let mut shown = self.unsent(id).await;
-        if shown.is_empty() {
+        let goes = |s: &Shown| !s.broken && (asked == Some(s.file.as_str()) || !(s.editing || s.manual));
+        if !shown.iter().any(goes) {
+            self.wait_for(id, shown.iter().filter(|s| s.editing).map(|s| s.file.as_str()));
             self.set_status(id, shown);
             return;
         }
@@ -242,8 +317,8 @@ impl Edits {
         let jobs = self.0.app.state::<Jobs>();
         // 更新のための終了の途中なら、次の起動で送る
         let Ok(_work) = jobs.start_work(WorkKind::Transfer) else { return };
-        for s in &mut shown {
-            s.sending = true;
+        for s in shown.iter_mut() {
+            s.sending = goes(s);
         }
         self.set_status(id, shown);
         self.0.sending.lock().unwrap().insert(id.to_string());
@@ -255,16 +330,34 @@ impl Edits {
                     return;
                 }
                 if let Some(shown) = edits.0.status.lock().unwrap().get_mut(&id) {
-                    for s in shown {
+                    for s in shown.iter_mut().filter(|s| s.sending) {
                         (s.done, s.total) = (done, total);
                     }
                 }
                 edits.changed();
             })
         };
+        let held = Mutex::new(Vec::new());
+        let skip = |record: &Record, index: usize| {
+            let file = record.items[index].local.as_str();
+            if asked == Some(file) {
+                return false;
+            }
+            let writing = sync::automatic(record, index) && self.0.watcher.held(id, file);
+            if writing {
+                held.lock().unwrap().push(file.to_string());
+            }
+            writing || !sync::automatic(record, index)
+        };
+        let blocked = self.place_problem(id);
+        let server: &dyn Server = match &blocked {
+            Some(blocked) => blocked,
+            None => &self.0.server,
+        };
         // 失敗の理由は、記録に残る
-        let _ = sync::send(&self.0.server, &self.0.store, id, &label(), Some(progress), stop_signal(&jobs, None)).await;
+        let _ = sync::send(server, &self.0.store, id, &label(), Some(progress), stop_signal(&jobs, None), &skip).await;
         self.0.sending.lock().unwrap().remove(id);
+        self.wait_for(id, held.lock().unwrap().iter().map(String::as_str));
         let after = self.unsent(id).await;
         let sent: BTreeSet<(&str, &str)> = before.iter().filter(|(_, path)| !after.iter().any(|a| &a.path == path)).map(|(place, path)| (place.as_str(), sync::parent(path))).collect();
         for (place, dir) in sent {
@@ -282,10 +375,10 @@ impl Edits {
         !self.0.sending.lock().unwrap().is_empty() || !self.0.queued.lock().unwrap().is_empty()
     }
 
-    /// 送れていないファイルがあるか
+    /// 次の起動で送るファイルがあるか
     #[cfg(any(windows, target_os = "linux"))]
     pub fn has_unsent(&self) -> bool {
-        !self.0.status.lock().unwrap().is_empty()
+        self.0.status.lock().unwrap().values().flatten().any(|s| !s.manual && !s.broken)
     }
 
     /// 送り終えたら、アプリを終える
@@ -314,11 +407,15 @@ impl Edits {
         }
     }
 
-    /// 前に比べた時から変わったコピーを確認する（保存の合図を取りこぼしたときのため）
+    /// 前に比べた時から変わったコピーを確認する（保存の合図を取りこぼしたときのため）。書き込み中だったものと
+    /// つながらなかったものも、もう一度見る
     fn rescan(&self) {
+        #[cfg(target_os = "android")]
+        self.0.watcher.returned();
         for id in self.0.store.ids() {
             let now = look(&self.0.store.files(&id));
-            if self.0.seen.lock().unwrap().get(&id) != Some(&now) {
+            let waiting = self.0.status.lock().unwrap().get(&id).is_some_and(|shown| shown.iter().any(|s| s.editing || s.code.as_deref() == Some("offline")));
+            if waiting || self.0.seen.lock().unwrap().get(&id) != Some(&now) {
                 self.fire(id);
             }
         }
@@ -330,8 +427,7 @@ impl Edits {
         let lock = self.lock_of(&key);
         let _one = lock.lock().await;
         let store = &self.0.store;
-        let found = store.ids().into_iter().rev().find(|id| store.load(id).is_ok_and(|r| r.target == target && r.items.first().is_some_and(|i| i.send_to == path)));
-        if let Some(id) = found {
+        if let Some(id) = sync::copy_of(store, &target, path) {
             if let Some(file) = self.reuse(&id, &target, path).await? {
                 return Ok(file);
             }
@@ -343,7 +439,7 @@ impl Edits {
         let local = crate::fs::name::wire(local_file_name(sync::last(path)));
         let file = store.file(&id, &local).ok_or_else(|| FsError::new("bad_name", "この名前のファイルは、開けません"))?;
         self.0.server.fetch(&target, path, &file, progress).await?;
-        let item = Item { local, send_to: path.to_string(), base: Some(version), base_hash: Some(hashed(file.clone()).await?), error: None, diverted_from: None };
+        let item = Item { local, send_to: path.to_string(), base: Some(version), base_hash: Some(hashed(file.clone()).await?), ..Item::default() };
         store.save(&id, &Record { target, place_name, path: path.to_string(), items: vec![item], touched: now_ms(), notices: Vec::new() })?;
         unfinished.0 = None;
         self.0.watcher.add(&store.files(&id));
@@ -432,7 +528,8 @@ pub fn edits_front(edits: State<'_, Edits>, visible: bool) {
 /// 場所につながった。送れていないものを送り直す
 #[tauri::command]
 pub fn edits_retry(edits: State<'_, Edits>, place: String) {
-    let ids: Vec<String> = edits.0.status.lock().unwrap().iter().filter(|(_, shown)| shown.iter().any(|s| s.place == place && !s.sending)).map(|(id, _)| id.clone()).collect();
+    let waiting = |s: &Shown| s.place == place && !(s.sending || s.editing || s.manual);
+    let ids: Vec<String> = edits.0.status.lock().unwrap().iter().filter(|(_, shown)| shown.iter().any(waiting)).map(|(id, _)| id.clone()).collect();
     for id in ids {
         edits.fire(id);
     }
@@ -464,25 +561,37 @@ fn save_copy(from: &Path, dir: &Path) -> FsResult<String> {
     Err(FsError::new("exists", "同じ名前があります"))
 }
 
-/// 送れていないファイルを、ダウンロードのフォルダへ写す
+/// 利用者が「送る」を押した。書き込み中でも、一時のような名前でも送る
 #[tauri::command]
-pub async fn edits_save(edits: State<'_, Edits>, id: String, path: String) -> FsResult<Vec<String>> {
+pub async fn edits_send(edits: State<'_, Edits>, id: String, file: String) -> FsResult<()> {
     let lock = edits.lock_of(&id);
     let _one = lock.lock().await;
-    let record = edits.0.store.load(&id)?;
-    let files: Vec<PathBuf> = record.items.iter().enumerate().filter(|(i, _)| record.shown_path(*i) == path).filter_map(|(_, item)| edits.0.store.file(&id, &item.local)).collect();
-    let dir = downloads()?;
-    crate::blocking("edits_save", move || files.iter().map(|f| save_copy(f, &dir)).collect()).await
+    sync::request(&edits.0.store, &id, &file)?;
+    edits.send(&id, Some(&file)).await;
+    edits.idle();
+    Ok(())
 }
 
-/// 送れていない変更を捨てる（コピーを消す）
+/// 送れていないファイルを、ダウンロードのフォルダへ写す。写した名前を返す
 #[tauri::command]
-pub async fn edits_discard(edits: State<'_, Edits>, id: String) -> FsResult<()> {
+pub async fn edits_save(edits: State<'_, Edits>, id: String, file: String) -> FsResult<String> {
     let lock = edits.lock_of(&id);
     let _one = lock.lock().await;
-    edits.0.watcher.remove(&edits.0.store.files(&id));
-    edits.0.store.remove(&id)?;
-    edits.set_status(&id, Vec::new());
+    let from = edits.0.store.file(&id, &file).filter(|f| f.is_file()).ok_or_else(|| FsError::new("not_found", "ファイルがありません"))?;
+    let dir = downloads()?;
+    crate::blocking("edits_save", move || save_copy(&from, &dir)).await
+}
+
+/// 送れていない 1 つのファイルを削除する
+#[tauri::command]
+pub async fn edits_discard(edits: State<'_, Edits>, id: String, file: String) -> FsResult<()> {
+    let lock = edits.lock_of(&id);
+    let _one = lock.lock().await;
+    if sync::discard(&edits.0.store, &id, &file)? {
+        edits.0.watcher.remove(&edits.0.store.files(&id));
+    }
+    let shown = edits.unsent(&id).await;
+    edits.set_status(&id, shown);
     Ok(())
 }
 

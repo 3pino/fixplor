@@ -308,7 +308,7 @@ pub fn part_rel(rel: &str) -> String {
 }
 
 // STOR truncates. Reserve a private namespace with MKD before sending any data.
-async fn reserve(c: &Conn, rel: &str) -> FsResult<String> {
+pub async fn reserve(c: &Conn, rel: &str) -> FsResult<String> {
     let part = part_rel(rel);
     let dir = remote(&c.root, part.strip_suffix("/data").unwrap())?;
     c.ftp.lock().await.mkdir(dir).await.map_err(err)?;
@@ -508,10 +508,9 @@ pub async fn download(c: &Conn, rel: &str, dest: &Path, progress: Option<Progres
     res
 }
 
-/// このデバイスのファイルを、`rel` の隣の作業用のフォルダへ送る。戻り値は書いた一時のパス（`replace` か `discard_upload` へ渡す）
-pub async fn upload_aside(c: &Conn, rel: &str, local: &Path, progress: Option<Progress>) -> FsResult<String> {
-    let tmp_rel = reserve(c, rel).await?;
-    let tmp = remote(&c.root, &tmp_rel)?;
+/// このデバイスのファイルを、`reserve` した一時のパスへ送る（その後は `replace` か `discard_upload`）
+pub async fn upload_to(c: &Conn, tmp_rel: &str, local: &Path, progress: Option<Progress>) -> FsResult<()> {
+    let tmp = remote(&c.root, tmp_rel)?;
     let sent: FsResult<()> = async {
         let mut file = tokio::fs::File::open(local).await.map_err(|e| FsError::io(&e, local))?;
         let total = file.metadata().await.map_err(|e| FsError::io(&e, local))?.len();
@@ -533,14 +532,13 @@ pub async fn upload_aside(c: &Conn, rel: &str, local: &Path, progress: Option<Pr
         up.finish().await.map_err(err)
     }
     .await;
-    if let Err(e) = sent {
+    if sent.is_err() {
         c.broken.store(true, Ordering::Relaxed);
-        return Err(e);
     }
-    Ok(tmp_rel)
+    sent
 }
 
-/// `upload_aside` で書いたものを捨てる（失敗しても、何もしない）
+/// `upload_to` で書いたものを捨てる（失敗しても、何もしない）
 pub async fn discard_upload(c: &Conn, tmp_rel: &str) {
     if let Ok(tmp) = remote(&c.root, tmp_rel) {
         let _ = c.ftp.lock().await.rm(&tmp).await;
@@ -548,7 +546,7 @@ pub async fn discard_upload(c: &Conn, tmp_rel: &str) {
     release_dir(c, tmp_rel).await;
 }
 
-/// `upload_aside` で書いたものを `rel` にする。失敗したら `rel` は元のまま
+/// `upload_to` で書いたものを `rel` にする。失敗したら `rel` は元のまま
 pub async fn replace(c: &Conn, tmp_rel: &str, rel: &str) -> FsResult<()> {
     let (tmp, dest) = (remote(&c.root, tmp_rel)?, remote(&c.root, rel)?);
     let renamed = c.ftp.lock().await.rename(&tmp, &dest).await;
@@ -575,7 +573,8 @@ pub async fn replace(c: &Conn, tmp_rel: &str, rel: &str) -> FsResult<()> {
 
 /// このデバイスのファイルを、一時の名前へ書いてから付け替える
 async fn upload(c: &Conn, rel: &str, local: &Path) -> FsResult<()> {
-    let tmp_rel = upload_aside(c, rel, local, None).await?;
+    let tmp_rel = reserve(c, rel).await?;
+    upload_to(c, &tmp_rel, local, None).await?;
     check_precondition(c, rel, None).await?;
     finish_rename(c, &tmp_rel, rel).await?;
     release_dir(c, &tmp_rel).await;

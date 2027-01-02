@@ -16,7 +16,7 @@ pub struct Failure {
 }
 
 /// コピーのフォルダの中の 1 つのファイル
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Item {
     /// `file/` の中の名前（`fs::name` の形）
     pub local: String,
@@ -31,6 +31,12 @@ pub struct Item {
     /// 別の名前へ送ることにした元の名前。送り終えたら、利用者に伝えて消す
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub diverted_from: Option<String>,
+    /// 「送る」を押された。一時や控えのような名前でも送る
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub requested: bool,
+    /// 送り始めて、届いたか分からない内容の SHA-256。内容は `<id>/sending-<SHA-256>` に残す
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unconfirmed: Vec<String>,
 }
 
 /// 利用者へ伝えること
@@ -117,6 +123,11 @@ impl Store {
         std::fs::create_dir(self.dir(&id)).map_err(|e| FsError::io(&e, &self.dir(&id)))?;
         std::fs::create_dir(self.files(&id)).map_err(|e| FsError::io(&e, &self.files(&id)))?;
         Ok(id)
+    }
+
+    /// 記録のファイルがあるか（読めるとは限らない）
+    pub fn has_record(&self, id: &str) -> bool {
+        self.dir(id).join(RECORD).is_file()
     }
 
     pub fn load(&self, id: &str) -> FsResult<Record> {

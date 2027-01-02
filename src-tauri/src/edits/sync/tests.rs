@@ -15,6 +15,8 @@ struct Fake {
     offline: Mutex<bool>,
     /// 書けたが、返事が届かない
     lose_reply: Mutex<bool>,
+    /// 送っている途中で切れて、このバイト数までがファイルに残る
+    cut_after: Mutex<Option<usize>>,
     puts: Mutex<Vec<String>>,
 }
 
@@ -70,7 +72,12 @@ impl Server for Fake {
                 _ => {}
             }
             self.puts.lock().unwrap().push(path.to_string());
-            self.write(path, &std::fs::read_to_string(src).unwrap());
+            let body = std::fs::read_to_string(src).unwrap();
+            if let Some(n) = *self.cut_after.lock().unwrap() {
+                self.write(path, &body[..n.min(body.len())]);
+                return Err(FsError::new("offline", "切れた"));
+            }
+            self.write(path, &body);
             if *self.lose_reply.lock().unwrap() {
                 return Err(FsError::new("offline", "返事がありません"));
             }
@@ -81,6 +88,10 @@ impl Server for Fake {
 
 const LABEL: &str = "PC 2027-01-02 1530";
 const OTHER: &str = "docs/note (PC 2027-01-02 1530).txt";
+
+fn target() -> Target {
+    Target { proto: Proto::Dav, place: "p".into(), base: "https://example.invalid/".into() }
+}
 
 struct Case {
     _dir: tempfile::TempDir,
@@ -98,9 +109,8 @@ impl Case {
         let id = store.create().unwrap();
         let file = store.file(&id, "note.txt").unwrap();
         std::fs::write(&file, "first").unwrap();
-        let item = Item { local: "note.txt".into(), send_to: "docs/note.txt".into(), base: server.version("docs/note.txt"), base_hash: Some(hash_file(&file).unwrap()), error: None, diverted_from: None };
-        let target = Target { proto: Proto::Dav, place: "p".into(), base: "https://example.invalid/".into() };
-        store.save(&id, &Record { target, place_name: "場所".into(), path: "docs/note.txt".into(), items: vec![item], touched: now_ms(), notices: Vec::new() }).unwrap();
+        let item = Item { local: "note.txt".into(), send_to: "docs/note.txt".into(), base: server.version("docs/note.txt"), base_hash: Some(hash_file(&file).unwrap()), ..Item::default() };
+        store.save(&id, &Record { target: target(), place_name: "場所".into(), path: "docs/note.txt".into(), items: vec![item], touched: now_ms(), notices: Vec::new() }).unwrap();
         Self { _dir: dir, store, server, id }
     }
 
@@ -109,7 +119,13 @@ impl Case {
     }
 
     async fn send(&self) -> FsResult<()> {
-        send(&self.server, &self.store, &self.id, LABEL, None, never()).await
+        send(&self.server, &self.store, &self.id, LABEL, None, never(), &|record, index| !automatic(record, index)).await
+    }
+
+    /// 未送信に出るファイルと、勝手に送るか
+    fn listed(&self) -> Vec<(String, bool)> {
+        let mut record = self.record();
+        unsent(&self.store, &self.id, &mut record).into_iter().map(|(i, item)| (item.local, automatic(&record, i))).collect()
     }
 
     fn record(&self) -> Record {
@@ -231,14 +247,163 @@ async fn a_version_that_does_not_show_every_write_is_checked_by_the_content() {
 #[tokio::test]
 async fn a_file_saved_under_another_name_is_sent_too() {
     let case = Case::open(Fake::default());
-    case.edit("copy.txt", "as another");
-    for temp in [".~lock.note.txt#", "~$note.txt", "note.txt~", "5C8E2000", "save.tmp", "#note.txt#", ".note.txt.swp"] {
-        case.edit(temp, "x");
+    let names = ["copy.txt", ".env", ".gitignore", "~memo.txt", "note (2).txt", "memo"];
+    for file in names {
+        case.edit(file, "as another");
     }
     case.send().await.unwrap();
-    assert_eq!(case.puts(), ["docs/copy.txt"]);
-    assert_eq!(case.server.read("docs/copy.txt").as_deref(), Some("as another"));
+    for file in names {
+        assert_eq!(case.server.read(&format!("docs/{file}")).as_deref(), Some("as another"), "{file}");
+    }
     assert_eq!(case.server.read("docs/note.txt").as_deref(), Some("first"));
+}
+
+#[tokio::test]
+async fn a_name_that_may_be_temporary_stays_listed_and_is_sent_when_asked() {
+    let case = Case::open(Fake::default());
+    let temporary = ["report.tmp", "20270102", "5C8E2000", "note.txt~", "#note.txt#", "note.txt.new", ".note.txt.Ab12Cd", ".goutputstream-AB12CD"];
+    for file in temporary {
+        case.edit(file, "x");
+    }
+    std::fs::create_dir(case.store.files(&case.id).join("sub")).unwrap();
+    case.edit("sub/inside.txt", "x");
+    for lock in [".~lock.note.txt#", "~$note.txt", ".note.txt.swp", ".#note.txt", ".note.txt.kate-swp"] {
+        case.edit(lock, "x");
+    }
+    case.send().await.unwrap();
+    assert!(case.puts().is_empty(), "{:?}", case.puts());
+    let mut listed: Vec<&str> = temporary.to_vec();
+    listed.push("sub/inside.txt");
+    listed.sort();
+    assert_eq!(case.listed(), listed.iter().map(|f| (f.to_string(), false)).collect::<Vec<_>>());
+    // 送っていないものがあるコピーは、起動し直した後も消さない
+    assert!(!remove_if_finished(&case.store, &case.id, case.record().touched + 1));
+    assert!(case.store.files(&case.id).join("report.tmp").is_file());
+
+    request(&case.store, &case.id, "20270102").unwrap();
+    case.send().await.unwrap();
+    assert_eq!(case.puts(), ["docs/20270102"]);
+    // 一度送ったものは、その後の変更も送る
+    case.edit("20270102", "y");
+    case.send().await.unwrap();
+    assert_eq!(case.server.read("docs/20270102").as_deref(), Some("y"));
+}
+
+#[tokio::test]
+async fn deleting_one_unsent_file_keeps_the_others() {
+    let case = Case::open(Fake::default());
+    *case.server.offline.lock().unwrap() = true;
+    case.edit("note.txt", "mine");
+    case.edit("report-final.txt", "a whole new report");
+    assert!(case.send().await.is_err());
+    assert!(!discard(&case.store, &case.id, "note.txt").unwrap());
+    assert_eq!(case.listed(), [("report-final.txt".to_string(), true)]);
+    *case.server.offline.lock().unwrap() = false;
+    case.send().await.unwrap();
+    assert_eq!(case.server.read("docs/report-final.txt").as_deref(), Some("a whole new report"));
+    assert_eq!(case.server.read("docs/note.txt").as_deref(), Some("first"));
+}
+
+#[tokio::test]
+async fn deleting_the_other_file_keeps_the_opened_one_and_the_last_one_removes_the_copy() {
+    let case = Case::open(Fake::default());
+    case.edit("note.txt", "mine");
+    case.edit("draft.tmp", "x");
+    assert!(!discard(&case.store, &case.id, "draft.tmp").unwrap());
+    assert_eq!(case.record().items.len(), 1);
+    assert_eq!(case.listed(), [("note.txt".to_string(), true)]);
+    assert!(discard(&case.store, &case.id, "note.txt").unwrap());
+    assert!(case.store.ids().is_empty());
+}
+
+#[tokio::test]
+async fn a_half_written_file_left_by_our_own_send_is_replaced_and_not_taken_for_a_change_by_someone_else() {
+    // 同じ内容の送り直し・さらに保存してから・開いたときの内容に戻してから
+    for again in ["the whole of mine", "mine, saved once more", "first"] {
+        let case = Case::open(Fake::default());
+        case.edit("note.txt", "the whole of mine");
+        case.edit("copy.txt", "the whole of the copy");
+        *case.server.cut_after.lock().unwrap() = Some(6);
+        assert!(case.send().await.is_err());
+        assert_eq!(case.server.read("docs/note.txt").as_deref(), Some("the wh"));
+        *case.server.cut_after.lock().unwrap() = None;
+        case.edit("note.txt", again);
+        case.send().await.unwrap();
+        assert_eq!(case.server.read("docs/note.txt").as_deref(), Some(again));
+        assert_eq!(case.server.read("docs/copy.txt").as_deref(), Some("the whole of the copy"));
+        assert_eq!(case.server.files.lock().unwrap().len(), 2, "{again}");
+        assert!(!case.dirty());
+        assert!(!std::fs::read_dir(case.store.dir(&case.id)).unwrap().flatten().any(|e| e.file_name().to_string_lossy().starts_with("sending-")));
+    }
+}
+
+#[tokio::test]
+async fn a_change_by_someone_else_after_an_interrupted_send_still_stays() {
+    let case = Case::open(Fake::default());
+    case.edit("note.txt", "mine");
+    *case.server.cut_after.lock().unwrap() = Some(2);
+    assert!(case.send().await.is_err());
+    *case.server.cut_after.lock().unwrap() = None;
+    case.server.write("docs/note.txt", "theirs");
+    case.send().await.unwrap();
+    assert_eq!(case.server.read("docs/note.txt").as_deref(), Some("theirs"));
+    assert_eq!(case.server.read(OTHER).as_deref(), Some("mine"));
+}
+
+#[tokio::test]
+async fn a_write_whose_reply_was_lost_is_replaced_by_the_next_save() {
+    let case = Case::open(Fake::default());
+    case.edit("note.txt", "mine");
+    *case.server.lose_reply.lock().unwrap() = true;
+    assert!(case.send().await.is_err());
+    *case.server.lose_reply.lock().unwrap() = false;
+    case.edit("note.txt", "mine, saved once more");
+    case.send().await.unwrap();
+    assert_eq!(case.server.read("docs/note.txt").as_deref(), Some("mine, saved once more"));
+    assert_eq!(case.server.read(OTHER), None);
+}
+
+#[tokio::test]
+async fn a_file_that_is_being_written_is_not_sent() {
+    let case = Case::open(Fake::default());
+    case.edit("note.txt", "half");
+    send(&case.server, &case.store, &case.id, LABEL, None, never(), &|_, _| true).await.unwrap();
+    assert!(case.puts().is_empty());
+    assert!(case.dirty());
+}
+
+#[test]
+fn an_opened_file_is_sent_whatever_its_name() {
+    let item = |local: &str| Item { local: local.into(), ..Item::default() };
+    let record = Record { target: target(), place_name: String::new(), path: "a.tmp".into(), items: vec![item("a.tmp"), item("b.tmp"), item("a.tmp.bak")], touched: 0, notices: Vec::new() };
+    assert_eq!((0..3).map(|i| automatic(&record, i)).collect::<Vec<_>>(), [true, false, false]);
+}
+
+#[tokio::test]
+async fn reopening_finds_the_copy_that_could_not_be_sent_under_the_name_it_was_opened_with() {
+    let case = Case::open(Fake::default());
+    case.server.write("docs/note.txt", "theirs");
+    case.edit("note.txt", "mine");
+    *case.server.cut_after.lock().unwrap() = Some(0);
+    assert!(case.send().await.is_err());
+    assert_eq!(case.record().items[0].send_to, OTHER);
+    assert_eq!(copy_of(&case.store, &target(), "docs/note.txt"), Some(case.id.clone()));
+    assert_eq!(copy_of(&case.store, &target(), OTHER), Some(case.id.clone()));
+    // 別の名前へ送れた後は、元の名前は他の人のファイル
+    *case.server.cut_after.lock().unwrap() = None;
+    case.send().await.unwrap();
+    assert_eq!(copy_of(&case.store, &target(), "docs/note.txt"), None);
+}
+
+#[test]
+fn the_place_a_copy_came_from_is_looked_up_in_the_settings() {
+    let places = serde_json::json!([{ "id": "p", "name": "a", "url": "https://example.invalid/" }, { "id": "q", "name": "b", "url": "https://example.invalid/b/" }]);
+    let at = |place: &str, base: &str| place_of(&places, &Target { proto: Proto::Dav, place: place.into(), base: base.into() });
+    assert_eq!(at("p", "https://example.invalid/"), Place::Same);
+    assert_eq!(at("p", "https://old.invalid/"), Place::Changed);
+    assert_eq!(at("gone", "https://example.invalid/b/"), Place::Now("q".into()));
+    assert_eq!(at("gone", "https://old.invalid/"), Place::Removed);
+    assert_eq!(place_of(&serde_json::Value::Null, &target()), Place::Same);
 }
 
 #[tokio::test]

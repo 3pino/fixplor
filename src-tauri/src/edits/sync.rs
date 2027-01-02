@@ -1,21 +1,49 @@
 //! コピーの変更をサーバーへ送る。他の人の変更は上書きしない。
 
-use super::server::{Server, Target, Version};
+use super::server::{Proto, Server, Target, Version};
 use super::store::{hash_file, now_ms, Failure, Item, Notice, Record, Store};
 use crate::fs::{name, FsError, FsResult};
 use crate::webdav::commands::Stop;
 use crate::webdav::Progress;
-use std::path::Path;
+use serde_json::Value;
+use std::io::Read;
+use std::path::{Path, PathBuf};
 
 /// 名前の長さの上限（バイト）。ファイルシステムの多くは 255 まで
 const NAME_LIMIT: usize = 240;
 
-/// 別のアプリが保存の途中に作る名前（別名で保存されたファイルとして送らない）
-pub(super) fn ignored(file: &str) -> bool {
+/// 別のアプリのロック・swap のファイル。送らず、一覧にも出さない
+pub(super) fn lock_or_swap(file: &str) -> bool {
+    let file = last(file);
+    let extension = file.rsplit_once('.').map_or("", |(_, e)| e);
+    // Vim は `.swp` から順に使い、書けるかの確認に `.swx` を使う
+    let swap = extension == "kate-swp" || matches!(extension.as_bytes(), [b's', b'w', b'k'..=b'p' | b'x']);
+    // MS Office の持ち主のファイル、LibreOffice と Emacs のロック
+    file.starts_with("~$") || (file.starts_with(".~lock.") && file.ends_with('#')) || file.starts_with(".#") || (file.starts_with('.') && swap)
+}
+
+/// 保存の途中の一時や控えかもしれない名前。勝手には送らず、未送信に出す。`known` は、開いたファイルと送れたファイルの名前
+fn may_be_temporary(file: &str, known: &[&str]) -> bool {
+    // コピーのフォルダの中に作られたフォルダのもの
+    if file.contains('/') {
+        return true;
+    }
     let lower = file.to_ascii_lowercase();
     // Excel は、拡張子の無い 8 桁の 16 進数の名前に書いてから、名前を替える
     let excel = file.len() == 8 && file.bytes().all(|b| b.is_ascii_digit() || (b'A'..=b'F').contains(&b));
-    file.starts_with('.') || file.starts_with('~') || file.ends_with('~') || lower.ends_with(".tmp") || (file.starts_with('#') && file.ends_with('#')) || excel
+    // 元の名前の後に足した名前（`note.txt.new`・`.note.txt.Ab12Cd`・`.~note.txt`）
+    let bare = file.strip_prefix('.').unwrap_or(file);
+    let beside = known.iter().filter(|n| n.rfind('.').is_some_and(|i| i > 0)).any(|n| {
+        [file, bare].iter().any(|f| f.strip_prefix(n).is_some_and(|rest| rest.starts_with('.'))) || file.strip_prefix(".~") == Some(n)
+    });
+    lower.ends_with(".tmp") || file.ends_with('~') || (file.starts_with('#') && file.ends_with('#')) || file.starts_with(".goutputstream-") || excel || beside
+}
+
+/// 勝手に送るか。開いたファイル・送れたことのあるもの・「送る」を押されたもの・一時や控えではない名前
+pub fn automatic(record: &Record, index: usize) -> bool {
+    let item = &record.items[index];
+    let known: Vec<&str> = record.items.iter().enumerate().filter(|(i, item)| *i == 0 || item.base.is_some()).map(|(_, item)| item.local.as_str()).collect();
+    index == 0 || item.base.is_some() || item.requested || !may_be_temporary(&item.local, &known)
 }
 
 pub(super) fn parent(path: &str) -> &str {
@@ -49,24 +77,32 @@ pub fn other_name(path: &str, label: &str, n: u32) -> String {
     join(parent(path), &format!("{stem}{suffix}{ext}"))
 }
 
-/// 同じフォルダに別名で保存されたファイルを、送るものに加える
-fn find_new_files(store: &Store, id: &str, record: &mut Record) {
-    let mut found = Vec::new();
-    if let Ok(rd) = std::fs::read_dir(store.files(id)) {
+/// コピーのフォルダの中のファイル（ロックと swap は除く）。中に作られたフォルダのものは `フォルダ/名前`
+pub fn files(store: &Store, id: &str) -> Vec<String> {
+    fn walk(dir: &Path, prefix: &str, found: &mut Vec<String>) {
+        let Ok(rd) = std::fs::read_dir(dir) else { return };
         for entry in rd.flatten() {
-            if !entry.file_type().is_ok_and(|t| t.is_file()) {
-                continue;
-            }
-            let local = name::wire(entry.file_name());
-            if !ignored(&local) && !record.items.iter().any(|i| i.local == local) {
-                found.push(local);
+            let file = format!("{prefix}{}", name::wire(entry.file_name()));
+            match entry.file_type() {
+                Ok(t) if t.is_dir() => walk(&entry.path(), &format!("{file}/"), found),
+                Ok(t) if t.is_file() && !lock_or_swap(&file) => found.push(file),
+                _ => {}
             }
         }
     }
+    let mut found = Vec::new();
+    walk(&store.files(id), "", &mut found);
     found.sort();
-    for local in found {
-        let send_to = join(parent(&record.path), &local);
-        record.items.push(Item { local, send_to, base: None, base_hash: None, error: None, diverted_from: None });
+    found
+}
+
+/// 同じフォルダに別名で保存されたファイルを、記録に加える
+fn find_new_files(store: &Store, id: &str, record: &mut Record) {
+    for local in files(store, id) {
+        if !record.items.iter().any(|i| i.local == local) {
+            let send_to = join(parent(&record.path), &local);
+            record.items.push(Item { local, send_to, ..Item::default() });
+        }
     }
     // 一度も送らないうちに消えたものは、送らない
     let mut index = 0;
@@ -74,6 +110,52 @@ fn find_new_files(store: &Store, id: &str, record: &mut Record) {
         index += 1;
         index == 1 || i.base.is_some() || store.file(id, &i.local).is_some_and(|p| p.is_file())
     });
+}
+
+/// 送り始めた内容を残すファイル
+fn sending_file(store: &Store, id: &str, hash: &str) -> PathBuf {
+    store.dir(id).join(format!("sending-{hash}"))
+}
+
+/// どの記録も指さなくなった、送り始めた内容を消す
+fn drop_unused(store: &Store, id: &str, record: &Record, hashes: &[String]) {
+    for hash in hashes {
+        if !record.items.iter().any(|i| i.unconfirmed.contains(hash)) {
+            let _ = std::fs::remove_file(sending_file(store, id, hash));
+        }
+    }
+}
+
+/// `part` が `full` の先頭の一部か
+fn begins(full: &Path, part: &Path) -> std::io::Result<bool> {
+    let (mut full, mut part) = (std::fs::File::open(full)?, std::fs::File::open(part)?);
+    let mut left = part.metadata()?.len();
+    if left > full.metadata()?.len() {
+        return Ok(false);
+    }
+    let (mut a, mut b) = (vec![0u8; 256 * 1024], vec![0u8; 256 * 1024]);
+    while left > 0 {
+        let n = a.len().min(usize::try_from(left).unwrap_or(usize::MAX));
+        full.read_exact(&mut a[..n])?;
+        part.read_exact(&mut b[..n])?;
+        if a[..n] != b[..n] {
+            return Ok(false);
+        }
+        left -= n as u64;
+    }
+    Ok(true)
+}
+
+/// サーバーのファイルの中身
+enum Remote {
+    /// 今の手元と同じ
+    Same,
+    /// 最後に同じだったときのまま
+    Base,
+    /// 自分が送り始めた内容（途中までのものを含む）
+    Ours,
+    /// 他の人が変えた
+    Other,
 }
 
 struct Sending<'a> {
@@ -85,26 +167,33 @@ struct Sending<'a> {
     stop: Stop,
 }
 
-/// サーバーのファイルの中身の SHA-256（`id` のコピーのフォルダへ受け取って、消す）
-pub async fn server_hash(server: &dyn Server, store: &Store, id: &str, target: &Target, path: &str) -> FsResult<String> {
+/// サーバーのファイルを `id` のコピーのフォルダへ受け取り、`check` に渡して、消す
+async fn with_remote<T: Send + 'static>(server: &dyn Server, store: &Store, id: &str, target: &Target, path: &str, check: impl FnOnce(&Path) -> FsResult<T> + Send + 'static) -> FsResult<T> {
     let dest = store.dir(id).join("remote");
     let _ = std::fs::remove_file(&dest);
     let result = async {
         server.fetch(target, path, &dest, None).await?;
-        hashed(&dest).await
+        let dest = dest.clone();
+        tokio::task::spawn_blocking(move || check(&dest)).await.map_err(|e| FsError::new("io", e.to_string()))?
     }
     .await;
     let _ = std::fs::remove_file(&dest);
     result
 }
 
-/// サーバーと中身が違うファイル（`items` の何番目かと、その記録）。別名で保存されたばかりのものも含める
+/// サーバーのファイルの中身の SHA-256
+pub async fn server_hash(server: &dyn Server, store: &Store, id: &str, target: &Target, path: &str) -> FsResult<String> {
+    with_remote(server, store, id, target, path, hash_file).await
+}
+
+/// サーバーと中身が違うかもしれないファイル（`items` の何番目かと、その記録）。別名で保存されたばかりのものも含める
 pub fn unsent(store: &Store, id: &str, record: &mut Record) -> Vec<(usize, Item)> {
     find_new_files(store, id, record);
     let differs = |item: &Item| {
         let Some(path) = store.file(id, &item.local) else { return false };
         match hash_file(&path) {
-            Ok(hash) => item.base_hash.as_deref() != Some(hash.as_str()),
+            // 送り始めた内容が届いたか分からなければ、手元が元に戻っていても、送り直す
+            Ok(hash) => !item.unconfirmed.is_empty() || item.base_hash.as_deref() != Some(hash.as_str()),
             // 名前を替えて保存する途中・消されたものは、送るものが無い
             Err(e) => e.code != "not_found",
         }
@@ -113,8 +202,25 @@ pub fn unsent(store: &Store, id: &str, record: &mut Record) -> Vec<(usize, Item)
 }
 
 impl Sending<'_> {
-    async fn server_hash(&self, record: &Record, path: &str) -> FsResult<String> {
-        server_hash(self.server, self.store, self.id, &record.target, path).await
+    async fn compare(&self, record: &Record, index: usize, path: &str, hash: &str) -> FsResult<Remote> {
+        let item = record.items[index].clone();
+        let sent: Vec<(String, PathBuf)> = item.unconfirmed.iter().map(|h| (h.clone(), sending_file(self.store, self.id, h))).collect();
+        // WebDAV は、サーバーによって、途中まで書いた内容が残る
+        let partial = record.target.proto == Proto::Dav;
+        let hash = hash.to_string();
+        with_remote(self.server, self.store, self.id, &record.target, path, move |remote| {
+            let now = hash_file(remote)?;
+            Ok(if now == hash {
+                Remote::Same
+            } else if item.base_hash.as_deref() == Some(now.as_str()) {
+                Remote::Base
+            } else if sent.iter().any(|(h, kept)| *h == now || (partial && begins(kept, remote).unwrap_or(false))) {
+                Remote::Ours
+            } else {
+                Remote::Other
+            })
+        })
+        .await
     }
 
     /// 今の内容を、サーバーと同じものとして記録する
@@ -123,11 +229,14 @@ impl Sending<'_> {
         item.base = Some(version);
         item.base_hash = Some(hash.to_string());
         item.error = None;
+        let sent = std::mem::take(&mut item.unconfirmed);
         if let Some(from) = item.diverted_from.take() {
             record.notices.push(Notice::Diverted { name: name::shown(&from), saved: name::shown(last(&item.send_to)) });
         }
         record.touched = now_ms();
-        self.store.save(self.id, record)
+        self.store.save(self.id, record)?;
+        drop_unused(self.store, self.id, record, &sent);
+        Ok(())
     }
 
     /// 送信先を別の名前にする。送る前に記録する（途中でアプリが終わっても、同じ名前で続ける）
@@ -140,9 +249,28 @@ impl Sending<'_> {
         let item = &mut record.items[index];
         item.diverted_from.get_or_insert_with(|| last(&intended).to_string());
         item.send_to = other_name(&intended, self.label, *n);
+        // 送れたことのあるものは、名前によらず送り続ける
+        item.requested |= item.base.is_some();
         item.base = None;
         item.base_hash = None;
-        self.store.save(self.id, record)
+        let sent = std::mem::take(&mut item.unconfirmed);
+        self.store.save(self.id, record)?;
+        drop_unused(self.store, self.id, record, &sent);
+        Ok(())
+    }
+
+    /// 送る内容を、届いたと分かるまで残す（途中で終わっても、サーバーの書きかけが自分のものと分かる）
+    fn keep(&self, record: &mut Record, index: usize, src: &Path, hash: &str) -> FsResult<PathBuf> {
+        let kept = sending_file(self.store, self.id, hash);
+        if src != kept {
+            std::fs::rename(src, &kept).map_err(|e| FsError::io(&e, &kept))?;
+        }
+        let sent = &mut record.items[index].unconfirmed;
+        if !sent.iter().any(|h| h == hash) {
+            sent.push(hash.to_string());
+            self.store.save(self.id, record)?;
+        }
+        Ok(kept)
     }
 
     async fn item(&self, record: &mut Record, index: usize) -> FsResult<()> {
@@ -160,12 +288,13 @@ impl Sending<'_> {
     }
 
     async fn snapshot(&self, record: &mut Record, index: usize, snapshot: &Path, hash: &str) -> FsResult<()> {
-        if record.items[index].base_hash.as_deref() == Some(hash) {
+        if record.items[index].unconfirmed.is_empty() && record.items[index].base_hash.as_deref() == Some(hash) {
             if record.items[index].error.take().is_some() {
                 self.store.save(self.id, record)?;
             }
             return Ok(());
         }
+        let mut src = snapshot.to_path_buf();
         let mut n = 0;
         // 確認と書き込みの間に相手が変わったら、確認からやり直す
         for _ in 0..4 {
@@ -173,34 +302,28 @@ impl Sending<'_> {
             let now = self.server.stat(&record.target, &item.send_to).await?;
             let over = match (item.base, now) {
                 (None, None) => None,
-                (None, Some(now)) => {
-                    // 前に送れていて、返事だけが届かなかった
-                    if self.server_hash(record, &item.send_to).await? == hash {
-                        return self.done(record, index, now, hash);
-                    }
-                    self.divert(record, index, &mut n)?;
-                    continue;
-                }
                 (Some(_), None) => {
                     self.divert(record, index, &mut n)?;
                     continue;
                 }
                 (Some(base), Some(now)) if now == base && base.strong => Some(base),
-                (Some(_), Some(now)) => {
-                    // 版だけでは分からないので、中身を比べる
-                    let remote = self.server_hash(record, &item.send_to).await?;
-                    if remote == hash {
-                        return self.done(record, index, now, hash);
+                // 版だけでは分からないので、中身を比べる
+                (_, Some(now)) => {
+                    let remote = self.compare(record, index, &item.send_to, hash).await?;
+                    match remote {
+                        // 前に送れていて、返事だけが届かなかった
+                        Remote::Same => return self.done(record, index, now, hash),
+                        Remote::Base | Remote::Ours => Some(now),
+                        Remote::Other => {
+                            self.divert(record, index, &mut n)?;
+                            continue;
+                        }
                     }
-                    if item.base_hash.as_deref() != Some(remote.as_str()) {
-                        self.divert(record, index, &mut n)?;
-                        continue;
-                    }
-                    Some(now)
                 }
             };
             let to = record.items[index].send_to.clone();
-            match self.server.put(&record.target, &to, snapshot, over.as_ref(), self.progress.clone(), self.stop.clone()).await {
+            src = self.keep(record, index, &src, hash)?;
+            match self.server.put(&record.target, &to, &src, over.as_ref(), self.progress.clone(), self.stop.clone()).await {
                 Ok(version) => return self.done(record, index, version, hash),
                 Err(e) if e.code == "precondition" || (e.code == "exists" && over.is_none()) => {}
                 Err(e) => return Err(e),
@@ -208,11 +331,6 @@ impl Sending<'_> {
         }
         Err(FsError::new("precondition", "相手のファイルが変わり続けていて、送れません"))
     }
-}
-
-async fn hashed(path: &Path) -> FsResult<String> {
-    let path = path.to_path_buf();
-    tokio::task::spawn_blocking(move || hash_file(&path)).await.map_err(|e| FsError::new("io", e.to_string()))?
 }
 
 async fn copy_and_hash(from: &Path, to: &Path) -> FsResult<String> {
@@ -230,14 +348,18 @@ async fn copy_and_hash(from: &Path, to: &Path) -> FsResult<String> {
 }
 
 /// サーバーと中身が違うファイルを送る。失敗は記録に残し、残りのファイルも送ってから、最初の失敗を返す。
-/// 同じコピーについて、同時に呼ばないこと
-pub async fn send(server: &dyn Server, store: &Store, id: &str, label: &str, progress: Option<Progress>, stop: Stop) -> FsResult<()> {
+/// `skip` が真のものは送らない。同じコピーについて、同時に呼ばないこと
+#[allow(clippy::too_many_arguments)]
+pub async fn send(server: &dyn Server, store: &Store, id: &str, label: &str, progress: Option<Progress>, stop: Stop, skip: &(dyn Fn(&Record, usize) -> bool + Send + Sync)) -> FsResult<()> {
     let mut record = store.load(id)?;
     find_new_files(store, id, &mut record);
     store.save(id, &record)?;
     let send = Sending { server, store, id, label, progress, stop };
     let mut first = None;
     for index in 0..record.items.len() {
+        if skip(&record, index) {
+            continue;
+        }
         if let Err(e) = send.item(&mut record, index).await {
             if e.code != "aborted" {
                 let failure = Failure { code: e.code.to_string(), message: e.message.clone() };
@@ -253,6 +375,70 @@ pub async fn send(server: &dyn Server, store: &Store, id: &str, label: &str, pro
         }
     }
     first.map_or(Ok(()), Err)
+}
+
+/// 利用者が「送る」を押した。名前によらず、この後も送り直す
+pub fn request(store: &Store, id: &str, file: &str) -> FsResult<()> {
+    let mut record = store.load(id)?;
+    find_new_files(store, id, &mut record);
+    if let Some(item) = record.items.iter_mut().find(|i| i.local == file) {
+        item.requested = true;
+    }
+    store.save(id, &record)
+}
+
+/// 未送信の 1 つのファイルを削除する。コピーに何も残らなければ、コピーごと消して true
+pub fn discard(store: &Store, id: &str, file: &str) -> FsResult<bool> {
+    let record = store.load(id);
+    if let Some(path) = store.file(id, file).filter(|p| p.is_file()) {
+        std::fs::remove_file(&path).map_err(|e| FsError::io(&e, &path))?;
+    }
+    if let Ok(mut record) = record {
+        if let Some(index) = record.items.iter().position(|i| i.local == file) {
+            let item = &mut record.items[index];
+            let sent = std::mem::take(&mut item.unconfirmed);
+            (item.error, item.diverted_from) = (None, None);
+            // 開いたファイルと送れたことのあるものは、記録を残す（開いたままのアプリがもう一度保存したら送る）
+            if index > 0 && item.base.is_none() {
+                record.items.remove(index);
+            }
+            store.save(id, &record)?;
+            drop_unused(store, id, &record, &sent);
+        }
+    }
+    let empty = files(store, id).is_empty();
+    if empty {
+        store.remove(id)?;
+    }
+    Ok(empty)
+}
+
+/// `path` を開いた（か、別の名前へ送れずにいる）コピー。新しいものを選ぶ
+pub fn copy_of(store: &Store, target: &Target, path: &str) -> Option<String> {
+    let of = |record: &Record| record.target == *target && record.items.first().is_some_and(|i| i.send_to == path || record.shown_path(0) == path);
+    store.ids().into_iter().rev().find(|id| store.load(id).is_ok_and(|r| of(&r)))
+}
+
+/// 開いた時の場所が、今の設定でどうなっているか
+#[derive(Debug, PartialEq, Eq)]
+pub enum Place {
+    Same,
+    /// 外してから足し直した。同じ接続先の、今の場所
+    Now(String),
+    /// 接続先が変わった
+    Changed,
+    Removed,
+}
+
+/// `places` は、設定の場所の一覧。一覧が読めなければ、変わっていないとみなす
+pub fn place_of(places: &Value, target: &Target) -> Place {
+    let Some(list) = places.as_array() else { return Place::Same };
+    let field = |place: &Value, key: &str| place.get(key).and_then(Value::as_str).map(str::to_string);
+    match list.iter().find(|p| field(p, "id").as_deref() == Some(&target.place)) {
+        Some(p) if field(p, "url").as_deref() == Some(&target.base) => Place::Same,
+        Some(_) => Place::Changed,
+        None => list.iter().find(|p| field(p, "url").as_deref() == Some(&target.base)).and_then(|p| field(p, "id")).map_or(Place::Removed, Place::Now),
+    }
 }
 
 /// コピーが `boot` より前に触ったきりで、送るものが無ければ消す（開いたままのアプリは、起動し直して残らない）。消したら true
