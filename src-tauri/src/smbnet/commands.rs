@@ -121,8 +121,8 @@ pub async fn smbnet_put_open(
     Ok(())
 }
 
-/// A copy or move that stops and removes what it made by itself. Unlike `run_stoppable`, removing has no time limit of
-/// its own (a large folder takes long; every request to the server has its limit)
+/// A copy or move that stops and removes what it made by itself. Unlike `run_stoppable`, there is no limit on how long
+/// removing takes as a whole (a large folder takes long); only a server that stops answering is given up (`Job::bounded`)
 async fn run_transfer<T, Fut: Future<Output = FsResult<T>>>(jobs: &Jobs, job: Option<&str>, work: impl FnOnce(Stop) -> Fut) -> FsResult<T> {
     let r = work(stop_signal(jobs, job)).await;
     if let Some(id) = job {
