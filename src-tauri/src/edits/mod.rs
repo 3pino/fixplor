@@ -438,9 +438,9 @@ pub fn edits_retry(edits: State<'_, Edits>, place: String) {
     }
 }
 
-/// ダウンロードのフォルダ
+/// ダウンロードのフォルダ。OS に指定が無いデスクトップ（`user-dirs.dirs` の無い Linux）でも取り出せるように、ホームの下を使う
 fn downloads() -> FsResult<PathBuf> {
-    let dir = if cfg!(target_os = "android") { Some(PathBuf::from("/storage/emulated/0/Download")) } else { dirs::download_dir() };
+    let dir = if cfg!(target_os = "android") { Some(PathBuf::from("/storage/emulated/0/Download")) } else { dirs::download_dir().or_else(|| dirs::home_dir().map(|home| home.join("Downloads"))) };
     dir.ok_or_else(|| FsError::new("not_found", "ダウンロードのフォルダがありません"))
 }
 
