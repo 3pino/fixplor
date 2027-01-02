@@ -89,7 +89,7 @@ pub fn mode_text(mode: u32) -> String {
 
 /// ネットワークのファイルシステム（中身を勝手に読まない）
 #[cfg_attr(windows, allow(dead_code))]
-fn is_network_fs(fs_type: &str) -> bool {
+pub(crate) fn is_network_fs(fs_type: &str) -> bool {
     matches!(fs_type, "cifs" | "smb3" | "smbfs" | "nfs" | "nfs4" | "davfs" | "ceph" | "9p" | "fuse.sshfs" | "fuse.gvfsd-fuse" | "fuse.rclone" | "fuse.davfs2" | "fuse.curlftpfs")
 }
 

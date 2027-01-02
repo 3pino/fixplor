@@ -18,6 +18,7 @@ struct Fake {
     errors: Mutex<BTreeMap<String, &'static str>>,
     asked: Mutex<Vec<String>>,
     saving: AtomicBool,
+    ignored: Mutex<Vec<String>>,
 }
 
 impl Fake {
@@ -47,16 +48,24 @@ impl Fake {
 struct FakeEnv(Arc<Fake>);
 
 impl Env for FakeEnv {
-    fn list<'a>(&'a self, _place: &'a str, _url: &'a str, dir: &'a str) -> BoxFuture<'a, FsResult<(Vec<String>, Vec<String>)>> {
+    fn list<'a>(&'a self, _place: &'a str, _url: &'a str, dir: &'a str) -> BoxFuture<'a, FsResult<Listing>> {
         Box::pin(async move {
             self.0.asked.lock().unwrap().push(dir.to_string());
             if let Some(code) = self.0.errors.lock().unwrap().get(dir).copied() {
                 return Err(FsError::new(code, "test"));
             }
             let tree = self.0.tree.lock().unwrap();
-            let direct = |set: &BTreeSet<String>| set.iter().filter(|p| parent(p) == dir).cloned().collect();
-            Ok((direct(&tree.dirs), direct(&tree.files)))
+            let direct = |set: &BTreeSet<String>| set.iter().filter(|p| parent(p) == dir).cloned().collect::<Vec<_>>();
+            let (dirs, files) = (direct(&tree.dirs), direct(&tree.files));
+            // folders of a tree differ, as their times do
+            let mut stamp = DefaultHasher::new();
+            dir.hash(&mut stamp);
+            Ok(Listing { dirs, files, stamp: stamp.finish() })
         })
+    }
+
+    fn ignored(&self) -> Vec<String> {
+        self.0.ignored.lock().unwrap().clone()
     }
 
     fn saving(&self) -> BoxFuture<'_, bool> {
@@ -120,6 +129,54 @@ fn list_of(etag: &str, text: &str) -> ResponseTemplate {
 
 async fn requests(server: &MockServer, verb: &str) -> Vec<wiremock::Request> {
     server.received_requests().await.unwrap().into_iter().filter(|r| r.method.as_str() == verb).collect()
+}
+
+#[tokio::test]
+async fn what_the_exclusions_name_is_not_read_and_a_change_of_them_reads_again() {
+    let fake = Fake::with("a/\na/node_modules/\na/node_modules/x\na/kept\nrun/\nrun/1\n");
+    *fake.ignored.lock().unwrap() = vec!["node_modules".into(), "/share/run".into()];
+    let index = index(&fake, None);
+    index.sync(target(URL, None), config(None, Rebuild::On));
+    refresh(&index).await;
+    assert_eq!(fake.asked(), ["", "a"]);
+    assert_eq!(lines(&index), "a/\na/kept\n");
+
+    *fake.ignored.lock().unwrap() = Vec::new();
+    index.reconfigured();
+    refresh(&index).await;
+    assert_eq!(lines(&index), "a/\na/node_modules/\nrun/\na/kept\na/node_modules/x\nrun/1\n");
+}
+
+#[test]
+fn what_a_folder_looks_like_is_all_which_is_in_it() {
+    let entry = |name: &str, size: u64, modified: i64| DavEntry {
+        name: name.into(),
+        path: name.into(),
+        kind: Kind::File,
+        size: Some(size),
+        modified: Some(modified),
+        hidden: name.starts_with('.'),
+        mime: None,
+        etag: None,
+    };
+    let one = split(&[entry("a", 1, 1), entry(".b", 2, 2)]);
+    assert_eq!(one.stamp, split(&[entry(".b", 2, 2), entry("a", 1, 1)]).stamp);
+    assert_eq!(one.files, ["a"]);
+    for other in [[entry("a", 1, 1), entry(".b", 2, 3)], [entry("a", 9, 1), entry(".b", 2, 2)], [entry("c", 1, 1), entry(".b", 2, 2)]] {
+        assert_ne!(one.stamp, split(&other).stamp);
+    }
+}
+
+#[test]
+fn the_exclusions_which_name_a_place_do_not_empty_it() {
+    let patterns = vec!["/run".to_string(), "node_modules".to_string()];
+    let mount = "/run/user/1000/gvfs";
+    let inside = ignore_inside(&patterns, base_of(mount));
+    assert!(!skips(&inside, mount, "share/file"));
+    assert!(skips(&inside, mount, "share/node_modules"));
+    assert_eq!(base_of("sftp://me@host:22/home/me/"), "/home/me/");
+    let server = ignore_inside(&["/proc".to_string()], base_of("sftp://host/"));
+    assert!(skips(&server, base_of("sftp://host/"), "proc"));
 }
 
 #[tokio::test]

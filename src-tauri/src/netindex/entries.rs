@@ -1,12 +1,11 @@
 //! The names of one place, and the walk which collects them.
 
-use std::collections::{BTreeSet, HashSet, VecDeque};
+use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::ops::Bound;
 
 use serde::{Deserialize, Serialize};
 
-/// A walk does not go deeper: a link to a folder above would be followed for ever
-pub const DEPTH: usize = 16;
+use crate::fs::dirindex::Ignore;
 
 /// The folder a path is in (the top is empty)
 pub fn parent(path: &str) -> &str {
@@ -16,6 +15,13 @@ pub fn parent(path: &str) -> &str {
 /// A name which is listed: not hidden by a dot, and one segment of a path
 fn name(name: &str) -> bool {
     !name.is_empty() && !name.starts_with('.') && !name.contains(['/', '\\', '\0', '\r', '\n'])
+}
+
+/// Whether the exclusions name `path`. `base` is where the place is (the path of its address, or the folder of a
+/// mount)
+pub fn skips(ignore: &Ignore, base: &str, path: &str) -> bool {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    ignore.skips(name, &format!("{}/{path}", base.trim_end_matches(['/', '\\'])))
 }
 
 /// Whether `path` is directly under `dir` (what a server answers is not trusted)
@@ -84,6 +90,25 @@ impl Entries {
         self
     }
 
+    /// Without what the exclusions name, and what is below it. `base` is where the place is, for the exclusions
+    /// which are paths
+    pub fn retain_wanted(&mut self, ignore: &Ignore, base: &str) {
+        let mut skipped: Vec<String> = Vec::new();
+        // a folder comes before what is in it
+        self.dirs.retain(|dir| {
+            let up = parent(dir);
+            let gone = skipped.iter().any(|s| s == up) || skips(ignore, base, dir);
+            if gone {
+                skipped.push(dir.clone());
+            }
+            !gone
+        });
+        self.files.retain(|file| {
+            let up = parent(file);
+            !skipped.iter().any(|s| s == up) && !skips(ignore, base, file)
+        });
+    }
+
     pub fn remove_below(&mut self, dir: &str) {
         for set in [&mut self.dirs, &mut self.files] {
             let gone: Vec<String> = below(set, dir).cloned().collect();
@@ -126,13 +151,15 @@ pub struct Walk {
     listed: HashSet<String>,
     /// Folders which a listing named
     seen: HashSet<String>,
+    /// What the listing of each folder looked like (names, sizes, times): a folder which looks like one above it
+    /// is that folder again, reached through a link
+    #[serde(default)]
+    stamps: HashMap<String, u64>,
     /// How many folders were asked for
     pub asked: usize,
     pub found: Entries,
     /// Some folder could not be listed for now
     pub failed: bool,
-    /// Something is deeper than a walk goes
-    pub deep: bool,
     /// The device's limit of folders or time left something out
     pub cut: bool,
 }
@@ -144,10 +171,10 @@ impl Walk {
             todo: VecDeque::from([String::new()]),
             listed: HashSet::new(),
             seen: HashSet::new(),
+            stamps: HashMap::new(),
             asked: 0,
             found: Entries::default(),
             failed: false,
-            deep: false,
             cut: false,
         }
     }
@@ -168,24 +195,28 @@ impl Walk {
         self.todo.push_front(dir);
     }
 
-    /// `dir` was listed. Only listed folders are offered: what may not be read is not guessed at
-    pub fn add(&mut self, dir: &str, dirs: &[String], files: &[String]) {
+    /// `dir` was listed. Only listed folders are offered: what may not be read is not guessed at. `stamp` tells
+    /// what the listing looked like. Whether what is in it was taken (not when it is a folder above it again)
+    pub fn add(&mut self, dir: &str, dirs: &[String], files: &[String], stamp: u64) -> bool {
         if !dir.is_empty() {
             self.found.dirs.insert(dir.to_string());
         }
         self.listed.insert(dir.to_string());
-        self.found.files.extend(files.iter().filter(|path| child_of(dir, path)).cloned());
-        let depth = if dir.is_empty() { 0 } else { dir.split('/').count() };
-        for child in dirs.iter().filter(|path| child_of(dir, path)) {
-            if !self.seen.insert(child.clone()) {
-                continue;
+        let mut up = dir;
+        while !up.is_empty() {
+            up = parent(up);
+            if self.stamps.get(up) == Some(&stamp) && !(dirs.is_empty() && files.is_empty()) {
+                return false;
             }
-            if depth >= DEPTH {
-                self.deep = true;
-            } else {
+        }
+        self.stamps.insert(dir.to_string(), stamp);
+        self.found.files.extend(files.iter().filter(|path| child_of(dir, path)).cloned());
+        for child in dirs.iter().filter(|path| child_of(dir, path)) {
+            if self.seen.insert(child.clone()) {
                 self.todo.push_back(child.clone());
             }
         }
+        true
     }
 
     /// `dir` may not be read, or is gone: nothing is in it
@@ -256,7 +287,7 @@ mod tests {
         let old = entries(&["gone", "seen", "seen/inner", "denied"], &["gone/f", "seen/f", "seen/inner/f", "denied/f", "top"]);
         let mut walk = Walk::new(1);
         assert_eq!(walk.next_dir().unwrap(), "");
-        walk.add("", &list(&["seen", "denied"]), &[]);
+        walk.add("", &list(&["seen", "denied"]), &[], 1);
         assert_eq!(walk.next_dir().unwrap(), "seen");
         assert_eq!(walk.next_dir().unwrap(), "denied");
         walk.refused("denied");
@@ -265,18 +296,38 @@ mod tests {
     }
 
     #[test]
-    fn a_walk_stops_at_its_depth() {
+    fn a_walk_goes_as_deep_as_the_folders_go() {
         let mut walk = Walk::new(1);
         let mut dir = String::new();
         walk.next_dir();
-        for level in 0..=DEPTH {
+        for level in 0..100u64 {
             let child = if dir.is_empty() { format!("{level}") } else { format!("{dir}/{level}") };
-            walk.add(&dir, std::slice::from_ref(&child), &[]);
+            assert!(walk.add(&dir, std::slice::from_ref(&child), &[], level));
             dir = child;
-            if level < DEPTH {
-                assert_eq!(walk.next_dir().as_deref(), Some(dir.as_str()));
-            }
+            assert_eq!(walk.next_dir().as_deref(), Some(dir.as_str()));
         }
-        assert!(walk.deep && walk.done());
+    }
+
+    #[test]
+    fn a_walk_does_not_go_round_a_link_to_a_folder_above() {
+        let mut walk = Walk::new(1);
+        walk.next_dir();
+        assert!(walk.add("", &list(&["a"]), &list(&["top"]), 1));
+        assert_eq!(walk.next_dir().as_deref(), Some("a"));
+        assert!(walk.add("a", &list(&["a/back"]), &[], 2));
+        assert_eq!(walk.next_dir().as_deref(), Some("a/back"));
+        // the same listing as the top: it is the top again
+        assert!(!walk.add("a/back", &list(&["a/back/a"]), &list(&["a/back/top"]), 1));
+        assert!(walk.done());
+        assert_eq!(walk.finish(&Entries::default()), entries(&["a", "a/back"], &["top"]));
+    }
+
+    #[test]
+    fn the_exclusions_take_folders_with_what_is_in_them() {
+        let ignore = Ignore::new(&list(&["node_modules", "/srv/proc"]));
+        let mut kept = entries(&["a", "a/node_modules", "a/node_modules/x", "proc"], &["a/f", "a/node_modules/x/f", "proc/1"]);
+        kept.retain_wanted(&ignore, "/srv/");
+        assert_eq!(kept, entries(&["a"], &["a/f"]));
+        assert!(!skips(&ignore, "/home/u", "proc"));
     }
 }
