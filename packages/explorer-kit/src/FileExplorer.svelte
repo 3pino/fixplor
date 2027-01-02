@@ -67,7 +67,7 @@
   import { isEscaped, shownBase, shownName, typedRealPath } from './names';
   import { VIEW_LABELS, VIEW_MODES, type ViewMode } from './dirs';
   import { baseName, parentOf, stagingName } from './path';
-  import { childPath, DOUBLE_CLICK_MS, EXPLORER_DRAG_DIR_TYPE, EXPLORER_DRAG_TYPE, explorerDropEffect, inSpecialDir, isExplorerDrag, setExplorerDragItems, setExplorerOsDragItems, overwriteConfirm, permanentDeleteConfirm, planUpload, readingAs, renameAllowed, renameTarget, ruleTexts, sameNameEntry } from './ops';
+  import { childPath, DOUBLE_CLICK_MS, EXPLORER_DRAG_DIR_TYPE, EXPLORER_DRAG_TYPE, explorerDropEffect, inSpecialDir, isExplorerDrag, setExplorerDragItems, setExplorerOsDragItems, overwriteConfirm, permanentDeleteConfirm, planUpload, readingAs, renameAllowed, renameTarget, ruleTexts, SAME_FILE_REASON, sameNameEntry } from './ops';
   import { runTransfer, transferFailure, type TransferItem, type TransferOp, type TransferResult } from './transfer';
   import { ByteTally } from './bytes';
   import { crossTransfer, renameStaged, type CrossApplied, type CrossResult, type CrossSource, type ForeignPaste } from './crossPlace';
@@ -1293,7 +1293,7 @@
       row.error = plan.message;
       return null;
     }
-    if (plan.kind === 'overwrite' && !(await host.confirm(overwriteConfirm(rules, plan.path)))) {
+    if (plan.kind === 'overwrite' && !(await host.confirm(overwriteConfirm(plan.path)))) {
       dropUpload(row.key);
       return null;
     }
@@ -4183,12 +4183,17 @@
             host.toast(`同じ名前があるため中止しました: ${e.rel}`, 'error');
             return;
           }
+          if (inSpecial) {
+            host.toast(`${SAME_FILE_REASON}: ${e.rel}`, 'error');
+            declined.add(e.rel);
+            continue;
+          }
           if (e.nativePath && !api.copyLocalFile && api.putNative) {
             host.toast(`この場所では上書きできません: ${e.rel}`, 'error');
             declined.add(e.rel);
             continue;
           }
-          if (!(await host.confirm(overwriteConfirm(rules, childPath(destDir, same.name))))) {
+          if (!(await host.confirm(overwriteConfirm(childPath(destDir, same.name))))) {
             declined.add(e.rel);
             continue;
           }

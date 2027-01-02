@@ -4,7 +4,7 @@ import type { ByteProgress, Entry, ExplorerApi, Rules } from './types';
 import { ByteTally, countSizes, type BytesTold } from './bytes';
 import { shownName } from './names';
 import { baseName, childPath, parentOf } from './path';
-import { exactNameEntry, inSpecialDir, overwriteConfirm, ruleTexts, sameNameEntry } from './ops';
+import { exactNameEntry, inSpecialDir, overwriteConfirm, ruleTexts, SAME_FILE_REASON, sameNameEntry } from './ops';
 import { errorCodeOf, isAbortError } from './placeOps';
 
 export type TransferOp = 'move' | 'copy';
@@ -105,8 +105,9 @@ export function planTransfer(
     if (!same) return { item, name, to, kind: 'create' };
     // ゴミ箱から元へ戻すときは、上書きしない（同じ名前があれば戻せない。置き場所の制約）
     if (op === 'move' && item.trash?.where === 'item') return blocked(`元の場所に同じ名前があります: ${name}`);
-    // 上書きの先は既存の項目の名前（特別なフォルダの中は大文字・小文字を区別しない）
     if (same.kind === 'dir') return blocked('同じ名前のフォルダがあります');
+    if (inSpecialDir(rules, destDir)) return blocked(SAME_FILE_REASON);
+    // 上書きの先は既存の項目の名前
     return { item, name, to: childPath(destDir, same.name), kind: 'overwrite' };
   });
 }
@@ -171,7 +172,7 @@ export async function runTransfer(input: TransferInput): Promise<TransferResult>
       input.onProgress?.(++processed, total, p.name);
       continue;
     }
-    if (p.kind === 'overwrite' && !(await input.confirm(overwriteConfirm(input.rules, p.to)))) {
+    if (p.kind === 'overwrite' && !(await input.confirm(overwriteConfirm(p.to)))) {
       result.declined.push(p.item);
       input.onProgress?.(++processed, total, p.name);
       continue;

@@ -158,6 +158,17 @@ describe('置き場所の書き込み', () => {
     expect(h.upload).not.toHaveBeenCalled();
   });
 
+  it('special の中の同名のファイルは、確認を出さずに断る', async () => {
+    const el = await render();
+    fileExplorer.open('special');
+    flushSync();
+    await vi.waitFor(() => expect(fileExplorer.dir).toBe('special'));
+    pick(el, new File(['x'], 'a.txt'));
+    await vi.waitFor(() => expect(el.querySelector('.file-explorer-uploads')?.textContent).toContain('同じ名前のファイルがあります'));
+    expect(ui.confirmReq).toBeNull();
+    expect(h.upload).not.toHaveBeenCalled();
+  });
+
   it('同名のない新しいファイルは、確認なしに送る', async () => {
     const el = await render();
     pick(el, new File(['x'], 'new.txt'));
@@ -2790,6 +2801,19 @@ describe('特別なフォルダの中でも、「新しいファイル」は出�
     dropOs(el.querySelector<HTMLElement>('.file-explorer-body')!, [{ name: 'newdir', dir: true }]);
     await vi.waitFor(() => expect(ui.toasts.some((t) => t.text === '特別なフォルダ内にフォルダは作れません')).toBe(true));
     expect(h.mkdir).not.toHaveBeenCalled();
+  });
+
+  it('special の中の同名のファイルは、確認を出さずに、その 1 件だけ送らない', async () => {
+    const el = await render();
+    fileExplorer.open('special');
+    flushSync();
+    await vi.waitFor(() => expect(fileExplorer.dir).toBe('special'));
+    h.write.mockClear();
+    dropOs(el.querySelector<HTMLElement>('.file-explorer-body')!, [{ name: 'a.txt' }, { name: 'new.txt' }]);
+    await vi.waitFor(() => expect(h.write).toHaveBeenCalledTimes(1));
+    expect(h.write.mock.calls[0][0]).toBe('special/new.txt');
+    expect(ui.confirmReq).toBeNull();
+    expect(ui.toasts.some((t) => t.text === '同じ名前のファイルがあります: a.txt')).toBe(true);
   });
 });
 
