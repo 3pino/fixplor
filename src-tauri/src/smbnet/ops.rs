@@ -956,7 +956,7 @@ pub async fn copy(conn: &Conn, from: &str, to: &str, overwrite: bool, stop: Stop
 }
 
 /// Copies one file of another place to `to_rel`, which must not exist. The bytes pass neither the screen nor a local
-/// file. Two places of one account on one server are served by one connection, which can copy inside the server
+/// file. Two places of one account on one server are served by one connection, which can copy inside a share
 pub async fn copy_between(source: &Conn, from_rel: &str, conn: &Conn, to_rel: &str, stop: Stop, progress: Option<Progress>) -> FsResult<DavEntry> {
     let (f, t) = (need_path(&source.root, from_rel)?, need_path(&conn.root, to_rel)?);
     let reader = if conn.same_login(source) { conn } else { source };

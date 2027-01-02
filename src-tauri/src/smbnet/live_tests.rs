@@ -372,7 +372,7 @@ async fn a_file_of_another_place_of_the_same_server_is_copied_by_one_connection(
         let again = ops::copy_between(&c, &format!("{dir}/a.bin"), other, to, never(), None).await.unwrap_err();
         assert_eq!(again.code, "exists");
     }
-    // Samba copies inside the server only within one share
+    // Each share is signed in to on its own, so the server copies only within one share
     assert!(!inner.srv_copy_off_same.load(Ordering::Relaxed), "server-side copy が使われていません");
     ops::remove(&outer, &name).await.unwrap();
     ops::remove(&c, &dir).await.unwrap();
