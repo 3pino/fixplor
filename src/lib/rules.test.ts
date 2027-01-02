@@ -60,7 +60,7 @@ const NAMES_0191: Record<string, string> = {
 /** v0.1.91 が保存した初めのルール */
 const v0191 = (): AppearanceRule[] =>
   defaultRules()
-    .filter((r) => r.id !== 'default-docker-dir')
+    .filter((r) => r.id !== 'default-docker-dir' && r.id !== 'default-folder-images')
     .map(({ givesWayTo: _, ...r }) => {
       const names = NAMES_0191[r.id.replace('default-folder-', '')];
       if (names) return { ...r, conditions: r.conditions.map((c) => (c.field === 'basename' && c.op === 'regex' ? { ...c, value: `^(?:(__)|[._-])?(${names})\\1$` } : c)) };
@@ -74,7 +74,7 @@ const givingWayMore = (list: AppearanceRule[]): AppearanceRule[] => {
   return list.filter((r) => r.givesWayTo?.some((id) => !initial.get(r.id)?.includes(id)));
 };
 /** v0.1.90 のあとで足した名前のフォルダ */
-const ADDED_FOLDERS = ['link', 'home', 'mobile', 'video', 'audio', 'functions', 'coverage', 'mappings', 'routes', 'snippet', 'license', 'error', 'deprecated', 'backup'].map((x) => `default-folder-${x}`);
+const ADDED_FOLDERS = ['link', 'home', 'mobile', 'video', 'audio', 'functions', 'coverage', 'mappings', 'routes', 'snippet', 'license', 'error', 'deprecated', 'backup', 'images'].map((x) => `default-folder-${x}`);
 /** v0.1.90 が保存した初めのルール */
 const v0190 = (): AppearanceRule[] => v0191().filter((r) => !ADDED_FOLDERS.includes(r.id));
 const v0188 = (): AppearanceRule[] => v0190().map(asOf0188);
@@ -837,6 +837,7 @@ describe('製品・フォルダのアイコンの追加（v0.1.88。色はその
       ['folder-alert', 25, ['error', 'errors', 'errs', 'crashes']],
       ['folder-ban', 'var(--text-muted)', ['deprecated', '_deprecated']],
       ['folder-archive', 70, ['bak', 'bkp', 'Backup', 'backups', 'back-up', 'history', '.history']],
+      ['folder-image', 183, ['images', 'Image', 'img', 'imgs', 'icons', 'Screenshots', 'photos', 'Camera', 'textures', 'figures']],
     ];
     for (const [icon, tint, names] of cases) {
       for (const name of names) {
@@ -1008,8 +1009,7 @@ describe('利用者のフォルダは、ホームの直下だけ', () => {
       ['Downloads', 'download', 'folder-arrow-down', 144],
       ['download', 'download', 'folder-arrow-down', 144],
       ['Documents', 'file-text', 'folder-text', 245],
-      // 画像のフォルダのアイコンは、まだ無い
-      ['Pictures', 'image', 'folder', 104],
+      ['Pictures', 'image', 'folder-image', 183],
       ['Music', 'headphones', 'folder-audio', 240],
       ['Videos', 'video', 'folder-video-camera', 62],
       ['Movies', 'video', 'folder-video-camera', 62],
@@ -1093,6 +1093,7 @@ describe('似た名前のフォルダは、同じアイコンと色', () => {
       ['folder-map-pin', 'route routes'],
       ['folder-database', 'seeder seeders'],
       ['folder-box', 'devcontainer devcontainers .devcontainer'],
+      ['folder-image', 'images image img imgs photos photo picture pictures screenshots screenshot'],
     ];
     for (const [icon, names] of groups) {
       const [first, ...rest] = names.split(' ');
@@ -1113,6 +1114,16 @@ describe('名前のフォルダと利用者のフォルダの変更（v0.1.91 �
     const next = withAddedDefaults(parseRules(JSON.stringify(v0191())));
     expect(next).toEqual(defaultRules());
     expect(withAddedDefaults(next)).toBe(next);
+  });
+
+  it('画像のフォルダのルールは保存済みのルールにも入り、変えた Pictures のルールには譲る', () => {
+    const saved = defaultRules().filter((r) => r.id !== 'default-folder-images');
+    expect(withAddedDefaults(parseRules(JSON.stringify(saved)))).toEqual(defaultRules());
+    // 変えた利用者のフォルダのルールは、どの場所にも当たるまま
+    const changed = saved.map((r) => (r.id === 'default-pictures' ? { ...r, conditions: r.conditions.filter((c) => c.field !== 'parent'), look: { icon: 'star' } } : r));
+    const next = withAddedDefaults(parseRules(JSON.stringify(changed)));
+    expect(lookOf(e('pictures', 'dir', 'home/me/dev/pictures'), next, HOME)).toEqual({ icon: 'star', hue: 104 });
+    expect(lookOf(e('photos', 'dir'), next, HOME)).toEqual({ icon: 'folder-image', hue: 183 });
   });
 
   it('足した Docker のフォルダのルールは、利用者のルールに譲る', () => {
