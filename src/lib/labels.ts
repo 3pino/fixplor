@@ -37,6 +37,8 @@ const ERROR_TEXT: Record<FsErrorCode, string> = {
   aborted: '中止しました',
   keychain: '認証情報の保管先が使えません',
   bad_name: 'この名前は使えません',
+  place_changed: '接続先が変わっています',
+  place_removed: '一覧から外した場所です',
 };
 
 export function errorText(code: FsErrorCode): string {

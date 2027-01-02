@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import Download from '@lucide/svelte/icons/download';
   import Trash from '@lucide/svelte/icons/trash-2';
+  import Upload from '@lucide/svelte/icons/upload';
   import IconButton from '@3pino/ui-kit-web/IconButton.svelte';
   import { tooltip } from '@3pino/ui-kit-web/tooltip';
   import Section from '@3pino/ui-kit-web/Section.svelte';
@@ -24,7 +25,12 @@
 
   onMount(() => void store.readOld().catch(() => {}));
 
-  const state = (item: Unsent): string => (item.sending ? '送信中' : item.code ? failureText(toFsError({ code: item.code, message: item.message })) : '未送信');
+  const state = (item: Unsent): string => {
+    if (item.sending) return '送信中';
+    if (item.editing) return '編集中';
+    return item.code ? failureText(toFsError({ code: item.code, message: item.message })) : '未送信';
+  };
+  const where = (item: Unsent): string => (item.broken ? '開いた場所が分かりません' : `${item.placeName}・${state(item)}`);
 
   async function run(work: () => Promise<unknown>): Promise<void> {
     try {
@@ -34,15 +40,13 @@
     }
   }
 
-  const save = (item: Unsent): Promise<void> =>
-    run(async () => {
-      const saved = await store.save(item);
-      if (saved.length > 0) notify(`ダウンロードに「${saved.join('」「')}」を保存しました`);
-    });
+  const send = (item: Unsent): Promise<void> => run(() => store.send(item));
+
+  const save = (item: Unsent): Promise<void> => run(async () => notify(`ダウンロードに「${await store.save(item)}」を保存しました`));
 
   const discard = (item: Unsent): Promise<void> =>
     run(async () => {
-      if (await confirm({ title: `「${item.name}」の未送信の変更を削除しますか`, body: 'ネットワークの場所のファイルは変わりません。', okLabel: '削除', danger: true })) await store.discard(item.id);
+      if (await confirm({ title: `「${item.name}」の未送信の変更を削除しますか`, body: 'ネットワークの場所のファイルは変わりません。', okLabel: '削除', danger: true })) await store.discard(item);
     });
 
   const saveOld = (copy: OldCopy): Promise<void> => run(async () => notify(`ダウンロードに「${await store.saveOld(copy)}」を保存しました`));
@@ -57,9 +61,12 @@
 
 {#if store.items.length > 0}
   <Section title="未送信のファイル" class="edits-unsent">
-    {#each store.items as item (`${item.id}\n${item.path}`)}
-      <SettingRow name={item.name} description={`${item.placeName}・${state(item)}`}>
+    {#each store.items as item (`${item.id}\n${item.file}`)}
+      <SettingRow name={item.name} description={where(item)}>
         {#snippet control()}
+          {#if !item.broken && !item.sending}
+            <IconButton label={`「${item.name}」を送る`} {@attach tooltip('送る')} onclick={() => void send(item)}><Upload size={16} /></IconButton>
+          {/if}
           <IconButton label={`「${item.name}」をダウンロードに保存`} {@attach tooltip('ダウンロードに保存')} onclick={() => void save(item)}><Download size={16} /></IconButton>
           <IconButton label={`「${item.name}」の未送信の変更を削除`} {@attach tooltip('削除')} onclick={() => void discard(item)}><Trash size={16} /></IconButton>
         {/snippet}

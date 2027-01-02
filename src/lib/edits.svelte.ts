@@ -10,7 +10,15 @@ export type Unsent = {
   base: string;
   path: string;
   name: string;
+  /** コピーの中の名前（1 つのファイルを指す） */
+  file: string;
   sending: boolean;
+  /** 他のアプリが書き込んでいる */
+  editing: boolean;
+  /** 一時や控えかもしれない名前。「送る」を押すまで送らない */
+  manual: boolean;
+  /** 記録が壊れていて、送信先が分からない */
+  broken: boolean;
   code: string | null;
   message: string | null;
   done: number;
@@ -33,8 +41,8 @@ export type EditsHandlers = {
   quit(): void;
 };
 
-/** つながらないことが原因の失敗。その他（容量や権限）は、つながっても直らないので、次の保存か起動で送り直す */
-const CONNECTION: ReadonlySet<string> = new Set(['offline', 'auth', 'tls', 'cert_changed', 'cert_expired', 'keychain', 'server', 'locked']);
+/** つながらないことが原因の失敗。その他（容量や権限）は、つながっても直らないので、次の保存か起動、「送る」で送り直す */
+const CONNECTION: ReadonlySet<string> = new Set(['offline', 'auth', 'tls', 'cert_changed', 'cert_expired', 'keychain', 'server', 'locked', 'place_changed', 'place_removed']);
 
 export function createEdits(call: Call = tauriCall) {
   const run = runner(call);
@@ -78,6 +86,10 @@ export function createEdits(call: Call = tauriCall) {
     get old() {
       return old;
     },
+    /** 次の起動で送るファイルがあるか */
+    get waiting() {
+      return items.some((i) => !i.manual && !i.broken);
+    },
     /** Tauri の中でだけ呼ぶ。戻り値で止める */
     start(on: EditsHandlers): () => void {
       handlers = on;
@@ -114,17 +126,20 @@ export function createEdits(call: Call = tauriCall) {
     mark(place: string, path: string): string | null {
       const item = items.find((i) => i.place === place && i.path === path);
       if (!item) return null;
+      if (item.editing && !item.sending) return '編集中';
       if (!item.sending) return '未送信';
       return item.total > 0 && item.done < item.total ? `送信中 ${Math.floor((item.done * 100) / item.total)}%` : '送信中';
     },
     unsentIn: (place: string): boolean => items.some((i) => i.place === place),
     /** 場所につながったので、つながらずに送れなかったものを送り直す */
     connected(place: string): void {
-      if (items.some((i) => i.place === place && !i.sending && (i.code === null || CONNECTION.has(i.code)))) void run<void>('edits_retry', { place }).catch(() => {});
+      const retry = (i: Unsent): boolean => i.place === place && !(i.sending || i.editing || i.manual || i.broken) && (i.code === null || CONNECTION.has(i.code));
+      if (items.some(retry)) void run<void>('edits_retry', { place }).catch(() => {});
     },
-    save: (item: Pick<Unsent, 'id' | 'path'>) => run<string[]>('edits_save', { id: item.id, path: item.path }),
-    async discard(id: string): Promise<void> {
-      await run<void>('edits_discard', { id });
+    send: (item: Pick<Unsent, 'id' | 'file'>) => run<void>('edits_send', { id: item.id, file: item.file }),
+    save: (item: Pick<Unsent, 'id' | 'file'>) => run<string>('edits_save', { id: item.id, file: item.file }),
+    async discard(item: Pick<Unsent, 'id' | 'file'>): Promise<void> {
+      await run<void>('edits_discard', { id: item.id, file: item.file });
       await refresh();
     },
     saveOld: (copy: OldCopy) => run<string>('edits_old_save', { id: copy.id, name: copy.name }),

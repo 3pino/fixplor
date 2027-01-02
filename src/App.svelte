@@ -1514,7 +1514,7 @@
 
   /** 未送信のファイルがあれば、終えてよいかを聞く */
   async function quitApp(): Promise<void> {
-    if (edits.items.length > 0 && !(await host.confirm({ title: '未送信のファイルがあります。終了しますか', body: '次に起動したときに送ります。', okLabel: '終了' }))) return;
+    if (edits.waiting && !(await host.confirm({ title: '未送信のファイルがあります。終了しますか', body: '次に起動したときに送ります。', okLabel: '終了' }))) return;
     try {
       await exitApp();
     } catch (e) {
