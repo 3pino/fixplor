@@ -22,6 +22,7 @@
   import { visits, visitScore } from './lib/visits.svelte';
   import { jumpQuery, type JumpAnchor, type JumpItem } from './lib/jump';
   import { createJumpSearcher } from './lib/jumpSearcher';
+  import { fromMount, mountPlaces, searchMounts, type MountPlace } from './lib/mounts';
   import { createNetworkJumpIndex } from './lib/networkJumpIndex';
   import { openLink } from './lib/openLink';
   import BookmarkSearch, { type TypedSearch } from './components/BookmarkSearch.svelte';
@@ -231,7 +232,17 @@
   let bookmarkSearchOpen = $state(false);
   let jumpOpen = $state(false);
   $effect(() => (jumpOpen ? untrack(() => host.addBack(() => (jumpOpen = false))) : undefined));
-  const networkJumpEnabled = (p: DavPlace): boolean => p.jumpIndex ?? (p.id === disnansId);
+  const networkJumpEnabled = (p: DavPlace): boolean => p.jumpIndex !== false;
+  /** Mapped drives and network mounts. null until asked: `sync` would drop what is saved of them */
+  let mounts = $state.raw<MountPlace[] | null>(null);
+  $effect(() => {
+    // a drive may have been connected since
+    void jumpOpen;
+    void networkIndex.mounts().then((found) => {
+      const next = mountPlaces(found);
+      if (JSON.stringify(next) !== JSON.stringify(mounts)) mounts = next;
+    });
+  });
   /** What stands in place of the listing on screen (null: the listing) */
   const cover = $derived(current && !activeSettings && fromPinohub(current.id) ? pinohubCover(pinohub, explorer?.index.state(explorer.nav.dir)) : null);
   /** Right after the start nothing is shown there: the connection usually comes at once */
@@ -337,9 +348,13 @@
   $effect(() => {
     // つながらない間（認証・証明書・Pinohub）は走査しないが、持っている分で探せる
     const roots = [shareUrlOf(shareServer), disnansId ? saved.list.find((p) => p.id === disnansId)?.url : undefined];
-    const targets = saved.list
-      .filter((p) => networkJumpEnabled(p) && p.id !== networkSaving)
-      .map((p) => ({ id: p.id, url: p.url, held: !!authFailed[p.id] || !!certIssue[p.id] || (pinohubBlocked && fromPinohub(p.id)), share: shareFolderOf(p.url, roots) }));
+    if (mounts === null) return;
+    const targets = [
+      ...saved.list
+        .filter((p) => networkJumpEnabled(p) && p.id !== networkSaving)
+        .map((p) => ({ id: p.id, url: p.url, held: !!authFailed[p.id] || !!certIssue[p.id] || (pinohubBlocked && fromPinohub(p.id)), share: shareFolderOf(p.url, roots) })),
+      ...mounts.map(({ id, url }) => ({ id, url, held: false, share: null })),
+    ];
     const config = { server: shareServer?.replace(/\/disnans$/, '') ?? null, rebuild: settings.networkRebuild };
     const open = jumpOpen;
     untrack(() => {
@@ -1156,8 +1171,12 @@
     here: hereOf,
     foundEntry: (path, file) => placeEntry(`index:${path}`, LOCAL, path, file),
     network: {
-      search: (req, job) => networkIndex.search({ ...req, places: saved.list.filter(networkJumpEnabled).map((p) => ({ id: p.id, label: placeName(p.id) })) }, job),
-      entry: ({ place, path, file }) => placeEntry(`network-index:${place}\n${path}`, place, path, file || undefined),
+      search: (req, job) => networkIndex.search(searchMounts({ ...req, places: saved.list.filter(networkJumpEnabled).map((p) => ({ id: p.id, label: placeName(p.id) })) }, mounts ?? [], LOCAL), job),
+      // what is in a mount is a folder of this device
+      entry: ({ place, path, file }) => {
+        const local = fromMount(mounts ?? [], place, path);
+        return local === null ? placeEntry(`network-index:${place}\n${path}`, place, path, file || undefined) : placeEntry(`index:${local}`, LOCAL, local, file || undefined);
+      },
       building: networkIndex.building,
       subscribe: networkIndex.subscribe,
     },
@@ -1387,7 +1406,7 @@
       if (!ok) return null;
     }
     const r = editing
-      ? saved.update(editing.id, name, url, editing.id === disnansId ? editing.jumpIndex ?? null : jumpIndex || null)
+      ? saved.update(editing.id, name, url, editing.id === disnansId ? editing.jumpIndex ?? null : jumpIndex ? null : false)
       : saved.add(name, url, jumpIndex);
     if (!r.ok) return r.reason;
     // With another address or account the index is of something else. While that is saved, the place is not searched

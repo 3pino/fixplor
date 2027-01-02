@@ -874,7 +874,7 @@ pub(super) fn contains_ci(hay: &str, needle: &str) -> bool {
 pub fn skipped_mounts(text: &str) -> HashSet<PathBuf> {
     const SKIP: &[&str] = &[
         "proc", "sysfs", "devtmpfs", "devpts", "tmpfs", "cgroup", "cgroup2", "pstore", "bpf", "debugfs", "tracefs", "securityfs", "configfs", "fusectl", "mqueue", "hugetlbfs", "autofs", "binfmt_misc", "nfs", "nfs4", "cifs", "smb3", "smbfs", "squashfs", "overlay", "ramfs",
-        "efivarfs", "nsfs", "rpc_pipefs", "9p", "afs", "ceph", "glusterfs", "lustre", "ncpfs",
+        "efivarfs", "nsfs", "rpc_pipefs", "9p", "afs", "ceph", "glusterfs", "lustre", "ncpfs", "davfs",
     ];
     let mut out = HashSet::new();
     for line in text.lines() {

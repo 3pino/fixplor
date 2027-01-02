@@ -148,6 +148,37 @@ async fn what_the_exclusions_name_is_not_read_and_a_change_of_them_reads_again()
 }
 
 #[test]
+fn a_file_which_two_places_reach_is_found_once() {
+    let index = index(&Fake::with(""), None);
+    let place = |id: &str, url: &str| Target { id: id.into(), url: url.into(), held: false, share: None };
+    // the host, and one of its shares as a place of its own
+    index.sync(vec![place("host", "smb://nas/"), place("share", "smb://nas/%E5%85%B1%E6%9C%89/")], config(None, Rebuild::On));
+    for (id, text) in [("host", "共有/\n共有/a.txt\n共有/later.txt\nother/\nother/a.txt\n"), ("share", "a.txt\n")] {
+        index.lock().places.get_mut(id).unwrap().entries = Arc::new(Entries::parse(text));
+    }
+    let hits = |words: &[&str]| {
+        let label = |id: &str, label: &str| Label { id: id.into(), label: label.into() };
+        let req = SearchRequest { words: words.iter().map(|w| w.to_string()).collect(), dirs_only: false, anchors: Vec::new(), places: vec![label("host", "Server"), label("share", "Notes")], exclude: Vec::new(), limit: 10 };
+        let mut out: Vec<String> = index.search(&req, &AtomicBool::new(false)).hits.iter().map(|h| format!("{} {}", h.place, h.path)).collect();
+        out.sort();
+        out
+    };
+    // what the share does not have yet stays found through the host
+    assert_eq!(hits(&["txt"]), ["host other/a.txt", "host 共有/later.txt", "share a.txt"]);
+    // the words match only the way through the host
+    assert_eq!(hits(&["server", "a.txt"]), ["host other/a.txt", "host 共有/a.txt"]);
+}
+
+#[test]
+fn a_place_is_within_another_by_whole_names() {
+    assert_eq!(path_within("smb://nas/", "smb://nas/share/").as_deref(), Some("share/"));
+    assert_eq!(path_within("/mnt/nas", "/mnt/nas/a%20b").as_deref(), Some("a%20b/"));
+    assert_eq!(path_within("/mnt/nas", "/mnt/nas2"), None);
+    assert_eq!(path_within("smb://nas/share/", "smb://nas/share/"), None);
+    assert_eq!(path_within("smb://nas/share/", "smb://nas/"), None);
+}
+
+#[test]
 fn what_a_folder_looks_like_is_all_which_is_in_it() {
     let entry = |name: &str, size: u64, modified: i64| DavEntry {
         name: name.into(),

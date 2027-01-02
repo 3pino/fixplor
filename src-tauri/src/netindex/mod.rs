@@ -21,6 +21,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use futures_util::future::BoxFuture;
+use percent_encoding::percent_decode_str;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -32,7 +33,7 @@ use remote::{Fetched, Server};
 
 use crate::fs::dirindex::{DirIndex, Ignore};
 use crate::fs::jump::{self, Anchor, NetworkHit};
-use crate::fs::{FsResult, Kind};
+use crate::fs::{name, FsResult, Kind};
 use crate::webdav::commands::Conns;
 use crate::webdav::DavEntry;
 
@@ -813,14 +814,35 @@ impl NetworkIndex {
     }
 
     pub fn search(&self, req: &SearchRequest, cancel: &AtomicBool) -> SearchResponse {
-        let places: Vec<(String, String, Arc<Entries>)> = {
+        let places: Vec<(String, String, String, Arc<Entries>)> = {
             let inner = self.lock();
-            req.places.iter().filter_map(|label| inner.places.get(&label.id).map(|p| (label.id.clone(), label.label.clone(), p.entries.clone()))).collect()
+            req.places.iter().filter_map(|label| inner.places.get(&label.id).map(|p| (label.id.clone(), label.label.clone(), p.url.clone(), p.entries.clone()))).collect()
         };
-        let places: Vec<jump::NetworkPlace<'_>> = places.iter().map(|(id, label, e)| jump::NetworkPlace { id, label, dirs: &e.dirs, files: &e.files }).collect();
+        let places: Vec<jump::NetworkPlace<'_>> = places
+            .iter()
+            .map(|(id, label, url, e)| {
+                let nested = places.iter().enumerate().filter_map(|(at, other)| Some((path_within(url, &other.2)?, at))).collect();
+                jump::NetworkPlace { id, label, dirs: &e.dirs, files: &e.files, nested }
+            })
+            .collect();
         let (hits, more) = jump::search_network(&req.words, &req.anchors, &places, req.dirs_only, &req.exclude, req.limit, cancel);
         SearchResponse { hits, more }
     }
+}
+
+/// The way from the place at `outer` to the one at `inner`, as the start of the paths of `outer` (none: not inside it)
+fn path_within(outer: &str, inner: &str) -> Option<String> {
+    let rest = inner.strip_prefix(outer)?;
+    if !(outer.ends_with('/') || rest.starts_with('/')) {
+        return None;
+    }
+    let rest = rest.trim_matches('/');
+    if rest.is_empty() {
+        return None;
+    }
+    // an address is written with escapes, the folder of a mount is not
+    let names = rest.split('/').map(|part| if outer.contains("://") { name::from_bytes(&percent_decode_str(part).collect::<Vec<u8>>()) } else { part.to_string() });
+    Some(names.map(|part| part + "/").collect())
 }
 
 /// The name a place is found by

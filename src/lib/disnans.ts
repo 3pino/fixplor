@@ -200,7 +200,7 @@ export function syncFileServerPlace(server: string | null, places: PlaceList, st
     const p = places.get(rec.id) ?? places.list.find((x) => x.url === smbUrlOf(rec.server));
     if (!p) return null;
     if (rec.server !== server || p.id !== rec.id) {
-      if (p.url !== url) places.update(p.id, p.name, url);
+      if (p.url !== url) places.update(p.id, p.name, url, p.jumpIndex);
       store.write(FILE_SERVER_KEY, JSON.stringify({ id: p.id, server }));
     }
     return p.id;

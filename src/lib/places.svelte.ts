@@ -1,5 +1,6 @@
 import { read, write } from './settings.svelte';
 
+/** `jumpIndex`: ジャンプの検索対象にするか。無ければ対象（利用者が外したときに false を残す） */
 export type DavPlace = { id: string; name: string; url: string; jumpIndex?: boolean };
 
 const KEY = 'fixplor.places';
@@ -79,10 +80,10 @@ class Places {
   }
 
   /** 名前が空なら、URL のホスト名を名前にする */
-  add(name: string, rawUrl: string, jumpIndex = false): { ok: true; place: DavPlace } | { ok: false; reason: string } {
+  add(name: string, rawUrl: string, jumpIndex = true): { ok: true; place: DavPlace } | { ok: false; reason: string } {
     const c = checkUrl(rawUrl);
     if (!c.ok) return c;
-    const place: DavPlace = { id: newId(), name: name.trim() || hostOf(c.url), url: c.url, ...indexSetting(jumpIndex || undefined) };
+    const place: DavPlace = { id: newId(), name: name.trim() || hostOf(c.url), url: c.url, ...indexSetting(jumpIndex ? undefined : false) };
     this.save([...this.list, place]);
     return { ok: true, place };
   }
