@@ -3,6 +3,7 @@ mod data;
 mod drag_out;
 #[cfg(any(windows, target_os = "linux"))]
 mod desktop;
+mod edits;
 mod diagnostics;
 pub mod fs;
 pub mod ftp;
@@ -909,10 +910,6 @@ pub fn run() {
     let early: Option<data::Prepared> = None;
     let window_state = early.as_ref().and_then(|p| p.locations.window_state.clone());
     let logs = early.as_ref().map(|p| p.locations.logs.clone());
-    // 前の起動で受け取った一時のファイルのうち、古いものを消す（開いている最中のものは、消さない長さ）
-    std::thread::spawn(|| {
-        webdav::commands::clean_temp(&webdav::commands::temp_root(), std::time::Duration::from_secs(24 * 60 * 60));
-    });
     let builder = tauri::Builder::default().manage(video_sound::KeptVideoSound::default());
     // 2 回目の起動は、先に動いているほうに渡す。別のウィンドウは同じプロセスで開く。
     #[cfg(any(windows, target_os = "linux"))]
@@ -964,10 +961,24 @@ pub fn run() {
             let creds = webdav::secret::Creds::new(std::sync::Arc::new(webdav::filestore::FileStore::load(cred_file)));
             let (conns, jobs, puts) = webdav::commands::state(creds, webdav::pin::Pins::load(pins));
             let operations = register_operations(app.handle());
+            #[cfg(target_os = "android")]
+            webdav::commands::set_temp_root(app.path().app_cache_dir()?.join("fixplor-dav"));
+            let edits = locations.as_ref().map(|l| edits::Edits::new(app.handle().clone(), l.edits.clone(), l.edits.with_file_name("edits-old"), conns.clone(), config.clone()));
+            if let Some(edits) = &edits {
+                app.manage(edits.clone());
+            }
             app.manage(conns);
             app.manage(jobs.with_work(operations.clone()));
             app.manage(puts);
             app.manage(operations);
+            // 前の版で開いたコピーを写してから、一時のファイルのうち古いものを消す（開いている最中のものは、消さない長さ）
+            std::thread::spawn(move || {
+                let temp = webdav::commands::temp_root();
+                if let Some(edits) = edits {
+                    edits.start(&temp);
+                }
+                webdav::commands::clean_temp(&temp, std::time::Duration::from_secs(24 * 60 * 60));
+            });
             // 待ち受けるのは、ネットワークの場所の動画を最初に開いたとき
             #[cfg(target_os = "linux")]
             app.manage(media_relay::Relay::default());
@@ -1238,15 +1249,31 @@ pub fn run() {
             webdav::commands::dav_cert_probe,
             webdav::commands::dav_pin_info,
             webdav::commands::dav_pin_set,
-            webdav::commands::dav_pin_clear
+            webdav::commands::dav_pin_clear,
+            edits::edits_open,
+            edits::edits_apps,
+            edits::edits_status,
+            edits::edits_front,
+            edits::edits_retry,
+            edits::edits_send,
+            edits::edits_save,
+            edits::edits_discard,
+            edits::edits_old,
+            edits::edits_old_save,
+            edits::edits_old_discard
         ])
         .build(context)
         .expect("Fixplor を起動できませんでした")
         .run(|_app, _event| {
             #[cfg(any(windows, target_os = "linux"))]
             if let tauri::RunEvent::ExitRequested { api, code: None, .. } = _event {
+                use tauri::Manager;
                 if desktop::has_tray(_app) {
                     api.prevent_exit();
+                } else if let Some(edits) = _app.try_state::<edits::Edits>().filter(|e| e.busy()) {
+                    // トレイが無ければ、開いて編集したファイルを送り終えてから終わる
+                    api.prevent_exit();
+                    edits.quit_when_idle();
                 }
             }
         });

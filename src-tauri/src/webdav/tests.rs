@@ -1,7 +1,8 @@
 //! WebDAV の試験。模擬のサーバー（wiremock）に、送った要求の形（メソッド・ヘッダー・本文）と、応答の写し方を確認する。
 //! 本物のサーバーへの結合試験は、最後（`#[ignore]`）。
 
-use super::commands::{run_job, Jobs};
+use super::commands::{never, run_job, Conns, Jobs};
+use super::secret::MemoryStore;
 use super::*;
 use crate::fs::Kind;
 use bytes::Bytes;
@@ -162,6 +163,49 @@ fn etags_are_quoted_for_if_match() {
 
 async fn mount_stat(s: &MockServer, p: &str, size: u64) {
     Mock::given(method("PROPFIND")).and(path(p)).and(header("Depth", "0")).respond_with(xml(multistatus(&[(p, false, Some(size), Some("new-etag"))]))).mount(s).await;
+}
+
+/// 開いて編集の書き戻し: 書いた後の版は、PUT の返事と同じときだけ、版で見分ける。版が弱いときは、送る直前にも聞く
+#[tokio::test]
+async fn a_version_read_back_after_a_write_is_trusted_only_when_the_write_reported_it() {
+    use crate::edits::server::{Network, Proto, Server, Target, Version};
+    let dir = tempfile::tempdir().unwrap();
+    let src = dir.path().join("src");
+    std::fs::write(&src, "hello").unwrap();
+    let put = |tag: &str| ResponseTemplate::new(201).insert_header("ETag", tag);
+    for (reported, strong) in [("\"new-etag\"", true), ("\"written-by-me\"", false)] {
+        let s = MockServer::start().await;
+        Mock::given(method("PUT")).respond_with(put(reported)).mount(&s).await;
+        mount_stat(&s, "/dav/a.txt", 5).await;
+        let net = Network(Conns::new(Arc::new(MemoryStore::default())));
+        let target = Target { proto: Proto::Dav, place: "p".into(), base: format!("{}/dav/", s.uri()) };
+        let version = net.put(&target, "a.txt", &src, None, None, never()).await.unwrap();
+        assert_eq!((version.tag.as_str(), version.strong), ("new-etag", strong));
+        // 版が弱いときに、相手が変わっていれば、送らない
+        let stale = Version { tag: "old".into(), strong: false };
+        assert_eq!(net.put(&target, "a.txt", &src, Some(&stale), None, never()).await.unwrap_err().code, "precondition");
+        assert_eq!(requests(&s).await.iter().filter(|r| r.method.as_str() == "PUT").count(), 1);
+    }
+}
+
+/// 送っている途中で切れた失敗は、つながったときに送り直す種類にする
+#[tokio::test]
+async fn a_connection_cut_while_writing_back_is_taken_for_offline() {
+    use crate::edits::server::{Network, Proto, Server, Target};
+    use tokio::io::AsyncReadExt;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://127.0.0.1:{}/dav/", listener.local_addr().unwrap().port());
+    tokio::spawn(async move {
+        while let Ok((mut socket, _)) = listener.accept().await {
+            let _ = socket.read(&mut [0; 16]).await;
+        }
+    });
+    let dir = tempfile::tempdir().unwrap();
+    let src = dir.path().join("src");
+    std::fs::write(&src, vec![0u8; 4 * 1024 * 1024]).unwrap();
+    let net = Network(Conns::new(Arc::new(MemoryStore::default())));
+    let target = Target { proto: Proto::Dav, place: "p".into(), base };
+    assert_eq!(net.put(&target, "a.bin", &src, None, None, never()).await.unwrap_err().code, "offline");
 }
 
 #[tokio::test]

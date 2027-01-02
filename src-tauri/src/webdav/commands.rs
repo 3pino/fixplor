@@ -658,7 +658,15 @@ pub fn dav_cancel(jobs: State<'_, Jobs>, job: String) -> bool {
 
 /// 受け取り用の一時のフォルダの親（`temp_dest` の親）
 pub fn temp_root() -> PathBuf {
-    std::env::temp_dir().join("fixplor-dav")
+    TEMP_ROOT.get().cloned().unwrap_or_else(|| std::env::temp_dir().join("fixplor-dav"))
+}
+
+static TEMP_ROOT: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+/// Android は `std::env::temp_dir()`（`/data/local/tmp`）に書けないので、アプリのキャッシュの下を使う
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+pub fn set_temp_root(dir: PathBuf) {
+    let _ = TEMP_ROOT.set(dir);
 }
 
 /// 一時のフォルダの下の、古い受け取りを消す（`max_age` より前に作ったもの。開いている最中のファイルを消さないよう、起動のときだけ呼ぶ）。

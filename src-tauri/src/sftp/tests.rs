@@ -3,7 +3,7 @@
 
 use super::ops::{err, list, mime_of, mv, parse_range, remote, remove, Range, Wanted};
 #[cfg(target_os = "linux")]
-use super::ops::{copy, mkdir, read_range, stat};
+use super::ops::{copy, mkdir, read_range, rename_new, stat};
 #[cfg(target_os = "linux")]
 use crate::webdav::commands::never;
 use crate::webdav::secret::{Creds, MemoryStore};
@@ -195,6 +195,14 @@ async fn names_that_are_not_utf8_work_on_the_openssh_server() {
     let made = format!("{copied}/{wire}");
     mkdir(&sftp, root, &made).await.unwrap();
     assert!(copy_dir.join(OsStr::from_bytes(sjis)).is_dir());
+
+    // A new file never replaces one of the same name
+    std::fs::write(copy_dir.join("tmp"), "mine").unwrap();
+    std::fs::write(copy_dir.join("taken"), "theirs").unwrap();
+    assert_eq!(rename_new(&sftp, root, &format!("{copied}/tmp"), &format!("{copied}/taken")).await.unwrap_err().code, "exists");
+    assert_eq!(read(copy_dir.join("taken")), "theirs");
+    rename_new(&sftp, root, &format!("{copied}/tmp"), &format!("{copied}/free")).await.unwrap();
+    assert_eq!(read(copy_dir.join("free")), "mine");
 
     remove(&sftp, root, &copied).await.unwrap();
     assert!(!copy_dir.exists());

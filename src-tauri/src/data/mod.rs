@@ -61,6 +61,8 @@ pub struct Locations {
     pub index_old: PathBuf,
     pub network_index: PathBuf,
     pub logs: PathBuf,
+    /// ネットワークの場所から開いたファイルのコピー
+    pub edits: PathBuf,
 }
 
 impl Locations {
@@ -75,6 +77,8 @@ impl Locations {
             index_old: legacy.cache.join(INDEX_FILE),
             network_index: legacy.data.join(NETWORK_INDEX_FILE),
             logs: legacy.logs.clone(),
+            // Android: 他のアプリへ渡せるのは `files` の下（`file_paths.xml`）
+            edits: if cfg!(target_os = "android") { legacy.data.join("files/edits") } else { legacy.data.join("edits") },
         }
     }
 
@@ -91,6 +95,7 @@ impl Locations {
             index_old: if old_index.exists() { old_index } else { legacy.cache.join(INDEX_FILE) },
             network_index: app.cache_dir().join(NETWORK_INDEX_FILE),
             logs: app.logs_dir(),
+            edits: app.local_dir().join("edits"),
         }
     }
 }

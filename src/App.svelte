@@ -49,7 +49,9 @@
   import { createPins } from './lib/fs/pins';
   import Button from '@3pino/ui-kit-web/Button.svelte';
   import { FsError, type CertIssue, type FsPlace } from './lib/fs/types';
+  import { toFsError } from './lib/fs/call';
   import { HostState, createHost, externalOpener, failureText, type OpenSource } from './lib/host.svelte';
+  import { edits, type EditNotice } from './lib/edits.svelte';
   import { placeLabel } from './lib/labels';
   import { entryStyleOf } from './lib/ruleStyle';
   import { viewShown } from './lib/views';
@@ -457,6 +459,10 @@
       id: p.id,
       base: p.url,
       showHidden: () => settings.showHidden,
+      name: () => saved.get(p.id)?.name ?? '',
+      mark: (path) => edits.mark(p.id, path),
+      onListed: () => edits.connected(p.id),
+      openWith: !isAndroid(),
       serverThumb: (path) => shareThumbUrl(shareServer, [shareUrlOf(shareServer), disnansId ? saved.get(disnansId)?.url : undefined], p.url, path),
       onAuthError: () => {
         if (!currentConnection()) return;
@@ -789,6 +795,14 @@
     void checkAllFiles();
     // Shizuku のアプリ（許可の画面）から戻ったとき、許可されたかを確認し直す
     const onFocus = () => void checkAllFiles();
+    const stopEdits = edits.start({
+      notice: tellEdit,
+      sent: (place, dir) => {
+        for (const t of tabs) t.bundles.get(place)?.explorer.index.refresh?.(dir);
+      },
+      foundOld: () => host.toastUntilClosed('更新前に開いたファイルを、設定から保存できます', 'info', { label: '設定を開く', run: openSettings }),
+      quit: () => void quitApp(),
+    });
     window.addEventListener('focus', onFocus);
     if (isAndroid()) permissionWatch = startPermissionWatch({ items: () => PERMISSIONS, onmissing: () => {}, onopen: showPermissions });
     void updater.loadVersion();
@@ -880,6 +894,7 @@
       stopLaunchFolders?.();
       stopConfig?.();
       window.removeEventListener('focus', onFocus);
+      stopEdits();
       permissionWatch?.stop();
       pinohubWatch?.stop();
       networkIndex.stop();
@@ -1363,6 +1378,14 @@
   async function saveDialog(name: string, url: string, cred: { user: string; password: string | null; key: string | null } | null, jumpIndex: boolean): Promise<string | null> {
     const editing = dialog?.place;
     const hadCred = dialog?.cred != null;
+    if (editing && editing.url !== url.trim() && edits.unsentIn(editing.id)) {
+      const ok = await host.confirm({
+        title: '接続先を変えますか',
+        body: 'この場所には未送信のファイルがあります。設定の「未送信のファイル」から保存できます。',
+        okLabel: '変える',
+      });
+      if (!ok) return null;
+    }
     const r = editing
       ? saved.update(editing.id, name, url, editing.id === disnansId ? editing.jumpIndex ?? null : jumpIndex || null)
       : saved.add(name, url, jumpIndex);
@@ -1410,7 +1433,7 @@
     if (p.id === disnansId) return;
     const ok = await host.confirm({
       title: `「${p.name}」を一覧から外しますか`,
-      body: 'アクセスはできなくなりますが、ファイルは残ります。',
+      body: `アクセスはできなくなりますが、ファイルは残ります。${edits.unsentIn(p.id) ? '未送信のファイルは、設定の「未送信のファイル」から保存できます。' : ''}`,
       okLabel: '外す',
       danger: true,
     });
@@ -1487,7 +1510,16 @@
     else host.toast('パスをコピーできませんでした', 'error');
   }
 
+  /** 開いて編集したファイルを送れなかった・別の名前で保存したときに表示する */
+  function tellEdit(notice: EditNotice): void {
+    if (notice.kind === 'diverted') host.toastUntilClosed(`「${notice.name}」がサーバーで変わっていたため、「${notice.saved}」として保存しました`);
+    else if (notice.kind === 'kept') host.toastUntilClosed(`「${notice.name}」を上書きする前の内容を「${notice.saved}」に残しました`);
+    else host.toastUntilClosed(`「${notice.name}」を送れませんでした: ${failureText(toFsError(notice))}`, 'error');
+  }
+
+  /** 未送信のファイルがあれば、終えてよいかを聞く */
   async function quitApp(): Promise<void> {
+    if (edits.waiting && !(await host.confirm({ title: '未送信のファイルがあります。終了しますか', body: '次に起動したときに送ります。', okLabel: '終了' }))) return;
     try {
       await exitApp();
     } catch (e) {
@@ -1805,7 +1837,7 @@
         <!-- 設定のタブがあるあいだは、他のタブを見ていても作ったままにする（戻ったとき、ホットキーの画面・開いた節・検索の文字が続きから見える） -->
         {#if hasSettingsTab}
           <div class="settings-host" style:display={activeSettings ? 'flex' : 'none'}>
-            <SettingsView {updater} {permissionsRequested} onpermissionsshown={() => (permissionsRequested = false)} onpermissionschange={() => { void checkAllFiles(); void permissionWatch?.refresh(); }} notify={(text, kind, action) => host.toast(text, kind, action)} active={activeSettings} addBack={(run) => host.addBack(run)} index={indexFs ? { fs: indexFs } : undefined} network={{ onadd: () => void openDialog(), onedit: (p) => void openDialog(p), onremove: (p) => void removePlace(p), onopen: (p) => openAt(p.id, '', 'tab'), isFixed: (p) => p.id === disnansId }} />
+            <SettingsView {updater} {permissionsRequested} onpermissionsshown={() => (permissionsRequested = false)} onpermissionschange={() => { void checkAllFiles(); void permissionWatch?.refresh(); }} notify={(text, kind, action) => host.toast(text, kind, action)} confirm={(options) => host.confirm(options)} active={activeSettings} addBack={(run) => host.addBack(run)} index={indexFs ? { fs: indexFs } : undefined} network={{ onadd: () => void openDialog(), onedit: (p) => void openDialog(p), onremove: (p) => void removePlace(p), onopen: (p) => openAt(p.id, '', 'tab'), isFixed: (p) => p.id === disnansId }} />
           </div>
         {/if}
         {#if !activeSettings}

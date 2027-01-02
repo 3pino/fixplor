@@ -141,6 +141,8 @@ export interface ExplorerApi {
   trashable?(path: string): boolean;
   /** 項目へのショートカットを同じフォルダに作り、作った項目を返す（任意。無ければ、操作を出さない） */
   createShortcut?(path: string): Promise<Entry>;
+  /** 一覧の名前の後に出す短い状態（任意。無ければ null）。画面を描くたびに呼ぶので、変わる値は反応する状態（`$state`）から読む */
+  entryMark?(path: string): string | null;
   /**
    * 「アプリを選択して開く」（任意。無ければ、その操作を出さない）。
    * list: 選べるアプリの一覧。null は、OS が選ぶ画面を出す環境（run を app = null で呼ぶ）。

@@ -6,6 +6,7 @@ const CODES: ReadonlySet<string> = new Set<FsErrorCode>([
   'invalid', 'not_found', 'parent_missing', 'exists', 'same_path', 'into_self',
   'denied', 'not_dir', 'is_dir', 'not_empty', 'unsupported', 'partial', 'no_trash', 'io',
   'offline', 'tls', 'cert_changed', 'cert_expired', 'auth', 'precondition', 'locked', 'too_large', 'no_space', 'server', 'aborted', 'keychain', 'bad_name',
+  'place_changed', 'place_removed',
 ]);
 
 /** { code, message } の形でないものは io にする */

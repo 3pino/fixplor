@@ -86,6 +86,15 @@ export function withShareTrash(fs: DavFs, server: string, call: Call = tauriCall
     ...(base.serverRef ? {
       serverRef: (path) => (inTrash(path) ? null : base.serverRef!(path)),
     } satisfies Partial<ExplorerApi> : {}),
+    ...(base.openWith ? {
+      openWith: {
+        list: base.openWith.list,
+        run: async (path, app) => {
+          if (inTrash(path)) throw new FsError('unsupported', CLOSED);
+          return base.openWith!.run(path, app);
+        },
+      },
+    } satisfies Partial<ExplorerApi> : {}),
   };
 
   return {

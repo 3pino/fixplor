@@ -4922,7 +4922,7 @@
                 </span>
               {:else}
                 {@const read = shownName(e.name)}
-                <span class="file-explorer-name"><span class="file-explorer-name-text" class:file-explorer-drag-out={dragOut && dragOutOnPointer}>{#if e.shortcut}{read.replace(/\.lnk$/i, '')}{:else if e.kind === 'file' && splitExt(read)[1]}<span class="file-explorer-name-stem">{splitExt(read)[0]}</span><span class="file-explorer-name-ext">{splitExt(read)[1]}</span>{:else}{read}{/if}</span></span>
+                <span class="file-explorer-name"><span class="file-explorer-name-text" class:file-explorer-drag-out={dragOut && dragOutOnPointer}>{#if e.shortcut}{read.replace(/\.lnk$/i, '')}{:else if e.kind === 'file' && splitExt(read)[1]}<span class="file-explorer-name-stem">{splitExt(read)[0]}</span><span class="file-explorer-name-ext">{splitExt(read)[1]}</span>{:else}{read}{/if}</span>{@render entryMark(e.path)}</span>
               {/if}
             {/snippet}
             {#snippet row()}
@@ -5147,6 +5147,11 @@
   {:else}
     <button type="button" class="file-explorer-crumb-chevron" aria-label="{name}の中のフォルダ" aria-haspopup="menu" aria-expanded={crumbMenu?.path === path} onclick={(ev) => openCrumbMenu(ev, path)}><ChevronRight size={12} /></button>
   {/if}
+{/snippet}
+
+{#snippet entryMark(path: string)}
+  {@const mark = api.entryMark?.(path)}
+  {#if mark}<span class="file-explorer-entry-mark">{mark}</span>{/if}
 {/snippet}
 
 {#snippet glyph(look: EntryStyle | null, kind: string, size: number, entry?: Entry)}
@@ -6002,6 +6007,22 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  .file-explorer-name:has(> .file-explorer-entry-mark) {
+    display: flex;
+    gap: var(--space-2);
+  }
+  .file-explorer-name:has(> .file-explorer-entry-mark) > .file-explorer-name-text {
+    min-width: 0;
+  }
+  .file-explorer-view-grid .file-explorer-name:has(> .file-explorer-entry-mark) {
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+  .file-explorer-entry-mark {
+    flex: none;
+    color: var(--text-muted);
+    font-size: var(--fs-sm);
   }
   .file-explorer-name-text {
     display: inline-flex;
