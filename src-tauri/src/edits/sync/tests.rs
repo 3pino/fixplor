@@ -17,6 +17,8 @@ struct Fake {
     lose_reply: Mutex<bool>,
     /// 送っている途中で切れて、このバイト数までがファイルに残る
     cut_after: Mutex<Option<usize>>,
+    /// 書く前に、この理由で断る
+    refuse: Mutex<Option<&'static str>>,
     puts: Mutex<Vec<String>>,
 }
 
@@ -73,6 +75,9 @@ impl Server for Fake {
             }
             self.puts.lock().unwrap().push(path.to_string());
             let body = std::fs::read_to_string(src).unwrap();
+            if let Some(code) = *self.refuse.lock().unwrap() {
+                return Err(FsError::new(code, "断られた"));
+            }
             if let Some(n) = *self.cut_after.lock().unwrap() {
                 self.write(path, &body[..n.min(body.len())]);
                 return Err(FsError::new("offline", "切れた"));
@@ -361,6 +366,22 @@ async fn a_write_whose_reply_was_lost_is_replaced_by_the_next_save() {
     case.send().await.unwrap();
     assert_eq!(case.server.read("docs/note.txt").as_deref(), Some("mine, saved once more"));
     assert_eq!(case.server.read(OTHER), None);
+}
+
+fn kept(case: &Case) -> usize {
+    std::fs::read_dir(case.store.dir(&case.id)).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().starts_with("sending-")).count()
+}
+
+#[tokio::test]
+async fn what_the_server_refused_before_writing_is_not_kept() {
+    let case = Case::open(Fake::default());
+    *case.server.refuse.lock().unwrap() = Some("denied");
+    for text in ["one", "two", "three"] {
+        case.edit("note.txt", text);
+        assert_eq!(case.send().await.unwrap_err().code, "denied");
+    }
+    assert_eq!(kept(&case), 0);
+    assert!(case.record().items[0].unconfirmed.is_empty());
 }
 
 #[tokio::test]

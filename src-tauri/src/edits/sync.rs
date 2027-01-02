@@ -322,11 +322,23 @@ impl Sending<'_> {
                 }
             };
             let to = record.items[index].send_to.clone();
+            let kept_already = record.items[index].unconfirmed.iter().any(|h| h == hash);
             src = self.keep(record, index, &src, hash)?;
             match self.server.put(&record.target, &to, &src, over.as_ref(), self.progress.clone(), self.stop.clone()).await {
                 Ok(version) => return self.done(record, index, version, hash),
-                Err(e) if e.code == "precondition" || (e.code == "exists" && over.is_none()) => {}
-                Err(e) => return Err(e),
+                Err(e) => {
+                    // 書く前に断られた内容は、サーバーに残らないので覚えない（送れないまま保存を重ねても、デバイスに溜めない）
+                    if !kept_already && matches!(e.code, "precondition" | "exists" | "denied" | "auth") {
+                        record.items[index].unconfirmed.retain(|h| h != hash);
+                        self.store.save(self.id, record)?;
+                    }
+                    // 確認の後に相手が変わったら、確認からやり直す
+                    if e.code == "precondition" || (e.code == "exists" && over.is_none()) {
+                        continue;
+                    }
+                    drop_unused(self.store, self.id, record, &[hash.to_string()]);
+                    return Err(e);
+                }
             }
         }
         Err(FsError::new("precondition", "相手のファイルが変わり続けていて、送れません"))
