@@ -411,8 +411,6 @@ impl Edits {
     /// 前に比べた時から変わったコピーを確認する（保存の合図を取りこぼしたときのため）。書き込み中だったものと
     /// つながらなかったものも、もう一度見る
     fn rescan(&self) {
-        #[cfg(target_os = "android")]
-        self.0.watcher.returned();
         for id in self.0.store.ids() {
             let now = look(&self.0.store.files(&id));
             let waiting = self.0.status.lock().unwrap().get(&id).is_some_and(|shown| shown.iter().any(|s| s.editing || s.code.as_deref() == Some("offline")));
