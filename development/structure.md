@@ -24,6 +24,7 @@ Fixplor は「このデバイス」を置き場所として渡しています（
 | `src-tauri/vendor/smb/` | 外部から取り込んだ `smb` クレート |
 | `src-tauri/src/webdav/` | WebDAV の操作（PROPFIND の解析・一覧・作成・上書き・移動・コピー・削除・大きさ・ダウンロード・進み具合と中止）。Tauri に依らない。手順と決まりは `client.rs` の先頭 |
 | `src/lib/fs/webdav.ts` | ネットワークの場所を、共有の部品の置き場所として見せる |
+| `src-tauri/src/edits/`・`src/lib/edits.svelte.ts`・`src/components/EditsSettings.svelte` | ネットワークのファイルを開いて編集（コピー・保存の合図・サーバーへの送信） |
 | `src-tauri/src/thumbs.rs`・`thumbs/`・`src/lib/fs/thumb.ts` | アイコン表示の画像の縮小版（`fixthumb` スキーム）と、その置き場所 |
 | `src/lib/folderWatch.ts`・`src-tauri/src/watch.rs`・`watch/` | 画面に出ているフォルダの監視と、戻ったときの再読み込み |
 | `src-tauri/src/webdav/secret.rs`・`filestore.rs`・`proxy.rs` | 資格情報（`dav-creds.json`。偽物に差し替えられる入れ物）と、画像・PDF の中継（`fixdav` スキーム） |

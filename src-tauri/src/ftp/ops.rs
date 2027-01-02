@@ -508,15 +508,28 @@ pub async fn download(c: &Conn, rel: &str, dest: &Path, progress: Option<Progres
     res
 }
 
-/// このデバイスのファイルを、一時の名前へ書いてから付け替える
-async fn upload(c: &Conn, rel: &str, local: &Path) -> FsResult<()> {
+/// このデバイスのファイルを、`rel` の隣の作業用のフォルダへ送る。戻り値は書いた一時のパス（`replace` か `discard_upload` へ渡す）
+pub async fn upload_aside(c: &Conn, rel: &str, local: &Path, progress: Option<Progress>) -> FsResult<String> {
     let tmp_rel = reserve(c, rel).await?;
     let tmp = remote(&c.root, &tmp_rel)?;
     let sent: FsResult<()> = async {
         let mut file = tokio::fs::File::open(local).await.map_err(|e| FsError::io(&e, local))?;
+        let total = file.metadata().await.map_err(|e| FsError::io(&e, local))?.len();
         let mut ftp = c.ftp.lock().await;
         let mut up = ftp.put_with_stream(&tmp).await.map_err(err)?;
-        tokio::io::copy(&mut file, &mut up).await.map_err(io_err)?;
+        let mut buf = vec![0u8; 256 * 1024];
+        let mut done = 0u64;
+        loop {
+            let n = file.read(&mut buf).await.map_err(|e| FsError::io(&e, local))?;
+            if n == 0 {
+                break;
+            }
+            up.write_all(&buf[..n]).await.map_err(io_err)?;
+            done += n as u64;
+            if let Some(p) = &progress {
+                p(done, total.max(done));
+            }
+        }
         up.finish().await.map_err(err)
     }
     .await;
@@ -524,6 +537,45 @@ async fn upload(c: &Conn, rel: &str, local: &Path) -> FsResult<()> {
         c.broken.store(true, Ordering::Relaxed);
         return Err(e);
     }
+    Ok(tmp_rel)
+}
+
+/// `upload_aside` で書いたものを捨てる（失敗しても、何もしない）
+pub async fn discard_upload(c: &Conn, tmp_rel: &str) {
+    if let Ok(tmp) = remote(&c.root, tmp_rel) {
+        let _ = c.ftp.lock().await.rm(&tmp).await;
+    }
+    release_dir(c, tmp_rel).await;
+}
+
+/// `upload_aside` で書いたものを `rel` にする。失敗したら `rel` は元のまま
+pub async fn replace(c: &Conn, tmp_rel: &str, rel: &str) -> FsResult<()> {
+    let (tmp, dest) = (remote(&c.root, tmp_rel)?, remote(&c.root, rel)?);
+    let renamed = c.ftp.lock().await.rename(&tmp, &dest).await;
+    if let Err(e) = renamed {
+        // 上書きの rename が無いサーバーでは、元を脇へ退けてから付け替える
+        if lookup(c, rel).await?.is_none() {
+            return Err(err(e));
+        }
+        let aside = remote(&c.root, &staging_name(rel))?;
+        c.ftp.lock().await.rename(&dest, &aside).await.map_err(err)?;
+        let renamed = c.ftp.lock().await.rename(&tmp, &dest).await;
+        if let Err(e) = renamed {
+            let mut e = err(e);
+            if c.ftp.lock().await.rename(&aside, &dest).await.is_err() {
+                e.message.push_str(&format!("（元のファイルは {aside} にあります）"));
+            }
+            return Err(e);
+        }
+        let _ = c.ftp.lock().await.rm(&aside).await;
+    }
+    release_dir(c, tmp_rel).await;
+    Ok(())
+}
+
+/// このデバイスのファイルを、一時の名前へ書いてから付け替える
+async fn upload(c: &Conn, rel: &str, local: &Path) -> FsResult<()> {
+    let tmp_rel = upload_aside(c, rel, local, None).await?;
     check_precondition(c, rel, None).await?;
     finish_rename(c, &tmp_rel, rel).await?;
     release_dir(c, &tmp_rel).await;

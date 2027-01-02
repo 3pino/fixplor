@@ -1,0 +1,129 @@
+// 開いて編集したネットワークの場所のファイルの状態（送っている・送れていない・利用者へ伝えること）。中身は Rust の edits が持つ。
+
+import { listen } from '@tauri-apps/api/event';
+import { runner, tauriCall, type Call } from './fs/call';
+
+export type Unsent = {
+  id: string;
+  place: string;
+  placeName: string;
+  base: string;
+  path: string;
+  name: string;
+  sending: boolean;
+  code: string | null;
+  message: string | null;
+  done: number;
+  total: number;
+};
+
+export type EditNotice = { kind: 'diverted'; name: string; saved: string } | { kind: 'failed'; name: string; code: string; message: string };
+
+export type OldCopy = { id: string; name: string; size: number; modified: number };
+
+type Status = { items: Unsent[]; notices: EditNotice[]; found_old: boolean; quit: boolean };
+
+export type EditsHandlers = {
+  notice(notice: EditNotice): void;
+  /** 前の版で開いたコピーが、新しく残った */
+  foundOld(): void;
+  /** トレイから終えようとしたが、送れていないファイルがある */
+  quit(): void;
+};
+
+/** つながらないことが原因の失敗。その他（容量や権限）は、つながっても直らないので、次の保存か起動で送り直す */
+const CONNECTION: ReadonlySet<string> = new Set(['offline', 'auth', 'tls', 'cert_changed', 'cert_expired', 'keychain', 'server', 'locked']);
+
+export function createEdits(call: Call = tauriCall) {
+  const run = runner(call);
+  let items = $state.raw<Unsent[]>([]);
+  let old = $state.raw<OldCopy[]>([]);
+  let handlers: EditsHandlers | null = null;
+  let reading = false;
+  let again = false;
+
+  /** 更新のイベントが続いても、読むのは 1 つずつ */
+  async function refresh(): Promise<void> {
+    if (reading) {
+      again = true;
+      return;
+    }
+    reading = true;
+    try {
+      do {
+        again = false;
+        const status = await run<Status>('edits_status');
+        items = status.items;
+        for (const notice of status.notices) handlers?.notice(notice);
+        if (status.found_old) handlers?.foundOld();
+        if (status.quit) handlers?.quit();
+      } while (again);
+    } finally {
+      reading = false;
+    }
+  }
+
+  const readOld = async (): Promise<void> => {
+    old = await run<OldCopy[]>('edits_old');
+  };
+
+  const front = (): void => void run<void>('edits_front', { visible: document.visibilityState !== 'hidden' }).catch(() => {});
+
+  return {
+    get items() {
+      return items;
+    },
+    get old() {
+      return old;
+    },
+    /** Tauri の中でだけ呼ぶ。戻り値で止める */
+    start(on: EditsHandlers): () => void {
+      handlers = on;
+      let stopped = false;
+      let unlisten: (() => void) | undefined;
+      void listen('edits-changed', () => void refresh().catch(() => {}))
+        .then((stop) => {
+          if (stopped) return stop();
+          unlisten = stop;
+          return refresh();
+        })
+        .catch(() => {});
+      front();
+      document.addEventListener('visibilitychange', front);
+      return () => {
+        stopped = true;
+        handlers = null;
+        unlisten?.();
+        document.removeEventListener('visibilitychange', front);
+      };
+    },
+    refresh,
+    readOld,
+    /** 一覧の名前の後に出す状態 */
+    mark(place: string, path: string): string | null {
+      const item = items.find((i) => i.place === place && i.path === path);
+      if (!item) return null;
+      if (!item.sending) return '未送信';
+      return item.total > 0 && item.done < item.total ? `送信中 ${Math.floor((item.done * 100) / item.total)}%` : '送信中';
+    },
+    unsentIn: (place: string): boolean => items.some((i) => i.place === place),
+    /** 場所につながったので、つながらずに送れなかったものを送り直す */
+    connected(place: string): void {
+      if (items.some((i) => i.place === place && !i.sending && (i.code === null || CONNECTION.has(i.code)))) void run<void>('edits_retry', { place }).catch(() => {});
+    },
+    save: (item: Pick<Unsent, 'id' | 'path'>) => run<string[]>('edits_save', { id: item.id, path: item.path }),
+    async discard(id: string): Promise<void> {
+      await run<void>('edits_discard', { id });
+      await refresh();
+    },
+    saveOld: (copy: OldCopy) => run<string>('edits_old_save', { id: copy.id, name: copy.name }),
+    async discardOld(copy: OldCopy): Promise<void> {
+      await run<void>('edits_old_discard', { id: copy.id, name: copy.name });
+      await readOld();
+    },
+  };
+}
+
+export type Edits = ReturnType<typeof createEdits>;
+
+export const edits = createEdits();

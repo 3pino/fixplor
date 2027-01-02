@@ -38,6 +38,7 @@
   import RuleSettings from './RuleSettings.svelte';
   import HotkeySettings from './HotkeySettings.svelte';
   import NetworkSettings from './NetworkSettings.svelte';
+  import EditsSettings from './EditsSettings.svelte';
   import IndexSettings from './IndexSettings.svelte';
   import SortSettings from './SortSettings.svelte';
   import ArrowDownUp from '@lucide/svelte/icons/arrow-down-up';
@@ -50,6 +51,7 @@
     network,
     index,
     notify,
+    confirm,
     permissionsRequested = false,
     onpermissionsshown,
     onpermissionschange,
@@ -60,6 +62,8 @@
     /** 権限を確認した（Android） */
     onpermissionschange?: () => void;
     notify?: (text: string, kind?: 'info' | 'error', action?: { label: string; run: () => void }) => void;
+    /** 無ければ、送れていないファイルの欄は出さない */
+    confirm?: ComponentProps<typeof EditsSettings>['confirm'];
     /** 無ければ、「インデックス」の項目は出さない */
     index?: ComponentProps<typeof IndexSettings>;
     /** 無ければ、「ネットワークの場所」の項目は出さない */
@@ -179,6 +183,9 @@
         {:else if sub === 'dependencies' && depOs}
           <DependencySettings os={depOs} />
         {:else}
+          {#if confirm}
+            <EditsSettings notify={(text, kind) => notify?.(text, kind)} {confirm} />
+          {/if}
           {#if android}
             <Section title="Android の設定" class="settings-permissions">
               <SettingChecks bind:this={checks} items={PERMISSIONS} reveal notify={(text, kind) => notify?.(text, kind)} onchange={() => onpermissionschange?.()} />

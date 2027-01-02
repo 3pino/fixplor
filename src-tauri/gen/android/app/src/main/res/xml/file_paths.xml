@@ -4,4 +4,7 @@
   <cache-path name="my_cache_images" path="." />
   <!-- SD カード（/storage/<uuid>）のファイルを、ほかのアプリで開くとき -->
   <root-path name="storage" path="storage" />
+  <!-- ネットワークの場所から開いたファイルのコピー（src/edits/）。2 つ目は、データのフォルダを移せなかったとき -->
+  <files-path name="edits" path="3pino-works/fixplor/local/edits/" />
+  <files-path name="edits_old_layout" path="edits/" />
 </paths>

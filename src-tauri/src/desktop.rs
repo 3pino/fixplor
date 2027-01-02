@@ -92,7 +92,13 @@ fn build_tray(app: &App) -> tauri::Result<()> {
         .show_menu_on_left_click(cfg!(target_os = "linux"))
         .on_menu_event(|app, event| match event.id().as_ref() {
             "tray-open" => open_main(app),
-            "tray-quit" => app.exit(0),
+            "tray-quit" => match app.try_state::<crate::edits::Edits>().filter(|e| e.has_unsent()) {
+                Some(edits) => {
+                    edits.ask_quit();
+                    open_main(app);
+                }
+                None => app.exit(0),
+            },
             _ => {}
         })
         .on_tray_icon_event(|tray, event| {

@@ -97,10 +97,11 @@ describe('SFTP（接続先が sftp:// なら、sftp_* のコマンド。書き�
     expect(calls.map((c) => c.cmd)).toEqual(['sftp_put_open', 'dav_put_chunk', 'dav_put_finish']);
   });
 
-  it('開くときの受け取りも sftp_download。中止は dav_cancel', async () => {
-    const { fs, calls } = make((cmd) => (cmd === 'sftp_download' ? '/tmp/fixplor-dav/x/a.pdf' : undefined), { base: SFTP });
+  it('開くのは、保存をサーバーへ戻すコピー（方式を渡す）', async () => {
+    const { fs, calls } = make((cmd) => (cmd === 'edits_open' ? '/data/edits/x/file/a.pdf' : undefined), { base: SFTP });
     await fs.open('a.pdf');
-    expect(calls.map((c) => c.cmd)).toEqual(['sftp_download', 'fs_open']);
+    expect(calls.map((c) => c.cmd)).toEqual(['edits_open', 'fs_open']);
+    expect(calls[0]).toMatchObject({ args: { proto: 'sftp' } });
   });
 
   it('SMB（smb://。共有名の無い接続先も）は smbnet_*。書き込みの続き・中止は共通', async () => {
@@ -425,11 +426,20 @@ describe('見る・開く', () => {
     expect(onAuthError).toHaveBeenCalledTimes(1);
   });
 
-  it('開く: 一時のフォルダへ受け取ってから、その場所を既定のアプリで開く', async () => {
-    const { fs, calls } = make((cmd) => (cmd === 'dav_download' ? '/tmp/fixplor-dav/x/a.pdf' : undefined));
+  it('開く: コピーを用意してから、その場所を既定のアプリで開く', async () => {
+    const { fs, calls } = make((cmd) => (cmd === 'edits_open' ? '/data/edits/x/file/a.pdf' : undefined), { name: () => 'NAS' });
     await fs.open('docs/a.pdf');
-    expect(calls[0]).toMatchObject({ cmd: 'dav_download', args: { place: ID, base: BASE, path: 'docs/a.pdf' } });
-    expect(calls[1]).toMatchObject({ cmd: 'fs_open', args: { path: '/tmp/fixplor-dav/x/a.pdf' } });
+    expect(calls[0]).toMatchObject({ cmd: 'edits_open', args: { proto: 'dav', place: ID, base: BASE, placeName: 'NAS', path: 'docs/a.pdf' } });
+    expect(calls[1]).toMatchObject({ cmd: 'fs_open', args: { path: '/data/edits/x/file/a.pdf' } });
+  });
+
+  it('アプリを選択して開くのは、PC のときだけ。一覧は名前だけで取り、選んでから受け取る', async () => {
+    expect(make().fs.api.openWith).toBeUndefined();
+    const { fs, calls } = make((cmd) => (cmd === 'edits_open' ? '/data/edits/x/file/a.txt' : cmd === 'edits_apps' ? [] : undefined), { openWith: true });
+    await fs.api.openWith!.list('docs/a.txt');
+    expect(calls).toMatchObject([{ cmd: 'edits_apps', args: { name: 'a.txt' } }]);
+    await fs.api.openWith!.run('docs/a.txt', 'editor');
+    expect(calls.slice(1)).toMatchObject([{ cmd: 'edits_open' }, { cmd: 'fs_open_with', args: { path: '/data/edits/x/file/a.txt', app: 'editor' } }]);
   });
 
   it('名前の決まり: 空・/ を含む名前は使えない。特別なフォルダは無い', () => {

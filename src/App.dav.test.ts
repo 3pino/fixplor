@@ -87,6 +87,7 @@ const fake = vi.hoisted(() => {
         return args!.path === 'public' && dav.has('public/indexed.txt') ? [rawOf('public/indexed.txt')] : [];
       }
       case 'dav_download': return `/tmp/${args!.path}`;
+    case 'edits_open': return `/tmp/${args!.path}`;
       case 'fs_open': return null;
       case 'dav_remove': dav.delete(args!.path); return null;
       case 'fs_write': {
@@ -1159,12 +1160,12 @@ describe('拡大表示（写真・PDF）', () => {
     const row = r.querySelector<HTMLElement>('.file-explorer-row, a, button')!;
     row.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
     await settle();
-    expect(called('dav_download')).toEqual([expect.objectContaining({ path: 'p.png' })]);
+    expect(called('edits_open')).toEqual([expect.objectContaining({ proto: 'dav', path: 'p.png', placeName: '自宅' })]);
     expect(called('fs_open')).toEqual([{ path: '/tmp/p.png' }]);
     expect(document.querySelector('.lightbox')).toBeNull();
     row.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true, cancelable: true }));
     await settle();
-    expect(called('dav_download')).toHaveLength(1);
+    expect(called('edits_open')).toHaveLength(1);
     const view = document.querySelector('.lightbox')!;
     expect(view).not.toBeNull();
     const src = view.querySelector('img')!.getAttribute('src')!;

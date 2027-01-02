@@ -113,7 +113,8 @@ pub fn net_error(e: &reqwest::Error) -> FsError {
 /// ETag を `If-Match` に書く形（引用符つき）にする。PROPFIND は引用符なしで返すサーバーがある
 pub fn quote_etag(etag: &str) -> String {
     let t = etag.trim();
-    if t.starts_with('"') || t.starts_with("W/") {
+    // `*` は、版を問わず「ある」ことだけを条件にする
+    if t == "*" || t.starts_with('"') || t.starts_with("W/") {
         t.to_string()
     } else {
         format!("\"{t}\"")

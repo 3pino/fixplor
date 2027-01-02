@@ -2,7 +2,7 @@ import { boundedSearch } from './search';
 import { convertFileSrc } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { PDF_THUMB_MAX_BYTES } from '@3pino/viewer-kit-web/viewers/pdfThumb';
-import { basicNameError, isImageName, isPdfName, type ByteProgress, type Entry, type EntryUrls, type ExplorerApi, type Rules } from '@3pino/explorer-kit';
+import { basicNameError, explorerTasks, isImageName, isPdfName, shownName, type ByteProgress, type Entry, type EntryUrls, type ExplorerApi, type Rules } from '@3pino/explorer-kit';
 import { runCancellable, runner, tauriCall, type Call } from './call';
 import { openHref } from './local';
 import { createSources, PROXY_SCHEME, type Sources } from './sources';
@@ -34,6 +34,14 @@ export type DavOptions = {
   /** Rust のコマンドの接頭辞。省くと、接続先の URL から決める */
   proto?: 'dav' | 'sftp' | 'ftp' | 'smbnet';
   onProgress?: (handler: (p: DavProgress) => void) => Promise<() => void>;
+  /** 場所の名前（送れていないファイルが、どこのものかを示す） */
+  name?: () => string;
+  /** 一覧の名前の後に出す状態（送信中・未送信） */
+  mark?: (path: string) => string | null;
+  /** 一覧を読めたとき（つながっている） */
+  onListed?: () => void;
+  /** 「アプリを選択して開く」を出す（PC） */
+  openWith?: boolean;
 };
 
 export type DownloadOpts = {
@@ -199,8 +207,10 @@ export function createDavFs(options: DavOptions): DavFs {
     search: (query, on) => boundedSearch((dir) => api.list(dir), query, on),
     async list(path) {
       const all = await run<DavEntry[]>(`${proto}_list`, { ...at, path });
+      options.onListed?.();
       return (showHidden() ? all : all.filter((e) => !e.hidden)).map(entry);
     },
+    ...(options.mark ? { entryMark: options.mark } : {}),
     // 隠しファイルも含める（フォルダごと移すとき、置き去りにしない）
     listAll: async (path) => (await run<DavEntry[]>(`${proto}_list`, { ...at, path })).map(entry),
     stat: async (path) => entry(await run<DavEntry>(`${proto}_stat`, { ...at, path })),
@@ -338,6 +348,35 @@ export function createDavFs(options: DavOptions): DavFs {
       stop();
     }
   };
+  /** 開くためのコピーを、このデバイスに用意する（保存されたら Rust がサーバーへ戻す）。進み具合は、時間が掛かるときだけ作業の一覧に出す */
+  const editCopy = async (path: string): Promise<string> => {
+    const job = newJob('dl');
+    const ctl = new AbortController();
+    const shown: { task?: ReturnType<typeof explorerTasks.start> } = {};
+    const stop = await onProgress((p) => {
+      if (p.job !== job || p.total <= 0 || (!shown.task && p.done >= p.total)) return;
+      shown.task ??= explorerTasks.start(`${shownName(path.slice(path.lastIndexOf('/') + 1))}を受信中`, p.total, () => ctl.abort());
+      shown.task.progress(p.done, p.total);
+    });
+    const args = { ...at, proto, placeName: options.name?.() ?? '', path, job };
+    try {
+      const local = await runCancellable(ctl.signal, () => run<boolean>('dav_cancel', { job }), () => run<string>('edits_open', args));
+      shown.task?.done();
+      return local;
+    } catch (e) {
+      if (shown.task) explorerTasks.dismiss(shown.task.id);
+      throw e;
+    } finally {
+      stop();
+    }
+  };
+  if (options.openWith) {
+    api.openWith = {
+      list: (path) => run('edits_apps', { name: path.slice(path.lastIndexOf('/') + 1) }),
+      run: async (path, app) => run<void>('fs_open_with', { path: await editCopy(path), app }),
+    };
+  }
+
   const dragRemote = async (items: RemoteDragItem[], opts: RemoteDragOpts = {}): Promise<RemoteDrag> => {
     const job = newJob('dl');
     const listening = opts.onProgress
@@ -364,7 +403,7 @@ export function createDavFs(options: DavOptions): DavFs {
     dragRemote,
     forget,
     async open(path) {
-      await run<void>('fs_open', { path: await downloadFile(path) });
+      await run<void>('fs_open', { path: await editCopy(path) });
     },
     isMissing: (e) => e instanceof FsError && (e.code === 'not_found' || e.code === 'not_dir'),
   };
