@@ -653,9 +653,10 @@ pub async fn put_stream(conn: &Conn, rel: &str, size: u64, if_match: Option<Stri
         Ok(_) => Err(FsError::new("io", "送信が途中で止まりました")),
         Err(e) => Err(e),
     };
-    let _ = file.handle().close().await;
+    // A server may only say when the file is closed that it could not write it all
+    let closed = file.handle().close().await.map_err(err);
     drop(file);
-    if let Err(e) = written {
+    if let Err(e) = written.and(closed) {
         let _ = delete_one(conn, &tmp, false).await;
         return Err(e);
     }
@@ -819,8 +820,9 @@ async fn copy_file(source: &Conn, src: &At, conn: &Conn, dst: &At, job: &Job) ->
     }
     .await;
     let _ = from.handle().close().await;
-    let _ = to.handle().close().await;
-    let put = match copied {
+    // A server may only say when the file is closed that it could not write it all
+    let closed = to.handle().close().await.map_err(err);
+    let put = match copied.and(closed) {
         Ok(()) => rename_known(conn, &tmp, dst, false, false).await,
         Err(e) => Err(e),
     };

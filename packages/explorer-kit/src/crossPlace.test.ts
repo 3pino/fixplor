@@ -257,6 +257,43 @@ describe('置き場所をまたぐ貼り付け', () => {
     expect(from.api.trash).toHaveBeenCalled();
   });
 
+  it('元の大きさを数えている間に元が変わったら、消さない', async () => {
+    const { from, to } = servers();
+    let counted!: () => void;
+    from.api.size = vi.fn(() => new Promise<{ size: number; files: number; dirs: number }>((resolve) => (counted = () => resolve({ size: 100, files: 1, dirs: 0 }))));
+    const pending = crossTransfer({ op: 'move', items: [{ path: 'd', kind: 'dir' }], destDir: 'to', from, to, errorText: (e) => (e as Error).message, read, onBytes: () => {} });
+    await vi.waitFor(() => expect(to.api.putFrom).toHaveBeenCalled());
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    from.api.listAll = vi.fn(async (p: string) => (p === 'd' ? [{ ...file('d/b.txt'), size: 999_999 }] : []));
+    counted();
+    const r = await pending;
+    expect(from.api.trash).not.toHaveBeenCalled();
+    expect(from.api.remove).not.toHaveBeenCalled();
+    expect(r.failed.map((f) => f.path)).toEqual(['d']);
+  });
+
+  it('貼り付け先に同じ名前があって書けなかったファイルは、途中のコピーとは案内しない', async () => {
+    const from = source({ '': [file('A.txt'), dir('D')], D: [file('D/b.txt')] });
+    const to = dest();
+    const taken = (): Promise<never> => Promise.reject(Object.assign(new Error('同じ名前があります'), { code: 'exists' }));
+    // A place that ignores case: the names are free as they are spelled, and taken all the same
+    to.api.stat = vi.fn(async (p: string) => file(p));
+    to.api.upload = vi.fn(() => ({ promise: taken(), abort: () => {} }));
+    to.api.mkdir = vi.fn(taken);
+    const items = [{ path: 'A.txt', kind: 'file' as const }, { path: 'D', kind: 'dir' as const }];
+    const r = await crossTransfer({ op: 'copy', items, destDir: 'up', from, to, errorText: (e) => (e as Error).message, read });
+    expect(r.failed.map((f) => f.path)).toEqual(['A.txt', 'D']);
+    expect(r.leftovers).toBeUndefined();
+  });
+
+  it('作ったフォルダの中で同じ名前に当たったら、そのフォルダを途中のコピーとして案内する', async () => {
+    const from = source({ '': [dir('d')], d: [file('d/b.txt')] });
+    const to = dest();
+    to.api.upload = vi.fn(() => ({ promise: Promise.reject(Object.assign(new Error('同じ名前があります'), { code: 'exists' })), abort: () => {} }));
+    const r = await crossTransfer({ op: 'copy', items: [{ path: 'd', kind: 'dir' }], destDir: 'up', from, to, errorText: (e) => (e as Error).message, read });
+    expect(r.leftovers).toEqual(['up/d']);
+  });
+
   it('同時に運ぶのは concurrency 件まで。結果は渡した項目の順', async () => {
     const names = Array.from({ length: 10 }, (_, i) => `f${i}.txt`);
     const from = source({ '': names.map(file) });

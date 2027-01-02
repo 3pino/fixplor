@@ -235,9 +235,11 @@ export function createDavFs(options: DavOptions): DavFs {
     copy: (from, to, overwrite, signal, onBytes) => transfer('copy', from, to, overwrite, signal, onBytes),
     copyLocalFile: async (fromAbs, toPath, overwrite, opts) => {
       const job = newJob('up');
-      const stop = opts?.onProgress
+      const stop = opts?.onProgress || opts?.onBytes
         ? await onProgress((p) => {
-            if (p.job === job && p.total > 0) opts.onProgress?.(Math.min(1, p.done / p.total));
+            if (p.job !== job || p.total <= 0) return;
+            opts.onBytes?.(p.done, p.total);
+            opts.onProgress?.(Math.min(1, p.done / p.total));
           })
         : null;
       try {

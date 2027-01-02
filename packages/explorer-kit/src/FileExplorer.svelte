@@ -4262,9 +4262,11 @@
         try {
           if (e.nativePath) {
             if (api.copyLocalFile) {
+              const carried = tally?.call();
               await api.copyLocalFile(e.nativePath, path, overwritten.has(e.rel), {
                 signal: uploadCtl.signal,
                 onProgress: (ratio) => task?.progress(doneCount + ratio, todo.length, e.rel),
+                ...(carried ? { onBytes: carried } : {}),
               });
             } else if (api.putNative && !overwritten.has(e.rel)) {
               const carried = tally?.call();

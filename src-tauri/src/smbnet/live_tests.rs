@@ -7,7 +7,8 @@ use super::pool::{connect_for_test, Conn};
 use crate::webdav::commands::{never, stop_signal, Jobs};
 use crate::webdav::Progress;
 use bytes::Bytes;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -376,6 +377,76 @@ async fn a_file_of_another_place_of_the_same_server_is_copied_by_one_connection(
     assert!(!inner.srv_copy_off_same.load(Ordering::Relaxed), "server-side copy が使われていません");
     ops::remove(&outer, &name).await.unwrap();
     ops::remove(&c, &dir).await.unwrap();
+}
+
+/// A relay to the server of `base` that can stop passing anything on, with both connections left open: a server that
+/// has stopped answering. Returns the address to register, and the switch
+async fn relay(base: &str) -> (String, Arc<AtomicBool>) {
+    let url = crate::webdav::url::parse_any(base).unwrap();
+    let server = format!("{}:{}", url.host_str().unwrap(), url.port().unwrap_or(445));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let stalled = Arc::new(AtomicBool::new(false));
+    let switch = stalled.clone();
+    tokio::spawn(async move {
+        while let Ok((client, _)) = listener.accept().await {
+            let server = tokio::net::TcpStream::connect(&server).await.unwrap();
+            let ((from_client, to_client), (from_server, to_server)) = (client.into_split(), server.into_split());
+            tokio::spawn(pass(from_client, to_server, stalled.clone()));
+            tokio::spawn(pass(from_server, to_client, stalled.clone()));
+        }
+    });
+    (format!("smb://127.0.0.1:{port}/"), switch)
+}
+
+async fn pass(mut from: tokio::net::tcp::OwnedReadHalf, mut to: tokio::net::tcp::OwnedWriteHalf, stalled: Arc<AtomicBool>) {
+    let mut buf = vec![0u8; 64 * 1024];
+    loop {
+        let Ok(n) = from.read(&mut buf).await else { return };
+        if stalled.load(Ordering::SeqCst) {
+            // Held, not closed
+            std::future::pending::<()>().await;
+        }
+        if n == 0 || to.write_all(&buf[..n]).await.is_err() {
+            return;
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn cancelling_ends_when_the_server_stops_answering() {
+    let Some(direct) = conn() else { return };
+    let dir = format!("fixplor/{}", unique("stall"));
+    ops::mkdir(&direct, &dir).await.unwrap();
+    ops::mkdir(&direct, &format!("{dir}/src")).await.unwrap();
+    // As many files as are carried at once, so that what is asked for at once takes all the credits
+    for i in 0..4 {
+        put(&direct, &format!("{dir}/src/{i}.bin"), &pattern(32 * MIB, i)).await;
+    }
+    let (address, stalled) = relay(&base().unwrap()).await;
+    let c = conn_at(&address);
+    c.srv_copy_off_same.store(true, Ordering::Relaxed);
+
+    let jobs = Arc::new(Jobs::default());
+    let switch = stalled.clone();
+    let progress: Progress = Arc::new(move |done, total| {
+        if done >= total / 4 {
+            switch.store(true, Ordering::SeqCst);
+        }
+    });
+    let stop = stop_signal(&jobs, Some("cp"));
+    let cancel = async {
+        while !stalled.load(Ordering::SeqCst) {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        // A person notices that nothing moves, after the requests in flight have run out of time
+        tokio::time::sleep(Duration::from_secs(15)).await;
+        jobs.cancel("cp");
+    };
+    let (src, dst) = (format!("{dir}/src"), format!("{dir}/dst"));
+    let copy = tokio::time::timeout(Duration::from_secs(90), ops::copy(&c, &src, &dst, false, stop, Some(progress)));
+    let (ended, ()) = futures_util::join!(copy, cancel);
+    assert!(ended.is_err(), "cancelling ended");
 }
 
 /// `len` bytes of the pattern from `start` on

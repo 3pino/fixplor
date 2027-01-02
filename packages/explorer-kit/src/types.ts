@@ -198,14 +198,14 @@ export interface ExplorerApi {
   moveMany?(pairs: readonly { from: string; to: string; overwrite?: boolean }[], signal?: AbortSignal): Promise<{ entry?: Entry; error?: string; code?: string }[]>;
   /** Copies an item. `signal` and `onBytes` work as in `move` */
   copy(from: string, to: string, overwrite?: boolean, signal?: AbortSignal, onBytes?: ByteProgress): Promise<Entry>;
-  /** `copy`, `move`, `putNative`, `getNative` and `putFrom` call their `onBytes` with the bytes they carry */
+  /** `copy`, `move`, `copyLocalFile`, `putNative`, `getNative` and `putFrom` call their `onBytes` with the bytes they carry */
   carriesBytes?: boolean;
   /** Copies a local OS file (outside this place's root, e.g. Android DnD cache) to `path`. */
   copyLocalFile?(
     fromAbs: string,
     toPath: string,
     overwrite: boolean,
-    opts?: { signal?: AbortSignal; onProgress?: (ratio: number) => void },
+    opts?: { signal?: AbortSignal; onProgress?: (ratio: number) => void; onBytes?: ByteProgress },
   ): Promise<Entry>;
   copyMany?(pairs: readonly { from: string; to: string; overwrite?: boolean }[], signal?: AbortSignal): Promise<{ entry?: Entry; error?: string; code?: string }[]>;
   /** この置き場所の中の移動・コピーを、同時にいくつまで送ってよいか（任意。省くと 1。moveMany・copyMany があれば、そちらを使う） */

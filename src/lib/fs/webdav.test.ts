@@ -171,12 +171,14 @@ describe('SFTP（接続先が sftp:// なら、sftp_* のコマンド。書き�
     const onBytes = (done: number, total: number): void => void told.push([done, total]);
     await fs.api.copy('a', 'b', false, undefined, onBytes);
     await fs.api.putFrom!('b', fs.api.serverRef!('x/y.bin')!, undefined, onBytes);
-    expect(told).toEqual([[1, 3], [1, 3]]);
+    // A file dropped from outside
+    await fs.api.copyLocalFile!('/home/u/z.bin', 'z.bin', false, { onBytes });
+    expect(told).toEqual([[1, 3], [1, 3], [1, 3]]);
     expect(listening).toBe(0);
     expect(calls[1]).toMatchObject({ cmd: 'smbnet_put_from', args: { place: ID, base, path: 'b', fromPlace: ID, fromBase: base, fromPath: 'x/y.bin' } });
     // Nothing to stop and nobody listening: no job
     await fs.api.move('a', 'c');
-    expect(calls[2].args).not.toHaveProperty('job');
+    expect(calls[3].args).not.toHaveProperty('job');
   });
 
   it('FTP（ftp://・ftps://）は ftp_*。書き込みの続き・中止は共通', async () => {

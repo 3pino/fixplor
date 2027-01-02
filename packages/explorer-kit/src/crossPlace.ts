@@ -141,7 +141,7 @@ class SourceKeptError extends Error {
   }
 }
 
-type Trace = { read: Map<string, TreeNode>; original?: TreeSnapshot; attempted: boolean; plannedTrash: boolean; digests: Map<string, Uint8Array[]>; renamed: Map<string, string> };
+type Trace = { read: Map<string, TreeNode>; original?: TreeSnapshot; attempted: boolean; made: boolean; plannedTrash: boolean; digests: Map<string, Uint8Array[]>; renamed: Map<string, string> };
 
 const CHUNK = 4 * 1024 * 1024;
 const RANGE_AFTER = 64 * 1024 * 1024;
@@ -378,6 +378,7 @@ export async function crossTransfer(o: CrossOptions): Promise<CrossResult> {
         trace.attempted = true;
         const list = await listAll(o.from.api, e.path);
         await o.to.api.mkdir(target);
+        trace.made = true;
         if (zone) await o.to.api.putZone?.(target, zone).catch(() => {});
         if (isAborted()) throw abortError();
         return list;
@@ -426,8 +427,6 @@ export async function crossTransfer(o: CrossOptions): Promise<CrossResult> {
       const nowAgain = await readTree(o.from.api, item.path, trace.read);
       if (!nowAgain || compareTree(trace.read, nowAgain) === 'changed') throw new Error('元が変わったため、移動を中止しました');
     }
-    // A folder that is still being counted would be held open on the server while it is removed
-    await counted;
     if (isAborted()) throw abortError();
     try {
       return { trashId: await takeAwayTree(o.from, item.path, trace.read, trace.plannedTrash), snapshot };
@@ -471,7 +470,7 @@ export async function crossTransfer(o: CrossOptions): Promise<CrossResult> {
       carried.push(item);
       tally?.item(item.path);
       const target = childPath(o.destDir, name);
-      const trace: Trace = { read: new Map(), attempted: false, plannedTrash: canTrash(o.from, item.path), digests: new Map(), renamed: new Map() };
+      const trace: Trace = { read: new Map(), attempted: false, made: false, plannedTrash: canTrash(o.from, item.path), digests: new Map(), renamed: new Map() };
       /** いま書いている場所。一時の名前に書くフォルダは、最後の名前にするまで違う */
       let writing = target;
       const publish = async (): Promise<void> => {
@@ -499,6 +498,9 @@ export async function crossTransfer(o: CrossOptions): Promise<CrossResult> {
         if (isAborted()) throw abortError();
         const applied: CrossApplied = { item, name, to: target, sourceSnapshot: trace.read, ...(trace.digests.size > 0 ? { digests: trace.digests } : {}), ...(trace.renamed.size > 0 ? { renamed: trace.renamed } : {}) };
         if (o.op === 'move') {
+          // A folder that is still being counted would be held open on the server while it is removed. The wait comes
+          // before the source is checked, so that nothing can change it between the last check and the removal
+          await counted;
           const { trashId, snapshot } = await limit(() => removeSource(item, target, trace));
           o.from.index.invalidate(item.path);
           return { kind: 'done', applied: { ...applied, snapshot, ...(trashId ? { trashId } : {}) } };
@@ -513,7 +515,9 @@ export async function crossTransfer(o: CrossOptions): Promise<CrossResult> {
           const copied: CrossCopied = { item, name, to: target, sourceSnapshot: trace.read, snapshot: e.snapshot, sourceIntact: e.sourceIntact, ...(trace.renamed.size > 0 ? { renamed: trace.renamed } : {}) };
           return { kind: 'failed', message: e.message, copied };
         }
-        const left = trace.attempted && (await findEntry(o.to.api, writing).catch(() => true)) ? { left: writing } : {};
+        // A name that was taken before anything was made holds what was already there, not a part of this copy
+        const taken = errorCodeOf(e) === 'exists' && !trace.made;
+        const left = trace.attempted && !taken && (await findEntry(o.to.api, writing).catch(() => true)) ? { left: writing } : {};
         // `partial`: a cancelled copy left something behind that has to be told
         if ((isAborted() || isAbortError(e)) && errorCodeOf(e) !== 'partial') return { kind: 'aborted', ...left };
         return { kind: 'failed', message: o.errorText(e), ...left };
