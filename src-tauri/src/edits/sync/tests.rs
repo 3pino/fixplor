@@ -344,7 +344,8 @@ async fn a_half_written_file_left_by_our_own_send_is_replaced_and_not_taken_for_
         assert_eq!(case.server.read("docs/copy.txt").as_deref(), Some("the whole of the copy"));
         // 書きかけと見分けられないので、残してから上書きする
         assert_eq!(case.server.read(ASIDE).as_deref(), Some("the wh"));
-        assert_eq!(case.server.files.lock().unwrap().len(), 3, "{again}");
+        assert_eq!(case.server.read("docs/copy (上書き前 PC 2027-01-02 1530).txt").as_deref(), Some("the wh"));
+        assert_eq!(case.server.files.lock().unwrap().len(), 4, "{again}");
         assert_eq!(case.server.read(OTHER), None);
         assert!(!case.dirty());
         assert!(!std::fs::read_dir(case.store.dir(&case.id)).unwrap().flatten().any(|e| e.file_name().to_string_lossy().starts_with("sending-")));
