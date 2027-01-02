@@ -25,7 +25,7 @@ export type Unsent = {
   total: number;
 };
 
-export type EditNotice = { kind: 'diverted'; name: string; saved: string } | { kind: 'failed'; name: string; code: string; message: string };
+export type EditNotice = { kind: 'diverted' | 'kept'; name: string; saved: string } | { kind: 'failed'; name: string; code: string; message: string };
 
 export type OldCopy = { id: string; name: string; size: number; modified: number };
 

@@ -1513,6 +1513,7 @@
   /** 開いて編集したファイルを送れなかった・別の名前で保存したときに表示する */
   function tellEdit(notice: EditNotice): void {
     if (notice.kind === 'diverted') host.toastUntilClosed(`「${notice.name}」がサーバーで変わっていたため、「${notice.saved}」として保存しました`);
+    else if (notice.kind === 'kept') host.toastUntilClosed(`「${notice.name}」を上書きする前の内容を「${notice.saved}」に残しました`);
     else host.toastUntilClosed(`「${notice.name}」を送れませんでした: ${failureText(toFsError(notice))}`, 'error');
   }
 

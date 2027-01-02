@@ -11,6 +11,8 @@ use std::path::{Path, PathBuf};
 
 /// 名前の長さの上限（バイト）。ファイルシステムの多くは 255 まで
 const NAME_LIMIT: usize = 240;
+/// 上書きの前に残すサーバーの中身を、送り終えるまで置くファイル
+const ASIDE: &str = "aside";
 
 /// 別のアプリのロック・swap のファイル。送らず、一覧にも出さない
 pub(super) fn lock_or_swap(file: &str) -> bool {
@@ -152,8 +154,11 @@ enum Remote {
     Same,
     /// 最後に同じだったときのまま
     Base,
-    /// 自分が送り始めた内容（途中までのものを含む）
+    /// 自分が送り始めた内容
     Ours,
+    /// 自分が送り始めた内容の、先頭の一部。書きかけか、他の人が空にしたか末尾を削ったのかは、分からない。
+    /// 値は中身の SHA-256 で、中身は `<id>/aside` に置いてある
+    Part(String),
     /// 他の人が変えた
     Other,
 }
@@ -207,6 +212,7 @@ impl Sending<'_> {
         let sent: Vec<(String, PathBuf)> = item.unconfirmed.iter().map(|h| (h.clone(), sending_file(self.store, self.id, h))).collect();
         // WebDAV は、サーバーによって、途中まで書いた内容が残る
         let partial = record.target.proto == Proto::Dav;
+        let aside = self.store.dir(self.id).join(ASIDE);
         let hash = hash.to_string();
         with_remote(self.server, self.store, self.id, &record.target, path, move |remote| {
             let now = hash_file(remote)?;
@@ -214,13 +220,45 @@ impl Sending<'_> {
                 Remote::Same
             } else if item.base_hash.as_deref() == Some(now.as_str()) {
                 Remote::Base
-            } else if sent.iter().any(|(h, kept)| *h == now || (partial && begins(kept, remote).unwrap_or(false))) {
+            } else if sent.iter().any(|(h, _)| *h == now) {
                 Remote::Ours
+            } else if partial && sent.iter().any(|(_, kept)| begins(kept, remote).unwrap_or(false)) {
+                std::fs::rename(remote, &aside).map_err(|e| FsError::io(&e, &aside))?;
+                Remote::Part(now)
             } else {
                 Remote::Other
             })
         })
         .await
+    }
+
+    /// 上書きする前の中身を、サーバーの隣に別の名前で残して、伝える。残せなければ失敗にして、上書きしない
+    async fn set_aside(&self, record: &mut Record, index: usize, hash: &str) -> FsResult<()> {
+        let aside = self.store.dir(self.id).join(ASIDE);
+        let to = record.items[index].send_to.clone();
+        let label = format!("上書き前 {}", self.label);
+        let mut n = 1;
+        let result = loop {
+            let beside = other_name(&to, &label, n);
+            match self.server.put(&record.target, &beside, &aside, None, None, self.stop.clone()).await {
+                Ok(_) => break Ok(beside),
+                Err(e) if e.code == "exists" => match server_hash(self.server, self.store, self.id, &record.target, &beside).await {
+                    // 前の再送で残したもの
+                    Ok(there) if there == hash => break Ok(beside),
+                    Ok(_) if n < 20 => n += 1,
+                    Ok(_) => break Err(e),
+                    Err(e) => break Err(e),
+                },
+                Err(e) => break Err(e),
+            }
+        };
+        let _ = std::fs::remove_file(&aside);
+        let notice = Notice::Kept { name: name::shown(last(&to)), saved: name::shown(last(&result?)) };
+        if !record.notices.contains(&notice) {
+            record.notices.push(notice);
+            self.store.save(self.id, record)?;
+        }
+        Ok(())
     }
 
     /// 今の内容を、サーバーと同じものとして記録する
@@ -259,9 +297,13 @@ impl Sending<'_> {
         Ok(())
     }
 
-    /// 送る内容を、届いたと分かるまで残す（途中で終わっても、サーバーの書きかけが自分のものと分かる）
+    /// 送る内容を、届いたと分かるまで覚える（途中で終わっても、サーバーの中身が自分のものと分かる）。中身を残すのは、
+    /// 書きかけと比べる WebDAV のみ（他は SHA-256 で足りる）。返すのは、送るファイル
     fn keep(&self, record: &mut Record, index: usize, src: &Path, hash: &str) -> FsResult<PathBuf> {
-        let kept = sending_file(self.store, self.id, hash);
+        let kept = match record.target.proto {
+            Proto::Dav => sending_file(self.store, self.id, hash),
+            _ => src.to_path_buf(),
+        };
         if src != kept {
             std::fs::rename(src, &kept).map_err(|e| FsError::io(&e, &kept))?;
         }
@@ -303,6 +345,10 @@ impl Sending<'_> {
             let over = match (item.base, now) {
                 (None, None) => None,
                 (Some(_), None) => {
+                    if src != snapshot {
+                        copy_and_hash(&src, snapshot).await?;
+                        src = snapshot.to_path_buf();
+                    }
                     self.divert(record, index, &mut n)?;
                     continue;
                 }
@@ -314,7 +360,16 @@ impl Sending<'_> {
                         // 前に送れていて、返事だけが届かなかった
                         Remote::Same => return self.done(record, index, now, hash),
                         Remote::Base | Remote::Ours => Some(now),
+                        Remote::Part(there) => {
+                            self.set_aside(record, index, &there).await?;
+                            Some(now)
+                        }
                         Remote::Other => {
+                            // 別の名前にすると、残してある内容は消える。送る内容は、その外へ戻す
+                            if src != snapshot {
+                                copy_and_hash(&src, snapshot).await?;
+                                src = snapshot.to_path_buf();
+                            }
                             self.divert(record, index, &mut n)?;
                             continue;
                         }
