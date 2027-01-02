@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { PinohubServer } from '@3pino/app-kit-web/pinohub';
-import { DISNANS_KEY, disnansUrlOf, ensureShareCred, pinohubCover, readFileServer, readShareServer, shareUrlOf, smbUrlOf, syncDisnansPlace, syncFileServerPlace, type PlaceList } from './disnans';
+import { DISNANS_KEY, disnansUrlOf, ensureShareCred, pinohubCover, readFileServer, readShareServer, shareThumbUrl, shareUrlOf, smbUrlOf, syncDisnansPlace, syncFileServerPlace, type PlaceList } from './disnans';
 import type { DavPlace } from './places.svelte';
 
 function fakePlaces(initial: DavPlace[] = []): PlaceList & { list: DavPlace[] } {
@@ -236,5 +236,34 @@ describe('サーバー機の SMB（ファイルサーバー）', () => {
     const places = fakePlaces();
     expect(syncFileServerPlace(null, places, fakeStore())).toBeNull();
     expect(places.list).toEqual([]);
+  });
+});
+
+describe('the thumbnail which the server gives', () => {
+  const server = 'http://100.1.2.3:8100/disnans';
+  const roots = ['smb://100.1.2.3/pinohub-share/', 'smb://host.example.ts.net/pinohub-share/'];
+  const of = (base: string, path: string): string | null => shareThumbUrl(server, roots, base, path);
+  const api = (path: string): string => `${server}/api/shared/${path}?thumb=1`;
+
+  it('is asked by the path the server knows, segment by segment', () => {
+    expect(of(roots[0], 'public/a b/100%#?.jpg')).toBe(api('a%20b/100%25%23%3F.jpg'));
+    expect(of(roots[1], 'disnans-attachments/x.png')).toBe(api('attachments/x.png'));
+    // a folder of the share added as a place, and the list of the shares of the host
+    expect(of(`${roots[0]}public/%E5%86%99%E7%9C%9F/`, 'a.jpg')).toBe(api('%E5%86%99%E7%9C%9F/a.jpg'));
+    expect(of('smb://100.1.2.3/', 'pinohub-share/public/a.jpg')).toBe(api('a.jpg'));
+  });
+
+  it('is not asked for a file elsewhere, or one the server would take for another', () => {
+    for (const [base, path] of [
+      ['smb://100.1.2.3/', 'ssd/public/a.jpg'],
+      ['smb://100.9.9.9/pinohub-share/', 'public/a.jpg'],
+      [roots[0], 'a.jpg'],
+      [roots[0], '.trash/01A/a.jpg'],
+      [roots[0], 'public/attachments/x.png'],
+      [roots[0], 'public/.Trash/x.png'],
+    ]) {
+      expect(of(base, path), `${base}${path}`).toBeNull();
+    }
+    expect(shareThumbUrl(null, roots, roots[0], 'public/a.jpg')).toBeNull();
   });
 });

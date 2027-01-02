@@ -4872,7 +4872,7 @@
                       {#snippet fallback()}{@render glyph(look, iconAction, 64)}{/snippet}
                     </ImageThumb>
                   {:else if pdf && PdfThumb}
-                    <PdfThumb url={pdf.url} key={pdf.key} />
+                    <PdfThumb url={pdf.url} key={pdf.key} thumb={pdf.thumb} />
                   {:else if video}
                     <VideoThumb url={video} key="{video} {e.modified} {e.size}" size={e.size} remote={urls.remote}>
                       {#snippet fallback()}{@render glyph(look, iconAction, 64)}{/snippet}
