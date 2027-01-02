@@ -2,9 +2,8 @@
 //!
 //! 書きかけは送らない。書き終えたかは、時間では決めない:
 //!  - 別の名前に書いてから置き換える保存は、名前の付け替えで分かる
-//!  - その場で書き換える保存は、Linux と Android は閉じた通知。Linux は、他に書き込みで開いているプログラムが
-//!    無いことも `/proc` で確認する。Windows は閉じた通知が無いので、`PROBE` ごとに共有の指定で確認する
-//!  - Android は他のアプリの開き方が見えないので、閉じた通知が来ないものは、Fixplor に戻ったときと起動の時
+//!  - その場で書き換える保存は、Linux と Android は閉じた通知。通知がまだのものは、書き込みで開いている
+//!    プログラムがあるかをカーネルに聞く（読み取りのリース）。Windows は閉じた通知が無いので、`PROBE` ごとに共有の指定で確認する
 
 use super::sync::lock_or_swap;
 use notify::event::{AccessKind, AccessMode, ModifyKind, RenameMode};
@@ -48,6 +47,8 @@ struct Seen {
     replaced: Mutex<HashSet<Key>>,
     /// 書き換わって、閉じた通知がまだ来ていないファイル
     open: Mutex<HashSet<Key>>,
+    /// 閉じた通知が来て、その後は書き換わっていないファイル
+    closed: Mutex<HashSet<Key>>,
 }
 
 impl Seen {
@@ -60,10 +61,23 @@ impl Seen {
         self.writing(&root.join(&key.0).join("file").join(name), key)
     }
 
-    // `/proc` には別のユーザーのプロセスが見えないので、閉じた通知がまだのものも書きかけとする
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "android"))]
     fn writing(&self, path: &Path, key: &Key) -> bool {
-        self.open.lock().unwrap().contains(key) || open_for_writing(path)
+        // 閉じた通知は、カーネルが閉じ終える前に届く。ここでリースを聞くと、開いていると答えられて、次の合図も来ない
+        if self.closed.lock().unwrap().contains(key) {
+            #[cfg(target_os = "linux")]
+            return open_for_writing(path);
+            #[cfg(target_os = "android")]
+            return false;
+        }
+        if let Some(writing) = leased_by_writer(path) {
+            return writing;
+        }
+        // リースの無いファイルシステム。`/proc` には別のユーザーのプロセスが見えないので、閉じた通知がまだのものも書きかけとする
+        #[cfg(target_os = "linux")]
+        return self.open.lock().unwrap().contains(key) || open_for_writing(path);
+        #[cfg(target_os = "android")]
+        return self.open.lock().unwrap().contains(key);
     }
 
     #[cfg(windows)]
@@ -76,10 +90,34 @@ impl Seen {
         opened.is_err_and(|e| e.raw_os_error() == Some(SHARING_VIOLATION))
     }
 
-    #[cfg(not(any(windows, target_os = "linux")))]
+    #[cfg(not(any(windows, target_os = "linux", target_os = "android")))]
     fn writing(&self, _: &Path, key: &Key) -> bool {
         self.open.lock().unwrap().contains(key)
     }
+}
+
+/// `path` を書き込みで開いているプログラムがあるか。読み取りのリースは、書き込みで開いているものがあると取れない。
+/// プロセスのユーザーによらず分かる。聞けなければ None
+#[cfg(any(target_os = "linux", target_os = "android"))]
+fn leased_by_writer(path: &Path) -> Option<bool> {
+    use std::os::fd::AsRawFd;
+    // libc には無い（どの CPU でも 10）
+    const F_SETSIG: libc::c_int = 10;
+    let file = std::fs::File::open(path).ok()?;
+    let fd = file.as_raw_fd();
+    // SAFETY: 開いているファイルへの fcntl
+    unsafe {
+        // リースを外すまでの一瞬に書き込みで開かれると、信号が来る。既定の SIGIO はアプリを終わらせるので、
+        // 既定で無視される信号に変える
+        if libc::fcntl(fd, F_SETSIG, libc::SIGURG) != 0 {
+            return None;
+        }
+        if libc::fcntl(fd, libc::F_SETLEASE, libc::F_RDLCK) == 0 {
+            libc::fcntl(fd, libc::F_SETLEASE, libc::F_UNLCK);
+            return Some(false);
+        }
+    }
+    (std::io::Error::last_os_error().raw_os_error() == Some(libc::EAGAIN)).then_some(true)
 }
 
 /// このユーザーのプロセスが、`path` を書き込みで開いているか
@@ -121,6 +159,7 @@ impl Pending {
     fn on(&mut self, seen: &Seen, key: Key, signal: Signal, now: Instant) -> Option<String> {
         if signal == Signal::Changed {
             seen.replaced.lock().unwrap().remove(&key);
+            seen.closed.lock().unwrap().remove(&key);
             seen.open.lock().unwrap().insert(key.clone());
             let (id, file) = key;
             if self.probe {
@@ -132,10 +171,18 @@ impl Pending {
         seen.open.lock().unwrap().remove(&key);
         let id = key.0.clone();
         match signal {
-            Signal::Replaced => seen.replaced.lock().unwrap().insert(key),
-            Signal::Removed => seen.replaced.lock().unwrap().remove(&key),
-            _ => false,
-        };
+            Signal::Closed => {
+                seen.closed.lock().unwrap().insert(key);
+            }
+            Signal::Replaced => {
+                seen.closed.lock().unwrap().remove(&key);
+                seen.replaced.lock().unwrap().insert(key);
+            }
+            _ => {
+                seen.closed.lock().unwrap().remove(&key);
+                seen.replaced.lock().unwrap().remove(&key);
+            }
+        }
         self.told.remove(&id);
         Some(id)
     }
@@ -248,11 +295,6 @@ impl Watcher {
         let _ = self.tx.send(Message::Wait((id.to_string(), file.to_string())));
     }
 
-    /// 利用者が Fixplor に戻った。閉じた通知が来ていないものも、書き終えたとみなす（開き方の見えない Android）
-    #[cfg(target_os = "android")]
-    pub fn returned(&self) {
-        self.seen.open.lock().unwrap().clear();
-    }
 }
 
 fn new_watcher(tx: Sender<Message>) -> Option<notify::RecommendedWatcher> {
@@ -328,6 +370,23 @@ mod tests {
         assert!(seen.held(Path::new("/nowhere"), &key("x")));
         p.on(&seen, key("x"), Signal::Closed, now);
         assert!(!seen.held(Path::new("/nowhere"), &key("x")));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_file_whose_length_was_changed_without_opening_it_is_not_held() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("a").join("file");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("x"), "first").unwrap();
+        let (mut p, seen, now) = (Pending::default(), Seen::default(), Instant::now());
+        // `truncate` は書き換わった通知のみで、閉じた通知は来ない
+        p.on(&seen, key("x"), Signal::Changed, now);
+        assert!(!seen.held(root.path(), &key("x")));
+        let writing = std::fs::OpenOptions::new().append(true).open(dir.join("x")).unwrap();
+        assert!(seen.held(root.path(), &key("x")));
+        drop(writing);
+        assert!(!seen.held(root.path(), &key("x")));
     }
 
     #[cfg(target_os = "linux")]
