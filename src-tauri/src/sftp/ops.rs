@@ -514,6 +514,18 @@ pub async fn read_range(sftp: &SftpSession, root: &str, rel: &str, range: Range)
     Ok(buf)
 }
 
+/// ファイルの中身を、先頭から順に `tx` へ渡す。受け取る側がやめたら、そこで終わる
+pub async fn stream_to(sftp: &SftpSession, root: &str, rel: &str, tx: tokio::sync::mpsc::Sender<Bytes>) -> FsResult<()> {
+    let mut r = sftp.open(bytes(&remote(root, rel)?)?).await.map_err(err)?;
+    let mut buf = vec![0u8; 256 * 1024];
+    loop {
+        let n = r.read(&mut buf).await.map_err(io_err)?;
+        if n == 0 || tx.send(Bytes::copy_from_slice(&buf[..n])).await.is_err() {
+            return Ok(());
+        }
+    }
+}
+
 /// ファイルを、`dest` へ受け取る（`dest.part` へ書き終えてから付け替える。失敗では `.part` を残さない）
 pub async fn download(sftp: &SftpSession, root: &str, rel: &str, dest: &Path, progress: Option<Progress>) -> FsResult<()> {
     let full = remote(root, rel)?;

@@ -8,6 +8,7 @@ pub mod fs;
 pub mod ftp;
 #[cfg(target_os = "linux")]
 mod media_relay;
+mod netcopy;
 mod netindex;
 #[cfg(not(target_os = "android"))]
 mod other_apps;
@@ -1212,6 +1213,9 @@ pub fn run() {
             webdav::commands::dav_download,
             webdav::commands::dav_cancel,
             webdav::commands::net_dnd_put_local,
+            netcopy::net_put_local,
+            netcopy::net_put_from,
+            netcopy::net_get_local,
             webdav::commands::dav_cred_info,
             webdav::commands::dav_cred_set,
             webdav::commands::dav_cred_all,

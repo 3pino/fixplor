@@ -4288,7 +4288,7 @@
     // 逐次処理（OsDropEntry は親先の順に並んでいる）
     let doneCount = 0;
     // The sizes of the files outside are not known, so only the bytes carried are shown
-    const tally = api.carriesBytes ? new ByteTally((done, total) => task?.bytes(done, total)) : null;
+    const tally = api.carriesBytes || api.carriesBytesAcross ? new ByteTally((done, total) => task?.bytes(done, total)) : null;
     const landedRootPaths: string[] = [];
     // Taken in from outside: nothing to go back to, so the next undo must not reach for something older.
     explorerHistory.pushBarrier(`取り込み: ${todo.length} 件`);
