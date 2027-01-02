@@ -298,7 +298,6 @@ mod search_tests {
     use super::super::dirindex::Ignore;
     use super::super::search::{search_builtin as search, search_fd};
     use std::sync::atomic::AtomicBool;
-    use std::time::Duration;
 
     fn mk(root: &Path, rel: &str, body: Option<&str>) {
         let p = root.join(rel);
@@ -381,24 +380,18 @@ mod search_tests {
     }
 
     #[test]
-    fn limits_stop_the_search_and_say_why() {
+    fn only_the_number_of_hits_stops_the_search() {
         let d = tempdir().unwrap();
         for i in 0..30 {
             mk(d.path(), &format!("d{}/hit{i}.txt", i % 3), Some("x"));
         }
         let (got, out) = run(d.path(), "hit", false, Limits { max_hits: 7, ..Limits::default() });
         assert_eq!((got.len(), out.partial), (7, Some(Partial::Hits)));
-        let (_, out) = run(d.path(), "hit", false, Limits { max_scanned: 10, ..Limits::default() });
-        assert_eq!(out.partial, Some(Partial::Scan));
-        // 深さ（根の直下までしか下りない）
-        mk(d.path(), "deep/er/est/hit-deep.txt", Some("x"));
-        let (got, out) = run(d.path(), "hit-deep", false, Limits { max_depth: 1, ..Limits::default() });
-        assert!(got.is_empty());
-        assert_eq!(out.partial, Some(Partial::Depth));
-        let (got, out) = run(d.path(), "hit-deep", false, Limits { max_depth: 3, ..Limits::default() });
+        // 以前の深さの上限（64）より下も探す
+        let deep = "x/".repeat(70);
+        mk(d.path(), &format!("{deep}hit-deep.txt"), Some("x"));
+        let (got, out) = run(d.path(), "hit-deep", false, Limits::default());
         assert_eq!((got.len(), out.partial), (1, None));
-        let (_, out) = run(d.path(), "hit", false, Limits { max_time: Duration::ZERO, ..Limits::default() });
-        assert_eq!(out.partial, Some(Partial::Time));
     }
 
     #[test]

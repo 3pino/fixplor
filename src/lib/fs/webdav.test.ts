@@ -488,19 +488,69 @@ describe('見る・開く', () => {
   });
 });
 
-describe('検索（サーバーに検索が無いので、手元で読む）', () => {
-  it('フォルダを 1 つずつ dav_list で読み、名前に含むものを渡す。隠しファイルは出さない設定なら除く', async () => {
-    const { fs, calls } = make((cmd, args) => {
-      if (cmd !== 'dav_list') return undefined;
-      const path = (args as { path: string }).path;
-      if (path === '') return [raw('Cat.txt'), raw('sub', { kind: 'dir', size: null, mime: null, etag: null }), raw('.cat-hidden', { hidden: true })];
-      if (path === 'sub') return [raw('sub/cat2.md', { path: 'sub/cat2.md' })];
-      return [];
-    });
+describe('検索（Rust が場所を読んで探す。結果は少しずつ届く）', () => {
+  type Channel = { onmessage: (batch: unknown) => void };
+  const newChannel = async (): Promise<Channel> => ({ onmessage: () => {} });
+  const at = { proto: 'dav', place: ID, base: BASE, path: 'docs' };
+
+  it('名前の検索は net_search に頼み、届いた項目を画面の形に直して渡す', async () => {
+    const { fs, calls } = make(
+      (cmd, args) => {
+        if (cmd !== 'net_search') return undefined;
+        (args as { onHits: Channel }).onHits.onmessage([raw('docs/Cat.txt', { name: 'Cat.txt' })]);
+        return { partial: null };
+      },
+      { newChannel },
+    );
     const got: string[] = [];
-    const out = await fs.api.search!({ dir: '', text: 'cat' }, { hits: (e) => got.push(...e.map((x) => x.path)), signal: new AbortController().signal });
-    expect(got).toEqual(['Cat.txt', 'sub/cat2.md']);
+    const out = await fs.api.search!({ dir: 'docs', text: 'cat' }, { hits: (e) => got.push(...e.map((x) => `${x.path}:${x.size}`)), signal: new AbortController().signal });
+    expect(got).toEqual(['docs/Cat.txt:3']);
     expect(out).toEqual({ partial: null });
-    expect(calls.filter((c) => c.cmd === 'dav_list').map((c) => (c.args as { path: string }).path)).toEqual(['', 'sub']);
+    expect(calls[0].args).toMatchObject({ at, text: 'cat', dirsOnly: false, showHidden: false });
+  });
+
+  it('中身の検索は net_grep、続きの行は net_grep_lines', async () => {
+    const line = { line: 2, text: 'cat' };
+    const { fs, calls } = make(
+      (cmd, args) => {
+        if (cmd === 'net_grep_lines') return [line];
+        (args as { onHits: Channel }).onHits.onmessage([{ entry: raw('docs/a.txt', { name: 'a.txt' }), matches: [line], more: true }]);
+        return { partial: null };
+      },
+      { newChannel },
+    );
+    const got: string[] = [];
+    await fs.api.grep!({ dir: 'docs', text: 'cat', useIgnore: true }, { hits: (h) => got.push(...h.map((x) => `${x.entry.path}:${x.more}`)), signal: new AbortController().signal });
+    expect(got).toEqual(['docs/a.txt:true']);
+    expect(await fs.api.grepLines!({ path: 'docs/a.txt', text: 'cat' }, 20, 201, new AbortController().signal)).toEqual([line]);
+    expect(calls.map((c) => c.args)).toMatchObject([
+      { at, caseSensitive: false, showHidden: false, useIgnore: true },
+      { at: { ...at, path: 'docs/a.txt' }, skip: 20, take: 201 },
+    ]);
+  });
+
+  it('やめたら dav_cancel で止める。後から届いた分は渡さない', async () => {
+    const ac = new AbortController();
+    let channel: Channel | undefined;
+    let finish = (): void => {};
+    const { fs, calls } = make(
+      (cmd, args) => {
+        if (cmd === 'dav_cancel') {
+          finish();
+          return true;
+        }
+        channel = (args as { onHits: Channel }).onHits;
+        return new Promise((_, reject) => (finish = () => reject({ code: 'aborted', message: '中止しました' })));
+      },
+      { newChannel },
+    );
+    const got: string[] = [];
+    const running = fs.api.search!({ dir: 'docs', text: 'cat' }, { hits: (e) => got.push(...e.map((x) => x.path)), signal: ac.signal });
+    await vi.waitFor(() => expect(channel).toBeDefined());
+    ac.abort();
+    await expect(running).rejects.toMatchObject({ code: 'aborted' });
+    channel!.onmessage([raw('late')]);
+    expect(got).toEqual([]);
+    expect(calls.map((c) => c.cmd)).toEqual(['net_search', 'dav_cancel']);
   });
 });

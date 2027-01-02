@@ -11,6 +11,7 @@ pub mod ftp;
 mod media_relay;
 mod netcopy;
 mod netindex;
+mod netsearch;
 #[cfg(not(target_os = "android"))]
 mod other_apps;
 pub mod pinohub_share;
@@ -1244,6 +1245,9 @@ pub fn run() {
             netcopy::net_put_local,
             netcopy::net_put_from,
             netcopy::net_get_local,
+            netsearch::net_search,
+            netsearch::net_grep,
+            netsearch::net_grep_lines,
             webdav::commands::dav_cred_info,
             webdav::commands::dav_cred_set,
             webdav::commands::dav_cred_all,

@@ -1,7 +1,7 @@
 //! フォルダの中（サブフォルダも）から、名前に文字を含む項目を探す。Tauri には依らない。
 //!
 //! - 幅優先（浅いフォルダから）。見つけた項目は少しずつ（`on_hits`）渡す。止められる（`cancel`）。
-//! - 上限（`Limits`）で止めたときは、黙って打ち切らず、理由（`Partial`）を返す: 件数・調べた数・深さ・時間。
+//! - 上限は件数（`Limits`）だけ。件数で止めたときは、黙って打ち切らず、理由（`Partial`）を返す。フォルダの数・深さ・時間では止めない。
 //! - シンボリックリンクのフォルダは辿らない（輪になるのを避ける）。名前が当たれば、項目としては出す。
 //! - 隠し項目は、`show_hidden` が偽なら、出さず・中へも入らない。読めないフォルダは飛ばして続ける（根が読めなければ失敗）。
 //! - 名前の一致は、大文字小文字を区別しない部分一致（Unicode の小文字にそろえる）。
@@ -19,22 +19,18 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, RecvTimeoutError};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 #[derive(Debug, Clone, Copy)]
 pub struct Limits {
+    /// これ以上は、画面に並べると固まる
     pub max_hits: usize,
-    /// 調べる項目の数（フォルダの中の 1 項目ずつ数える）
-    pub max_scanned: usize,
-    /// 下りる深さ（根が 0）
-    pub max_depth: usize,
-    pub max_time: Duration,
     pub dirs_only: bool,
 }
 
 impl Default for Limits {
     fn default() -> Self {
-        Self { max_hits: 1000, max_scanned: 300_000, max_depth: 64, max_time: Duration::from_secs(60), dirs_only: false }
+        Self { max_hits: 1000, dirs_only: false }
     }
 }
 
@@ -43,9 +39,6 @@ impl Default for Limits {
 #[serde(rename_all = "lowercase")]
 pub enum Partial {
     Hits,
-    Scan,
-    Depth,
-    Time,
 }
 
 /// 検索の結果。`partial` が無ければ、最後まで調べた
@@ -94,7 +87,7 @@ pub fn search_fd(root: &Path, text: &str, show_hidden: bool, ignore: &Ignore, li
         let _ = child.wait();
         return None;
     };
-    // 出力は別のスレッドで読む（読んでいる間も、中止・時間の上限を見られるように）
+    // 出力は別のスレッドで読む（fd が何も出さない間も、中止を見られるように）
     let (tx, rx) = channel::<Vec<u8>>();
     std::thread::spawn(move || {
         for part in BufReader::new(stdout).split(0) {
@@ -109,7 +102,6 @@ pub fn search_fd(root: &Path, text: &str, show_hidden: bool, ignore: &Ignore, li
             }
         }
     });
-    let started = Instant::now();
     let needle = text.trim().to_lowercase();
     // 日本語の語は正規表現で探すので、バイトの並びがたまたま合ったものを、名前で照らし直す
     let by_bytes = fd_pattern(text.trim()).is_some();
@@ -121,11 +113,6 @@ pub fn search_fd(root: &Path, text: &str, show_hidden: bool, ignore: &Ignore, li
             let _ = child.kill();
             let _ = child.wait();
             return Some(Err(FsError::new("aborted", "中止しました")));
-        }
-        if started.elapsed() > limits.max_time {
-            partial = Some(Partial::Time);
-            killed = true;
-            break;
         }
         match rx.recv_timeout(Duration::from_millis(50)) {
             Ok(bytes) => {
@@ -171,7 +158,6 @@ pub fn search_fd(root: &Path, text: &str, show_hidden: bool, ignore: &Ignore, li
 /// fd を起動する（`fd` と `fdfind`（Debian 系の名前）を順に試す。どちらも無ければ None）
 fn spawn_fd(root: &Path, text: &str, show_hidden: bool, ignore: &Ignore, limits: Limits) -> Option<Child> {
     let max_hits = limits.max_hits.to_string();
-    let max_depth = limits.max_depth.to_string();
     let rel_excludes = ignore.rel_excludes(root);
     for name in ["fd", "fdfind"] {
         let mut cmd = Command::new(name);
@@ -193,7 +179,7 @@ fn spawn_fd(root: &Path, text: &str, show_hidden: bool, ignore: &Ignore, limits:
         for rel in &rel_excludes {
             cmd.args(["--exclude", rel]);
         }
-        cmd.args(["--max-results", max_hits.as_str(), "--max-depth", max_depth.as_str()]);
+        cmd.args(["--max-results", max_hits.as_str()]);
         cmd.arg("--").arg(pattern.as_deref().unwrap_or(text)).arg(root);
         cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
         #[cfg(windows)]
@@ -236,32 +222,20 @@ pub fn search_builtin(root: &Path, text: &str, show_hidden: bool, ignore: &Ignor
     }
     // 根が読めなければ、失敗（利用者に理由を見せる）
     fs::read_dir(root).map_err(|e| FsError::io(&e, root))?;
-    let started = Instant::now();
     let aborted = || FsError::new("aborted", "中止しました");
-    let mut queue: VecDeque<(std::path::PathBuf, usize)> = VecDeque::from([(root.to_path_buf(), 0)]);
-    let (mut hits, mut scanned) = (0usize, 0usize);
+    let mut queue: VecDeque<PathBuf> = VecDeque::from([root.to_path_buf()]);
+    let mut hits = 0usize;
     let mut batch: Vec<Entry> = Vec::new();
     let mut partial: Option<Partial> = None;
     let match_path = needle.contains('/');
-    // 深さの上限で下りなかったフォルダがあるか（あれば、最後に depth を伝える）
-    let mut skipped_depth = false;
 
-    'walk: while let Some((dir, depth)) = queue.pop_front() {
+    'walk: while let Some(dir) = queue.pop_front() {
         let Ok(rd) = fs::read_dir(&dir) else { continue };
         for item in rd {
             if cancel.load(Ordering::Relaxed) {
                 return Err(aborted());
             }
-            if started.elapsed() > limits.max_time {
-                partial = Some(Partial::Time);
-                break 'walk;
-            }
             let Ok(item) = item else { continue };
-            scanned += 1;
-            if scanned > limits.max_scanned {
-                partial = Some(Partial::Scan);
-                break 'walk;
-            }
             let name = item.file_name().to_string_lossy().into_owned();
             if !show_hidden && (name.starts_with('.') || hidden_attr(&item)) {
                 continue;
@@ -291,19 +265,12 @@ pub fn search_builtin(root: &Path, text: &str, show_hidden: bool, ignore: &Ignor
                 }
             }
             if ft.is_dir() {
-                if depth >= limits.max_depth {
-                    skipped_depth = true;
-                } else {
-                    queue.push_back((item.path(), depth + 1));
-                }
+                queue.push_back(item.path());
             }
         }
     }
     if !batch.is_empty() {
         on_hits(batch);
-    }
-    if partial.is_none() && skipped_depth {
-        partial = Some(Partial::Depth);
     }
     Ok(Outcome { partial })
 }

@@ -1,8 +1,7 @@
-import { boundedSearch } from './search';
 import { convertFileSrc } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { PDF_THUMB_MAX_BYTES } from '@3pino/viewer-kit-web/viewers/pdfThumb';
-import { basicNameError, explorerTasks, isImageName, isPdfName, shownName, type ByteProgress, type Entry, type EntryUrls, type ExplorerApi, type Rules } from '@3pino/explorer-kit';
+import { basicNameError, explorerTasks, isImageName, isPdfName, shownName, type ByteProgress, type Entry, type EntryUrls, type ExplorerApi, type Rules, type SearchOutcome } from '@3pino/explorer-kit';
 import { runCancellable, runner, tauriCall, type Call } from './call';
 import { openHref } from './local';
 import { createSources, PROXY_SCHEME, type Sources } from './sources';
@@ -36,6 +35,8 @@ export type DavOptions = {
   /** Rust のコマンドの接頭辞。省くと、接続先の URL から決める */
   proto?: 'dav' | 'sftp' | 'ftp' | 'smbnet';
   onProgress?: (handler: (p: DavProgress) => void) => Promise<() => void>;
+  /** 検索で見つかった分を受け取る Channel を作る。既定は Tauri の Channel */
+  newChannel?: () => Promise<{ onmessage: (batch: never) => void }>;
   /** 場所の名前（送れていないファイルが、どこのものかを示す） */
   name?: () => string;
   /** 一覧の名前の後に出す状態（送信中・未送信） */
@@ -186,6 +187,22 @@ export function createDavFs(options: DavOptions): DavFs {
     return entry(await carrying(job, told, () => (stoppable ? runCancellable(signal, () => run<boolean>('dav_cancel', { job }), call) : call())));
   };
 
+  const makeChannel = async <T,>(): Promise<{ onmessage: (payload: T) => void }> => {
+    if (options.newChannel) return (await options.newChannel()) as unknown as { onmessage: (payload: T) => void };
+    const { Channel } = await import('@tauri-apps/api/core');
+    return new Channel<T>();
+  };
+  /** Rust の検索を呼ぶ。見つかった分は、終わりを待たずに届く */
+  const searching = async <T,>(cmd: string, args: Record<string, unknown>, signal: AbortSignal, found: (batch: T[]) => void): Promise<SearchOutcome> => {
+    const channel = await makeChannel<T[]>();
+    channel.onmessage = (batch) => {
+      if (!signal.aborted) found(batch);
+    };
+    const job = newJob('search');
+    return runCancellable(signal, () => run<boolean>('dav_cancel', { job }), () => run<SearchOutcome>(cmd, { ...args, job, onHits: channel }));
+  };
+  type RawGrepHit = { entry: DavEntry; matches: { line: number; text: string }[]; more: boolean };
+
   const api: ExplorerApi = {
     // Names that lost their bytes before reaching Fixplor: which item is meant is unknown, so the server is not asked
     // (`webdav::url::LOST`)
@@ -205,8 +222,21 @@ export function createDavFs(options: DavOptions): DavFs {
       moveStreams: (path: string) => run<number[] | null>('smbnet_move_streams', { ...at, path }),
       putZone: (path: string, data: number[]) => run<void>('smbnet_put_zone', { ...at, path, data }),
     } : {}),
-    // サーバー側の検索は一般には無いので、手元で読む（search.ts）
-    search: (query, on) => boundedSearch((dir) => api.list(dir), query, on),
+    // サーバー側の検索は一般には無いので、Rust がフォルダを 1 つずつ読んで探す（netsearch.rs）
+    search: (query, on) =>
+      searching<DavEntry>('net_search', { at: remote(query.dir), text: query.text, dirsOnly: query.dirsOnly === true, showHidden: showHidden() }, on.signal, (batch) => on.hits(batch.map(entry))),
+    grep: (query, on) =>
+      searching<RawGrepHit>(
+        'net_grep',
+        { at: remote(query.dir), text: query.text, caseSensitive: query.caseSensitive === true, showHidden: showHidden(), useIgnore: query.useIgnore !== false },
+        on.signal,
+        (batch) => on.hits(batch.map((h) => ({ ...h, entry: entry(h.entry) }))),
+      ),
+    grepLines: (query, skip, take, signal) => {
+      const job = newJob('grep');
+      const args = { at: remote(query.path), text: query.text, caseSensitive: query.caseSensitive === true, skip, take, job };
+      return runCancellable(signal, () => run<boolean>('dav_cancel', { job }), () => run<{ line: number; text: string }[]>('net_grep_lines', args));
+    },
     async list(path) {
       const all = await run<DavEntry[]>(`${proto}_list`, { ...at, path });
       options.onListed?.();

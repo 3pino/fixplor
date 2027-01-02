@@ -1,6 +1,7 @@
 //! ファイルの中身の全文検索（ripgrep `rg` があれば使い、無ければ自前で読む）。
 //! 見つかった行を少しずつ（`on_hits`）流し、`cancel` で止められる。
 //! ファイルの大きさ・一致する行の数に上限は無い。結果には最初の `FIRST_LINES` 行と続きの有無を入れ、残りの行は `grep_lines` で取り出す。
+//! 登録した場所の中身の検索（`netsearch`）も、行の読み方はここを使う。
 
 use super::dirindex::Ignore;
 use super::entry::{entry_of, Entry};
@@ -14,12 +15,14 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{sync_channel, RecvTimeoutError, SyncSender};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// 1 ファイルにつき、結果と一緒に渡す行の数
-const FIRST_LINES: usize = 20;
+pub(crate) const FIRST_LINES: usize = 20;
 /// 1 度に読む長さ。これより長い行は、分けて（前の終わりを重ねて）読む
-const PIECE: usize = 64 * 1024;
+pub(crate) const PIECE: usize = 64 * 1024;
+/// バイナリかを見分ける、先頭の長さ
+pub(crate) const HEAD: usize = 8192;
 /// 画面に出す 1 行の長さ（超えた分は `…`）
 const MAX_LINE_CHARS: usize = 240;
 const BATCH: usize = 20;
@@ -35,8 +38,8 @@ pub struct GrepMatch {
 }
 
 #[derive(Debug, Clone, Serialize)]
-pub struct GrepHit {
-    pub entry: Entry,
+pub struct GrepHit<E = Entry> {
+    pub entry: E,
     pub matches: Vec<GrepMatch>,
     /// `matches` の後にも、一致する行がある
     pub more: bool,
@@ -194,7 +197,7 @@ fn read_rg(out: impl Read, tx: SyncSender<RgFile>) -> bool {
 }
 
 /// `matches` を最初の `FIRST_LINES` 行にする。それより多かったら true
-fn cut(matches: &mut Vec<GrepMatch>) -> bool {
+pub(crate) fn cut(matches: &mut Vec<GrepMatch>) -> bool {
     let more = matches.len() > FIRST_LINES;
     matches.truncate(FIRST_LINES);
     more
@@ -218,7 +221,6 @@ fn grep_rg(
     let (tx, rx) = sync_channel::<RgFile>(BATCH);
     let reader = std::thread::spawn(move || read_rg(stdout, tx));
 
-    let started = Instant::now();
     let (mut files_hit, mut killed) = (0usize, false);
     let mut partial: Option<Partial> = None;
     let mut batch: Vec<GrepHit> = Vec::new();
@@ -237,11 +239,6 @@ fn grep_rg(
             let _ = child.kill();
             let _ = child.wait();
             return Some(Err(FsError::new("aborted", "中止しました")));
-        }
-        if started.elapsed() > limits.max_time {
-            partial = Some(Partial::Time);
-            killed = true;
-            break;
         }
         match rx.recv_timeout(Duration::from_millis(50)) {
             Ok(file) => {
@@ -265,10 +262,6 @@ fn grep_rg(
         let _ = child.kill();
     }
     let status = child.wait();
-    // 時間で止めたときは、読んでいる途中だったファイルの分も出す
-    if partial == Some(Partial::Time) {
-        batch.extend(rx.iter().filter_map(hit_of));
-    }
     drop(rx);
     let any_line = reader.join().unwrap_or(false);
     // rg の exit code: 0 = 一致あり, 1 = 一致なし, 2 = エラー
@@ -307,17 +300,17 @@ fn rg_lines(path: &Path, text: &str, case_sensitive: bool, skip: usize, take: us
     (any || matches!(status, Ok(s) if s.code() == Some(0) || s.code() == Some(1))).then_some(out)
 }
 
-fn looks_binary(buf: &[u8]) -> bool {
-    buf.iter().take(8192).any(|&b| b == 0)
+pub(crate) fn looks_binary(buf: &[u8]) -> bool {
+    buf.iter().take(HEAD).any(|&b| b == 0)
 }
 
-struct Needle {
+pub(crate) struct Needle {
     text: String,
     case_sensitive: bool,
 }
 
 impl Needle {
-    fn new(text: &str, case_sensitive: bool) -> Self {
+    pub(crate) fn new(text: &str, case_sensitive: bool) -> Self {
         Self { text: if case_sensitive { text.to_string() } else { text.to_lowercase() }, case_sensitive }
     }
 
@@ -373,13 +366,17 @@ fn scan_lines(mut r: impl BufRead, needle: &Needle, stop: &dyn Fn() -> bool, mut
 
 /// ファイルの一致する行を、`skip` 行を飛ばして `take` 行まで。`stop` が true になったら、そこまでで返す。バイナリ・読めないものは、一致なし
 fn scan_file(path: &Path, needle: &Needle, skip: usize, take: usize, stop: &dyn Fn() -> bool) -> Vec<GrepMatch> {
-    let mut out = Vec::new();
     if take == 0 || !fs::metadata(path).is_ok_and(|meta| meta.is_file()) {
-        return out;
+        return Vec::new();
     }
-    let Ok(file) = File::open(path) else { return out };
-    let mut r = BufReader::with_capacity(PIECE, file);
-    if r.fill_buf().is_ok_and(|head| !looks_binary(head)) {
+    let Ok(file) = File::open(path) else { return Vec::new() };
+    scan(BufReader::with_capacity(PIECE, file), needle, skip, take, stop)
+}
+
+/// `scan_file` の、開いた後の分
+pub(crate) fn scan(mut r: impl BufRead, needle: &Needle, skip: usize, take: usize, stop: &dyn Fn() -> bool) -> Vec<GrepMatch> {
+    let mut out = Vec::new();
+    if take > 0 && r.fill_buf().is_ok_and(|head| !looks_binary(head)) {
         let mut seen = 0;
         scan_lines(r, needle, stop, |line, text| {
             if seen >= skip {
@@ -408,31 +405,19 @@ pub fn grep_builtin(
     let needle = Needle::new(needle, opts.case_sensitive);
     fs::read_dir(root).map_err(|e| FsError::io(&e, root))?;
 
-    let started = Instant::now();
-    let late = || started.elapsed() > limits.max_time;
-    let stop = || cancel.load(Ordering::Relaxed) || late();
-    let mut queue: VecDeque<(PathBuf, usize)> = VecDeque::from([(root.to_path_buf(), 0)]);
-    let (mut hits, mut scanned) = (0usize, 0usize);
+    let stop = || cancel.load(Ordering::Relaxed);
+    let mut queue: VecDeque<PathBuf> = VecDeque::from([root.to_path_buf()]);
+    let mut hits = 0usize;
     let mut batch: Vec<GrepHit> = Vec::new();
     let mut partial: Option<Partial> = None;
-    let mut skipped_depth = false;
 
-    'walk: while let Some((dir, depth)) = queue.pop_front() {
+    'walk: while let Some(dir) = queue.pop_front() {
         let Ok(rd) = fs::read_dir(&dir) else { continue };
         for item in rd {
-            if cancel.load(Ordering::Relaxed) {
+            if stop() {
                 return Err(FsError::new("aborted", "中止しました"));
             }
-            if late() {
-                partial = Some(Partial::Time);
-                break 'walk;
-            }
             let Ok(item) = item else { continue };
-            scanned += 1;
-            if scanned > limits.max_scanned {
-                partial = Some(Partial::Scan);
-                break 'walk;
-            }
             let name = item.file_name().to_string_lossy().into_owned();
             if !opts.show_hidden && name.starts_with('.') {
                 continue;
@@ -442,11 +427,7 @@ pub fn grep_builtin(
             }
             let Ok(ft) = item.file_type() else { continue };
             if ft.is_dir() {
-                if depth >= limits.max_depth {
-                    skipped_depth = true;
-                } else {
-                    queue.push_back((item.path(), depth + 1));
-                }
+                queue.push_back(item.path());
             } else if ft.is_file() {
                 let mut matches = scan_file(&item.path(), &needle, 0, FIRST_LINES + 1, &stop);
                 if !matches.is_empty() {
@@ -463,18 +444,11 @@ pub fn grep_builtin(
                         }
                     }
                 }
-                if late() {
-                    partial = Some(Partial::Time);
-                    break 'walk;
-                }
             }
         }
     }
     if !batch.is_empty() {
         on_hits(batch);
-    }
-    if partial.is_none() && skipped_depth {
-        partial = Some(Partial::Depth);
     }
     Ok(Outcome { partial })
 }

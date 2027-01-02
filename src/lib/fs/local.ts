@@ -269,13 +269,11 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
     channel.onmessage = (batch) => {
       if (!on.signal.aborted) on.hits(batch.map(entry));
     };
-    const stop = (): void => void run<boolean>('fs_search_cancel', { job }).catch(() => {});
-    on.signal.addEventListener('abort', stop, { once: true });
-    try {
-      return await run<SearchOutcome>('fs_search', { dir: root, text, showHidden: showHidden(), job, onHits: channel, ...(dirsOnly ? { dirsOnly: true } : {}) });
-    } finally {
-      on.signal.removeEventListener('abort', stop);
-    }
+    return runCancellable(
+      on.signal,
+      () => run<boolean>('fs_search_cancel', { job }),
+      () => run<SearchOutcome>('fs_search', { dir: root, text, showHidden: showHidden(), job, onHits: channel, ...(dirsOnly ? { dirsOnly: true } : {}) }),
+    );
   };
 
   type GrepRawHit = { entry: FsEntry; matches: { line: number; text: string }[]; more: boolean };
@@ -290,10 +288,8 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
     channel.onmessage = (batch) => {
       if (!on.signal.aborted) on.hits(batch.map((h) => ({ entry: entry(h.entry), matches: h.matches, more: h.more })));
     };
-    const stop = (): void => void run<boolean>('fs_search_cancel', { job }).catch(() => {});
-    on.signal.addEventListener('abort', stop, { once: true });
-    try {
-      return await run<SearchOutcome>('fs_grep', {
+    return runCancellable(on.signal, () => run<boolean>('fs_search_cancel', { job }), () =>
+      run<SearchOutcome>('fs_grep', {
         dir: root,
         text: query.text,
         showHidden: showHidden(),
@@ -301,10 +297,8 @@ export async function createLocalFs(options: LocalOptions = {}): Promise<LocalFs
         useIgnore: query.useIgnore !== false,
         job,
         onHits: channel,
-      });
-    } finally {
-      on.signal.removeEventListener('abort', stop);
-    }
+      }),
+    );
   };
 
   type TrashRaw = { id: string; original_path: string; kind: 'file' | 'dir'; size: number; deleted_at: number };

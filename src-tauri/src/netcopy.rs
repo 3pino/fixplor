@@ -42,7 +42,7 @@ pub struct Remote {
 const AHEAD: usize = 2;
 const CHUNK: u64 = 256 * 1024;
 
-enum Source {
+pub(crate) enum Source {
     Local(tokio::fs::File, PathBuf, u64),
     Dav(Dav, String),
     Sftp(Arc<crate::sftp::pool::Conn>, String),
@@ -52,7 +52,7 @@ enum Source {
 
 impl Source {
     /// 中身を、先頭から順に `tx` へ渡す。受け取る側がやめたら、そこで終わる（理由は受け取る側が返す）
-    async fn stream_to(self, tx: mpsc::Sender<Bytes>) -> FsResult<()> {
+    pub(crate) async fn stream_to(self, tx: mpsc::Sender<Bytes>) -> FsResult<()> {
         match self {
             Source::Local(file, path, size) => send_local(file, &path, size, tx).await,
             Source::Dav(dav, path) => dav.stream_to(&path, tx).await,
@@ -171,7 +171,7 @@ async fn ensure_free(conns: &Conns, to: &Remote) -> FsResult<()> {
     }
 }
 
-async fn open_source(conns: &Conns, from: &Remote) -> FsResult<Source> {
+pub(crate) async fn open_source(conns: &Conns, from: &Remote) -> FsResult<Source> {
     let (place, base, path) = (from.place.as_str(), from.base.as_str(), from.path.clone());
     Ok(match from.proto {
         Proto::Dav => Source::Dav(conns.dav(place, base).await?, path),

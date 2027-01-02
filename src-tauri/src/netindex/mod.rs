@@ -28,7 +28,8 @@ use tauri::{AppHandle, Emitter, Manager, State};
 use tokio::sync::Notify;
 
 pub use entries::Entries;
-use entries::{child_of, skips, Walk};
+use entries::{child_of, Walk};
+pub(crate) use entries::{skips, Stamps};
 use remote::{Fetched, Server};
 
 use crate::fs::dirindex::{DirIndex, Ignore};
@@ -142,18 +143,23 @@ pub fn split(listing: &[DavEntry]) -> Listing {
             Kind::File => out.files.push(entry.path.clone()),
         }
     }
+    out.stamp = stamp_of(listing);
+    out
+}
+
+/// What a folder looks like (see `Listing::stamp`)
+pub(crate) fn stamp_of(listing: &[DavEntry]) -> u64 {
     let mut all: Vec<&DavEntry> = listing.iter().collect();
     all.sort_by(|a, b| a.name.cmp(&b.name));
     let mut stamp = DefaultHasher::new();
     for entry in all {
         (&entry.name, matches!(entry.kind, Kind::Dir), entry.size, entry.modified).hash(&mut stamp);
     }
-    out.stamp = stamp.finish();
-    out
+    stamp.finish()
 }
 
 /// Where a place is, for the exclusions which are paths: the path of its address, or the folder of a mount
-fn base_of(url: &str) -> &str {
+pub(crate) fn base_of(url: &str) -> &str {
     match url.split_once("://") {
         Some((_, rest)) => rest.find('/').map_or("", |at| &rest[at..]),
         None => url,
@@ -162,7 +168,7 @@ fn base_of(url: &str) -> &str {
 
 /// The exclusions for what is inside a place. Those which name the place itself are left out: `/run` is not
 /// meant for a share which is mounted below it
-fn ignore_inside(patterns: &[String], base: &str) -> Ignore {
+pub(crate) fn ignore_inside(patterns: &[String], base: &str) -> Ignore {
     let base = base.trim_end_matches(['/', '\\']);
     let name = base.rsplit(['/', '\\']).next().unwrap_or(base);
     let inside: Vec<String> = patterns.iter().filter(|p| base.is_empty() || !Ignore::new(std::slice::from_ref(p)).skips(name, base)).cloned().collect();
