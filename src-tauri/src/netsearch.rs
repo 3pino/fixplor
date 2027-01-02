@@ -339,10 +339,13 @@ mod tests {
         list.iter().map(|&(n, size)| (n.to_string(), size)).collect()
     }
 
+    type Listing = Box<dyn Fn(&str) -> FsResult<Names> + Send + Sync>;
+    /// ファイルの中身（送る順のかたまり）と、途中で出す失敗
+    type Content = (Vec<Vec<u8>>, Option<FsError>);
+
     struct Fake {
-        list: Box<dyn Fn(&str) -> FsResult<Names> + Send + Sync>,
-        /// ファイルの中身（送る順のかたまり）と、途中で出す失敗
-        read: Box<dyn Fn(&str) -> (Vec<Vec<u8>>, Option<FsError>) + Send + Sync>,
+        list: Listing,
+        read: Box<dyn Fn(&str) -> Content + Send + Sync>,
         /// 中身を読みに行ったファイル
         opened: Mutex<Vec<String>>,
         /// 受け取る側が受け取った、かたまりの数
@@ -354,7 +357,7 @@ mod tests {
             Self { list: Box::new(list), read: Box::new(|_| (Vec::new(), None)), opened: Mutex::default(), sent: AtomicUsize::new(0) }
         }
 
-        fn holding(mut self, read: impl Fn(&str) -> (Vec<Vec<u8>>, Option<FsError>) + Send + Sync + 'static) -> Self {
+        fn holding(mut self, read: impl Fn(&str) -> Content + Send + Sync + 'static) -> Self {
             self.read = Box::new(read);
             self
         }
