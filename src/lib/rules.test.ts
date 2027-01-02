@@ -40,13 +40,12 @@ const asOf0188 = (r: AppearanceRule): AppearanceRule => {
 /** Rules added after v0.1.91 */
 const NEW_FILES = ['readme', 'license', 'git', 'test', 'ini', 'terminal', 'xml', 'font', 'binary', 'header', 'lock', 'assembly', 'key', 'certificate', 'log', 'text', 'build', 'patch'].map((x) => `default-${x}`);
 const NEW_FOLDERS = [
-  ...['ui', 'utils', 'app', 'debug', 'api', 'event', 'messages', 'resource', 'generator', 'class', 'development', 'scripts', 'public', 'i18n', 'views'],
+  ...['ui', 'utils', 'app', 'debug', 'api', 'event', 'messages', 'resource', 'generator', 'class', 'development', 'scripts', 'web', 'i18n', 'views'],
   ...['hook', 'benchmark', 'theme', 'typescript', 'kotlin', 'java', 'javascript', 'python', 'include', 'controller', 'connection', 'examples', 'meta', 'command', 'tools', 'rules', 'claude', 'trash', 'attachment'],
 ].map((x) => `default-folder-${x}`);
 const NEW_RULES = [...NEW_FILES, ...NEW_FOLDERS];
 /** The values, before the change, of conditions changed after v0.1.91 */
 const VALUES_0191: Record<string, string> = {
-  'default-folder-shared': '^(?:(__)|[._-])?(shared|common|share|public)\\1$',
   'default-folder-console': '^(?:(__)|[._-])?(console|terminal|cli)\\1$',
   'default-folder-temp': '^(?:(__)|[._-])?(temp|tmp|cached|cache|caches)\\1$',
   'default-android': '(^|\\.)(apk|apks|aab|aar|AndroidManifest\\.xml)$',
@@ -64,7 +63,7 @@ const v0191 = (): AppearanceRule[] =>
       const value = VALUES_0191[r.id];
       if (!value) return r;
       const conditions = r.conditions.map((c) => (c.op === 'regex' ? { ...c, value } : c));
-      return { ...r, conditions, ...(r.id === 'default-folder-shared' ? { givesWayTo: ['default-public'] } : {}) };
+      return { ...r, conditions };
     });
 /** Names of the named folders in v0.1.91-beta.2, only those that got more names later */
 const NAMES_BETA2: Record<string, string> = {
@@ -883,7 +882,7 @@ describe('製品・フォルダのアイコンの追加（v0.1.88。色はその
       ['folder-database', 25, ['class', 'classes', 'model', 'models', 'schema', 'schemas']],
       ['folder-code', 243, ['dev', 'development']],
       ['folder-terminal', 228, ['script', 'scripts', 'scripting', 'xtask']],
-      ['folder-cloud', 241, ['public', 'www', 'wwwroot', 'web', 'website', 'websites', 'site', 'browser', 'browsers', 'proxy']],
+      ['folder-cloud', 241, ['www', 'wwwroot', 'web', 'website', 'websites', 'site', 'browser', 'browsers', 'proxy']],
       ['folder-type', 274, ['i18n', 'internationalization', 'lang', 'langs', 'language', 'languages', 'locale', 'locales', 'l10n', 'localization', 'translation', 'translate', 'translations', 'tx']],
       ['folder-image', 38, ['view', 'views', 'screen', 'screens', 'page', 'pages', 'public_html', 'html']],
       ['folder-hook', 298, ['hook', 'hooks']],
@@ -1081,7 +1080,7 @@ describe('利用者のフォルダは、ホームの直下だけ', () => {
       ['Videos', 'video', 'folder-video-camera', 62],
       ['Movies', 'video', 'folder-video-camera', 62],
       ['Library', 'book', 'folder-package', 251],
-      ['Public', 'building', 'folder-cloud', 241],
+      ['Public', 'building', 'folder-share', 322],
     ];
     for (const [name, atHome, icon, hue] of cases) {
       expect(at(`home/me/${name}`), name).toEqual({ icon: atHome, hue: 104 });
@@ -1097,7 +1096,7 @@ describe('利用者のフォルダは、ホームの直下だけ', () => {
     expect(at('D:/Videos', windows)!.icon).toBe('video');
     expect(at('c:/users/ME/music', windows)!.icon).toBe('headphones');
     expect(at('C:/Users/me/OneDrive/Videos', windows)!.icon).toBe('folder-video-camera');
-    expect(at('C:/Users/Public', windows)!.icon).toBe('folder-cloud');
+    expect(at('C:/Users/Public', windows)!.icon).toBe('folder-share');
     // Linux は区別する
     expect(at('home/Me/Videos')!.icon).toBe('folder-video-camera');
   });
@@ -1144,7 +1143,7 @@ describe('似た名前のフォルダは、同じアイコンと色', () => {
       ['folder-text', 'docs doc document documents notes blog blogs diary diaries'],
       ['folder-arrow-down', 'downloader downloaders download downloads'],
       ['folder-package', 'lib libs library libraries dependency dependencies crate crates'],
-      ['folder-share', 'shared common share'],
+      ['folder-share', 'shared common share public'],
       ['folder-git', 'git .git githooks patch patches submodule submodules'],
       ['folder-key', 'keys .ssh .gnupg credential credentials'],
       ['folder-terminal', 'console terminal'],
@@ -1261,9 +1260,9 @@ describe('icons added to the defaults (after v0.1.91)', () => {
     expect(lookOf(dir('.claude'), list, HOME)).toEqual({ icon: 'folder', hue: 104, opacity: true });
   });
 
-  it('a public folder gets the same icon as web, and Public directly in home stays', () => {
-    expect(lookOf(dir('public'), d, HOME)).toEqual({ icon: 'folder-cloud', hue: 241 });
-    expect(lookOf(dir('public'), d, HOME)).toEqual(lookOf(dir('web'), d, HOME));
+  it('a public folder stays with shared, not with web', () => {
+    expect(lookOf(dir('public'), d, HOME)).toEqual({ icon: 'folder-share', hue: 322 });
+    expect(lookOf(dir('web'), d, HOME)).toEqual({ icon: 'folder-cloud', hue: 241 });
     expect(lookOf(e('Public', 'dir'), d, HOME)).toEqual({ icon: 'building', hue: 104 });
     expect(lookOf(dir('Library'), d, HOME)).toEqual({ icon: 'folder-package', hue: 251 });
   });
@@ -1277,7 +1276,6 @@ describe('icons added to the defaults (after v0.1.91)', () => {
   it('changed rules stay, and keep the names and extensions they had', () => {
     const changes: Record<string, RuleLook> = {
       'default-settings': { icon: 'settings', hue: 5 },
-      'default-folder-shared': { icon: 'folder-share', hue: 6 },
       'default-folder-console': { icon: 'folder-terminal', hue: 11 },
       'default-java': { icon: 'brand-java', hue: 7 },
       'default-markdown': { icon: 'brand-markdown', hue: 8 },
@@ -1286,7 +1284,7 @@ describe('icons added to the defaults (after v0.1.91)', () => {
     const list = saved((r) => (changes[r.id] ? { ...r, look: changes[r.id] } : r));
     const next = withAddedDefaults(list);
     for (const id of Object.keys(changes)) expect(byId(next, id), id).toEqual(byId(list, id));
-    for (const item of [e('a.ini'), e('a.conf'), e('a.bat'), dir('public'), dir('cli'), e('Main.class'), e('README.md'), e('a.test.ts')]) expect(lookOf(item, next, HOME), item.name).toEqual(lookOf(item, list, HOME));
+    for (const item of [e('a.ini'), e('a.conf'), e('a.bat'), dir('cli'), e('Main.class'), e('README.md'), e('a.test.ts')]) expect(lookOf(item, next, HOME), item.name).toEqual(lookOf(item, list, HOME));
     // What the changed rules do not have gets the new icons
     expect(lookOf(e('a.properties'), next)).toEqual({ icon: 'file-cog' });
     expect(lookOf(e('a.zsh'), next)).toEqual({ icon: 'terminal' });
@@ -1296,32 +1294,32 @@ describe('icons added to the defaults (after v0.1.91)', () => {
   });
 
   it('disabled rules stay as they are', () => {
-    const off = ['default-settings', 'default-folder-shared', 'default-java'];
+    const off = ['default-settings', 'default-folder-console', 'default-java'];
     const list = saved((r) => (off.includes(r.id) ? { ...r, enabled: false } : r));
     const next = withAddedDefaults(list);
     for (const id of off) expect(byId(next, id), id).toEqual(byId(list, id));
     expect(lookOf(e('a.ini'), next)).toEqual({ icon: 'file-cog' });
-    expect(lookOf(dir('public'), next, HOME)).toEqual({ icon: 'folder-cloud', hue: 241 });
+    expect(lookOf(dir('cli'), next, HOME)).toEqual({ icon: 'folder-terminal', hue: 239 });
     expect(lookOf(e('Main.class'), next)).toEqual({ icon: 'file' });
   });
 
   it('items matched by added rules keep their look', () => {
     const mine = [
       rule('mine-txt', [{ field: 'ext', op: 'regex', value: '^(txt|log|ini)$' }], { icon: 'star' }),
-      rule('mine-dir', [{ field: 'stem', op: 'regex', value: '^(api|public)$' }], { icon: 'heart', hue: 10 }),
+      rule('mine-dir', [{ field: 'stem', op: 'regex', value: '^(api|web)$' }], { icon: 'heart', hue: 10 }),
     ];
     const list = [...mine, ...saved()];
     const next = withAddedDefaults(parseRules(JSON.stringify(list)));
-    for (const item of [e('a.txt'), e('a.log'), e('a.ini'), dir('api'), dir('public')]) expect(lookOf(item, next, HOME), item.name).toEqual(lookOf(item, list, HOME));
+    for (const item of [e('a.txt'), e('a.log'), e('a.ini'), dir('api'), dir('web')]) expect(lookOf(item, next, HOME), item.name).toEqual(lookOf(item, list, HOME));
     expect(lookOf(e('a.xml'), next)).toEqual({ icon: 'code-xml' });
   });
 
   it('with a color-only rule in the list, new icons still apply while the older rule is unchanged', () => {
-    const red = rule('red', [{ field: 'basename', op: 'regex', value: '^(a\\.ini|a\\.bat|public)$' }], { color: 'red' });
+    const red = rule('red', [{ field: 'basename', op: 'regex', value: '^(a\\.ini|a\\.bat|cli)$' }], { color: 'red' });
     // The same icon with the rule above the defaults or below them
     for (const list of [[red, ...saved()], [...saved(), red]]) {
       const next = withAddedDefaults(parseRules(JSON.stringify(list)));
-      expect([e('a.ini'), e('a.bat'), dir('public')].map((item) => lookOf(item, next, HOME)!.icon)).toEqual(['file-cog', 'terminal', 'folder-cloud']);
+      expect([e('a.ini'), e('a.bat'), dir('cli')].map((item) => lookOf(item, next, HOME)!.icon)).toEqual(['file-cog', 'terminal', 'folder-terminal']);
       expect(withAddedDefaults(next)).toBe(next);
     }
   });

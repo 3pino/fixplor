@@ -293,8 +293,8 @@ const MORE_NAMED_FOLDERS: NamedFolder[] = [
   ['class', 'folder-database', 25, ['class', 'classes', 'model', 'models', 'schemas', 'schema']],
   ['development', 'folder-code', 243, ['dev', 'development']],
   ['scripts', 'folder-terminal', 228, ['script', 'scripts', 'scripting', 'xtask']],
-  // Folders for the web. Material calls them public
-  ['public', 'folder-cloud', 241, ['public', 'www', 'wwwroot', 'web', 'website', 'websites', 'site', 'browser', 'browsers', 'proxy']],
+  // Material's names for folder-public, except public itself: that one stays in shared
+  ['web', 'folder-cloud', 241, ['www', 'wwwroot', 'web', 'website', 'websites', 'site', 'browser', 'browsers', 'proxy']],
   ['i18n', 'folder-type', 274, ['i18n', 'internationalization', 'lang', 'langs', 'language', 'languages', 'locale', 'locales', 'l10n', 'localization', 'translation', 'translate', 'translations', 'tx']],
   ['views', 'folder-image', 38, ['view', 'views', 'screen', 'screens', 'page', 'pages', 'public_html', 'html']],
   ['hook', 'folder-hook', 298, ['hook', 'hooks']],
@@ -327,7 +327,7 @@ const SAME_AS: Record<string, string[]> = {
   test: ['snapshot', 'e2e', 'integration-test', 'integration-tests'],
   dist: ['releases', 'target', 'artifact', 'artifacts'],
   packages: ['library', 'dependency', 'crate'],
-  shared: ['share'],
+  shared: ['share', 'public'],
   console: ['terminal'],
   database: ['seeder'],
   downloader: ['download', 'downloads'],
@@ -719,7 +719,6 @@ const ADDED_BY_ORDER = new Set(['default-app-disnans', 'default-app-fixplor', 'd
 const TAKES_OVER: Record<string, string> = {
   'default-ini': 'default-settings',
   'default-terminal': 'default-settings',
-  'default-folder-public': 'default-folder-shared',
   'default-folder-command': 'default-folder-console',
 };
 
@@ -785,7 +784,6 @@ const UNTIL_0191: Record<string, Former> = {
 
 /** Defaults of v0.1.91 whose content changed later (the content before the change) */
 const UNTIL_0191_STABLE: Record<string, Former> = {
-  'default-folder-shared': { conditions: folderConditions('shared', ['shared', 'common', 'share', 'public']) },
   'default-folder-console': { conditions: folderConditions('console', ['console', 'terminal', 'cli']) },
   'default-folder-temp': { conditions: folderConditions('temp', ['temp', 'tmp', 'cached', 'cache', 'caches']) },
   'default-java': { conditions: [FILE_ONLY, { field: 'ext', op: 'regex', value: '^(java|jar)$' }] },
@@ -795,9 +793,6 @@ const UNTIL_0191_STABLE: Record<string, Former> = {
   'default-json': extFormer('^(cson|json|jsonc|jsonl)$'),
   'default-settings': { conditions: [{ field: 'basename', op: 'regex', value: '(^|\\.)(bash_profile|bashrc|clang-format|clang-tidy|ds_store|gitconfig|luacheckrc|luaurc|pylintrc|zprofile|zshenv|zshrc|config|Directory\\.Build\\.props|Directory\\.Build\\.targets|Directory\\.Packages\\.props|bat|cfg|conf|ini)$' }] },
 };
-
-/** A rule that no longer has a user folder's name need not give way to that folder's rule */
-const NO_LONGER_YIELDS: Record<string, string> = { 'default-folder-shared': 'default-public' };
 
 /** What an older version's content does not state was the same as in the version after it */
 const formersOf = (id: string): Former[] => {
@@ -813,7 +808,7 @@ const example = (name: string, kind: 'file' | 'dir' = 'file'): RuleTarget => ({ 
 /** UNTIL_0188 から当たる対象を減らしたルールの、外した対象の例 */
 const NARROWED: Record<string, RuleTarget[]> = {
   // The user folder rules exist to stop matching outside home, so they are not listed here.
-  // Neither is what moved to another rule (public from shared, cli from console, bat, conf and ini from settings): changing its look is the point
+  // Neither is what moved to another rule (cli from console, bat, conf and ini from settings): changing its look is the point
   'default-settings': [example('x.yaml'), example('x.yml')],
   'default-spreadsheet': [example('x.xls'), example('x.xlsx')],
   'default-document': [example('x.doc'), example('x.docx')],
@@ -847,8 +842,7 @@ function renewed(list: AppearanceRule[], byId: ReadonlyMap<string, AppearanceRul
     if (!initial || !(UNTIL_0188[r.id] || UNTIL_0191[r.id] || UNTIL_0191_STABLE[r.id]) || !r.enabled || r.name !== initial.name) continue;
     const shape = shapeOf(r);
     if (formersOf(r.id).every((former) => shape !== shapeOf({ ...initial, ...former }))) continue;
-    const stale = NO_LONGER_YIELDS[r.id];
-    const full = givingWay({ ...(stale ? noLongerGivesWay(r, stale) : r), look: initial.look, conditions: initial.conditions }, initial.givesWayTo ?? []);
+    const full = givingWay({ ...r, look: initial.look, conditions: initial.conditions }, initial.givesWayTo ?? []);
     const narrowed = out.map((x, k) => (k === i ? full : x));
     const next = (NARROWED[r.id] ?? []).every((item) => sameLook(lookOf(item, out), lookOf(item, narrowed))) ? full : { ...r, look: initial.look };
     if (shapeOf(next) !== shape) out[i] = next;
