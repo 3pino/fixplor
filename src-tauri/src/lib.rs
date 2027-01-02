@@ -76,12 +76,16 @@ where
 }
 
 #[tauri::command]
-async fn fs_list(index: tauri::State<'_, std::sync::Arc<fs::dirindex::DirIndex>>, thumbs: tauri::State<'_, std::sync::Arc<thumbs::Thumbs>>, path: String) -> FsResult<Vec<Entry>> {
-    let (index, thumbs) = (index.inner().clone(), thumbs.inner().clone());
+async fn fs_list(index: tauri::State<'_, std::sync::Arc<fs::dirindex::DirIndex>>, wsl: tauri::State<'_, std::sync::Arc<fs::wsl_index::WslIndex>>, thumbs: tauri::State<'_, std::sync::Arc<thumbs::Thumbs>>, path: String) -> FsResult<Vec<Entry>> {
+    let (index, wsl, thumbs) = (index.inner().clone(), wsl.inner().clone(), thumbs.inner().clone());
     blocking("fs_list", move || {
         let dir = fs::abs(&path)?;
         let entries = fs::list(&dir)?;
         index.observe(&dir);
+        // listing it has started the distribution
+        if path.starts_with(r"\\wsl") {
+            wsl.refresh();
+        }
         thumbs.listed_local(&path, &entries);
         Ok(entries)
     })
@@ -603,13 +607,16 @@ fn fs_search_cancel(searches: tauri::State<'_, Searches>, job: String) -> bool {
 /// 「フォルダへジャンプ」の候補（履歴・ブックマーク・ドライブ）とインデックスをまとめて探し、照合・並べ替えまでして上位を返す。
 /// `job` で `fs_search_cancel` から止められる（止めたときは、インデックスの結果を含めずに返る）
 #[tauri::command]
-async fn fs_jump_search(searches: tauri::State<'_, Searches>, index: tauri::State<'_, std::sync::Arc<fs::dirindex::DirIndex>>, job: String, req: fs::jump::Request) -> FsResult<fs::jump::Response> {
+async fn fs_jump_search(searches: tauri::State<'_, Searches>, index: tauri::State<'_, std::sync::Arc<fs::dirindex::DirIndex>>, wsl: tauri::State<'_, std::sync::Arc<fs::wsl_index::WslIndex>>, job: String, req: fs::jump::Request) -> FsResult<fs::jump::Response> {
     let mut req = req;
     req.limit = req.limit.min(1000);
     let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     searches.0.lock().unwrap().insert(job.clone(), cancel.clone());
-    let index = index.inner().clone();
-    let result = blocking("fs_jump_search", move || Ok(fs::jump::search(&index, &req, &cancel))).await;
+    let (index, wsl) = (index.inner().clone(), wsl.inner().clone());
+    if req.index {
+        wsl.refresh();
+    }
+    let result = blocking("fs_jump_search", move || Ok(fs::jump::search_with(&index, Some(&wsl), &req, &cancel))).await;
     searches.0.lock().unwrap().remove(&job);
     result
 }
@@ -656,11 +663,14 @@ fn fs_dir_index_save(file: tauri::State<'_, std::sync::Arc<settings::IndexIgnore
 
 /// 除外設定を更新する。`rebuild` が真なら、保存の状態にかかわらず作り直す。
 #[tauri::command]
-fn fs_dir_index_configure(index: tauri::State<'_, std::sync::Arc<fs::dirindex::DirIndex>>, ignore: Vec<String>, rebuild: bool) {
+fn fs_dir_index_configure(index: tauri::State<'_, std::sync::Arc<fs::dirindex::DirIndex>>, wsl: tauri::State<'_, std::sync::Arc<fs::wsl_index::WslIndex>>, ignore: Vec<String>, rebuild: bool) {
     index.configure(&ignore);
+    wsl.configure(&ignore);
     if rebuild {
         index.request_rebuild();
+        wsl.forget_listed();
     }
+    wsl.refresh();
 }
 
 #[tauri::command]
@@ -976,12 +986,15 @@ pub fn run() {
             ));
             // 初めて作るときは、ホームを先に読んで、読めた分から探せるようにする
             index.set_priority(dirs::home_dir().into_iter().collect());
+            // Beside the index of the drives. Stays empty except on Windows
+            let wsl = std::sync::Arc::new(fs::wsl_index::WslIndex::load(locations.as_ref().map(|l| l.index.with_file_name("wsl-index.txt"))));
             let ignore_file = std::sync::Arc::new(settings::IndexIgnoreFile(locations.as_ref().map(|l| l.index_ignore.clone())));
             // ログイン時は画面を作らないため、索引を始める前に保存済みの除外設定を読む。
             #[cfg(any(windows, target_os = "linux"))]
             {
                 if let Some(ignore) = ignore_file.read(&config) {
                     index.configure(&ignore);
+                    wsl.configure(&ignore);
                 }
                 // Changes of the file from outside reach the windows
                 let (handle, store) = (app.handle().clone(), config.clone());
@@ -990,6 +1003,8 @@ pub fn run() {
             app.manage(ignore_file);
             app.manage(config);
             app.manage(index.clone());
+            wsl.refresh();
+            app.manage(wsl);
             // ネットワークの場所のインデックス。場所ごとのファイルを置くフォルダは、前の 1 つのファイルの名前から作る（前のファイルは消す。作成し直せる）
             let network_old = locations.as_ref().map(|l| l.network_index.clone());
             if let Some(old) = &network_old {

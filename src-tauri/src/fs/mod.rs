@@ -33,6 +33,7 @@ mod openwith;
 mod openwith_win;
 mod shortcut;
 pub mod trash;
+pub mod wsl_index;
 
 pub use deps::{which, Found};
 pub use entry::{abs, entry_of, list, Entry, Kind};
