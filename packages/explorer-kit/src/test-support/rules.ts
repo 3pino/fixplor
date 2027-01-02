@@ -11,7 +11,6 @@ export const RULES: Rules = {
     crossMove: '特別なフォルダの内外の間は移動できません（コピーしてください）',
     noSubfolder: '特別なフォルダ内にフォルダは作れません',
     cutSkipped: '特別・ゴミ箱のフォルダは動かせないので除きました',
-    overwriteBody: '同じ特別なフォルダの内容が入れ替わります。元に戻せません',
   },
 };
 

@@ -43,14 +43,20 @@ describe('置き場所ごとの決まり（Rules）', () => {
     expect(planUpload(PLAIN_RULES, 'docs', '..', { kind: 'ok', entries }).kind).toBe('blocked');
   });
 
+  it('特別なフォルダの中のファイルは上書きしない（大文字・小文字のみの違いも同じ名前）', () => {
+    const entries = new Map([['a.png', { name: 'a.png', path: 'special/a.png', kind: 'file' as const, size: 1, modified: 0, mime: null }]]);
+    for (const name of ['a.png', 'A.png']) {
+      expect(planUpload(RULES, 'special', name, { kind: 'ok', entries })).toEqual({ kind: 'blocked', message: '同じ名前のファイルがあります' });
+    }
+    expect(planUpload(RULES, 'special', 'b.png', { kind: 'ok', entries })).toEqual({ kind: 'create', path: 'special/b.png' });
+  });
+
   it('特別なフォルダの文を省いた置き場所では、置き場所を問わない一般の文になる（特定のアプリの言葉は出ない）', () => {
     const bare = { specialDir: 'special', nameError: PLAIN_RULES.nameError };
     const t = ruleTexts(bare);
     expect(t).toMatchObject({ root: 'いちばん上', reserved: 'このフォルダは動かせません' });
     expect(renameAllowed(bare, 'special')).toEqual({ ok: false, message: 'このフォルダは動かせません' });
-    expect(overwriteConfirm(bare, 'special/a.png').body).toBe('元に戻せません');
-    expect(overwriteConfirm(RULES, 'special/a.png').body).toContain('同じ特別なフォルダ');
-    expect(overwriteConfirm(RULES, 'docs/a.png').body).toBe('元に戻せません');
+    expect(overwriteConfirm('docs/a.png').body).toBe('元に戻せません');
     for (const text of Object.values(t).filter((x): x is string => !!x)) expect(text, text).not.toMatch(/添付|サーバー|共有フォルダ/);
     expect(ruleTexts(PLAIN_RULES).cutSkipped).toBe('ゴミ箱のフォルダは除きました');
   });

@@ -100,9 +100,11 @@ describe('planTransfer', () => {
     expect(kit.planTransfer(strict, 'copy', [f('docs/a (1).png')], 'special', entries())[0].kind).toBe('create');
     expect(kit.planTransfer(strict, 'copy', [f('docs/a[1].png')], 'docs2', entries())[0].kind).toBe('create');
   });
-  it('special/ の中では大文字・小文字の違う同名を上書きとして扱い、先は既存の名前に合わせる', () => {
-    const plan = planTransfer('copy', [f('docs/A.png')], 'special', entries(entry('special/a.png')));
-    expect(plan[0]).toMatchObject({ kind: 'overwrite', to: 'special/a.png' });
+  it('special/ の中に同名（大文字・小文字のみの違いを含む）があれば、上書きせずに止める', () => {
+    for (const from of ['docs/a.png', 'docs/A.png']) {
+      const plan = planTransfer('copy', [f(from)], 'special', entries(entry('special/a.png')));
+      expect(plan[0]).toMatchObject({ kind: 'blocked', message: '同じ名前のファイルがあります' });
+    }
   });
   it('同じ項目の場所（special/ の中）は、何もしない（上書きにしない）', () => {
     const plan = planTransfer('move', [f('special/a.png')], 'special', entries(entry('special/a.png')));

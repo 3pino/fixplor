@@ -76,7 +76,7 @@ export function basicNameError(name: string): string | null {
 
 export const RESERVED_REASON = 'このフォルダは動かせません';
 
-export function ruleTexts(rules: Rules): Required<Omit<RuleTexts, 'overwriteBody'>> & Pick<RuleTexts, 'overwriteBody'> {
+export function ruleTexts(rules: Rules): Required<RuleTexts> {
   const t = rules.texts ?? {};
   return {
     root: t.root ?? 'いちばん上',
@@ -84,7 +84,6 @@ export function ruleTexts(rules: Rules): Required<Omit<RuleTexts, 'overwriteBody
     crossMove: t.crossMove ?? 'このフォルダの中と外の間は移動できません',
     noSubfolder: t.noSubfolder ?? 'このフォルダの中にはフォルダを作れません',
     cutSkipped: t.cutSkipped ?? (rules.specialDir === null ? 'ゴミ箱のフォルダは除きました' : 'このフォルダとゴミ箱のフォルダは除きました'),
-    overwriteBody: t.overwriteBody,
   };
 }
 
@@ -103,15 +102,12 @@ export function undoPasteConfirm(paths: readonly string[], where: string): { tit
   return { title, body: `「${where}」から完全に削除します。元に戻せません`, okLabel: '完全に削除', danger: true };
 }
 
-export function overwriteConfirm(rules: Rules, path: string): { title: string; body: string; okLabel: string; danger: true } {
-  const name = shownBase(path);
-  return {
-    title: `「${name}」を上書きしますか`,
-    body: (inSpecialDir(rules, path) && ruleTexts(rules).overwriteBody) || '元に戻せません',
-    okLabel: '上書き',
-    danger: true,
-  };
+export function overwriteConfirm(path: string): { title: string; body: string; okLabel: string; danger: true } {
+  return { title: `「${shownBase(path)}」を上書きしますか`, body: '元に戻せません', okLabel: '上書き', danger: true };
 }
+
+/** A file of the same name is in the special folder: files there are never replaced */
+export const SAME_FILE_REASON = '同じ名前のファイルがあります';
 
 /**
  * Items that read as `name` on the screen but are named differently (one of the two is not UTF-8): to the user it is
@@ -153,7 +149,7 @@ export type UploadPlan =
 
 /**
  * 一覧が手元にない（読み終えていない）ときは止める（write は同名を黙って上書きするため）。
- * 同名がフォルダなら止める。ファイルなら上書き（確認は、ここではしない）
+ * 同名がフォルダか、特別なフォルダの中なら止める。他のファイルなら上書き（確認は、ここではしない）
  */
 export function planUpload(rules: Rules, dir: string, name: string, state: { kind: string; entries?: ReadonlyMap<string, Entry> }): UploadPlan {
   const path = childPath(dir, name);
@@ -163,6 +159,7 @@ export function planUpload(rules: Rules, dir: string, name: string, state: { kin
   const same = sameNameEntry(rules, state.entries, dir, name);
   if (!same) return { kind: 'create', path };
   if (same.kind === 'dir') return { kind: 'blocked', message: '同じ名前のフォルダがあります' };
+  if (inSpecialDir(rules, dir)) return { kind: 'blocked', message: SAME_FILE_REASON };
   return { kind: 'overwrite', path: childPath(dir, same.name) };
 }
 
