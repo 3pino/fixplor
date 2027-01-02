@@ -244,6 +244,17 @@ async fn move_onto_an_existing_name_without_overwrite_is_exists() {
 }
 
 #[tokio::test]
+async fn a_409_for_a_taken_name_is_not_a_missing_parent() {
+    let s = MockServer::start().await;
+    Mock::given(method("MOVE")).respond_with(ResponseTemplate::new(409)).mount(&s).await;
+    Mock::given(method("PROPFIND")).and(path("/dav/taken.txt")).respond_with(xml(multistatus(&[("/dav/taken.txt", false, Some(1), None)]))).mount(&s).await;
+    Mock::given(method("PROPFIND")).respond_with(ResponseTemplate::new(404)).mount(&s).await;
+    let d = dav(&s);
+    assert_eq!(d.mv("a.txt", "taken.txt", true).await.unwrap_err().code, "exists");
+    assert_eq!(d.mv("a.txt", "no/child.txt", false).await.unwrap_err().code, "parent_missing");
+}
+
+#[tokio::test]
 async fn move_and_copy_check_obvious_mistakes_before_sending() {
     let s = MockServer::start().await;
     let d = dav(&s);

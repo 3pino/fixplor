@@ -358,7 +358,13 @@ impl Dav {
             .header("Destination", join(&self.base, to, false)?.as_str())
             .header("Overwrite", if overwrite { "T" } else { "F" })
             .timeout(REQUEST_TIMEOUT);
-        self.send(rb, Ctx::Transfer { overwrite }).await?;
+        if let Err(err) = self.send(rb, Ctx::Transfer { overwrite }).await {
+            // Disnans は、上書きできないファイル（添付）が宛先にあると 409 を返す。親のフォルダは在る
+            if err.code == "parent_missing" && self.stat(to).await.is_ok() {
+                return Err(FsError::new("exists", "同じ名前があります"));
+            }
+            return Err(err);
+        }
         self.stat(to).await
     }
 
