@@ -196,6 +196,17 @@ fn read_attrs() -> FileCreateArgs {
     FileCreateArgs::make_open_existing(FileAccessMask::new().with_file_read_attributes(true).with_synchronize(true))
 }
 
+/// `at` のファイルの版（読めなければ None）
+async fn written_etag(conn: &Conn, at: &At) -> Option<String> {
+    let res = open(conn, at, &read_attrs()).await.ok()?;
+    let etag = match &res {
+        Resource::File(f) => f.get_len().await.ok().map(|size| etag_of(ms(f.handle().modified().into()), size)),
+        _ => None,
+    };
+    close(&res).await;
+    etag
+}
+
 fn read_data() -> FileCreateArgs {
     let mut a = FileCreateArgs::make_open_existing(FileAccessMask::new().with_file_read_data(true).with_file_read_attributes(true).with_synchronize(true));
     a.options = CreateOptions::new().with_non_directory_file(true);
@@ -634,6 +645,11 @@ async fn write_stream(file: &smbrs::File, rx: tokio::sync::mpsc::Receiver<Bytes>
 
 /// 中身を受け取りながら書く（`rx` が閉じたら終わり。`size` と合わなければ、書きかけを捨てて失敗にする）
 pub async fn put_stream(conn: &Conn, rel: &str, size: u64, if_match: Option<String>, rx: tokio::sync::mpsc::Receiver<Bytes>, progress: Option<Progress>) -> FsResult<DavEntry> {
+    Ok(put_stream_tagged(conn, rel, size, if_match, rx, progress).await?.0)
+}
+
+/// `put_stream` と同じ。付け替える前に読んだ、書いたファイルの版も返す
+pub async fn put_stream_tagged(conn: &Conn, rel: &str, size: u64, if_match: Option<String>, rx: tokio::sync::mpsc::Receiver<Bytes>, progress: Option<Progress>) -> FsResult<(DavEntry, Option<String>)> {
     if rel.is_empty() {
         return Err(FsError::new("invalid", "いちばん上には書けません"));
     }
@@ -660,6 +676,7 @@ pub async fn put_stream(conn: &Conn, rel: &str, size: u64, if_match: Option<Stri
         let _ = delete_one(conn, &tmp, false).await;
         return Err(e);
     }
+    let written = written_etag(conn, &tmp).await;
     // 書いている間に、相手が変わっていないか、もう一度確認してから付け替える
     if let Err(e) = check_precondition(conn, &dest, rel, if_match.as_deref()).await {
         let _ = delete_one(conn, &tmp, false).await;
@@ -670,7 +687,7 @@ pub async fn put_stream(conn: &Conn, rel: &str, size: u64, if_match: Option<Stri
         e.message.push_str(&format!("（一時項目が残っている場合があります: {}）", tmp.path));
         e
     })?;
-    stat(conn, rel).await
+    Ok((stat(conn, rel).await?, written))
 }
 
 /// このデバイスのファイルを、SMB の `rel` へ書く（新しく作る。同名があれば `exists`）。

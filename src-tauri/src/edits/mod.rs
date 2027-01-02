@@ -460,7 +460,7 @@ impl Edits {
         let dirty = item.base_hash.as_deref() != Some(local.as_str());
         if !dirty {
             let same = match (self.0.server.stat(target, path).await?, item.base) {
-                (Some(now), Some(base)) if now == base => base.strong || sync::server_hash(&self.0.server, store, id, target, path).await? == local,
+                (Some(now), Some(base)) if now.tag == base.tag => (now.strong && base.strong) || sync::server_hash(&self.0.server, store, id, target, path).await? == local,
                 _ => false,
             };
             if !same {

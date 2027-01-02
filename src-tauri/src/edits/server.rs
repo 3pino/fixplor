@@ -121,7 +121,7 @@ impl Network {
     async fn entry(&self, t: &Target, path: &str) -> FsResult<DavEntry> {
         let (conns, place, base) = (&self.0, t.place.as_str(), t.base.as_str());
         match t.proto {
-            Proto::Dav => conns.dav(place, base).await?.stat(path).await,
+            Proto::Dav => conns.dav(place, base).await?.stat(path).await.map_err(lost_connection),
             Proto::Sftp => crate::sftp::pool::with(conns, place, base, |c| async move { crate::sftp::ops::stat(&c.sftp, &c.root, path).await }).await,
             Proto::Ftp => crate::ftp::pool::with(conns, place, base, |c| async move { crate::ftp::ops::stat(&c, path).await }).await,
             Proto::Smbnet => crate::smbnet::pool::with(conns, place, base, |c| async move { crate::smbnet::ops::stat(&c, path).await }).await,
@@ -189,18 +189,20 @@ impl Network {
                 Ok(version)
             }
             Proto::Smbnet => {
-                let entry = crate::smbnet::pool::with(conns, place, base, |c| {
+                let (entry, written) = crate::smbnet::pool::with(conns, place, base, |c| {
                     let (stop, progress) = (stop.clone(), progress.clone());
                     async move {
                         let (tx, rx) = channel::<Bytes>(2);
                         let rx = until_stopped(stop.clone(), rx);
-                        let put = crate::smbnet::ops::put_stream(&c, path, size, over.map(|v| v.tag.clone()), rx, None);
+                        let put = crate::smbnet::ops::put_stream_tagged(&c, path, size, over.map(|v| v.tag.clone()), rx, None);
                         piped(feed(src, tx, progress), crate::webdav::commands::settle(stop, put)).await
                     }
                 })
                 .await?;
-                // 付け替えた後に聞いた版は、他の人が続けて書いたものかもしれない。次に送る前に中身を比べる
-                Ok(Version { strong: false, ..version_of(t.proto, &entry) })
+                let mut version = version_of(t.proto, &entry);
+                // 付け替えた後に聞いた版は、他の人が続けて書いたものかもしれない。書いた版と同じときだけ、版で見分ける
+                version.strong &= written == Some(version.tag.clone());
+                Ok(version)
             }
             Proto::Sftp => {
                 crate::sftp::pool::with(conns, place, base, |c| {
