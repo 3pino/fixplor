@@ -2,9 +2,9 @@
 //!
 //! 書きかけは送らない。書き終えたかは、時間では決めない:
 //!  - 別の名前に書いてから置き換える保存は、名前の付け替えで分かる
-//!  - その場で書き換える保存は、書き込みで開いているプログラムが無くなったとき。Linux は閉じた通知と `/proc`、
-//!    Windows は閉じた通知が無いので、`PROBE` ごとに共有の指定で確認する
-//!  - Android は他のアプリの開き方が見えないので、閉じた通知。無ければ、Fixplor に戻ったときと起動の時
+//!  - その場で書き換える保存は、Linux と Android は閉じた通知。Linux は、他に書き込みで開いているプログラムが
+//!    無いことも `/proc` で確認する。Windows は閉じた通知が無いので、`PROBE` ごとに共有の指定で確認する
+//!  - Android は他のアプリの開き方が見えないので、閉じた通知が来ないものは、Fixplor に戻ったときと起動の時
 
 use super::sync::lock_or_swap;
 use notify::event::{AccessKind, AccessMode, ModifyKind, RenameMode};
@@ -60,9 +60,10 @@ impl Seen {
         self.writing(&root.join(&key.0).join("file").join(name), key)
     }
 
+    // `/proc` には別のユーザーのプロセスが見えないので、閉じた通知がまだのものも書きかけとする
     #[cfg(target_os = "linux")]
-    fn writing(&self, path: &Path, _: &Key) -> bool {
-        open_for_writing(path)
+    fn writing(&self, path: &Path, key: &Key) -> bool {
+        self.open.lock().unwrap().contains(key) || open_for_writing(path)
     }
 
     #[cfg(windows)]
@@ -317,6 +318,16 @@ mod tests {
         p.wait(key("x"), start);
         assert!(p.due(start + PROBE, |_, _| true).is_empty());
         assert_eq!(p.due(start + PROBE * 2, |_, _| false), ["a"]);
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    #[test]
+    fn a_changed_file_is_held_until_it_is_closed_even_if_the_writer_cannot_be_seen() {
+        let (mut p, seen, now) = (Pending::default(), Seen::default(), Instant::now());
+        p.on(&seen, key("x"), Signal::Changed, now);
+        assert!(seen.held(Path::new("/nowhere"), &key("x")));
+        p.on(&seen, key("x"), Signal::Closed, now);
+        assert!(!seen.held(Path::new("/nowhere"), &key("x")));
     }
 
     #[cfg(target_os = "linux")]
