@@ -326,8 +326,9 @@ export type EntryUrls = {
   thumbUrl(e: Entry, side?: number): string | null;
   /** What to show when the small image of `thumbUrl` cannot be made. Left out, the icon is shown */
   thumbFallback?(e: Entry): string | null;
-  /** PDF のサムネイルの元。PDF でない・大きすぎるなら null */
-  pdfSource(e: Entry): { url: string; key: string } | null;
+  /** The source of a PDF's thumbnail; null when it is not a PDF or is too large. `thumb` is a picture of the first page
+   * which is ready to show: when it cannot be read, `url` is drawn */
+  pdfSource(e: Entry): { url: string; key: string; thumb?: string } | null;
   /** Files are read over the network: what is read without being asked (video thumbnails) is kept small */
   remote?: boolean;
 };
@@ -431,7 +432,7 @@ export interface ExplorerHost {
   /** 要る分のみ読み、signal で止まること（任意） */
   pdfInfo?(url: string, signal: AbortSignal): Promise<{ pages: number; title?: string }>;
   /** PDF のサムネイルを描く部品（無ければ、アイコンを出す） */
-  PdfThumb?: Component<{ url: string; key: string }>;
+  PdfThumb?: Component<{ url: string; key: string; thumb?: string }>;
   /** ファイルのプロパティに出す操作。無ければ出さない */
   fileAction?: { label: string; icon: Component<{ size?: number; class?: string }>; run(entry: Entry, label: string): void };
 }

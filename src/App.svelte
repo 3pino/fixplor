@@ -64,7 +64,7 @@
   import { allFilesGranted, fixAllFiles, PERMISSIONS } from './lib/allFiles';
   import { places as saved, type DavPlace } from './lib/places.svelte';
   import { withShareTrash } from './lib/shareTrash';
-  import { FILE_SERVER_NAME, SHARE_HUE, disnansUrlOf, ensureShareCred, pinohubCover, readDisnansId, readFileServer, readShareServer, shareFolderOf, shareUrlOf, syncDisnansPlace, syncFileServerPlace } from './lib/disnans';
+  import { FILE_SERVER_NAME, SHARE_HUE, disnansUrlOf, ensureShareCred, pinohubCover, readDisnansId, readFileServer, readShareServer, shareFolderOf, shareUrlOf, syncDisnansPlace, syncFileServerPlace, shareThumbUrl } from './lib/disnans';
   import { blockedView, causeView, openPinohub, watchPinohubServer, type PinohubServer, type PinohubWatch } from '@3pino/app-kit-web/pinohub';
   import ConnectionState from '@3pino/app-kit-web/pinohub/ConnectionState.svelte';
   import { hueColor, type RuleHome } from './lib/rules';
@@ -463,6 +463,7 @@
       mark: (path) => edits.mark(p.id, path),
       onListed: () => edits.connected(p.id),
       openWith: !isAndroid(),
+      serverThumb: (path) => shareThumbUrl(shareServer, [shareUrlOf(shareServer), disnansId ? saved.get(disnansId)?.url : undefined], p.url, path),
       onAuthError: () => {
         if (!currentConnection()) return;
         authFailed = { ...authFailed, [p.id]: true };
