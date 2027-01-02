@@ -45,6 +45,8 @@ pub struct Item {
 pub enum Notice {
     /// サーバーのファイルが変わっていた・無くなっていたので、別の名前に保存した
     Diverted { name: String, saved: String },
+    /// 自分の書きかけか分からないファイルを上書きする前に、中身を別の名前で残した
+    Kept { name: String, saved: String },
     Failed { name: String, code: String, message: String },
 }
 

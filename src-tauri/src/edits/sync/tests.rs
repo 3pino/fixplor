@@ -19,6 +19,8 @@ struct Fake {
     cut_after: Mutex<Option<usize>>,
     /// 書く前に、この理由で断る
     refuse: Mutex<Option<&'static str>>,
+    /// 次の書き込みの直前に、他の人がこの内容を書く
+    theirs_first: Mutex<Option<&'static str>>,
     puts: Mutex<Vec<String>>,
 }
 
@@ -67,6 +69,9 @@ impl Server for Fake {
     fn put<'a>(&'a self, _: &'a Target, path: &'a str, src: &'a Path, over: Option<&'a Version>, _: Option<Progress>, _: Stop) -> BoxFuture<'a, FsResult<Version>> {
         Box::pin(async move {
             self.reachable()?;
+            if let Some(theirs) = self.theirs_first.lock().unwrap().take() {
+                self.write(path, theirs);
+            }
             let now = self.version(path);
             match (over, &now) {
                 (None, Some(_)) => return Err(FsError::new("exists", "ある")),
@@ -74,7 +79,7 @@ impl Server for Fake {
                 _ => {}
             }
             self.puts.lock().unwrap().push(path.to_string());
-            let body = std::fs::read_to_string(src).unwrap();
+            let body = std::fs::read_to_string(src).map_err(|e| FsError::io(&e, src))?;
             if let Some(code) = *self.refuse.lock().unwrap() {
                 return Err(FsError::new(code, "断られた"));
             }
@@ -93,6 +98,7 @@ impl Server for Fake {
 
 const LABEL: &str = "PC 2027-01-02 1530";
 const OTHER: &str = "docs/note (PC 2027-01-02 1530).txt";
+const ASIDE: &str = "docs/note (上書き前 PC 2027-01-02 1530).txt";
 
 fn target() -> Target {
     Target { proto: Proto::Dav, place: "p".into(), base: "https://example.invalid/".into() }
@@ -336,7 +342,10 @@ async fn a_half_written_file_left_by_our_own_send_is_replaced_and_not_taken_for_
         case.send().await.unwrap();
         assert_eq!(case.server.read("docs/note.txt").as_deref(), Some(again));
         assert_eq!(case.server.read("docs/copy.txt").as_deref(), Some("the whole of the copy"));
-        assert_eq!(case.server.files.lock().unwrap().len(), 2, "{again}");
+        // 書きかけと見分けられないので、残してから上書きする
+        assert_eq!(case.server.read(ASIDE).as_deref(), Some("the wh"));
+        assert_eq!(case.server.files.lock().unwrap().len(), 3, "{again}");
+        assert_eq!(case.server.read(OTHER), None);
         assert!(!case.dirty());
         assert!(!std::fs::read_dir(case.store.dir(&case.id)).unwrap().flatten().any(|e| e.file_name().to_string_lossy().starts_with("sending-")));
     }
@@ -353,6 +362,83 @@ async fn a_change_by_someone_else_after_an_interrupted_send_still_stays() {
     case.send().await.unwrap();
     assert_eq!(case.server.read("docs/note.txt").as_deref(), Some("theirs"));
     assert_eq!(case.server.read(OTHER).as_deref(), Some("mine"));
+}
+
+/// 送信が `first line` の書き込みの途中で切れた後、他の人が `theirs` にした
+async fn cut_short_by_someone_else(theirs: &str) -> Case {
+    let case = Case::open(Fake::default());
+    case.edit("note.txt", "line 1\nline 2\nline 3\n");
+    *case.server.cut_after.lock().unwrap() = Some(3);
+    assert!(case.send().await.is_err());
+    *case.server.cut_after.lock().unwrap() = None;
+    case.server.write("docs/note.txt", theirs);
+    case
+}
+
+#[tokio::test]
+async fn a_file_someone_else_emptied_or_cut_short_is_kept_beside_before_we_write_over_it() {
+    for theirs in ["", "line 1\n"] {
+        let case = cut_short_by_someone_else(theirs).await;
+        case.send().await.unwrap();
+        assert_eq!(case.server.read(ASIDE).as_deref(), Some(theirs), "{theirs:?}");
+        assert_eq!(case.server.read("docs/note.txt").as_deref(), Some("line 1\nline 2\nline 3\n"));
+        assert!(case.record().notices.contains(&Notice::Kept { name: "note.txt".into(), saved: "note (上書き前 PC 2027-01-02 1530).txt".into() }));
+        assert!(!case.dirty());
+        assert_eq!(kept(&case), 0);
+        assert!(!case.store.dir(&case.id).join("aside").exists());
+    }
+}
+
+#[tokio::test]
+async fn the_file_is_not_written_over_while_it_cannot_be_kept_beside() {
+    let case = cut_short_by_someone_else("line 1\n").await;
+    *case.server.refuse.lock().unwrap() = Some("denied");
+    assert_eq!(case.send().await.unwrap_err().code, "denied");
+    assert_eq!(case.server.read("docs/note.txt").as_deref(), Some("line 1\n"));
+    assert_eq!(case.server.read(ASIDE), None);
+    // 残せたが返事が届かないと、上書きは次の機会。残したものは、もう一度は作らない
+    *case.server.refuse.lock().unwrap() = None;
+    *case.server.lose_reply.lock().unwrap() = true;
+    assert!(case.send().await.is_err());
+    assert_eq!(case.server.read("docs/note.txt").as_deref(), Some("line 1\n"));
+    *case.server.lose_reply.lock().unwrap() = false;
+    case.send().await.unwrap();
+    assert_eq!(case.server.read("docs/note.txt").as_deref(), Some("line 1\nline 2\nline 3\n"));
+    assert_eq!(case.server.read(ASIDE).as_deref(), Some("line 1\n"));
+    assert_eq!(case.server.files.lock().unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn someone_else_writing_while_we_send_again_does_not_lose_what_we_are_sending() {
+    let case = Case::open(Fake::default());
+    case.edit("note.txt", "mine");
+    *case.server.refuse.lock().unwrap() = Some("offline");
+    assert!(case.send().await.is_err());
+    *case.server.refuse.lock().unwrap() = None;
+    *case.server.theirs_first.lock().unwrap() = Some("theirs");
+    case.send().await.unwrap();
+    assert_eq!(case.server.read("docs/note.txt").as_deref(), Some("theirs"));
+    assert_eq!(case.server.read(OTHER).as_deref(), Some("mine"));
+}
+
+#[tokio::test]
+async fn only_webdav_keeps_the_contents_it_could_not_send() {
+    for (proto, files) in [(Proto::Dav, 3), (Proto::Sftp, 0), (Proto::Ftp, 0), (Proto::Smbnet, 0)] {
+        let case = Case::open(Fake::default());
+        let mut record = case.record();
+        record.target.proto = proto;
+        case.store.save(&case.id, &record).unwrap();
+        *case.server.refuse.lock().unwrap() = Some("server");
+        for text in ["one", "two", "three"] {
+            case.edit("note.txt", text);
+            assert!(case.send().await.is_err());
+        }
+        assert_eq!(kept(&case), files, "{proto:?}");
+        *case.server.refuse.lock().unwrap() = None;
+        case.send().await.unwrap();
+        assert_eq!(case.server.read("docs/note.txt").as_deref(), Some("three"));
+        assert_eq!(kept(&case), 0);
+    }
 }
 
 #[tokio::test]
