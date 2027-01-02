@@ -162,6 +162,11 @@ async fn a_change_by_someone_else_stays_and_ours_is_saved_beside_it() {
     assert_eq!(case.server.read("docs/note.txt").as_deref(), Some("theirs"));
     assert_eq!(case.server.read(OTHER).as_deref(), Some("mine again"));
     assert_eq!(case.record().notices.len(), 1);
+    // 送れないあいだの印は、変更が入るほうのファイル
+    case.edit("note.txt", "mine, offline");
+    *case.server.offline.lock().unwrap() = true;
+    assert!(case.send().await.is_err());
+    assert_eq!(case.record().shown_path(0), OTHER);
 }
 
 #[tokio::test]
@@ -185,6 +190,7 @@ async fn an_unsent_change_is_kept_and_sent_later() {
     let record = case.record();
     assert_eq!(record.items[0].error.as_ref().unwrap().code, "offline");
     assert_eq!(record.notices.len(), 1, "{:?}", record.notices);
+    assert_eq!(record.shown_path(0), "docs/note.txt");
     *case.server.offline.lock().unwrap() = false;
     case.send().await.unwrap();
     assert_eq!(case.server.read("docs/note.txt").as_deref(), Some("mine"));

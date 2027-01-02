@@ -201,7 +201,7 @@ impl Edits {
                     place: record.target.place.clone(),
                     place_name: record.place_name.clone(),
                     base: record.target.base.clone(),
-                    path: if index == 0 { record.path.clone() } else { item.send_to.clone() },
+                    path: record.shown_path(index).to_string(),
                     name: crate::fs::name::shown(&item.local),
                     sending: false,
                     code: item.error.as_ref().map(|e| e.code.clone()),
@@ -470,7 +470,7 @@ pub async fn edits_save(edits: State<'_, Edits>, id: String, path: String) -> Fs
     let lock = edits.lock_of(&id);
     let _one = lock.lock().await;
     let record = edits.0.store.load(&id)?;
-    let files: Vec<PathBuf> = record.items.iter().enumerate().filter(|(i, item)| if *i == 0 { record.path == path } else { item.send_to == path }).filter_map(|(_, item)| edits.0.store.file(&id, &item.local)).collect();
+    let files: Vec<PathBuf> = record.items.iter().enumerate().filter(|(i, _)| record.shown_path(*i) == path).filter_map(|(_, item)| edits.0.store.file(&id, &item.local)).collect();
     let dir = downloads()?;
     crate::blocking("edits_save", move || files.iter().map(|f| save_copy(f, &dir)).collect()).await
 }

@@ -57,6 +57,18 @@ pub struct Record {
     pub notices: Vec<Notice>,
 }
 
+impl Record {
+    /// 未送信の印を付けるファイル（サーバーのパス）。別の名前へ送ることにしても、そのファイルがまだ無いうちは元のファイル
+    pub fn shown_path(&self, index: usize) -> &str {
+        let item = &self.items[index];
+        if index == 0 && item.base.is_none() {
+            &self.path
+        } else {
+            &item.send_to
+        }
+    }
+}
+
 pub fn now_ms() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
 }
