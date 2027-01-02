@@ -947,13 +947,15 @@ pub async fn mv(conn: &Conn, from: &str, to: &str, overwrite: bool, stop: Stop, 
     }
     let (f, t) = (need_path(&conn.root, from)?, need_path(&conn.root, to)?);
     let job = Job::new(stop, progress);
-    job.bounded(&[conn], async {
+    job.bounded_move(&[conn], async {
         check_transfer(conn, &f, &t, overwrite, true).await?;
         check_parents(conn, &f).await?;
         check_parents(conn, &t).await?;
         if f.same_share(&t) {
             job.if_given_up("サーバーが応答しないため、移動できたか確認できません");
             rename(conn, &f, &t, overwrite).await?;
+            job.arrived();
+            job.if_given_up("移動しましたが、サーバーが応答しないため結果を確認できません");
         } else {
             moves::across(conn, &f, &t, overwrite, &job).await?;
         }

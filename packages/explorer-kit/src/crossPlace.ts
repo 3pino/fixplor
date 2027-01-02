@@ -501,6 +501,8 @@ export async function crossTransfer(o: CrossOptions): Promise<CrossResult> {
           // A folder that is still being counted would be held open on the server while it is removed. The wait comes
           // before the source is checked, so that nothing can change it between the last check and the removal
           await counted;
+          // The check reads both sides again, which takes long for large files
+          if (isAborted()) throw abortError();
           const { trashId, snapshot } = await limit(() => removeSource(item, target, trace));
           o.from.index.invalidate(item.path);
           return { kind: 'done', applied: { ...applied, snapshot, ...(trashId ? { trashId } : {}) } };

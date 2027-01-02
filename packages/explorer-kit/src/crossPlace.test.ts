@@ -272,6 +272,26 @@ describe('置き場所をまたぐ貼り付け', () => {
     expect(r.failed.map((f) => f.path)).toEqual(['d']);
   });
 
+  it('元の大きさを数えている間に中止したら、照合のための読み取りをしない', async () => {
+    const { from, to } = servers();
+    let counted!: () => void;
+    from.api.size = vi.fn(() => new Promise<{ size: number; files: number; dirs: number }>((resolve) => (counted = () => resolve({ size: 100, files: 1, dirs: 0 }))));
+    const stop = new AbortController();
+    const pending = crossTransfer({ op: 'move', items: [{ path: 'd', kind: 'dir' }], destDir: 'to', from, to, errorText: String, read, onBytes: () => {}, signal: stop.signal });
+    await vi.waitFor(() => expect(to.api.putFrom).toHaveBeenCalled());
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    // Only what is read from here on
+    const before = from.api.listAll ?? from.api.list;
+    const lists = vi.fn((p: string) => before.call(from.api, p));
+    from.api.listAll = lists;
+    stop.abort();
+    counted();
+    const r = await pending;
+    expect(lists).not.toHaveBeenCalled();
+    expect(from.api.trash).not.toHaveBeenCalled();
+    expect(r.aborted).toBe(true);
+  });
+
   it('貼り付け先に同じ名前があって書けなかったファイルは、途中のコピーとは案内しない', async () => {
     const from = source({ '': [file('A.txt'), dir('D')], D: [file('D/b.txt')] });
     const to = dest();

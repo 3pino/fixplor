@@ -7,7 +7,7 @@ use crate::webdav::Progress;
 use futures_util::future::{select, Either};
 use futures_util::FutureExt;
 use std::future::Future;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
 
 pub(crate) struct Job {
@@ -23,6 +23,8 @@ pub(crate) struct Job {
     temps: Mutex<Vec<String>>,
     /// What to tell when the job is given up with no temporary item left
     unsure: Mutex<Option<&'static str>>,
+    /// A move has put everything at the destination
+    arrived: AtomicBool,
     /// Goes up with each step the server answered
     steps: AtomicU64,
 }
@@ -38,6 +40,7 @@ impl Job {
             stuck: Mutex::default(),
             temps: Mutex::default(),
             unsure: Mutex::default(),
+            arrived: AtomicBool::new(false),
             steps: AtomicU64::new(0),
         }
     }
@@ -56,6 +59,21 @@ impl Job {
                 Err(self.left_behind())
             }
         }
+    }
+
+    /// `bounded` for a move. Callers take `partial` from a move for "everything arrived", so until it has, no failure
+    /// is told as that
+    pub async fn bounded_move<T>(&self, conns: &[&Conn], work: impl Future<Output = FsResult<T>>) -> FsResult<T> {
+        self.bounded(conns, work).await.map_err(|mut e| {
+            if e.code == "partial" && !self.arrived.load(Ordering::Relaxed) {
+                e.code = "io";
+            }
+            e
+        })
+    }
+
+    pub fn arrived(&self) {
+        self.arrived.store(true, Ordering::Relaxed);
     }
 
     /// Ready when the job is to stop and then the server stays silent
@@ -179,6 +197,25 @@ impl Job {
         match stays {
             Some(path) => FsError::new("partial", format!("中止しました。一時項目が残っている場合があります: {path}")),
             None => aborted(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test(start_paused = true)]
+    async fn a_move_that_is_given_up_is_partial_only_once_everything_has_arrived() {
+        let stopped: Stop = futures_util::future::ready(()).boxed().shared();
+        for (arrived, code) in [(false, "io"), (true, "partial")] {
+            let job = Job::new(stopped.clone(), None);
+            job.if_given_up("no answer");
+            if arrived {
+                job.arrived();
+            }
+            let e = job.bounded_move(&[], std::future::pending::<FsResult<()>>()).await.unwrap_err();
+            assert_eq!((e.code, e.message.as_str()), (code, "no answer"));
         }
     }
 }

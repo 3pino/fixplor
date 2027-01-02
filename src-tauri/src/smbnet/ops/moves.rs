@@ -199,6 +199,7 @@ pub(super) async fn across(conn: &Conn, from: &At, to: &At, overwrite: bool, job
         e
     })?;
     job.gone(&tmp);
+    job.arrived();
     job.if_given_up("サーバーが応答しないため、元を削除できず残っています");
     let finish = async {
         for rel in before.keys() { streams(conn, &under(from, rel)).await?; job.step(); }
