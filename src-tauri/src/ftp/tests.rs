@@ -564,6 +564,8 @@ async fn 画面を通さずに運ぶ_途中で中止しても_元が残り_書�
     let to = remote("pub/half.bin");
     let e = run_stoppable(&jobs, Some("up"), |stop| put_local(&conns, &src, &to, stop, cancel("up"))).await.unwrap_err();
     assert_eq!(e.code, "aborted");
+    // 遅れて書くサーバーが、書き終えるのを待つ
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
     assert!(!fake.names().iter().any(|n| n.contains("half.bin") || n.contains(".fixplor-")), "{:?}", fake.names());
     assert_eq!(std::fs::read(&src).unwrap(), big);
     let (from, half) = (remote("pub/big.bin"), dir.path().join("half.bin"));
