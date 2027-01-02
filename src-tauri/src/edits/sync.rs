@@ -240,8 +240,14 @@ impl Sending<'_> {
         let mut n = 1;
         let result = loop {
             let beside = other_name(&to, &label, n);
-            match self.server.put(&record.target, &beside, &aside, None, None, self.stop.clone()).await {
-                Ok(_) => break Ok(beside),
+            // `If-None-Match` を無視するサーバー（rclone など）は同じ名前を上書きするので、書く前に有無を聞く
+            let written = match self.server.stat(&record.target, &beside).await {
+                Ok(None) => self.server.put(&record.target, &beside, &aside, None, None, self.stop.clone()).await.map(drop),
+                Ok(Some(_)) => Err(FsError::new("exists", "同じ名前のファイルがあります")),
+                Err(e) => Err(e),
+            };
+            match written {
+                Ok(()) => break Ok(beside),
                 Err(e) if e.code == "exists" => match server_hash(self.server, self.store, self.id, &record.target, &beside).await {
                     // 前の再送で残したもの
                     Ok(there) if there == hash => break Ok(beside),
