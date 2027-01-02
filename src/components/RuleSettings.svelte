@@ -204,7 +204,7 @@
           {#if CHOICES[c.field]}
             <Select class="rule-value" label={FIELD_LABEL[c.field]} value={c.value} options={choiceOptions(c.field)} onchange={(v) => setCondition(i, { value: v })} />
           {:else}
-            <TextInput class="rule-value" value={c.value} aria-label="値" placeholder={c.field === 'ext' ? '例: md' : c.op === 'regex' ? '例: ^IMG_\\d+' : ''} spellcheck={false} oninput={(ev) => setCondition(i, { value: ev.currentTarget.value })} />
+            <TextInput class="rule-value" value={c.value} aria-label="値" placeholder={c.field === 'parent' ? '例: ~' : c.field === 'ext' ? '例: md' : c.op === 'regex' ? '例: ^IMG_\\d+' : ''} spellcheck={false} oninput={(ev) => setCondition(i, { value: ev.currentTarget.value })} />
           {/if}
           <label class="rule-not"><input type="checkbox" checked={!!c.not} onchange={(ev) => setCondition(i, { not: ev.currentTarget.checked })} /> でない</label>
           <IconButton class="rule-cond-remove" label="この条件を削除" {@attach tooltip('削除')} onclick={() => removeCondition(i)}><X size={14} /></IconButton>

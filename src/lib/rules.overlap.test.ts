@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type AppearanceRule, type RuleTarget, defaultRules, matchesRule } from './rules';
+import { type AppearanceRule, type RuleHome, type RuleTarget, defaultRules, matchesRule } from './rules';
 
 // 同じ拡張子・同じ名前を 2 つの初めのルールに持たせると、設定の一覧で重なって見え、下のルールは効かない。
 
@@ -71,6 +71,8 @@ function examplesOf(source: string): string[] {
 const CATCH_ALL = new Set(['default-file', 'default-folder', 'default-hidden', 'default-link-broken', 'default-link-dir', 'default-link-file']);
 
 const target = (name: string, kind: 'file' | 'dir', path = `x/${name}`): RuleTarget => ({ name, kind, path });
+/** 例はホームの直下に置く（利用者のフォルダのルールも当てる） */
+const HOME: RuleHome = { dir: 'x', userDirs: [] };
 const isDirRule = (r: AppearanceRule): boolean => r.conditions.some((c) => c.field === 'kind' && c.value === 'dir');
 
 function samplesOf(rule: AppearanceRule): RuleTarget[] {
@@ -91,9 +93,11 @@ function samplesOf(rule: AppearanceRule): RuleTarget[] {
 }
 
 const rules = defaultRules();
-/** 当たるルール（上が先）。フォルダは、フォルダの条件があるルールだけ見る（他は、「フォルダ」のルールに隠れる） */
-const hitsOf = (item: RuleTarget): string[] =>
-  rules.filter((r) => !CATCH_ALL.has(r.id) && (item.kind === 'file' || isDirRule(r)) && matchesRule(item, r)).map((r) => r.id.replace('default-', ''));
+/** 当たるルール（上が先。他に譲るルールは除く）。フォルダは、フォルダの条件があるルールだけ見る（他は、「フォルダ」のルールに隠れる） */
+const hitsOf = (item: RuleTarget): string[] => {
+  const hits = rules.filter((r) => !CATCH_ALL.has(r.id) && (item.kind === 'file' || isDirRule(r)) && matchesRule(item, r, HOME));
+  return hits.filter((r) => !r.givesWayTo?.some((id) => hits.some((h) => h.id === id))).map((r) => r.id.replace('default-', ''));
+};
 const extOf = (name: string): string => (name.lastIndexOf('.') > 0 ? name.slice(name.lastIndexOf('.') + 1).toLowerCase() : '');
 /** その拡張子を持つルール: 他の条件に当たらない名前（zz.拡張子）にも当たるもの */
 const holdersOf = (ext: string): string[] => (ext === '' ? [] : hitsOf(target(`zz.${ext}`, 'file')));
@@ -106,7 +110,7 @@ describe('初めのルールの重なり', () => {
     for (const r of rules.filter((x) => !CATCH_ALL.has(x.id))) {
       const made = samplesOf(r);
       if (made.length === 0) continue;
-      const missed = made.filter((item) => !matchesRule(item, r)).map((item) => item.name);
+      const missed = made.filter((item) => !matchesRule(item, r, HOME)).map((item) => item.name);
       if (r.conditions.some((c) => c.value.includes('\\1'))) expect(missed.length, r.id).toBeLessThan(made.length);
       else expect(missed, r.id).toEqual([]);
     }
