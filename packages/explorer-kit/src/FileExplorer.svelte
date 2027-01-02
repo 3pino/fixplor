@@ -1502,6 +1502,81 @@
     pastePreview = null;
   }
 
+  // 共通のツールチップはタッチでは開かないので、長押しの間は、貼り付けの内容をここで出す
+  let pasteHeld = $state<HTMLElement | null>(null);
+
+  function holdPastePreview(button: HTMLElement): () => void {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let from: Touch | null = null;
+    let held = false;
+    const end = (): void => {
+      clearTimeout(timer);
+      if (!held) return;
+      held = false;
+      pasteHeld = null;
+      hidePastePreview();
+    };
+    const start = (ev: TouchEvent): void => {
+      end();
+      if (!canPaste || pasting) return;
+      from = ev.touches[0];
+      timer = setTimeout(() => {
+        held = true;
+        pasteHeld = button;
+        vibrate(15);
+        showPastePreview();
+      }, LONG_PRESS_MS);
+    };
+    const move = (ev: TouchEvent): void => {
+      const to = ev.touches[0];
+      if (!held && from && Math.hypot(to.clientX - from.clientX, to.clientY - from.clientY) > 8) clearTimeout(timer);
+    };
+    // 中身を見ただけの指離しで、貼り付けない
+    const release = (ev: TouchEvent): void => {
+      if (held) ev.preventDefault();
+      end();
+    };
+    // 長押しの標準のメニューが出ると、指の操作が取り消される
+    const menu = (ev: Event): void => {
+      if (held) ev.preventDefault();
+    };
+    button.addEventListener('touchstart', start, { passive: true });
+    button.addEventListener('touchmove', move, { passive: true });
+    button.addEventListener('touchend', release);
+    button.addEventListener('touchcancel', end);
+    button.addEventListener('contextmenu', menu);
+    return () => {
+      end();
+      button.removeEventListener('touchstart', start);
+      button.removeEventListener('touchmove', move);
+      button.removeEventListener('touchend', release);
+      button.removeEventListener('touchcancel', end);
+      button.removeEventListener('contextmenu', menu);
+    };
+  }
+
+  /** 長押ししたボタンの下に、ウィンドウからはみ出さずに置く */
+  const belowButton =
+    (button: HTMLElement) =>
+    (tip: HTMLElement): (() => void) => {
+      const place = (): void => {
+        const box = button.getBoundingClientRect();
+        const centre = box.left + box.width / 2;
+        // 端で折り返した幅を測らないように、左に寄せてから測る
+        tip.style.left = '0px';
+        const width = tip.offsetWidth;
+        const left = Math.max(6, Math.min(centre - width / 2, document.documentElement.clientWidth - width - 6));
+        tip.style.left = `${left}px`;
+        tip.style.top = `${box.bottom + 8}px`;
+        tip.style.setProperty('--tooltip-arrow-x', `${Math.max(12, Math.min(centre - left, width - 12))}px`);
+      };
+      place();
+      // 中身は後から読むので、大きさが変わる
+      const size = typeof ResizeObserver === 'function' ? new ResizeObserver(place) : null;
+      size?.observe(tip);
+      return () => size?.disconnect();
+    };
+
   onMount(() => {
     // 戻るの履歴は、この画面を開いたところから数える
     if (!props.keepHistory) fileExplorer.forgetHistory();
@@ -4954,6 +5029,13 @@
   {/if}
 {/snippet}
 
+{#if pasteHeld}
+  <div class="tooltip" data-side="bottom" role="tooltip" {@attach belowButton(pasteHeld)}>
+    <div class="tooltip-content">{@render pasteContents()}</div>
+    <span class="tooltip-arrow"></span>
+  </div>
+{/if}
+
 {#snippet pasteContents()}
   <div class="file-explorer-paste-preview">
     {#if pastePreview?.kind === 'items'}
@@ -5020,7 +5102,7 @@
   {:else if id === 'cut'}
     <IconButton label="切り取り" {@attach tooltip(cutBlocked ?? '切り取り')} disabled={noneSelected || cutBlocked !== null} onclick={cutSelected}><Scissors size={18} /></IconButton>
   {:else if id === 'paste'}
-    <IconButton label="貼り付け" {@attach tooltip(canPaste ? pasteContents : '貼り付け', { placement: 'bottom', onopen: showPastePreview, onclose: hidePastePreview })} disabled={!canPaste || pasting} onclick={() => { hideTooltip(); void pasteAny(); }}><ClipboardPaste size={18} /></IconButton>
+    <IconButton label="貼り付け" {@attach tooltip(canPaste ? pasteContents : '貼り付け', { placement: 'bottom', onopen: showPastePreview, onclose: hidePastePreview })} {@attach holdPastePreview} disabled={!canPaste || pasting} onclick={() => { hideTooltip(); void pasteAny(); }}><ClipboardPaste size={18} /></IconButton>
   {:else if id === 'delete'}
     {#if allWhole}
       <IconButton label="元へ戻す" {@attach tooltip('元へ戻す')} disabled={noneSelected || actionBusy} onclick={() => void restoreSelected()}><RotateCcw size={18} /></IconButton>
