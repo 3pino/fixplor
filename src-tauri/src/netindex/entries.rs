@@ -32,6 +32,26 @@ pub fn child_of(dir: &str, path: &str) -> bool {
     }
 }
 
+/// What the listing of each folder looked like (names, sizes, times): a folder which looks like one above it is
+/// that folder again, reached through a link
+#[derive(Debug, Default, Serialize, Deserialize)]
+pub struct Stamps(HashMap<String, u64>);
+
+impl Stamps {
+    /// false: `dir` is such a folder, and is not to be entered. An empty one is not taken for one
+    pub fn enter(&mut self, dir: &str, stamp: u64, empty: bool) -> bool {
+        let mut up = dir;
+        while !up.is_empty() {
+            up = parent(up);
+            if self.0.get(up) == Some(&stamp) && !empty {
+                return false;
+            }
+        }
+        self.0.insert(dir.to_string(), stamp);
+        true
+    }
+}
+
 /// Folders and files, as paths inside the place (no `/` at the start or the end)
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Entries {
@@ -151,10 +171,8 @@ pub struct Walk {
     listed: HashSet<String>,
     /// Folders which a listing named
     seen: HashSet<String>,
-    /// What the listing of each folder looked like (names, sizes, times): a folder which looks like one above it
-    /// is that folder again, reached through a link
     #[serde(default)]
-    stamps: HashMap<String, u64>,
+    stamps: Stamps,
     /// How many folders were asked for
     pub asked: usize,
     pub found: Entries,
@@ -166,17 +184,12 @@ pub struct Walk {
 
 impl Walk {
     pub fn new(started: u64) -> Self {
-        Self::below(started, "")
-    }
-
-    /// A walk of what is in the folder `top` of the place
-    pub fn below(started: u64, top: &str) -> Self {
         Self {
             started,
-            todo: VecDeque::from([top.to_string()]),
+            todo: VecDeque::from([String::new()]),
             listed: HashSet::new(),
             seen: HashSet::new(),
-            stamps: HashMap::new(),
+            stamps: Stamps::default(),
             asked: 0,
             found: Entries::default(),
             failed: false,
@@ -207,14 +220,9 @@ impl Walk {
             self.found.dirs.insert(dir.to_string());
         }
         self.listed.insert(dir.to_string());
-        let mut up = dir;
-        while !up.is_empty() {
-            up = parent(up);
-            if self.stamps.get(up) == Some(&stamp) && !(dirs.is_empty() && files.is_empty()) {
-                return false;
-            }
+        if !self.stamps.enter(dir, stamp, dirs.is_empty() && files.is_empty()) {
+            return false;
         }
-        self.stamps.insert(dir.to_string(), stamp);
         self.found.files.extend(files.iter().filter(|path| child_of(dir, path)).cloned());
         for child in dirs.iter().filter(|path| child_of(dir, path)) {
             if self.seen.insert(child.clone()) {

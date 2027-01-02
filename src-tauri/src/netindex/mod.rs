@@ -28,8 +28,8 @@ use tauri::{AppHandle, Emitter, Manager, State};
 use tokio::sync::Notify;
 
 pub use entries::Entries;
-use entries::child_of;
-pub(crate) use entries::{skips, Walk};
+use entries::{child_of, Walk};
+pub(crate) use entries::{skips, Stamps};
 use remote::{Fetched, Server};
 
 use crate::fs::dirindex::{DirIndex, Ignore};

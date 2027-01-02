@@ -9,11 +9,12 @@ use crate::fs::dirindex::{DirIndex, Ignore};
 use crate::fs::grep::{self, GrepHit, GrepMatch, Needle};
 use crate::fs::{name, FsError, FsResult, Kind, Limits, Outcome, Partial};
 use crate::netcopy::{open_source, Proto, Remote};
-use crate::netindex::{base_of, ignore_inside, skips, stamp_of, Walk};
+use crate::netindex::{base_of, ignore_inside, skips, stamp_of, Stamps};
 use crate::webdav::commands::{run_job, Conns, Jobs};
 use crate::webdav::DavEntry;
 use bytes::Bytes;
 use futures_util::future::BoxFuture;
+use std::collections::VecDeque;
 use std::io::{BufReader, Read};
 use std::sync::Arc;
 use tauri::ipc::Channel;
@@ -44,20 +45,27 @@ fn lost(e: &FsError) -> bool {
     matches!(e.code, "offline" | "auth" | "tls" | "cert_changed" | "cert_expired")
 }
 
+/// `path` が `dir` の直下か（サーバーの返す名前は信じない。上へ戻る名前には入らない）
+fn child(dir: &str, path: &str) -> bool {
+    let name = below(dir, path);
+    !matches!(name, "" | "." | "..") && !name.contains('/') && path.starts_with(dir)
+}
+
 struct Folders<'a> {
     tree: &'a dyn Tree,
     scope: &'a Scope,
-    walk: Walk,
+    todo: VecDeque<String>,
+    stamps: Stamps,
 }
 
 impl<'a> Folders<'a> {
     fn new(tree: &'a dyn Tree, scope: &'a Scope) -> Self {
-        Self { tree, scope, walk: Walk::below(0, &scope.dir) }
+        Self { tree, scope, todo: VecDeque::from([scope.dir.clone()]), stamps: Stamps::default() }
     }
 
     /// 次に読めたフォルダの中身（隠し項目と除外したものは除く）。もう無ければ None
     async fn next(&mut self) -> FsResult<Option<Vec<DavEntry>>> {
-        while let Some(dir) = self.walk.next_dir() {
+        while let Some(dir) = self.todo.pop_front() {
             let listing = match self.tree.list(&dir).await {
                 Ok(listing) => listing,
                 Err(e) if dir == self.scope.dir || lost(&e) => return Err(e),
@@ -68,8 +76,8 @@ impl<'a> Folders<'a> {
                 .into_iter()
                 .filter(|e| (self.scope.show_hidden || !e.hidden) && !skips(&self.scope.ignore, &self.scope.base, &e.path))
                 .collect();
-            let dirs: Vec<String> = shown.iter().filter(|e| e.kind == Kind::Dir).map(|e| e.path.clone()).collect();
-            if self.walk.add(&dir, &dirs, &[], stamp) {
+            if self.stamps.enter(&dir, stamp, shown.is_empty()) {
+                self.todo.extend(shown.iter().filter(|e| e.kind == Kind::Dir && child(&dir, &e.path)).map(|e| e.path.clone()));
                 return Ok(Some(shown));
             }
         }
