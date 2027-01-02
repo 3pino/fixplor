@@ -251,6 +251,11 @@ impl Tree for Saved {
                     return Ok(());
                 }
             }
+            // SFTP は、最初のかたまりでバイナリと分かったら、先を頼まない
+            if self.at.proto == Proto::Sftp {
+                let c = crate::sftp::pool::session(&self.conns, &self.at.place, &self.at.base).await?;
+                return crate::sftp::ops::stream_if(&c.sftp, &c.root, path, tx, |head| !grep::looks_binary(head)).await;
+            }
             let file = Remote { path: path.to_string(), ..self.at.clone() };
             open_source(&self.conns, &file).await?.stream_to(tx).await
         })
