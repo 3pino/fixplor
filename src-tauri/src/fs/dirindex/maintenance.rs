@@ -5,7 +5,7 @@ use super::*;
 use notify::event::{CreateKind, ModifyKind, RemoveKind};
 use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use std::borrow::Cow;
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 
 const WATCH_LIMIT: usize = 128;
 const QUEUE_LIMIT: usize = 1024;
@@ -44,6 +44,10 @@ pub(super) struct Plan {
     skip: HashSet<PathBuf>,
     /// サービスが読み終えるのを待っている
     waiting: bool,
+    /// Roots which left while this process ran (an unplugged drive). What is known of them stays for when they are back
+    away: Vec<PathBuf>,
+    /// The serial number of the volume at each root, where it can be read
+    volumes: HashMap<PathBuf, u32>,
 }
 
 impl Plan {
@@ -52,7 +56,12 @@ impl Plan {
         let has = |root: &PathBuf, mask: u32| root.to_str().and_then(path_drive_bit).is_some_and(|bit| mask & !short & bit != 0);
         let waiting = roots.iter().any(|r| has(r, service.building));
         let (covered, crawl) = roots.into_iter().partition(|r| has(r, service.ready | service.building));
-        Self { crawl, covered, skip, waiting }
+        Self { crawl, covered, skip, waiting, ..Self::default() }
+    }
+
+    pub(super) fn with_volumes(mut self, serial: impl Fn(&Path) -> Option<u32>) -> Self {
+        self.volumes = self.crawl.iter().chain(&self.covered).filter_map(|root| Some((root.clone(), serial(root)?))).collect();
+        self
     }
 
     fn has(&self, root: &PathBuf) -> bool {
@@ -185,6 +194,8 @@ pub(super) fn spawn(index: &Arc<DirIndex>, plan: impl Fn(u32) -> Plan + Send + '
         let mut rebuild_at = Instant::now() + MAX_AGE;
         let mut save_at = None;
         let mut first = true;
+        // The volume each root had, also while it is away
+        let mut serials: HashMap<PathBuf, u32> = HashMap::new();
         // 通知漏れのときは、次のバッチから監視先を少しずつ読み直す。
         let mut recover = VecDeque::new();
         while let Some(index) = weak.upgrade() {
@@ -192,13 +203,23 @@ pub(super) fn spawn(index: &Arc<DirIndex>, plan: impl Fn(u32) -> Plan + Send + '
             let manual = work.rebuild.load(Ordering::Relaxed);
             let check = work.check.swap(false, Ordering::Relaxed);
             let mut rebuild = manual || now >= rebuild_at;
-            // 無くなった根があれば、調べる根が無くても、その分を消す
-            let mut gone = false;
             if manual || work.recheck.swap(false, Ordering::Relaxed) || now >= recheck_at {
-                let next = plan(work.short.load(Ordering::Relaxed));
+                let mut next = plan(work.short.load(Ordering::Relaxed));
+                for (root, serial) in &next.volumes {
+                    // Another volume under the same letter: what is known is of the one before
+                    if serials.insert(root.clone(), *serial).is_some_and(|before| before != *serial) {
+                        index.forget_root(root);
+                        rebuild = true;
+                    }
+                }
+                // While the service reads its own index (after it starts or is updated) this one is what can be searched,
+                // so a root the app never read is read once though the service covers it
+                let (covered, unread): (Vec<_>, Vec<_>) = std::mem::take(&mut next.covered).into_iter().partition(|root| index.has_root(root));
+                next.covered = covered;
+                next.crawl.extend(unread);
+                next.away = current.away.iter().chain(&current.crawl).chain(&current.covered).filter(|root| !next.has(root)).cloned().collect();
                 if !first {
-                    gone = current.crawl.iter().chain(&current.covered).any(|root| !next.has(root));
-                    rebuild |= gone || next.crawl.iter().any(|root| !current.crawl.contains(root));
+                    rebuild |= next.crawl.iter().any(|root| !current.crawl.contains(root));
                     if current.skip != next.skip {
                         rebuild_at = rebuild_at.min(now + REBUILD_AFTER_LOSS);
                     }
@@ -214,15 +235,16 @@ pub(super) fn spawn(index: &Arc<DirIndex>, plan: impl Fn(u32) -> Plan + Send + '
                     work.add(root, true);
                 }
             }
-            let Plan { crawl: roots, covered, skip, .. } = &current;
+            let Plan { crawl: roots, covered, away, skip, .. } = &current;
             rebuild |= (first || check) && (index.stale(MAX_AGE) || roots.iter().any(|root| !index.has_root(root)));
             // 一つのスレッドが保存・再構築・差分反映を担当する。再構築中の通知は保留する。
             if rebuild {
                 if manual {
                     work.rebuild.store(false, Ordering::Relaxed);
                 }
-                if !roots.is_empty() || gone {
-                    index.rebuild_keeping(roots, covered, skip, Throttle::GENTLE);
+                if !roots.is_empty() {
+                    let keep: Vec<PathBuf> = covered.iter().chain(away).cloned().collect();
+                    index.rebuild_keeping(roots, &keep, skip, Throttle::GENTLE);
                 }
                 rebuild_at = Instant::now() + MAX_AGE;
             }
@@ -358,22 +380,31 @@ mod tests {
         assert_eq!(Plan::new(roots(), HashSet::new(), Drives::default(), 0).crawl, roots());
     }
 
+    fn wait(what: &str, ok: &dyn Fn() -> bool) {
+        let until = Instant::now() + Duration::from_secs(10);
+        while !ok() {
+            assert!(Instant::now() < until, "timed out: {what}");
+            std::thread::sleep(TICK);
+        }
+    }
+
+    fn has_file(index: &DirIndex, name: &str) -> bool {
+        index.files.read().unwrap().paths().any(|p| p.ends_with(name))
+    }
+
     #[test]
-    fn covered_roots_are_not_read_at_startup_but_as_soon_as_the_service_is_gone() {
-        let wait = |what: &str, ok: &dyn Fn() -> bool| {
-            let until = Instant::now() + Duration::from_secs(10);
-            while !ok() {
-                assert!(Instant::now() < until, "timed out: {what}");
-                std::thread::sleep(TICK);
-            }
-        };
+    fn covered_roots_keep_what_was_read_until_the_service_is_gone() {
         let tmp = tempfile::tempdir().unwrap();
         let (covered, other) = (tmp.path().join("covered"), tmp.path().join("other"));
         std::fs::create_dir_all(covered.join("inside")).unwrap();
         std::fs::write(covered.join("inside/note.txt"), "").unwrap();
+        std::fs::write(covered.join("at-the-top.txt"), "").unwrap();
         std::fs::create_dir_all(other.join("plain")).unwrap();
         let running = Arc::new(AtomicBool::new(true));
         let index = Arc::new(DirIndex::load(None));
+        // read before the service took it over
+        assert!(index.rebuild(std::slice::from_ref(&covered), &HashSet::new(), Throttle::NONE));
+        std::fs::write(covered.join("inside/later.txt"), "").unwrap();
         let (c, o, r) = (covered.clone(), other.clone(), running.clone());
         spawn(&index, move |_| {
             let (c, o) = (c.clone(), o.clone());
@@ -383,13 +414,14 @@ mod tests {
                 Plan { crawl: vec![c, o], ..Default::default() }
             }
         });
-        wait("the other root is read", &|| index.has_root(&other.join("plain")));
-        std::thread::sleep(TICK * 4);
-        assert!(!index.has_root(&covered) && !index.has_root(&covered.join("inside")));
+        wait("the other root is read", &|| index.has_root(&other.join("plain")) && !index.status().building);
+        // not read again; the root itself and the files directly in it stay
+        assert!(index.has_root(&covered) && index.has_root(&covered.join("inside")));
+        assert!(has_file(&index, "at-the-top.txt") && has_file(&index, "note.txt") && !has_file(&index, "later.txt"));
         // 定期の確認（毎分）を待たない。
         running.store(false, Ordering::Relaxed);
         index.recheck_service();
-        wait("the root is read without the service", &|| index.has_root(&covered.join("inside")) && !index.status().building);
+        wait("the root is read without the service", &|| has_file(&index, "later.txt") && !index.status().building);
         // サービスが戻っても、調べた分は、また止まったときのために残る。
         running.store(true, Ordering::Relaxed);
         index.recheck_service();
@@ -397,8 +429,55 @@ mod tests {
         std::fs::create_dir_all(other.join("new/deep")).unwrap();
         index.request_rebuild();
         wait("the other root is read again", &|| index.has_root(&other.join("new/deep".replace('/', std::path::MAIN_SEPARATOR_STR))) && !index.status().building);
-        assert!(index.has_root(&covered.join("inside")));
-        assert!(index.files.read().unwrap().paths().any(|p| p.ends_with("note.txt")));
+        assert!(index.has_root(&covered) && index.has_root(&covered.join("inside")));
+        assert!(has_file(&index, "at-the-top.txt") && has_file(&index, "note.txt"));
+    }
+
+    #[test]
+    fn a_covered_root_never_read_is_read_once() {
+        let tmp = tempfile::tempdir().unwrap();
+        let covered = tmp.path().to_path_buf();
+        std::fs::create_dir_all(covered.join("inside")).unwrap();
+        let index = Arc::new(DirIndex::load(None));
+        let c = covered.clone();
+        spawn(&index, move |_| Plan { covered: vec![c.clone()], ..Default::default() });
+        wait("read", &|| index.has_root(&covered.join("inside")) && !index.status().building);
+        // covered again: its watch is gone and it is not read
+        index.recheck_service();
+        std::thread::sleep(TICK * 3);
+        std::fs::create_dir(covered.join("later")).unwrap();
+        std::thread::sleep(TICK * 3);
+        assert!(!index.has_root(&covered.join("later")));
+    }
+
+    #[test]
+    fn a_root_which_left_stays_until_another_volume_takes_its_place() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (drive, other) = (tmp.path().join("drive"), tmp.path().join("other"));
+        std::fs::create_dir_all(drive.join("inside")).unwrap();
+        std::fs::write(drive.join("inside/note.txt"), "").unwrap();
+        std::fs::create_dir_all(&other).unwrap();
+        // the serial number of the volume at `drive`; 0: not there
+        let volume = Arc::new(std::sync::atomic::AtomicU32::new(1));
+        let index = Arc::new(DirIndex::load(None));
+        let (d, o, v) = (drive.clone(), other.clone(), volume.clone());
+        spawn(&index, move |_| match v.load(Ordering::Relaxed) {
+            0 => Plan { crawl: vec![o.clone()], ..Default::default() },
+            serial => Plan { crawl: vec![d.clone(), o.clone()], volumes: HashMap::from([(d.clone(), serial)]), ..Default::default() },
+        });
+        wait("read", &|| index.has_root(&drive.join("inside")) && !index.status().building);
+        volume.store(0, Ordering::Relaxed);
+        index.recheck_service();
+        std::thread::sleep(TICK * 3);
+        std::fs::rename(&drive, tmp.path().join("unplugged")).unwrap();
+        std::fs::create_dir(other.join("new")).unwrap();
+        index.request_rebuild();
+        wait("read without the drive", &|| index.has_root(&other.join("new")) && !index.status().building);
+        assert!(index.has_root(&drive.join("inside")) && has_file(&index, "note.txt"));
+        // another volume at the same place, which cannot be read: nothing of the one before is shown for it
+        volume.store(2, Ordering::Relaxed);
+        index.recheck_service();
+        wait("forgotten", &|| !index.has_root(&drive.join("inside")) && !has_file(&index, "note.txt"));
     }
 
     #[test]

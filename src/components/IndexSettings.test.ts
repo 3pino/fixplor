@@ -88,7 +88,7 @@ describe('設定: フォルダのインデックス', () => {
     expect(fs.dirIndexConfigure).toHaveBeenCalledWith(DEFAULTS, true);
   });
 
-  it('「再作成」は一覧を変えずに、いまの一覧で作り直す。作成中は押せない', async () => {
+  it('rebuild keeps the list, and cannot be pressed while it runs; with an index already there it reads as an update', async () => {
     const fs = fakeFs();
     app = mount(IndexSettings, { target, props: { fs } });
     await settle();
@@ -98,7 +98,11 @@ describe('設定: フォルダのインデックス', () => {
     unmount(app);
     app = mount(IndexSettings, { target, props: { fs: fakeFs({ building: true, count: 5 }) } });
     await settle();
-    expect(target.querySelector('.index-status')!.textContent).toContain('作成中');
+    expect(target.querySelector('.index-status')!.textContent).toContain('更新中');
     expect(btn('index-rebuild').disabled).toBe(true);
+    unmount(app);
+    app = mount(IndexSettings, { target, props: { fs: fakeFs({ building: true, count: 0 }) } });
+    await settle();
+    expect(target.querySelector('.index-status')!.textContent).toContain('作成中');
   });
 });

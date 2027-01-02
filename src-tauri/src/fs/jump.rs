@@ -374,7 +374,8 @@ fn service_hits(answer: Answer, dirs_only: bool, q: &Query, ignore: &Ignore, exc
     answer.hits.into_iter().filter(allowed).collect()
 }
 
-/// サービスの応答を合わせたときの、インデックスの様子。まだどちらでも探せないドライブがあれば、作っている途中
+/// The state of the index with the service's answer. While a drive can be searched by neither, it is being made: of
+/// all drives (`First`), or of some while the others are searched (`Partial`)
 fn state_with_service(state: IndexState, roots: &[PathBuf], answer: &Answer, indexed: impl Fn(&Path) -> bool) -> IndexState {
     let complete = |root: &PathBuf| root.to_str().and_then(path_drive_bit).is_some_and(|bit| answer.complete & bit != 0);
     let mut rest = roots.iter().filter(|r| !complete(r)).peekable();
@@ -382,6 +383,8 @@ fn state_with_service(state: IndexState, roots: &[PathBuf], answer: &Answer, ind
         IndexState::Ready
     } else if rest.all(|r| indexed(r)) {
         state
+    } else if roots.iter().any(|r| complete(r) || indexed(r)) {
+        IndexState::Partial
     } else {
         IndexState::First
     }
@@ -398,7 +401,8 @@ pub fn search(index: &DirIndex, req: &Request, cancel: &AtomicBool) -> Response 
     if req.index && !q.words.is_empty() {
         let mut exclude: HashSet<String> = req.exclude.iter().map(|d| normal(d)).collect();
         let service = ask_service(index, req, &q, cancel);
-        let covered = service.as_ref().map_or(0, |s| s.complete);
+        // Left to the service, or of a drive which is not there now
+        let skipped = service.as_ref().map_or(0, |s| s.complete) | super::dirindex::absent_drives();
         if let Some(service) = service {
             note.0 = state_with_service(note.0, &super::dirindex::default_roots(), &service, |root| index.has_root(root));
             let found = service_hits(service, req.dirs_only, &q, &index.ignore(), &exclude);
@@ -409,10 +413,10 @@ pub fn search(index: &DirIndex, req: &Request, cancel: &AtomicBool) -> Response 
                 hits.push(Hit { key: String::new(), path: hit.path, file: hit.file, score });
             }
         }
-        let found = index.search_ranked_excluding_drives(&q, probe, &anchors, &req.local, &exclude, covered, cancel);
+        let found = index.search_ranked_excluding_drives(&q, probe, &anchors, &req.local, &exclude, skipped, cancel);
         hits.extend(found.into_iter().map(|(score, path)| Hit { key: String::new(), path, file: false, score }));
         if !req.dirs_only {
-            let files = index.search_files_excluding_drives(&q, probe, &anchors, &req.local, covered, cancel);
+            let files = index.search_files_excluding_drives(&q, probe, &anchors, &req.local, skipped, cancel);
             hits.extend(files.into_iter().filter(|(_, path)| !exclude.contains(&normal(path))).map(|(score, path)| Hit { key: String::new(), path, file: true, score }));
         }
         hits.sort_by(|a, b| order(a.score, b.score));
@@ -648,14 +652,16 @@ mod tests {
     }
 
     #[test]
-    fn 探せないドライブが残っているあいだは_作成中と伝える() {
+    fn a_drive_which_cannot_be_searched_yet_is_reported() {
         let roots = [r"C:\", r"D:\"].map(PathBuf::from);
         let answer = |complete| Answer { complete, ..Default::default() };
         let state = |complete, indexed: bool| state_with_service(IndexState::Rebuilding, &roots, &answer(complete), |_| indexed);
         assert_eq!(state(0b1100, false), IndexState::Ready);
-        assert_eq!(state(0b0100, false), IndexState::First);
+        assert_eq!(state(0b0100, false), IndexState::Partial);
         assert_eq!(state(0b0100, true), IndexState::Rebuilding);
         assert_eq!(state(0, false), IndexState::First);
+        let only_d = |root: &Path| root == Path::new(r"D:\");
+        assert_eq!(state_with_service(IndexState::Rebuilding, &roots, &answer(0), only_d), IndexState::Partial);
     }
 
     #[test]

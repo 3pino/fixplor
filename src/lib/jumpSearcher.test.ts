@@ -196,6 +196,16 @@ describe('ネットワークのインデックス', () => {
     expect(nas.listeners.size).toBe(0);
     expect(t.cancelled).toContain(nas.searches[2].job);
   });
+
+  it('while a place is built for the first time, the rest is searched and the note says that a part is missing', async () => {
+    const nas = fakeNetwork();
+    const t = setup({ network: { ...nas.network, building: () => true } });
+    t.run(['new'], []);
+    t.searches[1].resolve({ hits: [], index: ready });
+    nas.searches[0].resolve({ hits: [], more: false });
+    await flush();
+    expect(t.answers.at(-1)).toMatchObject({ done: true, note: '一部インデックス作成中' });
+  });
 });
 
 it('インデックスが返したファイルの種類を候補へ引き継ぐ', async () => {
@@ -211,6 +221,7 @@ describe('案内の文', () => {
     expect(indexNote('ready', false)).toBe('');
     expect(indexNote('rebuilding', false)).toBe('');
     expect(indexNote('first', false)).toContain('作成中');
+    expect(indexNote('partial', false)).toBe('一部インデックス作成中');
     expect(indexNote('none', false)).toContain('未作成');
     expect(indexNote('none', true)).toBe('');
   });
